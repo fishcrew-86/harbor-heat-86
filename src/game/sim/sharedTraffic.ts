@@ -35,6 +35,8 @@ export class SharedTraffic {
   private clock = 0;
   private heardAt = 0;
   private sendIn = 0;
+  /** A friend before this player by id who runs traffic too, though they hear of this one: since when, and last heard */
+  private rival: { id: string; since: number; at: number } | null = null;
   private readonly bumpedAt = new Map<number, number>();
 
   get following(): boolean {
@@ -65,13 +67,25 @@ export class SharedTraffic {
     if (!Number.isFinite(wire?.age) || !Array.isArray(wire.cars)) return false;
     if (from !== this.leader) {
       const us = this.leader ?? me;
-      if (!(wire.age > this.age + SAME_AGE_SEC || (Math.abs(wire.age - this.age) <= SAME_AGE_SEC && from < us))) return false;
+      if (!(wire.age > this.age + SAME_AGE_SEC || (Math.abs(wire.age - this.age) <= SAME_AGE_SEC && from < us)) && !this.stuckWith(me, from)) return false;
     }
     if (!fleet.follow(wire.cars)) return false;
     this.leader = from;
+    this.rival = null;
     this.heardAt = this.clock;
     this.age = wire.age;
     return true;
+  }
+
+  /**
+   * Each game hears the other's age a little late, so with about SAME_AGE_SEC between them neither may take the other's
+   * traffic. If that lasts, the first by id has it.
+   */
+  private stuckWith(me: string, from: string): boolean {
+    if (this.leader || from > me) return false;
+    if (this.rival?.id !== from || this.clock - this.rival.at > LOST_SEC) this.rival = { id: from, since: this.clock, at: this.clock };
+    this.rival.at = this.clock;
+    return this.clock - this.rival.since > LOST_SEC;
   }
 
   /**

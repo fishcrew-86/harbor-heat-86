@@ -126,6 +126,94 @@ export const sharedTrafficScenarios: { name: string; run: (h: AgentHarness) => v
     }),
   },
   {
+    name: 'shared traffic (#764): a car halfway round a corner when the owner leaves drives on',
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      startTraffic(a, b);
+      room.tick(3);
+      const turning = () => carsOf(b).find((c) => c.s > c.path.length + 2 && c.s < c.path.total - 4 && c.speed > 2);
+      for (let i = 0; i < 400 && !turning(); i++) room.tick(0.1);
+      const car = turning();
+      expect(car, 'a car in the middle of a junction');
+      const trips = car.lane;
+      room.leave(a);
+      room.tick(5);
+      expect(leaderOf(b) === null, 'b runs the traffic');
+      expect(car.lane !== trips, `the car should be round the corner, but stands still in the junction at ${car.speed.toFixed(1)} m/s`);
+    }),
+  },
+  {
+    name: 'shared traffic (#764): two games with traffic about a second apart in age settle on one owner, on a slow line too',
+    run: coop('server', (room) => {
+      const a = room.join('a', { delayMs: 60 }), b = room.join('b', { delayMs: 60 });
+      startTraffic(a, b);
+      a.sim.sharedTraffic.age = 100;
+      b.sim.sharedTraffic.age = 101;
+      room.tick(4);
+      expect([leaderOf(a), leaderOf(b)].filter((l) => l === null).length === 1, `one of them runs the traffic, but a follows ${leaderOf(a)} and b ${leaderOf(b)}`);
+      const { most } = watch(room, a, b, 2);
+      expect(most < 2.5, `they should see the same cars, but one was ${most.toFixed(1)} m off`);
+    }),
+  },
+  {
+    name: 'shared traffic (#764): a stolen car\'s place in traffic never starts again next to a friend',
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      startTraffic(a, b);
+      room.tick(2);
+      const lanes: { start: Vec3; end: Vec3 }[] = JSON.parse(readFileSync(navFile, 'utf8')).lanes;
+      const spots = lanes.map((l) => ({ x: l.start.x + (l.end.x - l.start.x) * 0.4, y: 0, z: l.start.z + (l.end.z - l.start.z) * 0.4 }));
+      const me = a.sim.getLocalAgent(), friend = b.sim.getLocalAgent();
+      const car = carsOf(a)[0];
+      /** Where its place in traffic would start again with no friends about */
+      const farthest = () => {
+        const taken = [...a.sim.vehicles, ...a.sim.population!.people, ...carsOf(a).filter((c) => c !== car)];
+        const free = spots.filter((p, i) => taken.every((o) => gap(o.pos, p) >= 12) && !carsOf(a).some((c) => c !== car && c.lane === i));
+        return free.sort((p, q) => gap(q, car.pos) - gap(p, car.pos))[0];
+      };
+      const beside = () => {
+        car.speed = 0;
+        Object.assign(me, { vehicleId: null, pos: { x: car.pos.x + Math.cos(car.yaw) * 1.8, y: 0, z: car.pos.z - Math.sin(car.yaw) * 1.8 }, yaw: car.yaw - Math.PI / 2 });
+      };
+      for (let i = 0; i < 50 && !(friend.vehicleId === null && gap(friend.pos, farthest()) < 1); i++) {
+        Object.assign(friend, { vehicleId: null, pos: { ...farthest() } });
+        beside();
+        room.tick(0.1);
+      }
+      const spot = farthest();
+      expect(gap(friend.pos, spot) < 1, 'b stands where the car would go');
+      beside();
+      room.tick(1 / 60, [[a, { interact: true }]]);
+      expect(a.sim.getLocalVehicle()?.isStolen, `a should have taken the car, prompt: ${a.observe().prompt}`);
+      expect(gap(car.pos, friend.pos) > 30, `the car turned up ${gap(car.pos, friend.pos).toFixed(1)} m from b`);
+    }),
+  },
+  {
+    name: 'shared traffic (#764): a jammed car never vanishes while a friend down the street looks at it',
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      startTraffic(a, b);
+      room.tick(1);
+      const lanes: { start: Vec3; end: Vec3 }[] = JSON.parse(readFileSync(navFile, 'utf8')).lanes;
+      const me = a.sim.getLocalAgent();
+      const car = carsOf(a).filter((c) => c.path.length > 90).sort((c, d) => gap(d.pos, me.pos) - gap(c.pos, me.pos))[0];
+      const { start, end } = lanes[car.lane], long = gap(start, end);
+      expect(gap(car.pos, me.pos) > 150, 'a is far away');
+      // on foot, looking the other way
+      Object.assign(me, { vehicleId: null, yaw: Math.atan2(me.pos.x - car.pos.x, me.pos.z - car.pos.z) });
+      // b stands in the same street, 45 m on, on foot
+      Object.assign(b.sim.getLocalAgent(), { vehicleId: null, pos: { x: car.pos.x + (end.x - start.x) / long * 45, y: 0, z: car.pos.z + (end.z - start.z) / long * 45 } });
+      room.tick(0.2);
+      const { x, z } = car.pos;
+      Object.assign(car, { halt: 100, speed: 0, stopped: 44.9 });
+      room.tick(3);
+      expect(Math.hypot(car.pos.x - x, car.pos.z - z) < 15, 'the car vanished in front of b');
+      Object.assign(b.sim.getLocalAgent(), { pos: { ...me.pos } });
+      room.tick(3);
+      expect(Math.hypot(car.pos.x - x, car.pos.z - z) > 90, 'with nobody there it finds another way');
+    }),
+  },
+  {
     name: 'shared traffic (#764): alone, a game runs its own traffic and tells nobody',
     run: coop('server', (room) => {
       const a = room.join('a');

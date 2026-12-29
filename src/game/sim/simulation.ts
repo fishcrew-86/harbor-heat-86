@@ -3788,9 +3788,9 @@ export class GameSimulation {
           pos, vel: { x: 0, y: 0, z: 0 }, radius: 0.4,
         }))));
         if (this.traffic && !this.sharedTraffic.following) {
-          const near = local.vehicleId ? 120 : 30;
+          const near = local.vehicleId ? 120 : 30, friendSees = this.friendSees();
           this.traffic.clearJams(dt, [...cars.map((c) => c.pos), ...people.map((p) => p.pos), ...bodies],
-            (p) => observers.some((o) => distXZ(o, p) < near) || this.inPlayerView(local, p));
+            (p) => observers.some((o) => distXZ(o, p) < near) || this.inPlayerView(local, p) || friendSees(p));
         }
         // Lane motion runs after normal physics. Publish final poses and
         // exit-crossing reservations before pedestrians make their decisions.
@@ -4325,6 +4325,12 @@ export class GameSimulation {
       if (far > CIVILIAN_TUNING.sightRange) return false;
       return far < 1 || castRay(rays, eye, { x: dx / far, y: dy / far, z: dz / far }, far).kind === 'none';
     });
+  }
+
+  /** Whether a friend would see a traffic car come or go at a spot (#764) */
+  private friendSees(): (p: Vec3) => boolean {
+    const friends = [...this.roomSync.peers.values()].map((p) => p.pos), inSight = this.seenFrom(friends);
+    return (p) => friends.some((o) => distXZ(o, p) < 30) || inSight(p);
   }
 
   /** Where a tossed item comes to rest. The live item keeps its own trajectory. */
@@ -5036,8 +5042,8 @@ export class GameSimulation {
     if (!car) return false;
     const kind = trafficKind(car.id), pos = { ...car.pos }, { yaw } = car;
     const people = this.population?.people.map((p) => p.pos) ?? [];
-    const seen = (p: Vec3) => this.inPlayerView(local, p);
-    if (!this.traffic!.replace(car, pos, [...this.vehicles.map((v) => v.pos), ...people], seen)) return false;
+    const seen = (p: Vec3) => this.inPlayerView(local, p), friendSees = this.friendSees();
+    if (!this.traffic!.replace(car, pos, [...this.vehicles.map((v) => v.pos), ...people], (p) => seen(p) || friendSees(p))) return false;
     const towed = carsToTow(this.vehicles, this.items, local.pos, seen);
     this.vehicles = this.vehicles.filter((v) => !towed.includes(v));
     // a resumed session (#565) can bring back stolen cars from before the count started

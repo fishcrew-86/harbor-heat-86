@@ -346,6 +346,13 @@ export class TrafficFleet {
   /** The game that ran the traffic has gone: this one runs it on from where every car is now */
   takeOver() {
     for (const car of this.cars) Object.assign(car, { told: undefined, ticket: 0, lineWait: 0, blockedSeconds: 0, stopped: 0, halt: undefined });
+    // whoever is past the line has the junction, or it would stop halfway round the corner for good
+    for (const car of this.cars) {
+      const lane = this.lanes[car.lane];
+      if (car.s <= junctionLine(lane, car.path.length) + 0.1) continue;
+      const other = this.owners.get(lane.junction);
+      if (!other || car.s - car.path.length > other.s - other.path.length) this.owners.set(lane.junction, car);
+    }
   }
 
   /** A friend's car ran into this one at `at` (#764). It stops there, if it is anywhere near. */
