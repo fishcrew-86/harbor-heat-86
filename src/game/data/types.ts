@@ -860,6 +860,8 @@ export interface CareerEconomyState {
   activeRaid: ActiveRaidState | null;
   taxiMedallion?: boolean;
   taxiFares?: number;
+  /** Good fares behind you, which is what VIPs go by (fareModes.ts) */
+  taxiStanding?: number;
   /** The first-job texts on the phone (#563): phone opened yet, and the last one read. Missing means none are due. */
   welcome?: { opened: boolean; read: number };
   freightCompleted: number;
