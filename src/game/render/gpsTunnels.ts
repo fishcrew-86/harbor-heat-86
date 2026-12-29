@@ -39,7 +39,15 @@ export const showsTunnels = (city: CityConfig, pos: Vec3, was: boolean): boolean
 export function drawTunnels(ctx: CanvasRenderingContext2D, city: CityConfig, below: boolean, mapX: Map2D, mapZ: Map2D, scale: number, opacity = 1, found?: ReadonlySet<string>): boolean {
   if (!city.tunnels?.length || opacity <= 0) return false;
   const isKnown = (id: string) => !found || nodeFound(city, found, id);
-  const stretches = tunnelStretches(city).filter(({ a, b }) => isKnown(a.id) || isKnown(b.id));
+  // where you haven't been, a stretch is drawn halfway and ends in a question mark
+  const stretches = tunnelStretches(city).flatMap(({ a, b, foot }) => {
+    const [from, to] = isKnown(a.id) ? [a, b] : [b, a];
+    if (!isKnown(from.id)) return [];
+    const loose = !isKnown(to.id);
+    // at least 24 px off, clear of the badge of the way in
+    const part = Math.max(0.5, 24 / (Math.hypot(to.x - from.x, to.z - from.z) * scale));
+    return [{ from, to: loose ? { x: from.x + (to.x - from.x) * part, z: from.z + (to.z - from.z) * part } : to, foot, loose }];
+  });
   ctx.save();
   ctx.globalAlpha = opacity;
   if (below) {
@@ -49,12 +57,12 @@ export function drawTunnels(ctx: CanvasRenderingContext2D, city: CityConfig, bel
   ctx.lineJoin = 'round';
   const wide = below ? Math.max(5, 10 * scale) : 3.2;
   const strokes = [[INK, wide + (below ? 3 : 2.4)], [TUNNEL_COLOR, wide]] as const;
-  for (const [color, width] of strokes) for (const { a, b, foot } of stretches) {
+  for (const [color, width] of strokes) for (const { from, to, foot } of stretches) {
     ctx.lineCap = below ? 'round' : 'butt';
     ctx.setLineDash(below && !foot ? [] : foot ? [2.5, 2.5] : [9, 4]);
     ctx.beginPath();
-    ctx.moveTo(mapX(a.x), mapZ(a.z));
-    ctx.lineTo(mapX(b.x), mapZ(b.z));
+    ctx.moveTo(mapX(from.x), mapZ(from.z));
+    ctx.lineTo(mapX(to.x), mapZ(to.z));
     ctx.strokeStyle = color;
     ctx.lineWidth = foot ? Math.max(2, width * 0.55) : width;
     ctx.stroke();
@@ -66,6 +74,20 @@ export function drawTunnels(ctx: CanvasRenderingContext2D, city: CityConfig, bel
     const bends = city.roadGraph.filter((n) => n.zone === 'tunnel' && isKnown(n.id));
     const seen = (f: { x: number; z: number; width: number; depth: number }) => !found || bends.some((n) => Math.abs(n.x - f.x) < f.width / 2 + 8 && Math.abs(n.z - f.z) < f.depth / 2 + 8);
     for (const t of city.tunnels) for (const f of t.floors) if (Math.min(f.width, f.depth) > 11 && seen(f)) ctx.fillRect(mapX(f.x - f.width / 2), mapZ(f.z - f.depth / 2), f.width * scale, f.depth * scale);
+    ctx.font = 'bold 12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 2;
+    for (const { to } of stretches.filter((s) => s.loose)) {
+      ctx.beginPath();
+      ctx.arc(mapX(to.x), mapZ(to.z), 8, 0, Math.PI * 2);
+      ctx.fillStyle = INK;
+      ctx.fill();
+      ctx.strokeStyle = TUNNEL_COLOR;
+      ctx.stroke();
+      ctx.fillStyle = '#faf5ff';
+      ctx.fillText('?', mapX(to.x), mapZ(to.z) + 1);
+    }
   }
   ctx.restore();
   return below;

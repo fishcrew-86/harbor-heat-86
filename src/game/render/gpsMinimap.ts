@@ -539,7 +539,7 @@ export class GpsMinimap {
 
   private tunnelHelp(): string {
     const { found, of } = waysInFound(this.city, this.found);
-    return found ? `Ways in found: ${found} of ${of} · Drag to pan · Scroll to zoom · Click a tunnel entrance to pin`
+    return found ? `Ways in found: ${found} of ${of} · ${unknownTunnelNodes(this.city, this.found).size ? '? = not explored yet · ' : ''}Drag to pan · Scroll to zoom · Click a tunnel entrance to pin`
       : 'No tunnels found yet. Look out for ways down: pass close to one and it goes on your map';
   }
 
