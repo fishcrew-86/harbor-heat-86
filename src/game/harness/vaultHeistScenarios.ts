@@ -1,6 +1,5 @@
 import { VAULT, VAULTS, VAULT_IDS, WAYS_IN, type Spot, type VaultId } from '../data/vaultHeist';
 import type { UtilityToolId, Vec3 } from '../data/types';
-import { resolveCityPlacementVec3 } from '../data/sites';
 import { bodyFits, AGENT_RADIUS } from '../sim/agentPhysics';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { buildSolidColliders, type SolidBox } from '../sim/math';
@@ -19,7 +18,7 @@ function expect(cond: unknown, msg: string): asserts cond {
 const DT = 1 / 60;
 const gap = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z);
 
-function robber(h: AgentHarness, id: VaultId, { guards = false, tools = [] as UtilityToolId[], masked = true, seed = 1 } = {}) {
+function robber(h: AgentHarness, id: VaultId, { guards = false, tools = [] as UtilityToolId[], masked = true, seed = 1, /** Shots do not bring you down: these tests are about the robbery, not about aim */ tough = false } = {}) {
   const { sim } = h, me = sim.getLocalAgent(), job = sim.vaults.all.find((v) => v.id === id)!, { store } = job, places = store.places!, { def } = store;
   if (sim.getLocalVehicle()) h.press('enter_exit');
   me.slots = [null, null, null];
@@ -28,7 +27,7 @@ function robber(h: AgentHarness, id: VaultId, { guards = false, tools = [] as Ut
   /** Another night, from its seed */
   const night = (n: number, people = guards) => {
     const s = store.state;
-    store.state = newVault(def, places, n, s.epoch, s.visit + 1, undefined, s.rev);
+    store.state = { ...newVault(def, places, n, s.epoch, s.visit + 1, undefined, s.rev), nextGrant: s.nextGrant };
     store.crew.reset();
     if (!people) store.state.crew = [];
   };
@@ -41,8 +40,9 @@ function robber(h: AgentHarness, id: VaultId, { guards = false, tools = [] as Ut
     let sec = 0;
     for (const at of path(places, near, to)) {
       let stuck = 0;
-      while (gap(nodes[at], me.pos) > 0.3) {
+      while (gap(nodes[at], me.pos) > (at === 'getaway' ? 3.5 : 0.3)) { // the van stands there
         if ((sec += DT) > limit || stuck > 5) return false;
+        if (tough) me.health = 1e6;
         face(nodes[at]);
         const before = { ...me.pos };
         sim.step({ ...createEmptyPlayerInput(), throttle: 1 }, DT);
@@ -89,7 +89,7 @@ function robber(h: AgentHarness, id: VaultId, { guards = false, tools = [] as Ut
   };
   /** Home, with whatever is in your hands and the van: what it pays */
   const cashIn = () => {
-    const before = sim.career.dirtyCash, home = resolveCityPlacementVec3(sim.city, 'hideout');
+    const before = sim.career.dirtyCash, home = sim.city.buildings.find((b) => b.id === sim.city.placements.hideout.siteId)!;
     const v = sim.vehicles.find((x) => x.trunkSlots.some((t) => bags().some((b) => b.id === t)));
     me.pos = { x: home.x, y: 0, z: home.z };
     if (v) {
@@ -166,10 +166,10 @@ export const vaultHeistScenarios: { name: string; run: (h: AgentHarness) => void
   {
     name: `vault heist, ${id}: the loud way, with a drill, guards and officers, still pays for one bag`,
     run: (h: AgentHarness) => {
-      const g = robber(h, id, { tools: ['drill'], guards: true, seed: seedWith(id, (p) => p.chained === 'roof') });
+      const g = robber(h, id, { tools: ['drill'], guards: true, tough: true, seed: seedWith(id, (p) => p.chained === 'roof') });
       g.me.pos = { ...g.places.walk.nodes.street };
       const door = id === 'casino' ? 'vault_front' : 'cage_front';
-      const alive = () => { g.me.health = 100; g.sim.career.bustedTimer = 0; };
+      const alive = () => { g.me.health = 1e6; g.sim.career.bustedTimer = 0; };
       const go = (to: string) => { for (let i = 0; i < 4; i++) { alive(); if (g.walk(to)) return true; } return false; };
       expect(go(door), `in through the front, stopped at ${JSON.stringify(g.me.pos)}`);
       g.atLock();
@@ -414,6 +414,7 @@ export const vaultHeistScenarios: { name: string; run: (h: AgentHarness) => void
       h.wait(0.2);
       expect(!g.bags().length && g.s.bags.length === 1, 'a copy of it does not count');
       expect(!ask({ do: 'drop', i: 0, pos: { ...g.me.pos } }) && !ask({ do: 'drop', i: 1, pos: { ...g.me.pos } }), 'nor does a bag nobody took');
+      g.me.pos = { ...g.s.bags[0].pos, y: 0, z: g.s.bags[0].pos.z - 0.8 };
       g.face(g.s.bags[0].pos);
       h.press('interact');
       h.wait(0.2);
@@ -572,7 +573,7 @@ vaultHeistScenarios.push(
           const s = of(b).state;
           expect(s.card && s.door.open && s.taken.join() === before.taken.join() && s.alarm.cut && JSON.stringify(s.plan) === JSON.stringify(before.plan) && s.epoch === before.epoch, `${id}: the same night goes on`);
           expect(!of(b).store.act('x', { do: 'take', i: 2 }), 'a bag that is gone stays gone');
-          s.door = { ...s.door, open: false, drilled: 20 };
+          s.door = { ...s.door, open: false, drilled: 20, jams: [] };
           of(b).store.act(b.roomSync.peerId, { do: 'fit' });
           wait(b, 1);
           const c = load();
@@ -611,7 +612,7 @@ vaultHeistScenarios.push(
       const run = (sec: number) => { for (let i = 0; i < sec * 60; i++) for (const sim of all) sim.step(createEmptyPlayerInput(), DT); };
       try {
         const host = add('runner_aaaaa'), guest = add('runner_bbbbb');
-        run(0.5);
+        run(4);
         for (const id of VAULT_IDS) {
           const of = (sim: GameSimulation) => sim.vaults.all.find((v) => v.id === id)!;
           const ask = (sim: GameSimulation, act: VaultAct) => (of(sim) as unknown as { ask(a: VaultAct): void }).ask(act);
@@ -641,9 +642,14 @@ vaultHeistScenarios.push(
           expect(bagsOf(host).length + bagsOf(guest).length === 2, `still two bags in all: ${bagsOf(host).length} and ${bagsOf(guest).length}`);
           expect(!of(host).state.bags.length && !of(guest).state.bags.length, 'and none on the ground');
         }
-        const late = add('runner_ccccc');
-        run(0.6);
-        for (const v of late.vaults.all) expect(v.state.door.open && v.state.taken.filter(Boolean).length === 2, `${v.id}: a newcomer is told`);
+        // whoever comes late takes the room's night, even one who robbed the place alone before, and even as the new host
+        for (const peer of ['runner_ccccc', 'runner_a0000']) {
+          const before = host.vaults.states().map((s) => s.epoch);
+          const late = add(peer);
+          late.vaults.states()[0].taken = [true, true, true, true, false];
+          run(1);
+          for (const sim of all) sim.vaults.all.forEach((v, i) => expect(v.state.epoch === before[i] && v.state.door.open && v.state.taken.filter(Boolean).length === 2, `${v.id}: ${sim.roomSync.peerId} after ${peer} joined`));
+        }
       } finally {
         for (const sim of all) sim.dispose();
         globalThis.BroadcastChannel = original;

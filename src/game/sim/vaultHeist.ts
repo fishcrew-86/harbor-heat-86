@@ -53,6 +53,8 @@ export interface VaultState {
   empty: number;
   grants: VaultGrant[];
   nextGrant: number;
+  /** Friends have been in this one together for a while, so a newcomer's own robbery gives way to it */
+  shared?: boolean;
 }
 
 export type VaultClue = 'seen' | 'door' | 'drill' | 'noise';
@@ -152,12 +154,13 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
   }
 
   /**
-   * The host's word, or the room's when joining. Another session's robbery replaces ours. Within one, the newer state wins and
+   * The host's word, or the room's when joining. Of two sessions' robberies one stands,
+   * and both sides pick the same (`outranks`). Within one, the newer state wins and
    * whatever either side saw taken stays taken. Returns false when ours is the newer and the sender should hear it.
    */
   receive(next: VaultState): boolean {
     const old = this.state;
-    if (next.epoch === old.epoch && next.visit < old.visit) return false;
+    if (next.epoch === old.epoch ? next.visit < old.visit : outranks(old, next)) return false;
     if (next.epoch !== old.epoch || next.visit !== old.visit) {
       this.replace(next);
       return true;
@@ -470,6 +473,13 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
     });
     return best;
   }
+}
+
+/** Of two different robberies, the room's stands over a newcomer's, then the one further along */
+const rank = (s: VaultState) => [Number(Boolean(s.shared)), s.taken.filter(Boolean).length, Number(s.card), s.epoch];
+function outranks(a: VaultState, b: VaultState): boolean {
+  const [x, y] = [rank(a), rank(b)], i = x.findIndex((v, k) => v !== y[k]);
+  return i >= 0 && x[i] > y[i];
 }
 
 const dist = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z) + Math.abs(a.y - b.y) * 4;

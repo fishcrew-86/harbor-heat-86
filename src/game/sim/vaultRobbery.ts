@@ -13,6 +13,7 @@ const CLUES: Record<VaultClue, string> = {
   seen: 'You were seen', door: 'A guard found the open door', drill: 'A guard found the drill', noise: 'Someone heard a shot',
 };
 const KEEP_PAID = 60;
+const TOGETHER_SEC = 3;
 
 /** The next thing to do, for the objective card */
 export interface HeistStep { title: string; main: string; sub: string; alert: boolean }
@@ -23,6 +24,8 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
   private told: ReturnType<VaultRobbery['facts']>;
   private askSec = 0;
   private behindSec = 0;
+  /** Seconds since friends came or the last one left */
+  private withSec = 0;
   private saveSec = 0;
   private savedAs = '';
   private carriedOut = -1;
@@ -83,10 +86,10 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
 
   onState(next: VaultState): void {
     const net = this.w.net();
-    if (next.epoch !== this.state.epoch) this.lastGrant = 0;
-    if (this.store.receive(next)) {
-      if (net.isHost) this.store.dirty = true; // taken over from the last host: tell the rest
-    } else if (!net.isHost && this.behindSec <= 0) {
+    const { epoch } = this.state, taken = this.store.receive(next);
+    if (this.state.epoch !== epoch) this.lastGrant = 0;
+    if (net.isHost) this.store.dirty = true; // taken over from the last host, or ours stands: tell the rest
+    else if (!taken && this.behindSec <= 0) {
       this.behindSec = 1;
       net.sendVault(this.state, [net.peerId, ...net.peers.keys()].sort()[0]); // the host missed something we saw
     }
@@ -122,6 +125,8 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
     const net = this.w.net();
     this.stepHold(me, interactHeld, dt);
     this.behindSec -= dt;
+    this.withSec = Boolean(this.state.shared) === net.peers.size > 0 ? 0 : this.withSec + dt;
+    if (this.withSec > TOGETHER_SEC && net.isHost) this.state.shared = net.peers.size > 0;
     this.askSec -= dt;
     if (this.askSec <= 0 && store.nearby(me.pos, 60)) {
       this.askSec = 0.1;
@@ -164,7 +169,8 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
     const { roof } = places.chains, box = (id: string, x: number, z: number, half: number, minY: number, maxY: number): SolidBox =>
       ({ id: `${def.id}_${id}`, minX: x - half, maxX: x + half, minZ: z - half, maxZ: z + half, minY, maxY });
     this.solids = this.hatchShut ? [box('hatch_grille', roof.x, roof.z, 1.45, roof.y, roof.y + 1.7)] : [];
-    if (this.id !== 'casino') return;
+    // while it swings the leaf pushes nobody about: it could shove them into the corner behind it
+    if (this.id !== 'casino' || (open > 0.03 && open < 0.97)) return;
     const turn = BLAST_DOOR.shut + (BLAST_DOOR.open - BLAST_DOOR.shut) * open, { x, z } = this.vaultDoor!.def;
     for (let r = 0.25; r < BLAST_DOOR.width; r += 0.32) {
       this.solids.push(box(`leaf_${r}`, x + BLAST_DOOR.hingeX + Math.cos(turn) * r, z - BLAST_DOOR.hingeOut - Math.sin(turn) * r, 0.16, places.lock.y, places.lock.y + 3));
