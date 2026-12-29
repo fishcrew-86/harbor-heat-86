@@ -61,7 +61,7 @@ export const cabFareScenarios: { name: string; run: (h: AgentHarness) => void }[
       const plain = calls.filter((x) => x.mode !== 'vip' && x.rider !== 'Wanted').sort((a, b) => a.meters - b.meters);
       expect(callFare(plain[0], hour) < callFare(plain[plain.length - 1], hour), 'a longer trip should cost more');
       const pick = plain[plain.length - 1];
-      for (const part of [pick.name, pick.pickup.name, pick.destination.name, `$${callFare(pick, hour).toLocaleString('en-US')}`, `${pick.meters} m trip`]) expect(page().includes(part), `the list should say ${part}`);
+      for (const part of [pick.name, pick.pickup.name, pick.destination.name, `$${callFare(pick, hour).toLocaleString('en-US')}`, `${pick.meters.toLocaleString('en-US')} m trip`]) expect(page().includes(part), `the list should say ${part}`);
       sim.taxiAction(`take:${pick.id}`);
       const ride = sim.taxi, job = c.activeFreightJob;
       expect(ride && job && ride.pickup === pick.pickup && ride.destination === pick.destination && job.payoutClean === callFare(pick, hour) && ride.name === pick.name, 'the fare should be the one you picked');

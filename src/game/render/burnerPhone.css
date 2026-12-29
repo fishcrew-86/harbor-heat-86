@@ -84,13 +84,22 @@
 .bp-load span, .bp-load em, .bp-runs p { font: 13px/1.25 var(--hh-label); }
 .bp-load em, .bp-load strong { text-align: right; }
 .bp-load:disabled strong { color: inherit; }
-.bp-ride { grid-template-columns: 1fr auto; }
-.bp-runs .bp-ride span, .bp-runs .bp-ride:disabled em { grid-column: 1 / -1; }
-.bp-runs .bp-ride em { text-align: left; }
-.bp-ride s { color: #ebfffa; font: 13px/1.25 var(--hh-label); text-align: right; text-decoration: none; }
-.bp-runs .bp-ride em { color: #a9c6cb; }
+/* A cab fare: three lines of fixed columns, the same in every row. An empty slot keeps its place. */
+.bp-runs .bp-ride { box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); border-radius: 7px; }
+.bp-who, .bp-way, .bp-facts { display: grid; align-items: baseline; column-gap: 6px; }
+.bp-who { grid-template-columns: 58px minmax(0, 1fr) 82px; }
+.bp-who b { font: bold 16px/1.2 var(--hh-label); overflow-wrap: break-word; }
+.bp-way { grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr); }
+.bp-facts { grid-template-columns: minmax(0, 26fr) minmax(0, 28fr) minmax(0, 18fr) minmax(0, 28fr); color: #a9c6cb; }
+.bp-facts span:last-child { text-align: right; color: #ebfffa; }
+.bp-facts .bp-heat { color: #ff9fa5; }
+.bp-ride:disabled .bp-facts span { color: inherit; }
 .bp-ride u { color: var(--accent); text-decoration: none; }
-.bp-ride i { display: inline-block; margin-right: 8px; padding: 2px 5px; border-radius: 3px; background: #7be0a4; color: #10231d; font: bold 11px/1.2 var(--hh-mono); vertical-align: 2px; }
+.bp-ride i { padding: 2px 0; border-radius: 3px; background: #7be0a4; color: #10231d; font: bold 11px/1.2 var(--hh-mono); text-align: center; }
+@media (max-width: 380px) {
+  .bp-who { grid-template-columns: 58px minmax(0, 1fr); }
+  .bp-who b { grid-row: 2; grid-column: 1 / -1; }
+}
 .bp-ride i[data-mode=urgent] { background: #ff9d5c; }
 .bp-ride i[data-mode=vip] { background: #d9b8ff; }
 .bp-ride i[data-mode=wanted] { background: #ff7989; }

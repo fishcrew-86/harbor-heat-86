@@ -16,6 +16,8 @@ export interface TaxiShift {
   carId: string;
   pickup: FreightNodeDef;
   destination: FreightNodeDef;
+  /** Metres by road from one to the other */
+  meters?: number;
   hails: number;
   /** 'Rowdy' is only in saves from before fares had modes */
   rider: CabRider | 'Rowdy';
@@ -102,7 +104,7 @@ export function taxiAction(sim: GameSimulation, action: TaxiAction) {
   const payoutClean = callFare(call, townHours(sim.townClock));
   sim.cabBoard.replace(call.id);
   sim.taxi = {
-    carId: car.id, pickup, destination, rider, name, mode, hails: sim.cabBoard.list().length, patience: 150, budget,
+    carId: car.id, pickup, destination, meters: call.meters, rider, name, mode, hails: sim.cabBoard.list().length, patience: 150, budget,
     damage: 0, roughness: 0, lastHealth: car.health, police: false,
   };
   c.activeFreightJob = {

@@ -19,6 +19,27 @@ const EXTRA: Record<FareMode, string> = {
   vip: `Tip up to ${percent(FARES.vip.topExtra)}`,
 };
 
+interface FareFields {
+  mode: FareMode;
+  wanted: boolean;
+  name?: string;
+  fare: number;
+  pickup: { name: string };
+  destination: { name: string };
+  meters?: number;
+  away: string;
+}
+
+type Spot = { x: number; z: number };
+const metres = (n: number) => `${n.toLocaleString('en-US')} m`;
+const metresTo = (a: Spot, b: Spot) => metres(Math.round(Math.hypot(b.x - a.x, b.z - a.z) / 10) * 10);
+
+/** What a fare says about itself. Every fare has every slot, filled or not, so the columns line up from row to row. */
+const fareFields = (f: FareFields): string =>
+  `<span class="bp-who"><i data-mode="${f.wanted ? 'wanted' : f.mode}">${f.wanted ? 'WANTED' : FARES[f.mode].name.toUpperCase()}</i><b>${esc(f.name ?? 'Your rider')}</b><strong>${money(f.fare)}</strong></span>
+  <span class="bp-way"><span>${esc(f.pickup.name)}</span><u>→</u><span>${esc(f.destination.name)}</span></span>
+  <span class="bp-facts"><span>${f.meters === undefined ? '' : `${metres(f.meters)} trip`}</span><span>${f.away}</span><span class="bp-heat">${f.wanted ? '+1 Heat' : ''}</span><span>Up to +${percent(FARES[f.mode].topExtra)}</span></span>`;
+
 /** The Taxi app while you are free: a licence to buy, or the riders waiting for a cab, nearest first */
 export function cabApp(s: Pick<SimSnapshot, 'career' | 'cabCalls' | 'localVehicle' | 'localAgent' | 'townClock'>): string {
   const c = s.career, car = s.localVehicle, me = car?.pos ?? s.localAgent.pos, hour = townHours(s.townClock);
@@ -28,14 +49,11 @@ export function cabApp(s: Pick<SimSnapshot, 'career' | 'cabCalls' | 'localVehicl
   }
   const locked = vipRefusal(c, car);
   const rows = sortedCalls(s.cabCalls, me, !!locked).map((call) => {
-    const no = callRefusal(call, c, car), wanted = call.rider === 'Wanted';
-    const away = Math.round(Math.hypot(call.pickup.x - me.x, call.pickup.z - me.z) / 10) * 10;
-    return `<button class="bp-load bp-ride" ${no ? 'disabled' : `data-action="cab-take:${call.id}"`}>
-      <b><i data-mode="${wanted ? 'wanted' : call.mode}">${wanted ? 'WANTED' : FARES[call.mode].name.toUpperCase()}</i>${esc(call.name)}</b><strong>${money(callFare(call, hour))}</strong>
-      <span>${esc(call.pickup.name)} <u>→</u> ${esc(call.destination.name)}</span>
-      <em>${no ? esc(no) : `${wanted ? '+1 Heat · ' : ''}${call.meters} m trip · ${away} m away`}</em>${no ? '' : `<s>${call.mode === 'urgent' ? 'Fast' : 'Smooth'}: up to +${percent(FARES[call.mode].topExtra)}</s>`}</button>`;
+    const no = callRefusal(call, c, car);
+    return `<button class="bp-load bp-ride" ${no ? 'disabled' : `data-action="cab-take:${call.id}"`}>${fareFields({ ...call, wanted: call.rider === 'Wanted', fare: callFare(call, hour), away: `${metresTo(me, call.pickup)} away` })}${no ? `<span class="bp-why">${esc(no)}</span>` : ''}</button>`;
   }).join('');
-  const how = (['comfort', 'urgent', 'vip'] as const).map((m) => `<p><b>${FARES[m].name}</b> ${FARES[m].pitch} ${EXTRA[m]}.</p>`).join('');
+  const how = (['comfort', 'urgent', 'vip'] as const).map((m) => `<p><b>${FARES[m].name}</b> ${FARES[m].pitch} ${EXTRA[m]}.</p>`).join('')
+    + '<p><b>Wanted</b> Pays more, in a hurry like Urgent. +1 Heat when they get in.</p>';
   return `<div class="bp-runs bp-rides"><header><small>${s.cabCalls.length} WAITING FOR A CAB</small>${isCabNight(hour) ? `<small>NIGHT +${CAB_NIGHT_BONUS}%</small>` : ''}</header>${rows}${how}</div>`;
 }
 
@@ -45,12 +63,14 @@ export const cabAppSig = (s: Pick<SimSnapshot, 'career' | 'cabCalls' | 'localVeh
   return [vipRefusal(s.career, s.localVehicle), isCabNight(townHours(s.townClock)), !!s.taxi, ...s.cabCalls.map((c) => c.id), Math.round(me.x / 20), Math.round(me.z / 20)].join();
 };
 
-/** The Taxi app while you are on duty */
-export function cabOnDuty(ride: TaxiShift, job: CabJob): string {
-  const mode = fareMode(ride);
-  return `<small>${FARES[mode].name.toUpperCase()} FARE / ON DUTY</small><h2>${ride.name ? `${esc(ride.name)}: ` : ''}${esc(ride.pickup.name)} → ${esc(ride.destination.name)}</h2>`
-    + `<p>${money(job?.payoutClean ?? 0)} · ${EXTRA[mode]}<br>${FARES[mode].pitch}</p>`
-    + (!job?.pickedUp ? '<button data-action="cab-skip">Decline and find another</button>' : '')
+/** The Taxi app while you are on duty: the fare you took, laid out as it was on the list */
+export function cabOnDuty(ride: TaxiShift, job: CabJob, me: Spot): string {
+  const mode = fareMode(ride), aboard = !!job?.pickedUp;
+  const away = aboard ? `${metresTo(me, ride.destination)} to go` : `${metresTo(me, ride.pickup)} away`;
+  return `<div class="bp-runs bp-rides"><header><small>ON DUTY</small><small>${aboard ? 'RIDER ABOARD' : 'GO TO THE PICKUP'}</small></header>
+    <div class="bp-load bp-ride">${fareFields({ ...ride, mode, wanted: ride.rider === 'Wanted', fare: job?.payoutClean ?? 0, away })}</div>
+    <p>${FARES[mode].pitch} ${EXTRA[mode]}.</p></div>`
+    + (!aboard ? '<button data-action="cab-skip">Decline and find another</button>' : '')
     + '<button data-action="cab-stop">Go off duty and cancel</button>';
 }
 

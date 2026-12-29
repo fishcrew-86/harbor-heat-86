@@ -306,7 +306,7 @@ export class BurnerPhone {
         <p>Late, or a longer drive than listed? −10% each unless listed.</p>
         </div>`;
     } else if (app === 'Taxi') {
-      body = s.taxi ? cabOnDuty(s.taxi, job) : cabApp(s);
+      body = s.taxi ? cabOnDuty(s.taxi, job, s.localVehicle?.pos ?? s.localAgent.pos) : cabApp(s);
     } else if (app === 'Wallet') {
       body = [['Clean Cash', c.cleanCash], ['Bank', c.bankCash], ['Dirty Cash', c.dirtyCash], ['Hideout Stash', c.hideoutDirtyCash], ['Hidden Safe', c.safeDirtyCash],
         ...(cashInFrontSafes(c) > 0 ? [['Being laundered', cashInFrontSafes(c)]] : []),
