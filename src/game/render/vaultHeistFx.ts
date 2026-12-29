@@ -64,8 +64,13 @@ const grilleShape = (z0: number, z1: number) => join([
 const EXTRAS: Record<string, () => THREE.BufferGeometry> = {
   'Gold bars': () => join([-1, 0, 1].map((i) => block(GOLD, 0.1, 0.06, 0.22, 0.4, 0.03, i * 0.25 * 0.6))),
   'High roller gold': () => join([...Array.from({ length: 6 }, (_, i) => block(GOLD, 0.1, 0.06, 0.2, (i % 2 ? 1 : -1) * 0.38, 0.03 + (i >> 1) * 0.062, (i >> 1) % 2 ? 0.03 : 0)),
-    ...[0xff3b6b, 0x4fd8ff, 0x7dff9b].map((c, i) => tinted(new THREE.OctahedronGeometry(0.045).translate(-0.1 + i * 0.1, 0.335, 0.05), c))]),
-  'Guns and gold': () => join([-0.07, 0.07].flatMap((z) => [block(0x23282c, 0.66, 0.035, 0.03, 0.02, 0.37, z), block(0x6b3f24, 0.2, 0.07, 0.035, -0.26, 0.355, z), block(0x23282c, 0.05, 0.05, 0.03, 0.02, 0.35, z)])),
+    ...[0xff3b6b, 0x4fd8ff, 0x7dff9b].map((c, i) => tinted(new THREE.OctahedronGeometry([0.05, 0.036, 0.044][i]).rotateZ(0.6 - i * 0.8).rotateX(0.5 + i * 0.4).translate([-0.12, -0.01, 0.1][i], [0.318, 0.326, 0.312][i], [0.04, 0.075, 0.03][i]), c))]),
+  // a pistol stood on its grip at each side, and two rifle stocks out of the top
+  'Guns and gold': () => join([-1, 1].flatMap((side) => [
+    join([block(0x23282c, 0.3, 0.07, 0.05, 0, 0.2, 0), block(0x3b4448, 0.26, 0.03, 0.052, 0.01, 0.245, 0), block(0x6b3f24, 0.08, 0.17, 0.048, -0.09, 0.085, 0), block(0x23282c, 0.07, 0.05, 0.02, 0, 0.145, 0)])
+      .scale(0.85, 0.85, 0.85).rotateY(side < 0 ? Math.PI + 0.5 : -0.5).translate(side * 0.41, 0, 0.08),
+    tinted(new THREE.BoxGeometry(0.4, 0.035, 0.03).rotateZ(side * 0.12).translate(side * 0.1, 0.37, side * 0.07), 0x23282c), tinted(new THREE.BoxGeometry(0.17, 0.075, 0.035).rotateZ(side * 0.12).translate(side * 0.32, 0.395, side * 0.07), 0x6b3f24),
+  ])),
   'Drug bust gold': () => join(Array.from({ length: 8 }, (_, i) => [
     block(CASH, 0.1, 0.055, 0.2, (i % 2 ? 1 : -1) * 0.38, 0.03 + (i >> 1) * 0.058, 0), block(PAPER, 0.102, 0.057, 0.05, (i % 2 ? 1 : -1) * 0.38, 0.03 + (i >> 1) * 0.058, 0)]).flat()),
 };
@@ -147,6 +152,13 @@ export class VaultHeistFx {
       lock2.position.set(0, 0.02, id === 'casino' ? z1 + 0.03 : z0 - 0.03);
       if (id !== 'casino') lock2.rotation.y = Math.PI;
       this.grille.add(lock2);
+      // a board on the grille's near edge, so the raised lid is not taken for an open hatch
+      const face = id === 'casino' ? 1 : -1, warn = board(1.5, 0.42, 256);
+      warn.write('CHAINED TONIGHT', '#fff6e0', '#7a2018');
+      warn.mesh.position.set(0, 0.82, (id === 'casino' ? z1 : z0) + face * 0.05);
+      warn.mesh.rotation.y = id === 'casino' ? 0 : Math.PI;
+      const edge = id === 'casino' ? z1 : z0;
+      this.grille.add(warn.mesh, mesh(join([block(DARK, 1.56, 0.48, 0.05, 0, 0.82, edge), ...[-0.6, 0.6].map((x0) => block(DARK, 0.06, 0.7, 0.05, x0, 0.4, edge))])));
       const note = board(1.1, 0.34, 256);
       note.write('CHAINED TONIGHT', '#fff6e0', '#7a2018');
       note.mesh.position.set(0, 1.86, 0.02);
