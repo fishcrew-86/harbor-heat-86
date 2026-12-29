@@ -344,9 +344,8 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
         const [bx, bz, turn] = [cx + (rand() - 0.5) * 3, cz + (rand() - 0.5) * 3, rand() * 6];
         if (hasArt('st_bush_a')) planted.push(streetPlace(turn < 3.6 ? 'st_bush_a' : 'st_bush_b', bx, 0.02, bz, turn, 0.95));
         else b.add(UNIT_BUSH, M.bush, bx, 0.35, bz, turn, 1.2, 0.8, 1.2);
-      } else if (m === M.dirt && rand() < 0.25) {
-        litter(cx, cz, rand() * 6);
       }
+      // Dirt-lot litter is only spawned via collectable street/construction litter props (#725).
     }
   }
 

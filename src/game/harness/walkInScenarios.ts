@@ -12,7 +12,8 @@ export const walkInScenarios: { name: string; run: (h: AgentHarness) => void }[]
     if (h.sim.getLocalVehicle()) h.press('enter_exit');
     const me = h.sim.getLocalAgent();
     const wrong: string[] = [];
-    if (allWalkIns().length < 56) wrong.push(`only ${allWalkIns().length} walk-in buildings`);
+    // 4 Alder Point houses were promoted from generic walk-ins to purchasable Hideouts (#706).
+    if (allWalkIns().length < 52) wrong.push(`only ${allWalkIns().length} walk-in buildings`);
     for (const spec of allWalkIns()) {
       const b = h.sim.city.buildings.find(({ id }) => id === spec.id)!;
       const f = walkInFrame(spec.door, b);
