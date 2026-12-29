@@ -40,7 +40,7 @@ export function crash(ctx: BaseAudioContext, out: AudioNode, time: number, power
 
 function voice(ctx: BaseAudioContext, out: AudioNode, kind: string, t: number) {
   const pan = ctx.createStereoPanner(), volume = ctx.createGain();
-  volume.gain.value = 1;
+  volume.gain.value = 0; // faded in, or a car coming into range on its horn would start at full volume
   volume.connect(pan).connect(out);
   // the horn: a recorded one held, started the first time it sounds, then opened and shut by its gain
   const horn = ctx.createGain();
