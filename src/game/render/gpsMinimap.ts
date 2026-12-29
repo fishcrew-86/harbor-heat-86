@@ -689,7 +689,7 @@ export class GpsMinimap {
     ctx.restore();
 
     if (this.open) this.tunnelKey.textContent = layer === 'tunnels' ? '▬' : '╍';
-    drawTunnels(ctx, city, layer === 'tunnels', mapX, mapZ, scale, opacities.tunnels, this.found);
+    const unexplored = drawTunnels(ctx, city, layer === 'tunnels', mapX, mapZ, scale, opacities.tunnels, this.found);
     if (!this.open) drawTunnelExits(ctx, city, mapX, mapZ, 5, this.found); // the full map marks them as places, by name
 
     for (const zone of zones) {
@@ -820,6 +820,7 @@ export class GpsMinimap {
     if (layer !== 'tunnels' || !this.open) {
       this.placeOwn(mapX, mapZ, width, height, [...shown.map(({ x, y }) => ({ x, y, r: 10 })), ...route], player, waypoint);
     }
+    for (const { x, y } of unexplored) taken.push({ left: x - 10, right: x + 10, top: y - 10, bottom: y + 10 });
     for (const { at: { x, y, r } } of this.ownHits) taken.push({ left: x - r, right: x + r, top: y - r, bottom: y + r });
     if (this.open) {
       const narrow = width < FULL_MAP_MIN_W;

@@ -42,8 +42,10 @@ export function looseEnd(px: number): { part: number; marked: boolean } {
   return { part, marked: px * part >= 18 };
 }
 
-export function drawTunnels(ctx: CanvasRenderingContext2D, city: CityConfig, below: boolean, mapX: Map2D, mapZ: Map2D, scale: number, opacity = 1, found?: ReadonlySet<string>): boolean {
-  if (!city.tunnels?.length || opacity <= 0) return false;
+/** Returns where it put its question marks, so names can keep clear of them */
+export function drawTunnels(ctx: CanvasRenderingContext2D, city: CityConfig, below: boolean, mapX: Map2D, mapZ: Map2D, scale: number, opacity = 1, found?: ReadonlySet<string>): { x: number; y: number }[] {
+  const marks: { x: number; y: number }[] = [];
+  if (!city.tunnels?.length || opacity <= 0) return marks;
   const isKnown = (id: string) => !found || nodeFound(city, found, id);
   // where you haven't been, a stretch is drawn halfway and ends in a question mark
   const stretches = tunnelStretches(city).flatMap(({ a, b, foot }) => {
@@ -85,6 +87,7 @@ export function drawTunnels(ctx: CanvasRenderingContext2D, city: CityConfig, bel
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 2;
     for (const { to } of stretches.filter((s) => s.loose)) {
+      marks.push({ x: mapX(to.x), y: mapZ(to.z) });
       ctx.beginPath();
       ctx.arc(mapX(to.x), mapZ(to.z), 8, 0, Math.PI * 2);
       ctx.fillStyle = INK;
@@ -96,7 +99,7 @@ export function drawTunnels(ctx: CanvasRenderingContext2D, city: CityConfig, bel
     }
   }
   ctx.restore();
-  return below;
+  return marks;
 }
 
 /** The ways in and out: a small arch, white where a car fits and hollow where only a person does */
