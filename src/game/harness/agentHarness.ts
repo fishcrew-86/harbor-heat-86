@@ -71,7 +71,7 @@ export interface HoldInput {
 }
 
 /** Burner phone actions (the HUD buttons). Usable items and counters have screens: see use() and screen(). */
-export type MenuAction = `freight:${number}` | 'accept_freight' | 'text:accept' | 'text:decline';
+export type MenuAction = `freight:${number}` | 'accept_freight' | 'text:accept' | 'text:decline' | `getaway:${string}`;
 
 export interface PointOfInterest {
   id: string;
@@ -287,6 +287,10 @@ export class AgentHarness {
       const text = s.streetOrders.inbox.offers.find((o) => o.status === 'pending');
       if (!text) throw new Error('No unanswered text on the phone.');
       s.dispatchCommand(s.localPlayerId, { type: 'street_order', payload: { action: action.slice(5), id: text.id } });
+    }
+    else if (action.startsWith('getaway:')) {
+      const id = action.slice(8);
+      s.dispatchCommand(s.localPlayerId, { type: 'getaway', payload: id === 'cancel' ? { action: id } : { action: 'accept', id } });
     }
     else throw new Error(`Unknown menu action: ${action}`);
     this.wait(0.1);

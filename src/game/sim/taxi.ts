@@ -65,6 +65,7 @@ export function taxiAction(sim: GameSimulation, action: TaxiAction) {
   if (c.activeFreightJob && !(action === 'skip' && sim.taxi && !c.activeFreightJob.pickedUp)) {
     return say('Finish your freight job first, or cancel it in the phone\'s Journal.');
   }
+  if (sim.getaway.run) return say('Finish your getaway job first, or cancel it in the phone.');
   if (c.activeSmuggleRun) return say('Finish your smuggling run first, or cancel it in the phone\'s Journal.');
   const hour = townHours(sim.townClock);
   const night = hour >= 19 || hour < 6;

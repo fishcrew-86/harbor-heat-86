@@ -23,6 +23,7 @@ import { Fishing } from './fishing';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { StreetOrderRuns } from './streetOrderRuns';
 import type { StreetOrder } from './streetOrders';
+import { GetawayRuns, isGetawayCar, type GetawayView } from './getaway';
 import { createTaxiModule, type TaxiAction, type TaxiShift } from './taxi';
 import { createWelcomeModule } from './welcomeTexts';
 import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
@@ -273,6 +274,8 @@ export interface SimSnapshot {
   career: CareerEconomyState;
   townClock: TownClock;
   taxi: TaxiShift | null;
+  /** The getaway job you are on (#810) */
+  getaway: GetawayView | null;
   /** The street order the job card shows (#3) */
   streetOrder: StreetOrder | null;
   nextContract: typeof dispatchJobs[number];
@@ -638,6 +641,8 @@ export class GameSimulation {
   public taxi: TaxiShift | null = null;
   /** Customers texting the burner phone (#3) */
   public readonly streetOrders = new StreetOrderRuns(this);
+  /** Marked cars to move at night (#810) */
+  public readonly getaway = new GetawayRuns(this);
   /** The parcel of the laptop order, from the Dead-Drop to your home (#672) */
   public readonly storeParcel = new StoreParcel(this);
 
@@ -783,6 +788,7 @@ export class GameSimulation {
     this.townClock = restoreTownClock(this.career);
     this.registerModule(createTaxiModule(this));
     this.registerModule(this.streetOrders);
+    this.registerModule(this.getaway);
     this.registerModule(createWelcomeModule(this));
     this.registerModule(this.crewChat = new CrewChat(() => this.roomSync, () => this.career.bayIndex, (text, tone) => this.sandbox.pushEvent(text, tone)));
     this.resetWorld();
@@ -1941,6 +1947,10 @@ export class GameSimulation {
       this.sandbox.pushEvent('Go off taxi duty in the phone before taking freight.', 'info');
       return false;
     }
+    if (this.getaway.run) {
+      this.sandbox.pushEvent('Finish your getaway job first, or cancel it in the phone.', 'info');
+      return false;
+    }
     const current = this.career.activeFreightJob;
     this.sandbox.eventLog = this.sandbox.eventLog.filter(e => !e.text.startsWith('Drop current job '));
     if (current && (this.replacementOffer !== index || this.elapsedSec > this.replaceContractUntil)) {
@@ -3087,7 +3097,7 @@ export class GameSimulation {
   public viewProbe: (() => ViewPose | null) | null = null;
 
   /** True when a car at the point would be on screen (#435), so spawning or retiring it there would pop. */
-  private inPlayerView(local: AgentState, point: Vec3): boolean {
+  public inPlayerView(local: AgentState, point: Vec3): boolean {
     const world: RayWorld = {
       colliders: [...this.shotColliders, ...this.doorColliders],
       ramps: this.city.ramps, tunnels: this.city.tunnels, vehicles: [], agents: [], ignoreAgentId: null,
@@ -3843,7 +3853,7 @@ export class GameSimulation {
         this.nextStopCheck = this.elapsedSec + 0.25;
         const car = this.getLocalVehicle();
         const held = getActiveItem(local, this.items);
-        const offence = car && !VEHICLE_ARCHETYPES[car.archetype].air && (car.isStolen || Math.abs(car.speed) > 22 || this.ramUntil > this.elapsedSec);
+        const offence = car && !VEHICLE_ARCHETYPES[car.archetype].air && (car.isStolen || this.getaway.spotted || Math.abs(car.speed) > 22 || this.ramUntil > this.elapsedSec);
         const loot = !car && held && isIllicit(held.kind) && !isParcel(held) && // a taped box: only a search finds what's in it
           !isGun(held.kind) && held.kind !== 'cash_dirty';
         const chance = this.elapsedSec >= this.zoneRollAt && (!car || !VEHICLE_ARCHETYPES[car.archetype].air)
@@ -4940,7 +4950,7 @@ export class GameSimulation {
   }
 
   /** Leaves a car's trunk load on the ground where it stands. Returns how many items. */
-  private unloadOntoGround(car: VehicleState): number {
+  public unloadOntoGround(car: VehicleState): number {
     const load = this.items.filter((i) => i.inVehicleTrunkId === car.id && !i.consumed);
     load.forEach((item, n) => {
       const along = (n - (load.length - 1) / 2) * 0.9;
@@ -5001,7 +5011,7 @@ export class GameSimulation {
       && !findNearestVehicleRearTrunk(local, this.carsInReach(local)) && this.besideCab(local, pos) && !this.lootCloserThan(local, distXZ(local.pos, pos));
   }
 
-  private exitOrEnter(local: AgentState) {
+  public exitOrEnter(local: AgentState) {
     const walls = [...this.solidColliders, ...buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds)];
     return tryToggleEnterExitVehicle(local, this.carsInReach(local), this.items, this.city, walls);
   }
@@ -5045,7 +5055,7 @@ export class GameSimulation {
   /** Any non-personal (or stolen) road vehicle can be stripped at the chop shop */
   private canChop(v: VehicleState): boolean {
     const spec = VEHICLE_ARCHETYPES[v.archetype];
-    return (v.isStolen || !v.isPersonalOwned) && !spec.air && !spec.water;
+    return (v.isStolen || !v.isPersonalOwned) && !spec.air && !spec.water && !isGetawayCar(v);
   }
 
   /** Points the way to the chop shop, unless a job's pin or one of your own is up */
@@ -5231,16 +5241,18 @@ export class GameSimulation {
     }
   }
 
+  /** What blocks a look across town: buildings, ramps, floors and shut doors */
+  public sightWorld(): RayWorld {
+    return { colliders: [...this.shotColliders, ...this.doorColliders], ramps: this.city.ramps, tunnels: this.city.tunnels, vehicles: [], agents: [], ignoreAgentId: null };
+  }
+
   /** No wall, floor or closed door between an officer and you, so an arrest can't happen through one (#485) */
   private canReach(cop: AgentState, local: AgentState): boolean {
     const from = { x: cop.pos.x, y: cop.pos.y + 1.2, z: cop.pos.z };
     const d = { x: local.pos.x - from.x, y: local.pos.y + 1.2 - from.y, z: local.pos.z - from.z };
     const dist = Math.hypot(d.x, d.y, d.z);
     if (dist < 0.5) return true;
-    const world: RayWorld = {
-      colliders: [...this.shotColliders, ...this.doorColliders], ramps: this.city.ramps, tunnels: this.city.tunnels, vehicles: [], agents: [], ignoreAgentId: null,
-    };
-    return castRay(world, from, { x: d.x / dist, y: d.y / dist, z: d.z / dist }, dist).kind === 'none';
+    return castRay(this.sightWorld(), from, { x: d.x / dist, y: d.y / dist, z: d.z / dist }, dist).kind === 'none';
   }
 
   private illegalTools(local: AgentState) {
@@ -6059,6 +6071,7 @@ export class GameSimulation {
       townClock: { ...this.townClock },
       taxi: this.taxi,
       streetOrder: this.streetOrders.current(),
+      getaway: this.getaway.view(),
       nextContract: dispatchJobs[0],
       nextContractPay: deliveryPay(dispatchJobs[0].payoutClean, townHours(this.townClock)),
       policeStop: this.policeStop,

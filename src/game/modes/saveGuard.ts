@@ -127,6 +127,8 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
       payoutClean: (v) => (v === undefined ? FREIGHT_JOBS[0].payoutClean : amount(v, '')),
       traveled: maybe(amount), transitSec: maybe(amount) })),
     activeSmuggleRun: maybe(shape({ dropSiteId: text, dropName: text, crates: amount, delivered: amount, payPerCrate: amount })),
+    getaway: shape({ night: amount, taken: list(text),
+      run: maybe(shape({ id: text, carId: text, stage: oneOf({ pickup: 1, drive: 1 }), leftSec: between(-1, 1e4), seen: amount, damage: between(0, 1e3) })) }),
     streetOrders: (v) => {
       const inbox = readStreetOrderInbox(v, DEAD_DROPS.map((id) => ({ id, label: DEAD_DROP_NAMES[id] })));
       return { ...inbox, offers: list(shape({ basePayDirty: between(1, 1e4), deadlineSec: between(1, 1e4), remainingSec: between(0, 1e4) }))(inbox.offers, '') };

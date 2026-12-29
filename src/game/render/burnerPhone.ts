@@ -2,6 +2,7 @@ import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { MEDALLION_PRICE, type TaxiAction } from '../sim/taxi';
 import { resolveCityPlacementVec3 } from '../data/sites';
+import { isGetawayHour } from '../data/getawayJobs';
 import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
 import { formatNotorietyLines } from '../sim/worldMemory';
@@ -16,6 +17,7 @@ import type { StreetOrderAction } from '../sim/streetOrderRuns';
 import { LATE_GRACE_SEC, packageCost, streetOrderQuote, streetOrderTimeText, type StreetOrder } from '../sim/streetOrders';
 import { FREIGHT_TRUCK_ID, hasNewText, hauls, jobPin, TEXT_SENDER, textStage, textThread, TRUCK_PIN } from '../sim/welcomeTexts';
 import { radioVolume, stepRadioVolume } from '../audio/radioVolume';
+import { getawayDetail, getawayRows } from './getawayCard';
 import type { HudCallbacks } from './hud';
 import { radioLabel } from './radioDisplay';
 
@@ -75,6 +77,11 @@ export function journal(s: SimSnapshot, city: CityConfig) {
       cancel: job.kind === 'pallet' ? 'freight' : undefined,
     });
   }
+  if (s.getaway) {
+    const { job: g, stage } = s.getaway;
+    const { x, z } = resolveCityPlacementVec3(city, stage === 'pickup' ? g.pickup : g.drop);
+    entries.push({ title: 'Getaway', detail: getawayDetail(s.getaway), point: { label: g.car.label, x, z }, cancel: 'getaway' });
+  }
   if (run) {
     const drop = city.sites.find(site => site.id === run.dropSiteId)?.nodes.drop;
     if (drop) entries.push({
@@ -117,6 +124,8 @@ export function journal(s: SimSnapshot, city: CityConfig) {
 
 /** The run you're on, at the top of Jobly */
 export function jobCard(s: SimSnapshot, city: CityConfig) {
+  if (s.getaway) return `<div class="bp-text bp-order"><small>YOUR JOB</small><p>${text(getawayDetail(s.getaway))}</p>
+    <div><button data-action="getaway-pin">Map</button><button data-action="cancel-getaway">Cancel</button></div></div>`;
   if (!s.career.activeFreightJob) return '';
   const [job] = journal(s, city);
   return `<div class="bp-text bp-order"><small>YOUR JOB</small><p>${text(job.detail)}</p>
@@ -154,7 +163,7 @@ export class BurnerPhone {
   private homeFocus = 'Jobly';
   private pressing = false;
 
-  constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onCancelJob' | 'onStreetOrder' | 'onTexts'>, close: () => void) {
+  constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onCancelJob' | 'onStreetOrder' | 'onTexts' | 'onGetaway'>, close: () => void) {
     this.menu = new PhoneMenu(actions, close);
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-label', 'Burner phone');
@@ -175,6 +184,18 @@ export class BurnerPhone {
         actions.onStreetOrder(verb as StreetOrderAction, id);
         if (verb === 'pin') return this.menu.map();
         if (verb !== 'decline') return close();
+      }
+      else if (action.startsWith('getaway-accept-')) {
+        actions.onGetaway('accept', action.slice(15));
+        return close();
+      }
+      else if (action === 'getaway-pin') {
+        actions.onGetaway('pin');
+        return this.menu.map();
+      }
+      else if (action === 'cancel-getaway') {
+        actions.onGetaway('cancel');
+        return close();
       }
       else if (action.startsWith('freight-')) return this.menu.accept(Number(action.slice(8)));
       else if (action === 'open-jobly') this.menu.app = 'Jobly';
@@ -199,6 +220,10 @@ export class BurnerPhone {
       }
       else if (action === 'pin') {
         const entry = journal(this.current, city)[this.selected];
+        if (entry?.cancel === 'getaway') {
+          actions.onGetaway('pin');
+          return this.menu.map();
+        }
         if (!entry?.cancel?.startsWith('street-')) return this.menu.map(entry?.point);
         actions.onStreetOrder('pin', entry.cancel.slice(7));
         return this.menu.map();
@@ -258,7 +283,7 @@ export class BurnerPhone {
     const orders = c.streetOrders?.offers ?? [];
     const hauling = !!s.localVehicle && hauls(s.localVehicle);
     const onAir = app === 'Radio' && s.radio ? radioLabel(s.radio) : null;
-    const sig = [app, textStage(c), hauling, ...orders.map(o => o.id + o.status + o.pickedUp), onAir?.station, onAir?.track, radioVolume(), inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
+    const sig = [app, textStage(c), hauling, ...orders.map(o => o.id + o.status + o.pickedUp), onAir?.station, onAir?.track, radioVolume(), inCurfew(townHours(s.townClock)), c.taxiMedallion, isGetawayHour(townHours(s.townClock)), c.getaway?.taken.length, s.getaway?.stage, s.getaway?.pay, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, cashInFrontSafes(c), c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       c.week, c.day, c.paidSecretIds?.length, Object.values(c.secretEmptied ?? {}).join(),
@@ -278,7 +303,7 @@ export class BurnerPhone {
     const accent = app ? apps[app][0] : '#66efd0';
     let body = '';
     if (!app) {
-      const badges: Partial<Record<App, number>> = { Heat: raid ? 1 : 0, Jobly: job ? 0 : 1, Texts: orders.filter(o => o.status === 'pending').length + (hasNewText(c) ? 1 : 0) };
+      const badges: Partial<Record<App, number>> = { Heat: raid ? 1 : 0, Jobly: job || s.getaway ? 0 : 1, Texts: orders.filter(o => o.status === 'pending').length + (hasNewText(c) ? 1 : 0) };
       body = '<div class="bp-grid">' + (Object.keys(apps) as App[]).map(name => {
         const [color, path] = apps[name];
         return `<button data-action="${name}" style="--ink:${color}"><span>
@@ -294,7 +319,9 @@ export class BurnerPhone {
           <span>${text(o.requirement)}</span><em>${locked ? `After ${o.unlock} ${o.unlock === 1 ? 'run' : 'runs'}` : o.illegal ? `Cold for ${o.deadline}s` : `${o.deadline}s · ${o.routeMeters}m`}</em>
         </button>`;
       }).join('');
+      const night = getawayRows(c, s.townClock.day, townHours(s.townClock));
       body = jobCard(s, this.city) + `<div class="bp-runs">
+        ${night}
         <header><small>${c.freightCompleted} DELIVERED</small>
           ${truck ? `<button data-action="truck">Pin ${truck.impounded ? 'impounded' : 'free'} truck</button>` : ''}
         </header>
@@ -367,7 +394,7 @@ export class BurnerPhone {
       <div class="bp-content">${body}</div></div>
       <button class="bp-return" data-action="${app ? 'back' : 'close'}">${app ? '‹ Back' : 'Close'} <kbd>ESC</kbd></button>`;
     const buttons = this.buttons();
-    const target = reset ? (app === 'Journal' ? 'task' + this.selected : app === 'Jobly' ? (job ? 'job-pin' : 'freight-0') : app ? '' : this.homeFocus) : focus;
+    const target = reset ? (app === 'Journal' ? 'task' + this.selected : app === 'Jobly' ? (s.getaway ? 'getaway-pin' : job ? 'job-pin' : 'freight-0') : app ? '' : this.homeFocus) : focus;
     (buttons.find(b => b.dataset.action === target) ?? buttons.find(b => !b.classList.contains('bp-quiet')) ?? buttons[0]).focus({ preventScroll: true });
     if (reset && app === 'Heat') this.root.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
     if (!reset) this.root.querySelector('.bp-content')!.scrollTop = scroll;
