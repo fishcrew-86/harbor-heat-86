@@ -214,6 +214,7 @@ import { ChopLift } from './chopLift';
 import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
 import { cashAdvice, LootAdvice } from './lootAdvice';
 import { emptyStash, restock, stashTips } from './secretStash';
+import { findShortcuts } from './shortcutDiscovery';
 import { ItemScreens, type ScreenView, type Station } from './itemScreens';
 import { isWreckedPlane, towPlaneHome, wreckedPlanePrompt } from './planeTow';
 import { CRASH_DAMAGE } from './planePhysics';
@@ -5423,6 +5424,21 @@ export class GameSimulation {
     }
   }
 
+  private shortcutLookSec = 0;
+  /** Secret shortcuts go on your map when you, or a friend in town, get close; a friend's pin on one does it too (#803) */
+  private tickShortcuts(local: AgentState): void {
+    if (this.elapsedSec < this.shortcutLookSec) return;
+    this.shortcutLookSec = this.elapsedSec + 0.2;
+    const peers = [...this.roomSync.peers.values()];
+    const found = findShortcuts(this.city, this.career.foundShortcutIds ?? [], [local.pos, ...peers.map((p) => p.pos)], peers.flatMap((p) => p.pin ?? []));
+    if (!found.length) return;
+    (this.career.foundShortcutIds ??= []).push(...found.map((s) => s.id));
+    saveCareerToStorage(this.career);
+    const named = found.filter((s) => s.name);
+    for (const s of named) this.sandbox.pushEvent(`SHORTCUT FOUND: ${s.name} is on your map`, 'gold');
+    if (named.length) this.pendingSfx.push('smooth_chime');
+  }
+
   private checkZonesAndDeliveries(local: AgentState, dt: number): void {
     restock(this.career, this.city, this.items); // also after a resumed session (#565), which doesn't bring drops back
     // Secret rooftop triggers
@@ -5436,6 +5452,8 @@ export class GameSimulation {
         this.sandbox.pushEvent(`SECRET ROUTE DISCOVERED: ${st.name}! +$${st.rewardCash.toLocaleString()} Dirty Cash!`, 'gold');
       }
     }
+
+    this.tickShortcuts(local);
 
     // A smuggling run (#256): each crate carried onto the island drop's pad is paid in Dirty Cash
     const plane = this.getLocalVehicle();

@@ -117,6 +117,11 @@ export class GpsDirectory {
     this.refresh();
   }
 
+  setPlaces(places: GpsPlace[]) {
+    this.places = places;
+    this.refresh();
+  }
+
   sync(pin: Waypoint | null) {
     const text = pin?.label || 'Choose a destination';
     if (this.destination.textContent !== text) this.destination.textContent = text;

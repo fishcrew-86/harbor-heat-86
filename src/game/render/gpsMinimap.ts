@@ -10,6 +10,7 @@ import { resolveCityPlacementVec3 } from '../data/sites';
 import { findConnectedRoadPath, findNearestRoadNode } from '../sim/pathfinding';
 import { drawLevel, drawTunnelExits, drawTunnels, isUnder, showsTunnels, TUNNEL_COLOR } from './gpsTunnels';
 import { fitToWindow } from './fitToWindow';
+import { unknownTunnelNodes, waysInFound } from '../sim/shortcutDiscovery';
 import { InteriorFogMap, layerOpacities, shouldShowPlace, shouldShowPlaceLabel, type MapLayer } from './mapLayers';
 
 /**
@@ -29,11 +30,13 @@ export interface GpsPlace extends Waypoint {
 const TUNNEL_COST = 1.25;
 
 /** The road route from `from` to the waypoint, avoiding closed bridges and ways your car doesn't fit; empty when no connected route exists. */
-export function gpsRoute(city: CityConfig, from: Vec3, waypoint: { x: number; z: number }, closedBridgeIds: string[], onFoot = false): RoadGraphNode[] {
+export function gpsRoute(city: CityConfig, from: Vec3, waypoint: { x: number; z: number }, closedBridgeIds: string[], onFoot = false, found?: ReadonlySet<string>): RoadGraphNode[] {
   const exit = gpsExit(city, from);
   const start = exit ? city.roadGraph.find((node) => node.id === exit.roadNodeId) : findNearestRoadNode(city, from, onFoot);
   if (!start) return [];
-  const route = findConnectedRoadPath(city, { x: start.x, y: start.baseY ?? 0, z: start.z }, { x: waypoint.x, y: 0, z: waypoint.z }, closedBridgeIds, { onFoot, tunnelCost: TUNNEL_COST });
+  const way = (avoidNodeIds?: ReadonlySet<string>) => findConnectedRoadPath(city, { x: start.x, y: start.baseY ?? 0, z: start.z }, { x: waypoint.x, y: 0, z: waypoint.z }, closedBridgeIds, { onFoot, tunnelCost: TUNNEL_COST, avoidNodeIds });
+  // it keeps quiet about tunnels you haven't found, unless there is no other way (or you are lost down there)
+  const route = (found && start.zone !== 'tunnel' && way(unknownTunnelNodes(city, found))) || way();
   if (!route) return [];
   const approach = exit?.via.map((point, index): RoadGraphNode => ({
     ...point, id: `${start.id}-approach-${index}`, zone: start.zone, neighbors: [],
@@ -83,15 +86,16 @@ export function trimRoute<T extends { x: number; z: number }>(route: readonly T[
   return out;
 }
 
-/** Named places the full map marks and lets you pin by name (what the old paper map showed). */
-export function gpsPlaces(city: CityConfig): GpsPlace[] {
+/** Named places the full map marks and lets you pin by name (what the old paper map showed). With `found`, secret shortcuts only once they are in it. */
+export function gpsPlaces(city: CityConfig, found?: ReadonlySet<string>): GpsPlace[] {
+  const isKnown = ({ id }: { id: string }) => !found || found.has(id);
   const places: GpsPlace[] = [
     ...fishingSpots(city).map(p => ({ kind: 'fishing' as const, label: 'Fishing · ' + p.id.split('_')[0], x: p.x, z: p.z })),
     ...city.heistNodes.map((n) => ({ kind: 'heist' as const, label: n.name, x: n.x, z: n.z })),
-    ...(city.tunnels ?? []).flatMap((t) => t.exits).map((e) => ({ kind: 'tunnel' as const, label: e.name, x: e.x, z: e.z })),
+    ...(city.tunnels ?? []).flatMap((t) => t.exits).filter(isKnown).map((e) => ({ kind: 'tunnel' as const, label: e.name, x: e.x, z: e.z })),
     ...city.frontBusinesses.map((f) => ({ kind: 'front' as const, label: f.name, x: f.x, z: f.z })),
     ...city.freightNodes.filter((n) => n.kind !== 'taxi_stand').map((n) => ({ kind: 'freight' as const, label: n.name, x: n.x, z: n.z })),
-    ...city.ramps.filter((r) => r.id === 'ramp_canal_stunt').map((r) => ({ kind: 'stunt' as const, label: r.name, x: r.x, z: r.z })),
+    ...city.ramps.filter((r) => r.id === 'ramp_canal_stunt' && isKnown(r)).map((r) => ({ kind: 'stunt' as const, label: r.name, x: r.x, z: r.z })),
   ];
   if (city.placements.hideout) {
     const hideout = resolveCityPlacementVec3(city, 'hideout');
@@ -245,7 +249,9 @@ export class GpsMinimap {
   readonly canvas = document.createElement('canvas');
   private readonly overlay = document.createElement('dialog');
   private readonly context: CanvasRenderingContext2D;
-  private readonly places: GpsPlace[];
+  private places: GpsPlace[] = [];
+  /** Secret shortcuts on this career's map */
+  private found: ReadonlySet<string> = new Set();
   private crew: readonly CrewMarker[] = [];
   private readonly crewKey = document.createElement('span');
   private own: readonly OwnMarker[] = [];
@@ -270,7 +276,7 @@ export class GpsMinimap {
     private readonly corner: HTMLElement) {
     this.terrainMask = drawTerrainMask(city);
     this.staticMapCanvas = buildStaticBasemap(city, this.terrainMask);
-    this.places = gpsPlaces(city).filter(({ kind }) => kind !== 'hideout'); // yours can move: see ownMarkers
+    this.places = this.placesNow();
     const canvas = this.canvas;
     canvas.width = CORNER_SIZE.w;
     canvas.height = CORNER_SIZE.h;
@@ -461,6 +467,19 @@ export class GpsMinimap {
     });
   }
 
+  private placesNow(): GpsPlace[] {
+    return gpsPlaces(this.city, this.found).filter(({ kind }) => kind !== 'hideout'); // yours can move: see ownMarkers
+  }
+
+  /** Which secret shortcuts you have found: the map says nothing of the rest */
+  setFound(ids: readonly string[]): void {
+    if (ids.length === this.found.size && ids.every((id) => this.found.has(id))) return;
+    this.found = new Set(ids);
+    this.places = this.placesNow();
+    this.directory.setPlaces(this.places);
+    this.routeKey = '';
+  }
+
   get open(): boolean {
     return this.overlay.open;
   }
@@ -506,7 +525,7 @@ export class GpsMinimap {
     this.helpText.textContent = isInterior
       ? 'Walk through rooms to reveal the floor plan · Switch to SURFACE or TUNNELS to pin a route'
       : layer === 'tunnels'
-        ? 'Underground routes highlighted · Drag to pan · Scroll to zoom · Click a tunnel entrance to pin'
+        ? this.tunnelHelp()
         : 'Drag to pan · Scroll to zoom · Click a place or road to pin · Right-click to clear · Zoom in for more places';
     for (const zb of this.zoomButtons) {
       zb.disabled = isInterior;
@@ -516,6 +535,12 @@ export class GpsMinimap {
       for (const row of this.ownKeys.values()) row.hidden = true;
       if (isInterior) this.crewKey.hidden = true;
     }
+  }
+
+  private tunnelHelp(): string {
+    const { found, of } = waysInFound(this.city, this.found);
+    return found ? `Ways in found: ${found} of ${of} · Drag to pan · Scroll to zoom · Click a tunnel entrance to pin`
+      : 'No tunnels found yet. Look out for ways down: pass close to one and it goes on your map';
   }
 
   toggleOverlay(open = !this.open): void {
@@ -663,8 +688,8 @@ export class GpsMinimap {
     ctx.restore();
 
     if (this.open) this.tunnelKey.textContent = layer === 'tunnels' ? '▬' : '╍';
-    drawTunnels(ctx, city, layer === 'tunnels', mapX, mapZ, scale, opacities.tunnels);
-    if (!this.open) drawTunnelExits(ctx, city, mapX, mapZ, 5); // the full map marks them as places, by name
+    drawTunnels(ctx, city, layer === 'tunnels', mapX, mapZ, scale, opacities.tunnels, this.found);
+    if (!this.open) drawTunnelExits(ctx, city, mapX, mapZ, 5, this.found); // the full map marks them as places, by name
 
     for (const zone of zones) {
       const x = mapX(zone.pos.x), z = mapZ(zone.pos.z), r = zone.radius * scale;
@@ -688,7 +713,7 @@ export class GpsMinimap {
       const start = findNearestRoadNode(city, player, onFoot);
       const key = JSON.stringify([start?.id, onFoot, gpsExit(city, player), waypoint.x, waypoint.z, closedBridges]);
       if (key !== this.routeKey) {
-        this.route = gpsRoute(city, player, waypoint, closedBridges, onFoot);
+        this.route = gpsRoute(city, player, waypoint, closedBridges, onFoot, this.found);
         this.routeKey = key;
       }
       if (this.route.length) {
