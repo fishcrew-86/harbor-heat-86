@@ -3325,8 +3325,11 @@ export class GameSimulation {
     this.sandbox.tick(dt);
 
     const local = this.getLocalAgent();
-    if (local.vehicleId || this.rideAlong.ride) this.knockdown.stand(); // put in a seat
-    if (this.knockdown.down) input = onTheGround(input);
+    if (local.vehicleId || this.rideAlong.ride) this.knockdown.stand(local); // put in a seat
+    if (this.knockdown.down) {
+      input = onTheGround(input);
+      if (this.policeStop) this.policeStop.pushed = true; // thrown out of a stop isn't running from it
+    }
     // before anything below lists the cars: a Key Rack adds and removes them
     this.screens.step(local);
     if (input.interact && this.screens.open) {
@@ -5314,7 +5317,7 @@ export class GameSimulation {
   private triggerBusted(local: AgentState): void {
     let parcel: string | null = null;
     this.policeStop = null;
-    this.knockdown.stand(); // or the body on the road would pull you back to it (#719)
+    this.knockdown.stand(local); // or the body on the road would pull you back to it (#719)
     // #44 (ADR-015): confiscate only Illicit Goods on you and in your car; legit job cargo stays and the job carries on
     const seized: ItemKind[] = [];
     let seizedBundles = 0;
@@ -5764,7 +5767,7 @@ export class GameSimulation {
   }
 
   private computeContextPrompt(local: AgentState): string | null {
-    if (this.screens.open) return null;
+    if (this.screens.open || this.knockdown.down) return null;
     const cargo = getActiveItem(local, this.items);
     if (cargo?.movingOwner === local.id && !local.vehicleId && local.insideBuildingId && local.insideBuildingId === this.career.activeHideoutId) {
       return `[E] Unpack ${cargo.label} into Placeable Inventory and Hidden Storage`;

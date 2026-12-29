@@ -847,7 +847,7 @@ export class AgentHarness {
     }
     me.pos = { x, y, z };
     me.vel = { x: 0, y: 0, z: 0 };
-    this.sim.knockdown.stand();
+    this.sim.knockdown.stand(me);
     this.wait(0.1);
   }
 
@@ -947,6 +947,15 @@ export class AgentHarness {
     const [dx, dz] = offsets.find(([ox, oz]) => clear(me.pos.x + ox, me.pos.z + oz)) ?? offsets[0];
     const car = this.sim.spawnPlayerVehicle(archetype, { x: me.pos.x + dx, z: me.pos.z + dz });
     return car.id;
+  }
+
+  /** Test setup: a car's health as a share of its most, 0 to 1; at 0 it is a wreck. Returns the car's id */
+  public cheatCarHealth(share: number, id?: string): string | null {
+    const v = id ? this.sim.vehicles.find((c) => c.id === id) : this.sim.getLocalVehicle();
+    if (!v) return null;
+    v.health = v.maxHealth * Math.max(0, Math.min(1, share));
+    v.disabled = v.health <= 0;
+    return v.id;
   }
 
   /** Put this fish ("bass:42", in lb) on the line that is already in the water */
