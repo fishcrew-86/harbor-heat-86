@@ -3648,7 +3648,10 @@ export class GameSimulation {
     // 3. Vehicle-to-vehicle collisions (ram damage, item spill, freight integrity)
     const carHits = resolveVehicleToVehicleCollisions(this.vehicles);
     this.friendCars.block(this.getLocalVehicle(), input.throttle, dt);
-    for (const hit of this.friendCruisers.ram(this.getLocalVehicle())) this.roomSync.sendCopHit(hit);
+    for (const { hit, news } of this.friendCruisers.ram(this.getLocalVehicle())) {
+      this.roomSync.sendCopHit(news);
+      carHits.push(hit); // your freight, and a police stop you are pushed out of, count as in any crash
+    }
     for (const hit of carHits) {
       const attackerCar = this.vehicles.find((v) => v.id === hit.attackerId);
       const victimCar = this.vehicles.find((v) => v.id === hit.victimId);
@@ -4251,13 +4254,13 @@ export class GameSimulation {
     this.sandbox.pushEvent(`${gang} knocked you down!${lost ? ` They took ${lost}.` : ''}`, 'alert');
   }
 
-  /** Returns true when it kills them */
   /** A friend rammed or shot one of the cruisers after this player (#763) */
   private copHitByFriend(peerId: string, hit: CopHitWire): void {
     const shot = applyCopHit(hit, this.roomSync.peers.get(peerId)?.pos, this.vehicles, this.agents, (id) => this.sharedPolice.chasing(id));
     if (shot) this.shootAgent(shot.officer, shot.damage);
   }
 
+  /** Returns true when it kills them */
   private shootAgent(target: AgentState, damage: number): boolean {
     if (target.storeCrew) return this.robbery.hurtCrew(target, damage);
     target.health = Math.max(0, target.health - damage);
