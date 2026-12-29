@@ -239,7 +239,7 @@ export function dressCityHall(group: THREE.Group): void {
     box(marble, 5.7, 0.08, 1.12, service.x, 1.14, service.z);
     box(gold, 5.7, 0.06, 0.06, service.x, 1.24, service.z - 0.48);
   }
-  signFace(`FULL BAG  $${LITTER_BAG_PAY}`, `${LITTER_BAG} PIECES OF LITTER`, 2.5, 0.8, service.x, 2.58, -1.72, Math.PI, SERVICE_GREEN);
+  signFace(`FULL BAG  $${LITTER_BAG_PAY}`, `${LITTER_BAG} PIECES OF LITTER`, 2.5, 0.8, service.x, 2.5, -1.72, Math.PI, SERVICE_GREEN);
   signFace('COMMUNITY SERVICE', 'LITTER BAGS PAID HERE', 4.4, 0.95, service.x, 3.6, -1.72, Math.PI, SERVICE_GREEN);
   // bags already handed in
   for (const [dx, dz, y, yaw] of [[0, 0.1, 0.06, 0.4], [-0.55, -0.15, 0.06, 2], [-0.2, 0.05, 0.55, 1.2]] as const) {
