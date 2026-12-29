@@ -145,7 +145,7 @@ export class VaultHeistFx {
       lock2.position.set(0, 0.02, id === 'casino' ? z1 + 0.03 : z0 - 0.03);
       if (id !== 'casino') lock2.rotation.y = Math.PI;
       this.grille.add(lock2);
-      const note = board(0.8, 0.3, 256);
+      const note = board(1.1, 0.34, 256);
       note.write('CHAINED TONIGHT', '#fff6e0', '#7a2018');
       note.mesh.position.set(0, 1.86, 0.02);
       this.chain.add(mesh(chainShape(1.5, 0.16)), note.mesh);

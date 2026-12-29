@@ -127,7 +127,7 @@ export const vaultHeistScenarios: { name: string; run: (h: AgentHarness) => void
       const upstairs = id === 'casino' ? 'suite' : 'sec_s';
       expect(g.walk(upstairs), `walk in off the street and up the stairs, stopped at ${JSON.stringify(g.me.pos)}`);
       g.atCard();
-      expect(g.prompt().includes('take the vault keycard'), `the keycard, without a mask: ${g.prompt()}`);
+      expect(g.prompt().includes(`take the ${g.def.room} keycard`), `the keycard, without a mask: ${g.prompt()}`);
       g.hold(1.1);
       expect(g.s.card && !g.store.robbed, 'you have the card, and nothing has been robbed yet');
       g.atAlarm();
@@ -478,7 +478,7 @@ vaultHeistScenarios.push(
       stand(1.3);
       expect(!g.prompt().includes('keycard'), `not to their face: ${g.prompt()}`);
       stand(-1.3);
-      expect(g.prompt().includes('lift the vault keycard'), `from behind: ${g.prompt()}`);
+      expect(g.prompt().includes('lift the evidence cage keycard'), `from behind: ${g.prompt()}`);
       g.hold(VAULT.liftSec + 0.1);
       expect(g.s.card && g.store.stage === 'quiet', 'yours, and nobody noticed');
       g.s.card = false;

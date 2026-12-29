@@ -193,7 +193,7 @@ const heistNodes: Record<string, SiteNode> = {
   // the keycard lies in one of these rooms, or hangs on a guard's belt
   card_cage: node(-9.3, -6.75, Math.PI / 2, 1.13),
   card_security: node(-11.8, -2.2, Math.PI, UPPER + 0.82),
-  card_suite: node(-12.54, 7.85, Math.PI, UPPER + 0.55),
+  card_suite: node(-12.6, 7.7, Math.PI, UPPER + 0.62),
   // the alarm panel, on the wall of the security hub or just inside the service door
   alarm_security: node(-10.2, 0.83, Math.PI, UPPER + 1.5),
   alarm_back: node(-16.62, -9.7, Math.PI / 2, 1.5),

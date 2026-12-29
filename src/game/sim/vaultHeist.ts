@@ -439,14 +439,14 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
       // off a belt: from behind while they are on their feet, from anywhere once they are not
       const behind = (me.pos.x - n.pos.x) * Math.sin(n.yaw) + (me.pos.z - n.pos.z) * Math.cos(n.yaw) < 0;
       offer(n.pos, 1.9, false, () => n.pose || (behind && !n.alert)
-        ? { key: 'lift', label: n.pose ? 'Hold to take the vault keycard off their belt' : 'Hold to lift the vault keycard off their belt', sec: VAULT.liftSec, act: { do: 'lift' } } : null);
+        ? { key: 'lift', label: n.pose ? `Hold to take the ${this.def.room} keycard off their belt` : `Hold to lift the ${this.def.room} keycard off their belt`, sec: VAULT.liftSec, act: { do: 'lift' } } : null);
     }
     for (const b of s.bags) offer(b.pos, 1.8, false, () => {
       const { name } = this.loot(b.loot);
       return { key: `bag:${b.id}`, label: me.handsFull ? 'Your hands are full' : `Pick up: ${name}`, sec: 0, act: me.handsFull ? undefined : { do: 'bag', i: b.id } };
     });
     if (s.closed > 0) return best;
-    if (!s.card && plan.card >= 0) offer(places.cards[plan.card], 1.8, false, () => ({ key: 'card', label: 'Hold to take the vault keycard', sec: VAULT.cardSec, act: { do: 'card' } }));
+    if (!s.card && plan.card >= 0) offer(places.cards[plan.card], 1.8, false, () => ({ key: 'card', label: `Hold to take the ${this.def.room} keycard`, sec: VAULT.cardSec, act: { do: 'card' } }));
     offer({ ...places.alarms[plan.alarm], y: places.alarms[plan.alarm].y - 1.5 }, 1.8, true, () => {
       if (s.alarm.cut) return null;
       if (this.ringing) return { key: 'late', label: 'Too late: the alarm has gone out', sec: 0 };

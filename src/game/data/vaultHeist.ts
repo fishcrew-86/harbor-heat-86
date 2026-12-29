@@ -26,7 +26,7 @@ export const VAULT = {
   emptySec: 60, abandonedSec: 180, reopenSec: 600,
   cleanBonus: 1.2,
   /** Carrying a heavy bag, next to 0.78 for any other load that fills your hands */
-  heavyPace: 0.6,
+  heavyPace: 0.68,
 } as const;
 
 export type WayIn = 'side' | 'back' | 'roof';

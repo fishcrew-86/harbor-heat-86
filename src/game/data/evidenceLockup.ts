@@ -186,11 +186,11 @@ export const EVIDENCE_GAPS = [{ place: 2, row: 1 }, { place: 4, row: 2 }, { plac
 export const EVIDENCE_PLACE = (i: number) => -14.3 + i * 0.72;
 /** What the evidence heist needs to know the place of (data/vaultHeist.ts): `walk_*` is where guards and officers walk */
 const heistNodes: Record<string, SiteNode> = {
-  card_desk: node(1.6, 4.95, Math.PI, 1.17),
-  card_records: node(-12.6, 4.9, Math.PI, 0.87),
+  card_desk: node(2.2, 4.9, Math.PI, 1.215),
+  card_records: node(-12.55, 4.68, Math.PI, 0.87),
   card_security: node(-11.6, -3.4, Math.PI, UPPER + 0.82),
-  alarm_security: node(-13.4, -1.17, Math.PI, UPPER + 1.5),
-  alarm_back: node(-3.4, -12.62, 0, 1.5),
+  alarm_security: node(-14.4, -1.17, Math.PI, UPPER + 1.5),
+  alarm_back: node(-2.55, -12.62, 0, 1.5),
   chain_side: node(-16, SIDE_DOOR_Z, -Math.PI / 2),
   chain_back: node(0, -13, Math.PI),
   chain_roof: node(-11, -7, Math.PI, H),
