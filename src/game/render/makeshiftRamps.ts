@@ -154,10 +154,10 @@ class Kit {
     return (s - Math.floor(s) - 0.5) * 2 * size;
   }
 
-  /** Loose lumps round the foot of the sides and the tall end */
-  lumps(count: number, size: [number, number], colors: readonly number[], out = 0.5): void {
+  /** Loose lumps round the foot of the sides and the tall end; `atEnd` is off where that end is the edge of a roof */
+  lumps(count: number, size: [number, number], colors: readonly number[], out = 0.5, atEnd = true): void {
     for (let i = 0; i < count; i++) {
-      const s = this.rnd(...size), end = this.rnd() < 0.3;
+      const s = this.rnd(...size), end = this.rnd() < 0.3 && atEnd;
       const x = end ? this.rnd(-this.side, this.side) : (this.rnd() < 0.5 ? -1 : 1) * (this.side + this.rnd(0, out));
       const z = end ? this.half + this.rnd(0.1, out + 0.2) : this.rnd(-this.half * 0.6, this.half);
       const g = new THREE.DodecahedronGeometry(s, 0).scale(1.2, 0.7, 1).rotateY(this.rnd(0, 6));
@@ -451,7 +451,7 @@ const BUILDS: Record<RampBuild, (k: Kit) => void> = {
     k.along(1.6, 0.6, (s, z, top) => { for (let i = 0; i < 2; i++) k.bar([s * (k.side - 0.1), top - 0.14, z + k.rnd(-0.5, 0.5)], [s * (k.side + k.rnd(0.2, 0.42)), top - k.rnd(0.05, 0.42), z + k.rnd(-0.6, 0.6)], 0.035, RUST, 'metal'); });
     for (let x = -k.side + 0.3; x < k.side; x += 0.62) k.bar([x, k.rise - 0.14, k.half], [x + k.rnd(-0.1, 0.1), k.rise - k.rnd(0.12, 0.4), k.half + k.rnd(0.2, 0.42)], 0.035, RUST, 'metal');
     k.arrows([-0.4, 0.02, 0.44].map((f) => f * k.half), ORANGE, 0.068);
-    k.lumps(k.ramp.length > 12 ? 34 : 16, [0.1, 0.27], [...CONCRETE, BRICK], 0.6);
+    k.lumps(k.ramp.length > 12 ? 34 : 16, [0.1, 0.27], [...CONCRETE, BRICK], 0.6, k.ramp.baseY < 1);
   },
   /** A bank of site dirt, with sheet left over from the formwork where the wheels go */
   dirt(k) {
