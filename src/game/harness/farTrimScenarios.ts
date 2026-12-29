@@ -14,13 +14,13 @@ export const farTrimScenarios: { name: string; run: () => void }[] = [
     run: () => {
       const seen = new Set<number>();
       for (const side of TRIM_SIDES) {
-        for (let cm = 3; cm <= 61; cm++) seen.add(wallTrim(side, cm / 100));
+        for (let cm = 4; cm <= 60; cm += 2) for (const stepped of [false, true]) seen.add(wallTrim(side, cm / 100, stepped));
         seen.add(roofTrim(side));
       }
-      expect(seen.size === 4 * 60, `expected 240 different bytes, got ${seen.size}`);
+      expect(seen.size === 4 * 59, `expected 236 different bytes, got ${seen.size}`);
       expect([...seen].every((b) => b > 0 && b < 256), 'a trim did not fit in one byte');
       expect(wallTrim('east', 0.015) === 0 && wallTrim('east', -0.2) === 0, 'something flat on the wall was marked to move');
-      expect(wallTrim('east', 3) === wallTrim('east', 0.61), 'a deep part ran into the next side');
+      expect(wallTrim('east', 3) === wallTrim('east', 0.6), 'a deep part ran into the next side');
     },
   },
   {
@@ -29,7 +29,7 @@ export const farTrimScenarios: { name: string; run: () => void }[] = [
       const root = new THREE.Group();
       const m = new THREE.MeshStandardMaterial();
       const rib = new THREE.BoxGeometry(1, 1, 0.1).toNonIndexed();
-      const mark = wallTrim('west', 0.4); // past 127: it has to come back from a signed byte
+      const mark = wallTrim('west', 0.4, true); // past 127: it has to come back from a signed byte
       rib.setAttribute('relief', new THREE.BufferAttribute(new Int8Array(rib.attributes.position.count).fill(mark), 1));
       const plain = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), m);
       plain.position.x = 10;

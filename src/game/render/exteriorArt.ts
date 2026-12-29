@@ -29,7 +29,7 @@ const LAYERS: Record<Layer, { range: number; cell: number; shadow: boolean }> = 
 interface Put {
   model: string; tint?: Tint; matrix: THREE.Matrix4; layer: Layer;
   /** What it lies on, so it can ease flat far away: the wall it stands on (`off` m out from it) or the roof slope */
-  trim?: { side: DoorSide; off?: number; deep?: number; roof?: boolean };
+  trim?: { side: DoorSide; off?: number; deep?: number; stepped?: boolean; roof?: boolean };
   /** Catches the lamps at night: the sheds, whose own floodlights hang on these walls */
   lamps?: boolean;
 }
@@ -71,6 +71,8 @@ type Rect = [u0: number, u1: number, y0: number, y1: number];
 
 /** These clasp the lit roof band, which stands off the wall itself: eased flat they would sink into it */
 const OVER_BAND = new Set(['ex_band_clip', 'ex_channel']);
+/** Deep mouldings made of thin steps */
+const STEPPED = new Set(['ex_cornice', 'ex_corbel', 'ex_coping', 'ex_gutter']);
 
 /** One outside wall: u runs to the viewer's right from its middle, y up from the building's base */
 class Wall {
@@ -95,7 +97,7 @@ class Wall {
   put(model: string, u: number, y: number, layer: Layer, tint?: Tint, scale: [number, number, number] = [1, 1, 1], out = 0, roll = 0): void {
     const [x, z] = this.world(u, out + this.proud);
     const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, this.yaw, 0)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, roll)));
-    this.out.push({ model, tint, layer, trim: OVER_BAND.has(model) ? undefined : { side: this.side, off: out + this.proud, deep: scale[2] }, matrix: new THREE.Matrix4().compose(new THREE.Vector3(x, this.b.baseY + y, z), turn, new THREE.Vector3(...scale)) });
+    this.out.push({ model, tint, layer, trim: OVER_BAND.has(model) ? undefined : { side: this.side, off: out + this.proud, deep: scale[2], stepped: STEPPED.has(model) }, matrix: new THREE.Matrix4().compose(new THREE.Vector3(x, this.b.baseY + y, z), turn, new THREE.Vector3(...scale)) });
   }
   free([u0, u1, y0, y1]: Rect): boolean {
     return u0 > -this.len / 2 - 0.4 && u1 < this.len / 2 + 0.4 && !this.taken.some(([a, b, c, d]) => a < u1 && b > u0 && c < y1 && d > y0);
@@ -1284,7 +1286,7 @@ function join(items: readonly Joined[]): THREE.BufferGeometry {
       v.fromBufferAttribute(p, from).applyMatrix4(m).toArray(position, o * 3);
       v.fromBufferAttribute(n, from).applyMatrix3(n3).normalize();
       normal.set([v.x * 127, v.y * 127, v.z * 127], o * 4);
-      if (trim) relief[o] = trim.roof ? roofTrim(trim.side) : wallTrim(trim.side, trim.off! + p.getZ(from) * trim.deep!);
+      if (trim) relief[o] = trim.roof ? roofTrim(trim.side) : wallTrim(trim.side, trim.off! + p.getZ(from) * trim.deep!, trim.stepped);
     }
   }
   const out = new THREE.BufferGeometry();
