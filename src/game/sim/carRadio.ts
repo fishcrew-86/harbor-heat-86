@@ -81,6 +81,8 @@ export class CarRadio {
   /** The vehicle this player was last in, while it is still on: its radio plays on however far they walk (#757) */
   private left: VehicleState | null = null;
   private pending: { driverId: string; setting: RadioSetting; until: number } | null = null;
+  /** Short reactive police-scanner/DJ sting displayed on the radio ticker (#735, ADR-031) */
+  private sting: { text: string; untilSec: number } | null = null;
 
   constructor(private readonly world: World) {}
 
@@ -155,6 +157,20 @@ export class CarRadio {
     const { driverId } = this.world.rideAlong.ride!;
     this.pending = { driverId, setting, until: this.world.elapsedSec + PENDING_SEC };
     this.world.roomSync.sendRadio(driverId, setting);
+  }
+
+  queueSting(text: string, durationSec = 4.5): void {
+    this.sting = { text, untilSec: this.world.elapsedSec + durationSec };
+  }
+
+  activeSting(): string | null {
+    if (!this.sting || this.world.elapsedSec >= this.sting.untilSec) {
+      this.sting = null;
+      return null;
+    }
+    const cur = this.now();
+    if (!cur || cur.setting === 'off') return null;
+    return this.sting.text;
   }
 
   /** A passenger turned the dial in the vehicle this player drives */
