@@ -140,7 +140,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     },
   },
   {
-    name: 'radio: step out and it plays on from the car, until you walk out of earshot (#659)',
+    name: 'radio: step out and it plays on from the car, however far you walk, until the car is off (#659, #757)',
     run: (h) => {
       const car = drive(h, false);
       const aboard = h.sim.carRadio.now()!;
@@ -155,7 +155,12 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       expect(stand(2) === null, 'a radio that is off stays off');
       car.radio = aboard.setting;
       expect(stand(HEARD_M - 1), 'it should carry down the street');
-      expect(stand(HEARD_M + 1) === null && stand(2) === null, 'out of earshot it is over, and coming back does not start it again');
+      expect(stand(HEARD_M + 1) === null, 'out of earshot it is lost in the street');
+      expect(stand(100) === null && stand(2)?.from === car.id, 'walking away does not turn it off: back by the car it still plays');
+      car.disabled = true;
+      expect(stand(2) === null, 'a wrecked car is off, and so is its radio');
+      car.disabled = false;
+      expect(stand(2) === null, 'and it stays off');
     },
   },
   {
