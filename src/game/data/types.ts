@@ -775,6 +775,8 @@ export interface CareerEconomyState {
   maskOn?: boolean;
   /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
   paidSecretIds?: string[];
+  /** Secret ways found so far, which the map may show: tunnel ways in and bends, and the canal jump (#803) */
+  foundShortcutIds?: string[];
   takenSecretCrateIds?: string[];
   /** The work day each secret stash was last emptied, counted from the start of the career (#23) */
   secretEmptied?: Record<string, number>;
