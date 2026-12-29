@@ -1,7 +1,8 @@
 import { BOX_SPOTS, CASE_SIZE, GEM, GEM_ID, gemPlaces, type GemPlaces } from '../data/jewelryHeist';
 import type { CityConfig, Vec3 } from '../data/types';
 import { createBigScoreHeist, stepHeistEngine, triggerHeistDetection, type HeistRunState } from './heistEngine';
-import { newCrew, StoreCrew, type CrewMember, type CrewWorld } from './storeCrew';
+import type { HeistJob, HostedHeist } from './robberyBase';
+import { member, StoreCrew, type CrewMember, type CrewWorld } from './storeCrew';
 
 /**
  * Robbing the Harbor Gem Exchange (#558). One plain `StoreState` holds the whole robbery. Only the host changes it:
@@ -57,20 +58,24 @@ export interface StorePlayer {
   onFoot: boolean;
 }
 
-/** What [E] does here, for the prompt and the hold ring */
-export interface StoreJob {
-  key: string;
-  label: string;
-  sec: number;
-  act?: StoreAct;
-}
+export type StoreJob = HeistJob<StoreAct>;
 
-const roll = (seed: number, salt: number) => {
+export const roll = (seed: number, salt: number) => {
   let x = Math.imul((seed ^ Math.imul(salt + 1, 0x9e3779b1)) >>> 0, 0x85ebca6b);
   x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
   return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
 };
 const KEEP_GRANTS = 24;
+
+/** The rounds of the two guards */
+const BEATS = {
+  gem_guard_1: ['lobby', 'floor_w', 'floor_m', 'floor_e', 'aisle_w', 'aisle_1', 'aisle_2', 'aisle_e'],
+  gem_guard_2: ['corridor', 'corridor_e', 'staff_door', 'offices', 'offices_w', 'gallery', 'manager_s', 'balcony'],
+} as Record<string, string[]>;
+
+function newCrew(seed: number, places: GemPlaces): CrewMember[] {
+  return Object.entries(BEATS).map(([id, beat], i) => member(id, 'guard', places.walk.nodes[beat[(seed >> (i * 4)) % beat.length]]));
+}
 
 export function newStore(seed: number, epoch = seed, visit = 0, lastBox = -1, rev = 0): StoreState {
   // never the same spot twice running
@@ -88,7 +93,7 @@ export function newStore(seed: number, epoch = seed, visit = 0, lastBox = -1, re
   };
 }
 
-export class StoreHeist {
+export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
   readonly places: GemPlaces | null;
   state: StoreState;
   readonly crew: StoreCrew;
@@ -148,6 +153,34 @@ export class StoreHeist {
     this.state.grants = [];
     if (this.state.drill && mine) this.state.drill.by = me;
     this.crew.reset();
+  }
+
+  get bounds() { return this.places?.bounds ?? null; }
+
+  readonly officers = {
+    ids: () => ['gem_officer_1', 'gem_officer_2'], firstSec: GEM.officersSec, nextSec: GEM.nextOfficersSec, from: ['street', 'far_alley'], sweep: 'floor_m',
+  };
+
+  nextStop(n: CrewMember, random: () => number): string {
+    const { nodes } = this.places!.walk;
+    const beat = BEATS[n.id].filter((id) => Math.hypot(nodes[id].x - n.pos.x, nodes[id].z - n.pos.z) > 1.5 || Math.abs(nodes[id].y - n.pos.y) > 1);
+    return beat[Math.floor(random() * beat.length)];
+  }
+
+  jobs(): { key: string; pos: Vec3; sec: number }[] {
+    const s = this.state, safe = this.places!.safe;
+    return [
+      ...(s.drill ? [{ key: 'drill', pos: safe, sec: GEM.pullSec }] : []),
+      ...(s.safe.open && s.safe.loot ? [{ key: 'safe', pos: safe, sec: GEM.shutSec }] : []),
+      ...s.bags.map((b) => ({ key: `bag:${b.id}`, pos: b.pos, sec: GEM.seizeSec })),
+    ];
+  }
+
+  finish(key: string, random: () => number): void {
+    const s = this.state;
+    if (key === 'drill') s.drill = null;
+    else if (key === 'safe') s.safe = { ...s.safe, open: false, drilled: 0, jams: [10 + random() * 40] };
+    else s.bags = s.bags.filter((x) => `bag:${x.id}` !== key);
   }
 
   get stage() { return this.state.alarm.run.escalation; }

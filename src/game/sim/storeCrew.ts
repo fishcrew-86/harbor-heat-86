@@ -1,15 +1,18 @@
-import { GEM, type GemPlaces } from '../data/jewelryHeist';
+import { GEM, type Walk } from '../data/jewelryHeist';
 import type { AgentState, CityConfig, Vec3 } from '../data/types';
 import { stepAgentOnFoot } from './agentPhysics';
 import { castRay, type RayWorld } from './ballistics';
 import type { SolidBox } from './math';
+import { canSee } from './perception';
 import { createOnFootGuard, stepOnFootGuard, type OnFootGuardState } from './onFootAI';
-import type { StoreHeist, StorePlayer } from './storeHeist';
+import type { StorePlayer } from './storeHeist';
 
 /**
- * The Gem Exchange's two guards, and the two officers who walk in after the bell (#558). The host runs them; everyone else
- * draws the `CrewMember`s in the store's state. Seeing, shooting and remembering come from onFootAI.ts, and they walk the
- * lines in data/jewelryHeist.ts, so they use the doors and stairs instead of bumping into display cases.
+ * The guards of a building that can be robbed, and the officers who walk in after the bell (#558). The host runs them;
+ * everyone else draws the `CrewMember`s in the robbery's state. Seeing, shooting and remembering come from onFootAI.ts, and
+ * they walk lines authored with the building, so they use the doors and stairs instead of bumping into furniture. What
+ * differs from one building to the next is its `CrewHome`: the Gem Exchange (storeHeist.ts), the casino and the precinct
+ * (vaultHeist.ts).
  */
 export interface CrewMember {
   id: string;
@@ -37,6 +40,30 @@ export interface CrewWorld {
   random: () => number;
 }
 
+/** The building a crew works in, and what its robbery wants from them */
+export interface CrewHome {
+  readonly places: { walk: Walk } | null;
+  readonly state: { crew: CrewMember[]; alarm: { rung: number } };
+  /** Something changed that the others should hear about */
+  dirty: boolean;
+  readonly ringing: boolean;
+  inside(p: Vec3): boolean;
+  nearby(p: Vec3, range?: number): boolean;
+  /** Someone saw or heard the robbery */
+  warn(): void;
+  grant(to: string, g: { kind: 'seen'; value: number } | { kind: 'hit'; value: number; from: Vec3 }): void;
+  /** Where a guard on their round goes next */
+  nextStop(n: CrewMember, random: () => number): string;
+  /** Each wave of officers: their ids, how long after the bell the first may come, how long after a wave the next may */
+  readonly officers: { ids: (wave: number) => string[]; firstSec: number; nextSec: number; /** Where they walk in from */ from: string[]; /** What they look over last */ sweep: string };
+  /** What the police still have to deal with, and doing it */
+  jobs(): { key: string; pos: Vec3; sec: number }[];
+  finish(key: string, random: () => number): void;
+  /** Somewhere visitors may not go: a guard who sees one there follows them and has them out */
+  offLimits?(p: Vec3): boolean;
+  tellOff?(id: string, out: boolean): void;
+}
+
 interface Brain {
   body: AgentState;
   ai: OnFootGuardState;
@@ -49,23 +76,19 @@ interface Brain {
   work: number;
   stuck: number;
   leaving: boolean;
+  /** The visitor they are seeing off the staff side: how long for, and how long since they last saw them */
+  visitor: { id: string; sec: number; lost: number } | null;
 }
 
-const BEATS = {
-  gem_guard_1: ['lobby', 'floor_w', 'floor_m', 'floor_e', 'aisle_w', 'aisle_1', 'aisle_2', 'aisle_e'],
-  gem_guard_2: ['corridor', 'corridor_e', 'staff_door', 'offices', 'offices_w', 'gallery', 'manager_s', 'balcony'],
-} as Record<string, string[]>;
 /** How far a voice, a gunshot or breaking glass carries through the building */
 const HEARS = 40;
 const GAIT = 0.42;
+/** A visitor on the staff side gets this long to walk away before a guard beside them takes them out */
+const SHOO_SEC = 3, SHOO_FORGET_SEC = 5;
 
 export const member = (id: string, role: CrewMember['role'], at: Vec3, yaw = 0): CrewMember => ({
   id, role, pos: { x: at.x, y: at.y, z: at.z }, yaw, speed: 0, health: GEM.guardHealth, alert: false, aiming: false, shots: 0, shotAt: { x: at.x, y: at.y, z: at.z },
 });
-
-export function newCrew(seed: number, places: GemPlaces): CrewMember[] {
-  return Object.entries(BEATS).map(([id, beat], i) => member(id, 'guard', places.walk.nodes[beat[(seed >> (i * 4)) % beat.length]]));
-}
 
 /** The body the shared walking, seeing and drawing code works on */
 export function crewBody(n: CrewMember): AgentState {
@@ -85,7 +108,7 @@ export class StoreCrew {
   private nextWave = 0;
   private readonly seenAt = new Map<string, number>();
 
-  constructor(private readonly store: StoreHeist) {}
+  constructor(private readonly store: CrewHome) {}
 
   reset(): void {
     this.brains.clear();
@@ -101,36 +124,26 @@ export class StoreCrew {
   /** Officers have nothing left to do, or none are coming */
   get cleared(): boolean {
     const s = this.store.state;
-    return this.wave > 0 && !this.jobs().length && s.crew.every((n) => n.role !== 'officer' || n.pose || !n.alert);
+    return this.wave > 0 && !this.store.jobs().length && s.crew.every((n) => n.role !== 'officer' || n.pose || !n.alert);
   }
 
   /** An officer is on their feet in here */
   get policed(): boolean { return this.store.state.crew.some((n) => n.role === 'officer' && !n.pose); }
 
-  /** What the police still have to deal with */
-  private jobs(): { key: string; pos: Vec3; sec: number }[] {
-    const s = this.store.state, safe = this.store.places!.safe;
-    return [
-      ...(s.drill ? [{ key: 'drill', pos: safe, sec: GEM.pullSec }] : []),
-      ...(s.safe.open && s.safe.loot ? [{ key: 'safe', pos: safe, sec: GEM.shutSec }] : []),
-      ...s.bags.map((b) => ({ key: `bag:${b.id}`, pos: b.pos, sec: GEM.seizeSec })),
-    ];
-  }
-
   private brain(n: CrewMember): Brain {
     let b = this.brains.get(n.id);
     if (!b) {
-      b = { body: crewBody(n), ai: createOnFootGuard(n.id, n.role === 'guard' ? 'guard' : 'police', []), route: [], goal: null, pause: 2, surrender: GEM.surrenderSec, work: 0, stuck: 0, leaving: false };
+      b = { body: crewBody(n), ai: createOnFootGuard(n.id, n.role === 'guard' ? 'guard' : 'police', []), route: [], goal: null, pause: 2, surrender: GEM.surrenderSec, work: 0, stuck: 0, leaving: false, visitor: null };
       this.brains.set(n.id, b);
     }
     return b;
   }
 
   /** Breaking glass or a shot: every guard still up goes to look. True if anyone heard. */
-  hear(at: Vec3): boolean {
+  hear(at: Vec3, range = HEARS): boolean {
     let heard = false;
     for (const n of this.store.state.crew) {
-      if (n.pose === 'tied' || n.pose === 'down' || Math.hypot(n.pos.x - at.x, n.pos.z - at.z) > HEARS) continue;
+      if (n.pose === 'tied' || n.pose === 'down' || Math.hypot(n.pos.x - at.x, n.pos.z - at.z) > range) continue;
       if (n.pose !== 'handsUp') this.alert(n, at);
       heard = true;
     }
@@ -141,6 +154,7 @@ export class StoreCrew {
     const { ai } = this.brain(n);
     if (!n.alert) ai.fireCooldownSec = 0.7; // a moment to draw
     n.alert = true;
+    this.brain(n).visitor = null;
     ai.lastSeenPos = { ...at };
     ai.loseSightSec = 0;
     this.store.dirty = true;
@@ -213,26 +227,26 @@ export class StoreCrew {
     }
   }
 
-  private sendOfficers(world: CrewWorld, places: GemPlaces): void {
-    const s = this.store.state;
+  private sendOfficers(world: CrewWorld, places: { walk: Walk }): void {
+    const s = this.store.state, { officers } = this.store;
     if (!this.store.ringing || s.crew.some((n) => n.role === 'officer' && !n.pose)) return;
-    if (s.alarm.rung < Math.max(GEM.officersSec, this.nextWave)) return;
-    if (this.wave > 0 && !this.jobs().length && !world.players.some((p) => p.masked && this.store.inside(p.pos))) return;
+    if (s.alarm.rung < Math.max(officers.firstSec, this.nextWave)) return;
+    if (this.wave > 0 && !this.store.jobs().length && !world.players.some((p) => p.masked && this.store.inside(p.pos))) return;
     this.wave++;
-    this.nextWave = s.alarm.rung + GEM.nextOfficersSec;
+    this.nextWave = s.alarm.rung + officers.nextSec;
     // from whichever end of the street nobody is standing at
     const far = (id: string) => Math.min(...world.players.map((p) => gap(p.pos, places.walk.nodes[id])), 200);
-    const from = far('street') >= far('far_alley') ? 'street' : 'far_alley';
+    const from = officers.from.reduce((best, id) => (far(id) > far(best) ? id : best));
     s.crew = s.crew.filter((n) => n.role !== 'officer');
-    for (const i of [1, 2]) {
-      const at = places.walk.nodes[from], id = `gem_officer_${i}`;
+    officers.ids(this.wave).forEach((id, i) => {
+      const at = places.walk.nodes[from];
       this.brains.delete(id);
-      s.crew.push({ ...member(id, 'officer', { ...at, x: at.x + (i - 1) * 1.2 }), alert: true });
-    }
+      s.crew.push({ ...member(id, 'officer', { ...at, x: at.x + i * 1.2 }), alert: true });
+    });
     this.store.dirty = true;
   }
 
-  private act(n: CrewMember, b: Brain, dt: number, world: CrewWorld, places: GemPlaces): void {
+  private act(n: CrewMember, b: Brain, dt: number, world: CrewWorld, places: { walk: Walk }): void {
     const { body, ai } = b, officer = n.role === 'officer';
     const targets = world.players.filter((p) => p.masked && p.onFoot && this.store.nearby(p.pos, 45))
       .map((p) => ({ id: p.id, pos: p.pos, alive: true, hostile: true, heat: p.heat }));
@@ -264,13 +278,16 @@ export class StoreCrew {
     } else if (target || ai.lastSeenPos) {
       to = this.toward(b, n.pos, target?.pos ?? ai.lastSeenPos!, places, world);
       run = target !== null;
-    } else to = officer ? this.police(n, b, dt, places, world) : this.patrol(n, b, dt, places, world);
+    } else {
+      const off = officer ? undefined : this.seeOff(n, b, dt, places, world);
+      to = off !== undefined ? off : officer ? this.police(n, b, dt, places, world) : this.patrol(n, b, dt, places, world);
+    }
 
     const look = target ? Math.atan2(target.pos.x - n.pos.x, target.pos.z - n.pos.z) : to ? Math.atan2(to.x - n.pos.x, to.z - n.pos.z) : body.yaw;
     const turn = Math.atan2(Math.sin(look - body.yaw), Math.cos(look - body.yaw));
     body.yaw += Math.max(-7 * dt, Math.min(7 * dt, turn));
     const before = { ...body.pos };
-    const pace = run || officer || n.alert ? 1 : GAIT;
+    const pace = run || officer || n.alert || b.visitor ? 1 : GAIT;
     stepAgentOnFoot(body, { throttle: to && Math.abs(turn) < 0.9 ? pace : 0, steer: 0, strafe: 0, lookDeltaX: 0, lookDeltaY: 0, sprint: false }, world.city, world.solids, dt);
     const moved = Math.hypot(body.pos.x - before.x, body.pos.z - before.z);
     b.stuck = to && Math.abs(turn) < 0.9 && moved < 0.3 * dt ? b.stuck + dt : 0;
@@ -303,11 +320,10 @@ export class StoreCrew {
     if (hit) this.store.grant(target.id, { kind: 'hit', value: damage, from: { ...n.pos } });
   }
 
-  private patrol(n: CrewMember, b: Brain, dt: number, places: GemPlaces, world: CrewWorld): Vec3 | null {
+  private patrol(n: CrewMember, b: Brain, dt: number, places: { walk: Walk }, world: CrewWorld): Vec3 | null {
     if (b.goal === null) {
       if ((b.pause -= dt) > 0) return null;
-      const beat = BEATS[n.id].filter((id) => gap(places.walk.nodes[id], n.pos) > 1.5 || Math.abs(places.walk.nodes[id].y - n.pos.y) > 1);
-      this.send(b, n.pos, beat[Math.floor(world.random() * beat.length)], places, world);
+      this.send(b, n.pos, this.store.nextStop(n, world.random), places, world);
     }
     const to = this.follow(b, n.pos, places);
     if (!to) {
@@ -317,21 +333,51 @@ export class StoreCrew {
     return to;
   }
 
+  /** An unmasked visitor on the staff side is told off, followed, and taken out, never shot at. Undefined: nobody to see off. */
+  private seeOff(n: CrewMember, b: Brain, dt: number, places: { walk: Walk }, world: CrewWorld): Vec3 | null | undefined {
+    const home = this.store;
+    if (!home.offLimits || !home.tellOff) return undefined;
+    const strays = world.players.filter((p) => !p.masked && p.onFoot && home.offLimits!(p.pos));
+    const sees = (p: StorePlayer) => canSee(b.body, { ...p.pos, y: p.pos.y + 1.2 }, 12, world.rays);
+    if (!b.visitor) {
+      const p = strays.find(sees);
+      if (!p) return undefined;
+      b.visitor = { id: p.id, sec: 0, lost: 0 };
+      b.goal = null;
+      home.tellOff(p.id, false);
+    }
+    const v = b.visitor, p = strays.find(({ id }) => id === v.id);
+    v.sec += dt;
+    v.lost = p && sees(p) ? 0 : v.lost + dt;
+    if (!p || v.lost > SHOO_FORGET_SEC) { // gone, or behaving
+      b.visitor = null;
+      b.goal = null;
+      return undefined;
+    }
+    if (gap(p.pos, n.pos) > 1.8 || Math.abs(p.pos.y - n.pos.y) > 1) return this.toward(b, n.pos, p.pos, places, world);
+    if (v.sec >= SHOO_SEC) {
+      home.tellOff(p.id, true);
+      b.visitor = null;
+      b.goal = null;
+    }
+    return null;
+  }
+
   /** Officers without anyone in sight tidy up: the drill, the safe, the bags. Then they leave. */
-  private police(n: CrewMember, b: Brain, dt: number, places: GemPlaces, world: CrewWorld): Vec3 | null {
-    const jobs = this.jobs();
+  private police(n: CrewMember, b: Brain, dt: number, places: { walk: Walk }, world: CrewWorld): Vec3 | null {
+    const jobs = this.store.jobs();
     // the second officer starts from the other end of the list, so they split up
-    const job = n.id.endsWith('1') ? jobs[0] : jobs[jobs.length - 1];
+    const job = Number(n.id.slice(-1)) % 2 ? jobs[0] : jobs[jobs.length - 1];
     if (!job) {
       if (!b.leaving) {
         // look the showroom over first, then go
-        if (b.goal === null) this.send(b, n.pos, 'floor_m', places, world);
+        if (b.goal === null) this.send(b, n.pos, this.store.officers.sweep, places, world);
         const to = this.follow(b, n.pos, places);
         if (to) return to;
         b.leaving = true;
         n.alert = false;
-        this.nextWave = this.store.state.alarm.rung + GEM.nextOfficersSec;
-        this.send(b, n.pos, 'street', places, world);
+        this.nextWave = this.store.state.alarm.rung + this.store.officers.nextSec;
+        this.send(b, n.pos, this.store.officers.from[0], places, world);
         this.store.dirty = true;
       }
       return this.follow(b, n.pos, places);
@@ -346,16 +392,13 @@ export class StoreCrew {
     b.body.yaw = Math.atan2(job.pos.x - n.pos.x, job.pos.z - n.pos.z);
     if ((b.work += dt) < job.sec) return null;
     b.work = 0;
-    const s = this.store.state;
-    if (job.key === 'drill') s.drill = null;
-    else if (job.key === 'safe') s.safe = { ...s.safe, open: false, drilled: 0, jams: [10 + world.random() * 40] };
-    else s.bags = s.bags.filter((x) => `bag:${x.id}` !== job.key);
+    this.store.finish(job.key, world.random);
     this.store.dirty = true;
     return null;
   }
 
   /** Straight there if the way is clear, else along the walking lines to the spot nearest it */
-  private toward(b: Brain, from: Vec3, to: Vec3, places: GemPlaces, world: CrewWorld): Vec3 {
+  private toward(b: Brain, from: Vec3, to: Vec3, places: { walk: Walk }, world: CrewWorld): Vec3 {
     if (Math.abs(from.y - to.y) < 1 && clear(from, to, world.rays)) {
       b.goal = null;
       return to;
@@ -365,7 +408,7 @@ export class StoreCrew {
     return this.follow(b, from, places) ?? to;
   }
 
-  private send(b: Brain, from: Vec3, goal: string, places: GemPlaces, world: CrewWorld): void {
+  private send(b: Brain, from: Vec3, goal: string, places: { walk: Walk }, world: CrewWorld): void {
     b.goal = goal;
     b.route = path(places, nearestNode(places, from, world.rays), goal);
     // already past the first spot on the way to the second: don't walk back to it
@@ -373,7 +416,7 @@ export class StoreCrew {
     if (second && Math.abs(second.y - from.y) < 1 && clear(from, second, world.rays)) b.route.shift();
   }
 
-  private follow(b: Brain, from: Vec3, places: GemPlaces): Vec3 | null {
+  private follow(b: Brain, from: Vec3, places: { walk: Walk }): Vec3 | null {
     while (b.route.length) {
       const next = places.walk.nodes[b.route[0]];
       if (gap(next, from) > 0.45) return next;
@@ -394,13 +437,13 @@ function clear(a: Vec3, b: Vec3, rays: RayWorld): boolean {
     castRay(rays, { x: a.x - dir.z * side, y: a.y + up, z: a.z + dir.x * side }, dir, d).kind === 'none'));
 }
 
-function nearestNode(places: GemPlaces, p: Vec3, rays: RayWorld): string {
+function nearestNode(places: { walk: Walk }, p: Vec3, rays: RayWorld): string {
   const ranked = Object.entries(places.walk.nodes).map(([id, at]) => ({ id, d: gap(at, p) + Math.abs(at.y - p.y) * 6, at })).sort((a, b) => a.d - b.d);
   return (ranked.slice(0, 5).find(({ at }) => Math.abs(at.y - p.y) < 1 && clear(p, at, rays)) ?? ranked[0]).id;
 }
 
 /** Fewest steps along the walking lines */
-export function path(places: GemPlaces, from: string, to: string): string[] {
+export function path(places: { walk: Walk }, from: string, to: string): string[] {
   const back: Record<string, string | null> = { [from]: null };
   const queue = [from];
   for (const at of queue) {
