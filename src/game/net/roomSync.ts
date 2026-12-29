@@ -1,4 +1,4 @@
-import type { ClientMessage, CruiserWire, LootWire, ParkedWire, ServerMessage, ShotWire } from '../../../server/types';
+import type { ClientMessage, CrewCallWire, CruiserWire, LootWire, ParkedWire, ServerMessage, ShotWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
@@ -96,6 +96,9 @@ export type RoomSyncMessage =
   | { type: 'shot'; peerId: string; shot: ShotWire }
   | { type: 'glass'; peerId: string; ids: string[]; forPeer?: string }
   | { type: 'chat_event'; peerId: string; text: string }
+  /** Crew chat (#760): a typed line, and a quick call at a spot */
+  | { type: 'crew_say'; peerId: string; text: string; n: number }
+  | { type: 'crew_ping'; peerId: string; call: CrewCallWire; at: Vec3; n: number }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   /** The Gem Exchange (#558): a player asks the host to do something, and the host tells everyone how it stands */
@@ -124,6 +127,9 @@ export interface RoomSyncCallbacks {
   onLoot?: (msg: LootMessage) => void;
   onHome?: (msg: HomeMessage) => void;
   onRemoteEvent: (text: string) => void;
+  /** A friend's chat line or quick call (sim/crewChat.ts) */
+  onCrewSay?: (peerId: string, text: unknown, n: unknown) => void;
+  onCrewPing?: (peerId: string, call: unknown, at: unknown, n: unknown) => void;
   /** The crew server's clock */
   onTownTime?: (days: number) => void;
   onHostWorldSync?: (blockedBridgeIds: string[]) => void;
@@ -280,6 +286,10 @@ export class RoomSyncAdapter {
     } else if (msg.type === 'chat_event') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onRemoteEvent(msg.text);
+    } else if (msg.type === 'crew_say') {
+      if (msg.peerId !== this.peerId) this.callbacks.onCrewSay?.(msg.peerId, msg.text, msg.n);
+    } else if (msg.type === 'crew_ping') {
+      if (msg.peerId !== this.peerId) this.callbacks.onCrewPing?.(msg.peerId, msg.call, msg.at, msg.n);
     } else if (msg.type === 'bridge_smashed') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onBridgeSmashed?.(msg.bridgeId);
@@ -405,6 +415,14 @@ export class RoomSyncAdapter {
   /** A line of text for everyone else in town */
   public sendNews(text: string): void {
     this.transmit({ type: 'chat_event', peerId: this.peerId, text });
+  }
+
+  public sendCrewSay(text: string, n: number): void {
+    this.transmit({ type: 'crew_say', peerId: this.peerId, text, n });
+  }
+
+  public sendCrewPing(call: CrewCallWire, at: Vec3, n: number): void {
+    this.transmit({ type: 'crew_ping', peerId: this.peerId, call, at: { x: at.x, y: at.y, z: at.z }, n });
   }
 
   public sendHome(msg: HomeMessage): void {
