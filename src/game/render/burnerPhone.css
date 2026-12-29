@@ -95,6 +95,10 @@
 .sr-phone-modal .bp-van { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; width: 100%; text-align: left; background: #19343d; border-left: 3px solid var(--accent); padding: 7px 10px; }
 .bp-van b { color: var(--accent); }
 .bp-van span, .bp-van em { grid-column: 1 / -1; font: 14px/1.25 var(--hh-label); }
+.bp-van .bp-road { color: #66efd0; }
+.bp-van .bp-dock { color: #ffd164; }
+.bp-van .bp-broken { color: #ff9fa5; }
+.bp-van .bp-police { color: #6dceff; }
 .bp-van i { font: 13px var(--hh-label); color: #c3dee2; }
 .bp-van em { color: #c3dee2; }
 .bp-orders { padding: 6px; border-radius: 9px; background: #0b1a23; }

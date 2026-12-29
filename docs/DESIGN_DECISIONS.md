@@ -329,7 +329,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
     - **Cash Stash** (Shoebox, Lockbox, Strongbox): holds Dirty Cash put in and taken out by hand.
     - **Tool Locker:** stores tools and weapons.
     - **Key Rack:** one road vehicle key is equipped at a time (ADR-028). Hanging it puts that vehicle away; taking one brings its vehicle outside. A vehicle left away from the Hideout costs a tow fee and its cargo stays there. Illicit Goods must be unloaded first, and impounded vehicles can't be taken out.
-    - **Fleet Screen:** shows AI vans, routes and jobs live and takes jobs. Hiring, routes and dismissal are in the Fleet app, a free download on the burner phone that needs no Fleet Screen.
+    - **Fleet Screen:** shows AI vans, routes and jobs live and takes jobs. Hiring, routes and dismissal are in the Fleet app, on the laptop and as a free download on the burner phone. It needs no Fleet Screen.
   - **Starter set:** laptop, dirty mattress, table, chair and a free basic Key Rack. The rest is bought.
   - Each Hideout can have one active bed, one Cash Stash and one Tool Locker. Spare units stay packed and add no capacity.
   - Players can own one of each utility tool and carry three at a time. A fourth requires a placed Tool Locker. Without one, refuse the purchase before charging. Players can replace confiscated tools. On older saves, keep any excess tools in a reserve at home until a locker is placed. Contraband there remains at risk in raids.

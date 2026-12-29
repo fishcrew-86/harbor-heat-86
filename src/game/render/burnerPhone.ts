@@ -132,8 +132,8 @@ function textCard(o: StreetOrder, hour: number) {
   const open = o.status === 'accepted';
   return `<div class="bp-text bp-order"><header><b>${text(o.buyerName)}</b><strong>${money(streetOrderQuote(o, hour))}</strong></header>
     <p>“${text(ask)}”</p>
-    <small>${o.pickedUp ? 'YOU HAVE IT' : `PICK UP AT ${text(o.supplierLabel.toUpperCase())}`} · ${open ? `<i data-left="${o.id}">${streetOrderTimeText(o)}</i> LEFT` : `${launderTimeLeft(o.deadlineSec)} LIMIT`}</small>
-    <p>${o.pickedUp ? 'Late' : 'Late with it'} cuts your pay. After the ${LATE_GRACE_SEC}s grace, or if you lose it, you owe the supplier ${money(packageCost(o))}.</p>
+    <small>${o.pickedUp ? 'YOU HAVE IT' : `PICKUP: ${text(o.supplierLabel.toUpperCase())}`} · ${open ? `<i data-left="${o.id}">${streetOrderTimeText(o)}</i> LEFT` : `${launderTimeLeft(o.deadlineSec)}`}</small>
+    <p>Late cuts pay. After the ${LATE_GRACE_SEC}s grace, or if lost, you owe the supplier ${money(packageCost(o))}.</p>
     <div>${open
       ? `<button data-action="street-pin-${o.id}">Show on map</button><button data-action="street-cancel-${o.id}">Cancel${o.pickedUp ? ` · pay ${money(packageCost(o))}` : ''}</button>`
       : `<button data-action="street-accept-${o.id}">Accept</button><button data-action="street-decline-${o.id}">Decline</button>`}</div></div>`;
@@ -339,7 +339,7 @@ export class BurnerPhone {
           `<div class="bp-risk" aria-current="${i === c.heat}"><b>${i}</b>${risk(i)}</div>`).join('')
         + '<p>Heat drops in the Outskirts.</p>'
         + `<div class="bp-row">Exposure<b>${c.exposure}</b></div><div class="bp-row">Hideout raid chance today<b>${raidPct}%</b></div>`
-        + '<p>Seized goods raise Exposure. A legal job or a quiet day takes 1 off.</p>'
+        + '<p>Exposure is what the police know. Seized goods raise it, a legal job or a quiet day takes 1 off.</p>'
         + `${memRows && `<small>NOTORIETY</small>${memRows}`}${lastDispatch ? `<p>${text(lastDispatch.text)}</p>` : ''}`;
     } else if (app === 'Texts') {
       const hour = townHours(s.townClock);
