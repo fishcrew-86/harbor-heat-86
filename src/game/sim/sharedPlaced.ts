@@ -32,6 +32,7 @@ export function usablePlaced(raw: unknown): PlacedWire[] {
 }
 
 export class SharedPlaced {
+  /** Kept while a friend is away: their game only says it again when something changed, or somebody is new to them */
   private readonly friends = new Map<string, PlacedWire[]>();
   private told = '';
   private readonly heardBy = new Set<string>();
@@ -61,30 +62,36 @@ export class SharedPlaced {
     this.stale = true;
   }
 
-  leave(peerId: string): void {
-    this.heardBy.delete(peerId);
-    if (this.friends.delete(peerId)) this.stale = true;
+  /** The connection is down: what was told last may never have arrived */
+  lineLost(): void {
+    this.told = '';
   }
 
-  /**
-   * Only friends still in town: anyone gone takes their things with them. A list can come before its owner's first
-   * packet does, so only someone who was here and has gone counts as gone.
-   */
+  /** Only friends still in town show: anyone gone takes their things with them, and has them again when they are back */
   keep(peerIds: Iterable<string>): void {
     const here = new Set(peerIds);
-    for (const id of here) this.present.add(id);
+    for (const id of here) {
+      if (this.present.has(id)) continue;
+      this.present.add(id);
+      this.stale = true;
+    }
     for (const id of [...this.present]) {
       if (here.has(id)) continue;
       this.present.delete(id);
-      this.leave(id);
+      this.heardBy.delete(id);
+      this.stale = true;
     }
+  }
+
+  private inTown(): [string, PlacedWire[]][] {
+    return [...this.friends].filter(([peer]) => this.present.has(peer));
   }
 
   /** Friends' things as items to draw, ids kept apart from this game's own */
   items(): readonly ItemEntity[] {
     if (!this.stale) return this.shown;
     this.stale = false;
-    this.shown = [...this.friends].flatMap(([peer, list]) => list.map((p) => {
+    this.shown = this.inTown().flatMap(([peer, list]) => list.map((p) => {
       const item = createItem(p.kind as ItemKind, { x: p.x, y: p.y, z: p.z });
       return Object.assign(item, { id: `friend_${peer}_${p.id}`, yaw: p.yaw, grounded: true, value: 0, placedHideoutItemId: `friend_${peer}_${p.id}` });
     }));
@@ -93,6 +100,6 @@ export class SharedPlaced {
 
   /** Friends' things laid out like this game's own, for walking around them */
   placed(): PlacedHideoutItem[] {
-    return [...this.friends].flatMap(([peer, list]) => list.map((p) => ({ ...p, id: `friend_${peer}_${p.id}`, kind: p.kind as ItemKind, value: 0 })));
+    return this.inTown().flatMap(([peer, list]) => list.map((p) => ({ ...p, id: `friend_${peer}_${p.id}`, kind: p.kind as ItemKind, value: 0 })));
   }
 }

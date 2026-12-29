@@ -1107,9 +1107,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       rig.syncLocker?.(snap.screen?.id === 'tool_locker' && snap.screen.ref === item.placedHideoutItemId, dt);
     }
     // What friends placed in their Hideouts (#721): drawn where they put it, and nothing more
-    const friendIds = new Set(snap.friendPlaced.map((i) => i.id));
+    const friendKinds = new Map(snap.friendPlaced.map((i) => [i.id, i.kind]));
     for (const [id, had] of friendItemRigs) {
-      if (friendIds.has(id)) continue;
+      if (friendKinds.get(id) === had.item.kind) continue; // an id can come back as something else, from an older save
       removeRig(had.rig.root);
       friendItemRigs.delete(id);
     }

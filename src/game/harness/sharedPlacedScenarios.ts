@@ -44,6 +44,39 @@ export const sharedPlacedScenarios: { name: string; run: (h: AgentHarness) => vo
       expect(!seenOf(b, a).size && !seenOf(c, a).size, "a's things leave with a");
     }),
   })),
+  ...LINKS.map((link) => ({
+    name: `friends' Hideouts (#721): a friend back from another browser tab still has their things (${link})`,
+    run: coop(link, (room) => {
+      const a = room.join('a'), b = room.join('b');
+      room.tick(1.5);
+      room.player(b).asleep = true; // the browser stops a hidden tab's game
+      room.tick(6);
+      expect(!a.sim.roomSync.peers.has('b') && !seenOf(a, b).size, 'a silent friend and their things are gone');
+      room.player(b).asleep = false;
+      room.tick(2);
+      expect(a.sim.roomSync.peers.has('b'), 'b is back');
+      expect(same(seenOf(a, b), mineOf(b)), `a should see b's things again: ${seenOf(a, b).size} of ${mineOf(b).size}`);
+      expect(same(seenOf(b, a), mineOf(a)), `and b a's: ${seenOf(b, a).size} of ${mineOf(a).size}`);
+    }),
+  })),
+  ...(['server', 'relay'] as const).map((link) => ({
+    name: `friends' Hideouts (#721): a change lost with the connection is told again (${link})`,
+    run: coop(link, (room) => {
+      const a = room.join('a'), b = room.join('b');
+      room.tick(1.5);
+      room.player(a).delayMs = 100;
+      a.sim.career.placedHideoutItems[0].x += 0.5;
+      const told = () => room.sent.filter((m) => m.from === 'a' && m.msg.type === 'placed').length;
+      const before = told();
+      for (let i = 0; i < 60 && told() === before; i++) room.tick(1 / 60);
+      room.drop(a); // it was on its way
+      room.tick(0.2);
+      room.back(a);
+      room.tick(6);
+      expect(b.sim.roomSync.peers.has('a'), 'a is back');
+      expect(same(seenOf(b, a), mineOf(a)), 'b should see where it stands now');
+    }),
+  })),
   {
     name: "friends' Hideouts (#721): the crew server checks the list",
     run: () => {

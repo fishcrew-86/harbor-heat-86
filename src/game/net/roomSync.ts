@@ -428,9 +428,9 @@ export class RoomSyncAdapter {
     this.crew?.send(msg);
   }
 
-  /** Messages sent now reach the others: no crew server, or one that has let this player in */
+  /** Messages sent now reach the others: the crew server has let this player in, the relay is connected, or neither is used */
   get canSend(): boolean {
-    return !this.crew || this.crew.connected;
+    return this.crew ? this.crew.connected : !this.wsUrl || this.wsConnected;
   }
 
   public sendPlaced(items: PlacedWire[]): void {

@@ -3912,6 +3912,7 @@ export class GameSimulation {
     // a gun stays under the coat until the mask is on
     const shown = activeItem && (local.masked || !isGun(activeItem.kind)) ? activeItem : null;
     this.sharedPlaced.keep(this.roomSync.peers.keys());
+    if (!this.roomSync.canSend) this.sharedPlaced.lineLost();
     const placed = this.roomSync.peers.size && this.roomSync.canSend ? this.sharedPlaced.news(this.career.placedHideoutItems, this.roomSync.peers.keys(), dt) : null;
     if (placed) this.roomSync.sendPlaced(placed);
     const hasCrate = Boolean(
