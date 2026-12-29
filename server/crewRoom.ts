@@ -225,6 +225,14 @@ export class CrewRoom {
         this.broadcast({ type: 'radio', peerId: session.playerId, driverId: msg.driverId, setting: msg.setting }, client.sessionId);
         break;
       }
+      case 'coop_drop': {
+        this.broadcast({ type: 'coop_drop', peerId: session.playerId, driverId: msg.driverId }, client.sessionId);
+        break;
+      }
+      case 'coop_payout': {
+        this.broadcast({ type: 'coop_payout', peerId: session.playerId, toPeerId: msg.toPeerId, amount: msg.amount, currency: msg.currency, label: msg.label }, client.sessionId);
+        break;
+      }
       case 'glass': { // anyone's: whoever is first breaks it, and a second time changes nothing
         const seen = new Set(this.saveState.brokenGlassIds);
         const added: string[] = [];

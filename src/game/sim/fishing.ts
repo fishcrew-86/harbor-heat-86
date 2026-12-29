@@ -2,6 +2,7 @@ import { fightFish, FISH, fishPrice, lbText, pickFish, rollWeight, type CaughtFi
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, CareerEconomyState, CityConfig, PlayerInput, Vec3 } from '../data/types';
 import { saveCareerToStorage } from '../modes/economy';
+import { biteWaitScale } from './coopLoops';
 import { FishFight, ROAM_M, type FightEnd } from './fishFight';
 import { distXZ, querySupportSurface } from './math';
 
@@ -88,10 +89,11 @@ export class Fishing {
     return l?.phase === 'wait' && l.age >= l.take;
   }
 
-  prompt(a: AgentState, c: CareerEconomyState) {
+  prompt(a: AgentState, c: CareerEconomyState, buddyCount = 0) {
     const l = this.line;
+    const boost = buddyCount > 0 ? ' · schooling boost' : '';
     if (l?.phase === 'charge') return 'Release to cast';
-    if (l?.phase === 'wait') return this.biting ? '[E] Strike!' : 'Watch the float · [E] Strike or reel in';
+    if (l?.phase === 'wait') return (this.biting ? '[E] Strike!' : 'Watch the float · [E] Strike or reel in') + boost;
     if (l?.phase === 'fight') return 'Hold click or [E] to reel · Mouse swings the rod · [W] [S] Drag';
     if (l?.phase === 'show') return '[E] Keep it';
     if (!this.near(a)) return null;
@@ -101,7 +103,7 @@ export class Fishing {
     }
     const value = saleValue(c);
     const sell = value ? ` · [G] Sell all $${value.toLocaleString()} Clean` : '';
-    return (a.utilityBelt.rod ? '[E] Hold to cast · Harbor Rod' : 'Fishing · Order a Harbor Rod on your laptop') + sell;
+    return (a.utilityBelt.rod ? '[E] Hold to cast · Harbor Rod' : 'Fishing · Order a Harbor Rod on your laptop') + boost + sell;
   }
 
   /** What the rest of the game may still do with the player's input while a line is out. */
@@ -116,7 +118,7 @@ export class Fishing {
   }
 
   /** True while fishing has a use for [E] and [G]. */
-  step(a: AgentState, c: CareerEconomyState, hour: number, dt: number, input: PlayerInput, report: Report): boolean {
+  step(a: AgentState, c: CareerEconomyState, hour: number, dt: number, input: PlayerInput, report: Report, buddyCount = 0): boolean {
     const l = this.line;
     this.dt = dt;
     const held = Boolean(input.interactHeld || input.fireHeld);
@@ -129,7 +131,7 @@ export class Fishing {
         return false;
       }
       l.age += dt;
-      if (l.phase === 'charge') this.stepCharge(l, a, held, hour, dt, report);
+      if (l.phase === 'charge') this.stepCharge(l, a, held, hour, dt, report, buddyCount);
       else if (l.phase === 'wait') this.stepWait(l, pressed, report);
       else if (l.phase === 'fight') this.stepFight(l, a, c, held, dt, input, report);
       else if (l.age > 0.5 && (pressed || l.age > 8 || Math.abs(input.throttle) > 0.1)) this.line = null;
@@ -159,7 +161,7 @@ export class Fishing {
     return -(a.pos.x - from.x) * Math.cos(yaw) + (a.pos.z - from.z) * Math.sin(yaw);
   }
 
-  private stepCharge(l: FishingLine, a: AgentState, held: boolean, hour: number, dt: number, report: Report) {
+  private stepCharge(l: FishingLine, a: AgentState, held: boolean, hour: number, dt: number, report: Report, buddyCount = 0) {
     if (held) {
       l.charge = Math.min(1, l.charge + dt / CHARGE_SEC);
       return;
@@ -174,15 +176,15 @@ export class Fishing {
     }
     Object.assign(l, { phase: 'wait', age: 0, from: { ...a.pos }, yaw: a.yaw, distance });
     this.cue('cast');
-    this.nextBite(l, hour, FLIGHT_SEC);
+    this.nextBite(l, hour, FLIGHT_SEC, buddyCount);
   }
 
   /** Something new finds the bait. */
-  private nextBite(l: FishingLine, hour: number, after: number) {
+  private nextBite(l: FishingLine, hour: number, after: number, buddyCount = 0) {
     const junk = this.roll() < JUNK;
     const id = pickFish(hour, l.spot.id, this.roll);
     l.fish = junk ? null : { fish: id, lb: rollWeight(id, this.roll) };
-    let t = after + 2.2 + this.roll() * 5.5;
+    let t = after + (2.2 + this.roll() * 5.5) * biteWaitScale(buddyCount);
     l.nibbles = (junk ? [] : FISH[id].nibbles).map(gap => (t += gap) - gap);
     l.take = t;
   }

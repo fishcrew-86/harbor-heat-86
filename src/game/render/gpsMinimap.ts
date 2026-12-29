@@ -1191,6 +1191,31 @@ export class GpsMinimap {
       ctx.beginPath(); ctx.moveTo(left, gz); ctx.lineTo(left + bw, gz); ctx.stroke();
     }
 
+    // Interior walls & furniture props inside this building floor, hidden under fog-of-war until explored (#713)
+    for (const prop of this.city.props) {
+      if (Math.abs(prop.x - bldg.x) > bldg.width / 2 || Math.abs(prop.z - bldg.z) > bldg.depth / 2) continue;
+      if (prop.baseY < bldg.baseY - 0.5 || prop.baseY >= bldg.baseY + 4) continue;
+      const pw = Math.max(2, prop.width * scale);
+      const pd = Math.max(2, prop.depth * scale);
+      ctx.save();
+      ctx.translate(mapX(prop.x), mapZ(prop.z));
+      ctx.rotate(-prop.yaw);
+      if (prop.kind === 'partition') {
+        ctx.fillStyle = '#c8bfe8';
+        ctx.strokeStyle = '#202524';
+        ctx.lineWidth = 1;
+        ctx.fillRect(-pw / 2, -pd / 2, pw, pd);
+        ctx.strokeRect(-pw / 2, -pd / 2, pw, pd);
+      } else {
+        ctx.fillStyle = 'rgba(155, 146, 185, 0.58)';
+        ctx.strokeStyle = '#9b92b9';
+        ctx.lineWidth = 1;
+        ctx.fillRect(-pw / 2, -pd / 2, pw, pd);
+        ctx.strokeRect(-pw / 2, -pd / 2, pw, pd);
+      }
+      ctx.restore();
+    }
+
     // Heist nodes inside the building footprint, revealed only once explored
     for (const node of this.city.heistNodes) {
       if (Math.abs(node.x - bldg.x) > bldg.width / 2 || Math.abs(node.z - bldg.z) > bldg.depth / 2) continue;
