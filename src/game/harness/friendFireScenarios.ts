@@ -1,5 +1,6 @@
 import type { GunItemKind } from '../data/types';
 import { GUNS } from '../data/gunConfig';
+import { startCarLockpick } from '../sim/carLockpick';
 import { KNOCKDOWN } from '../sim/playerKnockdown';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { validateClientMessage } from '../../../server/validators';
@@ -73,6 +74,28 @@ export const friendFireScenarios: { name: string; run: (h: AgentHarness) => void
       const hp: number = you.health;
       expect(!b.sim.knockdown.down && hp === KNOCKDOWN.wakeHealth, `b gets up on ${KNOCKDOWN.wakeHealth} HP, not ${hp}`);
       expect(b.sim.career.cleanCash === cash && b.sim.career.dirtyCash === dirty && you.slots.join() === slots, 'nothing is lost');
+    }),
+  },
+  {
+    name: 'friend fire (#720): shot down while picking a car lock or sitting, you let go of both and get back up',
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      room.tick(0.5);
+      faceOff(room, a, b, 'sidearm');
+      const you = b.sim.getLocalAgent(), car = b.sim.vehicles.find((v) => v.ownerId === you.id)!;
+      car.pos = { ...you.pos, x: you.pos.x + 3 };
+      b.sim.carLockpick = startCarLockpick(car); // synthetic fixture
+      b.sim.tower.pose = { kind: 'sit', id: 'chair' }; // synthetic fixture
+      room.tick(0.1);
+      expect(b.sim.carLockpick, 'b is still at the lock');
+      you.health = 10;
+      a.press('fire');
+      room.tick(0.5);
+      expect(b.sim.knockdown.down, `b should be down (${you.health} HP)`);
+      expect(!b.sim.carLockpick && !b.sim.tower.pose, 'lying there, b holds no pick and sits on nothing');
+      for (let t = 0; t < KNOCKDOWN.maxSec + 2 && b.sim.knockdown.down; t += 0.25) room.tick(0.25);
+      const hp: number = you.health;
+      expect(!b.sim.knockdown.down && hp === KNOCKDOWN.wakeHealth, `b gets back up (${hp} HP)`);
     }),
   },
   {

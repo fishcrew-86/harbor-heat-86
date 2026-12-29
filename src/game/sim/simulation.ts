@@ -3338,6 +3338,7 @@ export class GameSimulation {
     if (local.vehicleId || this.rideAlong.ride) this.knockdown.stand(local); // put in a seat
     if (this.knockdown.down) {
       input = onTheGround(input);
+      this.carLockpick = this.tower.pose = null; // picking a lock ends the step early, so you would never get up
       if (this.policeStop) this.policeStop.pushed = true; // thrown out of a stop isn't running from it
     }
     // before anything below lists the cars: a Key Rack adds and removes them
