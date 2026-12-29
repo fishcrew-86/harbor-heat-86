@@ -102,6 +102,18 @@ class Kit {
     }
     this.add(g, color, finish, vary);
   }
+  /** Arrows somebody sprayed on it, so you see from down the road that it can be driven */
+  arrows(at: readonly number[], color: number, lift: number): void {
+    for (const z0 of at) {
+      const wide = this.side * this.rnd(0.42, 0.52), off = this.rnd(-0.15, 0.15);
+      const g = new THREE.BoxGeometry(wide * 2, 0.012, 0.34, 12, 1, 1), p = g.getAttribute('position');
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), z = z0 + p.getZ(i) - Math.abs(x) * 0.62;
+        p.setXYZ(i, x + off, Math.max(0.012, this.top(z)) + p.getY(i) + lift, z);
+      }
+      this.add(g, color, 'matte', 0.12);
+    }
+  }
   /** Ridged tin laid up the slope */
   tin(x0: number, x1: number, z0: number, z1: number, lift: number, color: number): void {
     this.sheet(x0, x1, z0, z1, lift, 0.04, color, 'metal');
@@ -305,6 +317,7 @@ const BUILDS: Record<RampBuild, (k: Kit) => void> = {
       k.sheet(x - 0.9, x + 0.75, z - 0.4, z + 0.5, 0.045, 0.02, k.pick([0x66605b, 0x5b5652]), 'matte', 0.05);
       for (const o of [-0.8, 0.8]) k.sheet(x + o * k.side * 0.45 - 0.06, x + o * k.side * 0.45 + 0.06, z - 0.9, z - 0.78, 0.05, 0.02, 0x3a3c3d, 'metal');
     }
+    k.arrows([-0.42, 0, 0.42].map((f) => f * k.half), 0xc9b04a, 0.062);
     if (tall) k.walling(1.6, 0.8, [...CONCRETE, ...CONCRETE, 0xb58a4a], 'matte', 0.2, 0.06);
     else k.along(2.6, 0.95, (s, z) => k.barrier(s * (k.side + 0.12), z, 2.45, true));
     if (!tall) for (const x of [-1, 1]) k.barrier(x * k.side * 0.5, k.half + 0.2, k.side * 0.94, false);
@@ -312,7 +325,7 @@ const BUILDS: Record<RampBuild, (k: Kit) => void> = {
     for (const s of [-1, 1]) k.cone(s * (k.side + 0.45), -k.half + 0.2);
     k.cone(k.side + 0.6, -k.half + 1.6);
   },
-  /** The lip of a storm drain: one smooth sweep of old poured concrete */
+  /** The broken lip of a storm drain, patched up with boards and pallets */
   drain(k) {
     k.heap(-0.012, 0.75, [0x9d998f], 0, 0.035);
     // pour lines, cracks and the damp that runs down from the lip
@@ -323,7 +336,18 @@ const BUILDS: Record<RampBuild, (k: Kit) => void> = {
     k.round(0.62, 0.5, 0, 0.78, k.half + 0.2, 0x8f8a80, 'along', 'matte', 16);
     k.round(0.5, 0.52, 0, 0.78, k.half + 0.21, 0x232629, 'along', 'matte', 16);
     for (const o of [-0.3, 0, 0.3]) k.round(0.025, 0.95, o, 0.78, k.half + 0.49, RUST, undefined, 'metal', 6);
-    k.box(0.9, 0.02, 1.1, 0, 0.06, k.half + 0.75, 0x55604a);
+    // the lip has crumbled down to its bars, and somebody laid boards over the worst of it
+    for (let x = -k.side + 0.2; x < k.side; x += 0.55) k.bar([x, k.rise - 0.1, k.half], [x + k.rnd(-0.12, 0.12), k.rise - k.rnd(0.02, 0.3), k.half + k.rnd(0.22, 0.5)], 0.04, RUST, 'metal');
+    for (let i = 0; i < 9; i++) { const s = k.rnd(0.14, 0.3); k.box(s * 1.7, s, s * 1.4, k.rnd(-k.side, k.side), k.rise - 0.16 - s / 2, k.half - 0.02, k.pick(CONCRETE), 'matte', [k.rnd(-0.3, 0.3), k.rnd(-0.4, 0.4), k.rnd(-0.3, 0.3)], 0.06); }
+    for (const [x0, x1] of [[-2.3, -0.5], [0.45, 2.25]]) for (const [i, z] of [-k.half - 0.05, -k.half * 0.42, k.half * 0.2].entries()) {
+      k.sheet(x0 + k.rnd(-0.12, 0.12), x1 + k.rnd(-0.12, 0.12), z, z + k.half * 0.62 + 0.1, 0.03 + i * 0.012, 0.045, k.pick(PLY), 'matte', 0.06, k.rnd(-0.05, 0.05));
+    }
+    k.arrows([-k.half * 0.3, k.half * 0.12, k.half * 0.54], ORANGE, 0.068);
+    for (const s of [-1, 1]) {
+      const z = k.reach(0.9);
+      k.pallets(s * (k.side + 0.55), z, 0.5, 0.2 * s); k.tyres(s * (k.side + 0.6), z + 1.7, 2);
+    }
+    k.lumps(20, [0.1, 0.26], CONCRETE, 0.9);
     for (const [x, z] of [[-k.side - 0.5, -1], [k.side + 0.45, 1.6], [-k.side - 0.35, 3.4], [k.side + 0.5, 4.2]]) {
       for (let i = 0; i < 5; i++) k.add(new THREE.ConeGeometry(0.05, k.rnd(0.35, 0.65), 4).rotateZ(k.rnd(-0.35, 0.35)).translate(x + k.rnd(-0.18, 0.18), 0.22, z + k.rnd(-0.18, 0.18)), 0x74813f);
     }
@@ -346,6 +370,11 @@ const BUILDS: Record<RampBuild, (k: Kit) => void> = {
       const room = k.top(z - 0.2) - tall - s;
       k.box(s * 1.7, s, s * 1.3, x, tall + k.rnd(0, Math.max(0.02, room)), edge ? z : k.half - 0.25, k.pick([...CONCRETE, BRICK]), 'matte', [k.rnd(-0.4, 0.4), k.rnd(0, 3), k.rnd(-0.4, 0.4)], 0.06);
     }
+    // packed right up to the lip, or the plates seem to hang over an empty skip
+    for (let x = -w / 2 + 0.25; x < w / 2; x += 0.42) for (let y = tall; y + 0.32 < k.top(k.half - 0.6); y += 0.27) {
+      k.box(0.5, 0.3, 0.42, x + k.rnd(-0.05, 0.05), y + 0.13, k.half - 0.3 - k.rnd(0, 0.08), k.pick([...CONCRETE, ...CONCRETE, BRICK]), 'matte', [k.rnd(-0.12, 0.12), k.rnd(-0.3, 0.3), k.rnd(-0.12, 0.12)], 0.06);
+    }
+    k.box(w, 0.14, 0.12, 0, k.rise - 0.13, k.half - 0.08, RUST, 'metal');
     k.box(w - 0.3, 0.02, deep - 0.3, 0, tall + 0.02, (front + k.half) / 2, 0x5b554c);
     boards(k, STEEL, 2, 3, 0.05, 'metal');
     for (const x of [-k.side * 0.66, 0.05, k.side * 0.66]) for (let z = -k.half + 0.7; z < k.half - 0.3; z += 0.95) k.sheet(x - 0.6, x + 0.6, z, z + 0.07, 0.05, 0.025, 0x8b8d8b, 'metal');
@@ -421,6 +450,7 @@ const BUILDS: Record<RampBuild, (k: Kit) => void> = {
     for (const z of [-k.half * 0.7, -k.half * 0.1, k.half * 0.52]) k.sheet(0.35, 0.55, z, z + k.rnd(0.7, 1.4), 0.062, 0.02, 0xd9b765, 'matte', 0, k.rnd(-0.1, 0.1));
     k.along(1.6, 0.6, (s, z, top) => { for (let i = 0; i < 2; i++) k.bar([s * (k.side - 0.1), top - 0.14, z + k.rnd(-0.5, 0.5)], [s * (k.side + k.rnd(0.2, 0.42)), top - k.rnd(0.05, 0.42), z + k.rnd(-0.6, 0.6)], 0.035, RUST, 'metal'); });
     for (let x = -k.side + 0.3; x < k.side; x += 0.62) k.bar([x, k.rise - 0.14, k.half], [x + k.rnd(-0.1, 0.1), k.rise - k.rnd(0.12, 0.4), k.half + k.rnd(0.2, 0.42)], 0.035, RUST, 'metal');
+    k.arrows([-0.4, 0.02, 0.44].map((f) => f * k.half), ORANGE, 0.068);
     k.lumps(k.ramp.length > 12 ? 34 : 16, [0.1, 0.27], [...CONCRETE, BRICK], 0.6);
   },
   /** A bank of site dirt, with sheet left over from the formwork where the wheels go */
@@ -435,6 +465,12 @@ const BUILDS: Record<RampBuild, (k: Kit) => void> = {
         for (let y = 0.14; y < k.top(z - 1.2) - 0.25; y += 0.3) k.box(0.16, 0.27, 2.36, s * (k.side + 0.02), y, z, k.pick(TIMBER), 'matte', [0, 0, 0], 0.05);
         k.round(0.07, top - 0.05, s * (k.side + 0.14), (top - 0.05) / 2, z - 0.6, RUST, undefined, 'metal', 6);
       });
+      // boards where the wheels go, some of them already lost
+      for (const [x0, x1] of [[-1.7, -0.3], [0.25, 1.65]]) for (let z = -k.half; z < k.half - 1; z += 2.35) {
+        if (z > -k.half && k.rnd() < 0.3) continue;
+        k.sheet(x0 + k.rnd(-0.1, 0.1), x1 + k.rnd(-0.1, 0.1), z, Math.min(k.half, z + 2.4), 0.045, 0.045, k.pick(PLY), 'matte', 0.06, k.rnd(-0.04, 0.04));
+      }
+      for (const s of [-1, 1]) k.tyres(s * (k.side + 0.4), -k.half + 1.2, 2);
     } else {
       for (const [x0, x1] of [[-2.15, -0.35], [0.3, 2.1]]) {
         const from = -k.half + k.ramp.length * 0.42;
