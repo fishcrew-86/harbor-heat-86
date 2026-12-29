@@ -76,7 +76,7 @@ pinned('score', 'red', polaroid(0.5, 0.69, 0.06, 'night', (d) => {
   d('teal', [[0.006, -0.05], [0.064, 0.013], [0.026, 0.013]], 2);
 }));
 // the highest Heat escaped: a patrol car's lamps
-pinned('heat', 'pinw', polaroid(-0.27, 0.31, -0.08, 'night', (d) => {
+pinned('heat', 'pinw', polaroid(-0.23, 0.31, -0.08, 'night', (d) => {
   d('road', rect(0.226, 0.05, 0, -0.078), 0);
   d('white', [[-0.086, -0.066], [0.086, -0.066], [0.086, -0.022], [0.05, -0.014], [0.036, 0.022], [-0.036, 0.022], [-0.05, -0.014], [-0.086, -0.022]]);
   d('ink', [[-0.034, -0.012], [0.034, -0.012], [0.026, 0.014], [-0.026, 0.014]], 2);
@@ -94,14 +94,14 @@ pinned('freight', 'pinb', polaroid(0.27, 0.32, 0.05, 'floor', (d) => {
 }));
 
 // papers between them: a clipping, a yellow note and a scrap of map
-const clip = [-0.575, 0.315, 0.05];
+const clip = [-0.54, 0.315, 0.05];
 flat('news', rect(0.2, 0.27), clip, 0.002);
 flat('ink', rect(0.16, 0.03, 0, 0.095), clip, 0.006);
 flat('grey', rect(0.075, 0.075, -0.042, 0.028), clip, 0.006);
 for (let i = 0; i < 4; i++) flat('grey', rect(0.07, 0.008, 0.045, 0.058 - i * 0.02), clip, 0.006);
 for (let i = 0; i < 4; i++) flat('grey', rect(i === 3 ? 0.1 : 0.16, 0.008, i === 3 ? -0.03 : 0, -0.034 - i * 0.022), clip, 0.006);
 pinned('clip', 'pinw', clip, 0.12);
-const note = [0.57, 0.33, -0.07];
+const note = [0.555, 0.33, -0.07];
 flat('card', rect(0.19, 0.19), note, 0.002);
 for (let i = 0; i < 4; i++) flat('ink', rect(i === 3 ? 0.07 : 0.13, 0.007, i === 3 ? -0.03 : 0, 0.03 - i * 0.03), note, 0.006);
 pinned('note', 'red', note, 0.075);
