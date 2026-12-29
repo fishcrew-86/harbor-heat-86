@@ -132,9 +132,10 @@ export function mountVehicleModel(
       for (const sub of skipSubtrees) sub.traverse((o) => skipSet.add(o));
       if (paint.skin) mergeStaticMaterial(model, paint.skin, skipSet);
       if (paint.glow) mergeStaticMaterial(model, paint.glow, skipSet);
-      // the skin, glow and siren lights change at runtime, so they keep their own materials
-      batchStaticMeshes(model, [paint.skin, paint.glow, paint.sirenL, paint.sirenR], { skipSubtrees, singleCell: true });
-      packCity(model, [paint.skin, paint.glow, paint.sirenL, paint.sirenR], { skip: skipSubtrees, singleCell: true, tag: 'car' });
+      // the skin, glow, siren lights and roof beacons change at runtime, so they keep their own materials
+      const keep = [paint.skin, paint.glow, paint.sirenL, paint.sirenR, paint.beaconL, paint.beaconR];
+      batchStaticMeshes(model, keep, { skipSubtrees, singleCell: true });
+      packCity(model, keep, { skip: skipSubtrees, singleCell: true, tag: 'car' });
       body.remove(standIn);
       standIn.geometry.dispose();
       body.add(model);

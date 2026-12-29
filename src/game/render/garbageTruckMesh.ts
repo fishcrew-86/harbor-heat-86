@@ -128,6 +128,9 @@ export function createGarbageTruckRig(
     cabin.addLevel(inside, 0);
     cabin.addLevel(new THREE.Object3D(), CABIN_RANGE);
     bodyGroup.add(cabin);
+    // it is copied for the view from far off, which only straightens the hinges it is given: fold the arm first
+    forearm.rotation.z = FOLDED[2] - FOLDED[1];
+    claw.rotation.z = FOLDED[3] - FOLDED[2];
     const far = createFarCar(root, bodyGroup, body, [...wheelPivots, boom, blade], olive);
     rig.far = far && ((distance, plain) => far(distance, plain && !armBusy)); // the arm at work shows from any distance
     bodyGroup.add(bags);
