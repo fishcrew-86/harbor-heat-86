@@ -31,29 +31,31 @@ export function offers(c: CareerEconomyState, held: ItemEntity[], locker: boolea
   const rows: Offer[] = [];
   for (const product of Object.keys(UTILITY_TOOL_SHOP) as UtilityToolId[]) {
     const tool = UTILITY_TOOL_SHOP[product];
-    const dirty = product !== 'rod' && c.dirtyCash >= tool.costDirty;
     const owned = c.utilityBelt[product] || c.storedGear.some(g => 'tool' in g && g.tool === product);
-    rows.push({ tab: 'Tools', product, label: tool.label, dirty, price: dirty ? tool.costDirty : tool.costClean,
-      illicit: !['rod', 'mask', 'lockpick', 'cutters'].includes(product), bulky: false, refill: false,
+    // Dirty Cash cannot be spent on items or tools (#729)
+    rows.push({ tab: 'Tools', product, label: tool.label, dirty: false, price: tool.costClean,
+      illicit: !['rod', 'mask', 'lockpick', 'cutters', 'crowbar'].includes(product), bulky: false, refill: false,
       blocked: owned ? 'Already owned' : product !== 'mask' && !locker && equippedTools(c.utilityBelt).length >= BELT_SLOTS ? 'Place a Tool Locker first' : undefined });
   }
+  rows.push({ tab: 'Tools', product: 'bat' as StoreProduct, label: 'Baseball Bat', dirty: false, price: 50,
+    illicit: false, bulky: false, refill: false, about: 'Non-illicit fallback weapon. Smashes glass, car windows, and hits peds/cops.' });
   for (const product of GUN_ITEM_KINDS) {
     const spec = GUNS[product];
     const gun = held.find(i => i.kind === product);
     const full = gun && (gun.ammo ?? 0) >= spec.magazine && (gun.spareAmmo ?? 0) >= spareRounds(product);
     rows.push({ tab: 'Weapons', product, label: gun ? `${spec.shortLabel} ammo` : spec.label,
-      price: gun ? spec.ammoCost : spec.cost, dirty: !gun || c.dirtyCash >= spec.ammoCost,
+      price: gun ? spec.ammoCost : spec.cost, dirty: false,
       illicit: true, bulky: false, refill: !!gun, blocked: full ? 'Ammo already full' : undefined });
     if (spec.suppressorCost && gun) {
       rows.push({ tab: 'Weapons', product: `suppressor:${product}`, label: `${spec.shortLabel} suppressor`,
-        price: spec.suppressorCost, dirty: true, illicit: true, bulky: false, refill: false,
+        price: spec.suppressorCost, dirty: false, illicit: true, bulky: false, refill: false,
         blocked: gun.suppressor ? 'Already fitted' : undefined });
     }
   }
   for (const product of Object.keys(PRINTER_CATALOG) as PrinterKind[]) {
     const spec = PRINTER_CATALOG[product];
     rows.push({ tab: 'Hideout', product, label: spec.label, price: spec.costDirty,
-      dirty: true, illicit: true, bulky: true, refill: false });
+      dirty: false, illicit: true, bulky: true, refill: false });
   }
   for (const item of furnishings) {
     // One of each is enough, also while it's packed for Moving Day (#484)
@@ -82,9 +84,8 @@ export function homeDock(c: Pick<CareerEconomyState, 'activeHideoutId'>) {
 export function checkout(c: CareerEconomyState, offer: Offer): string | null {
   if (c.order) return 'Complete the current delivery first.';
   if (offer.blocked) return offer.blocked;
-  const { price, dirty, label, product, refill, bulky, illicit } = offer;
-  if (dirty ? c.dirtyCash < price : !payClean(c, price)) return `Need $${price.toLocaleString()} ${dirty ? 'Dirty' : 'Clean'} Cash.`;
-  if (dirty) c.dirtyCash -= price;
-  c.order = { product, label, refill, bulky, illicit, price, dirty, remaining: DELIVERY_SEC, carrier: null, drop: DEAD_DROPS[0] };
+  const { price, label, product, refill, bulky, illicit } = offer;
+  if (!payClean(c, price)) return `Need $${price.toLocaleString()} Clean Cash. Dirty Cash cannot be spent — clean it at the Casino or a Front.`;
+  c.order = { product, label, refill, bulky, illicit, price, dirty: false, remaining: DELIVERY_SEC, carrier: null, drop: DEAD_DROPS[0] };
   return null;
 }
