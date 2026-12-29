@@ -111,7 +111,7 @@ export function taxiAction(sim: GameSimulation, action: TaxiAction) {
   };
   c.pinnedWaypoint = { label: 'PICKUP: ' + pickup.name, x: pickup.x, z: pickup.z };
   saveCareerToStorage(c);
-  say(`${rider === 'Wanted' ? 'WANTED RIDER' : `${FARES[mode].name.toUpperCase()} FARE`}: ${name} at ${pickup.name}, $${payoutClean.toLocaleString()}. ${FARES[mode].pitch}`);
+  say(`${rider === 'Wanted' ? 'WANTED RIDER' : `${FARES[mode].name.toUpperCase()} FARE`}: ${name}, ${pickup.name} to ${destination.name}, $${payoutClean.toLocaleString()}. ${FARES[mode].pitch}`);
 }
 
 export function stepTaxi(sim: GameSimulation, dt: number) {

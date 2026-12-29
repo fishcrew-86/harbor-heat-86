@@ -69,7 +69,7 @@ export function cabCard(ride: TaxiShift, job: NonNullable<CabJob>, rate: number)
   const label = mode === 'urgent' ? 'Early' : 'Comfort';
   const extraText = extra ? ` + ${sum(extra)} ${mode === 'urgent' ? 'bonus' : 'tip'}` : '';
   return {
-    kicker: `${name} cab · ${late ? 'late, fare falling' : `${Math.ceil(ride.patience)}s`}`.toUpperCase(),
-    sub: `${late ? '' : `${label}${meter}`}<span class="sr-obj-pay">${sum(fare)}${extraText}</span>`,
+    kicker: `${name} cab · ${late ? 'late' : `${Math.ceil(ride.patience)}s`}`.toUpperCase(),
+    sub: `${late ? 'Fare falling ' : `${label}${meter}`}<span class="sr-obj-pay">${sum(fare)}${extraText}</span>`,
   };
 }
