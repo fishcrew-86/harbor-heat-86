@@ -155,6 +155,7 @@ export function buildSyntheticPeerAgent(motion: RemotePeerMotion, peer: PeerStat
       jammer: false,
       drill: false,
       cutters: false,
+      crowbar: false,
     },
     shootCooldown: 0,
     botState: 'patrol',

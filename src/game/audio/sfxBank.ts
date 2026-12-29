@@ -23,6 +23,43 @@ import { HEIST_SFX } from './heistSounds';
 import { MASK_SFX } from './maskSounds';
 import { horn, previewPass } from './trafficAudio';
 
+const FEEDBACK_FILES = import.meta.glob<string>('../../assets/sounds/feedback/*.ogg', { eager: true, query: '?url', import: 'default' });
+
+function sampleOrFallback(
+  id: string,
+  fallback: (ctx: BaseAudioContext, out: AudioNode, t0: number) => void,
+  gain = 0.8,
+): Pick<SfxDef, 'load' | 'render'> {
+  const url = FEEDBACK_FILES[`../../assets/sounds/feedback/${id}.ogg`];
+  let buffer: AudioBuffer | undefined;
+  return {
+    load: url
+      ? async (ctx) => {
+          try {
+            const res = await fetch(url);
+            if (!res.ok) return;
+            buffer = await ctx.decodeAudioData(await res.arrayBuffer());
+          } catch {
+            buffer = undefined; // keep procedural fallback if decode fails
+          }
+        }
+      : undefined,
+    render: (ctx, out, t0) => {
+      if (!buffer) {
+        fallback(ctx, out, t0);
+        return;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.playbackRate.value = 0.97 + Math.random() * 0.06;
+      const g = ctx.createGain();
+      g.gain.value = gain;
+      src.connect(g).connect(out);
+      src.start(t0);
+    },
+  };
+}
+
 export interface SfxDef {
   description: string;
   /** Total length including tail, used to size offline renders */
@@ -332,6 +369,38 @@ export const SFX_BANK: Record<string, SfxDef> = {
       osc.start(t0);
       osc.stop(t0 + 1.7);
     },
+  },
+  glass_rattle: {
+    description: 'Glass vials rattling inside an organ cooler on a bumpy turn or knock',
+    durationSec: 0.36,
+    ...sampleOrFallback('glass_rattle', (ctx, out, t0) => {
+      noise(ctx, out, t0, 0.14, 'bandpass', 3600, 0.22, 1.8);
+      for (const [at, f, g] of [[0, 2900, 0.18], [0.045, 3450, 0.14], [0.095, 2680, 0.11], [0.155, 3720, 0.08]]) {
+        tone(ctx, out, 'sine', f, t0 + at, 0.001, g, 0.09);
+        tone(ctx, out, 'sine', f * 1.48, t0 + at, 0.001, g * 0.35, 0.05);
+      }
+    }, 0.8),
+  },
+  cargo_thud: {
+    description: 'Heavy freight pallet shifting and thumping inside a truck bed on impact',
+    durationSec: 0.32,
+    ...sampleOrFallback('cargo_thud', (ctx, out, t0) => {
+      const thump = tone(ctx, out, 'sine', 112, t0, 0.003, 0.38, 0.16);
+      thump.frequency.exponentialRampToValueAtTime(42, t0 + 0.14);
+      noise(ctx, out, t0, 0.11, 'lowpass', 540, 0.28, 0.9);
+      noise(ctx, out, t0 + 0.04, 0.08, 'bandpass', 1180, 0.14, 1.5);
+    }, 0.85),
+  },
+  smooth_chime: {
+    description: 'Warm two-note chime confirming a clean, undamaged, on-time delivery',
+    durationSec: 0.65,
+    ...sampleOrFallback('smooth_chime', (ctx, out, t0) => {
+      // C5 -> E5 major third with soft electric-piano harmonic
+      for (const [at, f, g, tail] of [[0, 523.25, 0.2, 0.28], [0.11, 659.25, 0.22, 0.32]]) {
+        tone(ctx, out, 'sine', f, t0 + at, 0.004, g, tail);
+        tone(ctx, out, 'triangle', f * 2, t0 + at, 0.003, g * 0.28, tail * 0.6);
+      }
+    }, 0.8),
   },
 };
 

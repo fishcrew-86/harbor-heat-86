@@ -1,4 +1,5 @@
 import { FISH } from '../data/fishConfig';
+import { GARBAGE_TRUCK_CAPACITY } from '../data/garbageRoute';
 import type { FishingLine } from './fishing';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { ITEM_TEMPLATES } from '../data/itemConfig';
@@ -6,6 +7,7 @@ import { LAB_VAULT_DOOR } from '../data/synchemLab';
 import type { ActiveHeistProgress, AgentState, ItemEntity, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { migrateCareerForCity, readSuspendedSave, replacedSave, saveCareerToStorage, storedSave, writeSessionWith } from '../modes/economy';
+import { cancelSmuggleRun } from './smuggleHazards';
 import { isSoundSession, takeKnownGoods } from '../modes/saveGuard';
 import { AGENT_RADIUS, bodyFits, liftAshore, nearestDryGround, PITCH_LIMIT } from './agentPhysics';
 import { pressDoor } from './doors';
@@ -34,6 +36,7 @@ interface SavedCar extends Pick<VehicleState, 'id' | 'archetype' | 'label' | 'ow
   | 'trunkOpen' | 'trunkSlots' | 'color' | 'accentColor' | 'health' | 'disabled' | 'pos' | 'yaw' | 'grounded' | 'lastSafePos' | 'lastSafeYaw'> {
   /** The hire slot of an AI van: its id changes from one login to the next */
   hire?: string;
+  garbageLoad?: number;
   /** Impounded cars and AI vans at work only keep their cargo; login puts them where they belong */
   parked: boolean;
 }
@@ -84,7 +87,7 @@ function saveCars(sim: GameSimulation, bots: AgentState[]): SavedCar[] {
     const { id, archetype, label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, trunkSlots, color, accentColor,
       health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw } = car;
     return [{ id, archetype, label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, trunkSlots, color, accentColor,
-      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw, hire, parked: !car.impounded && (!hire || mine) }];
+      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw, garbageLoad: car.garbageLoad, hire, parked: !car.impounded && (!hire || mine) }];
   });
 }
 
@@ -197,6 +200,9 @@ function restoreCars(sim: GameSimulation, session: Session): Map<string, Vehicle
     const car = cars.get(s.id);
     if (!car) continue;
     waiting.delete(car);
+    if (car.archetype === 'garbage_truck') {
+      car.garbageLoad = clamp(Math.floor(num(s.garbageLoad ?? 0)), 0, GARBAGE_TRUCK_CAPACITY);
+    }
     const { label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, color, accentColor, disabled } = s;
     car.trunkSlots = [];
     if (!s.parked || car.impounded) continue;
@@ -464,7 +470,18 @@ export class SavedSession {
       const session = saved.session as Session;
       const { townClock } = saved.career;
       if (session.v !== VERSION || !(Math.abs(this.now() - session.at) < RESUME_WITHIN_MS)
-        || session.clock?.timeSec !== townClock?.timeSec || session.clock?.day !== townClock?.day) return false;
+        || session.clock?.timeSec !== townClock?.timeSec || session.clock?.day !== townClock?.day) {
+        if (Math.abs(this.now() - session.at) >= RESUME_WITHIN_MS && this.sim.career.activeSmuggleRun) {
+          const run = this.sim.career.activeSmuggleRun;
+          if (run.hazards) {
+            const c = cancelSmuggleRun(run.hazards);
+            this.sim.career.cleanCash += c.returnedDeposit;
+          }
+          this.sim.career.activeSmuggleRun = null;
+          saveCareerToStorage(this.sim.career);
+        }
+        return false;
+      }
       if (!isSoundSession(session)) throw new Error('unreadable session');
       const robbed = session.robbed.map(num);
       restore(this.sim, saved, session, Math.max(0, this.now() - session.at) / 1000);

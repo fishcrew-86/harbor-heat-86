@@ -55,6 +55,8 @@ export interface CivilianHit {
   knockdown: boolean;
   /** A vehicle knocked them down at this speed (m/s), which is heard */
   struck?: number;
+  /** Impulse falloff radius passed to pushRagdoll (m); defaults to 0.5 */
+  radius?: number;
 }
 
 export interface CivilianEvent {
@@ -331,7 +333,7 @@ export class PedestrianPopulation {
     if (onFeet) {
       w.ragdoll = makeRagdoll(standingPoints(w.pos, w.yaw, w.scale), { x: Math.sin(w.yaw) * w.speed, y: 0, z: Math.cos(w.yaw) * w.speed });
     }
-    pushRagdoll(w.ragdoll!, hit.point, hit.dv, 0.5);
+    pushRagdoll(w.ragdoll!, hit.point, hit.dv, hit.radius ?? 0.5);
     if (hit.struck) this.report('struck', w, hit.struck);
     w.path = [];
     w.search = undefined;
