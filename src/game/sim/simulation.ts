@@ -3765,6 +3765,7 @@ export class GameSimulation {
       bodies.push(...peers.filter((p) => !p.inVehicle && !p.riding).map((p) => p.pos));
       const cars: TrafficBody[] = [...this.vehicles, ...this.friendCars.cars].filter((v) => !v.impounded).map((v) => ({
         vehicle: { yaw: v.yaw, width: VEHICLE_ARCHETYPES[v.archetype].width },
+        parked: !v.driverId && Math.hypot(v.vel.x, v.vel.z) < 0.3,
         pos: v.pos, vel: v.vel, radius: VEHICLE_ARCHETYPES[v.archetype].length / 2 + 0.35,
       }));
       for (const p of peers) if (p.inVehicle) cars.push({
