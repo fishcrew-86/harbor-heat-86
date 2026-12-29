@@ -34,6 +34,8 @@ export interface ParkedWire {
   color: number;
   accent: number;
   ram: boolean;
+  /** Its radio, while it plays on for its owner: the setting and their broadcast clock (#757) */
+  radio?: { setting: string; sec: number };
 }
 
 export interface PeerStateWire {

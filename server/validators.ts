@@ -55,7 +55,13 @@ function validateParked(raw: unknown): PeerStateWire['parked'] | null {
   if (!v || !isValidId(v.archetype) || !isVec(v.pos, 10_000) || !isColor(v.color) || !isColor(v.accent)) return null;
   if (!isFiniteNum(v.yaw) || !isFiniteNum(v.pitch) || !isFiniteNum(v.roll)) return null;
   const { x, y, z } = v.pos;
-  return { archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ram: v.ram === true };
+  const radio = validateRadio(v.radio);
+  return { archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ram: v.ram === true, ...(radio && { radio }) };
+}
+
+function validateRadio(raw: unknown): { setting: string; sec: number } | null {
+  const r = raw as Record<string, unknown> | null | undefined;
+  return r && isValidId(r.setting) && isFiniteNum(r.sec) && r.sec >= 0 ? { setting: r.setting, sec: r.sec } : null;
 }
 
 /** A browser's clock in ms, and how long one may sit on a friend's clock before echoing it */
@@ -84,8 +90,8 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (riding && isValidId(riding.driverId) && Number.isInteger(riding.seat) && (riding.seat as number) >= 0 && (riding.seat as number) < MAX_SEATS) {
     out.riding = { driverId: riding.driverId, seat: riding.seat as number };
   }
-  const radio = p.radio as Record<string, unknown> | null | undefined;
-  if (radio && isValidId(radio.setting) && isFiniteNum(radio.sec) && radio.sec >= 0) out.radio = { setting: radio.setting, sec: radio.sec };
+  const radio = validateRadio(p.radio);
+  if (radio) out.radio = radio;
   const car = p.car as Record<string, unknown> | null | undefined;
   if (car && isColor(car.color) && isColor(car.accent) && isFiniteNum(car.steer) && Math.abs(car.steer) <= 2) {
     out.car = {

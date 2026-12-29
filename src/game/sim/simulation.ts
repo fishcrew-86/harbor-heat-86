@@ -3911,6 +3911,7 @@ export class GameSimulation {
     this.checkZonesAndDeliveries(local, dt);
     this.lootAdvice.step(local, this.items, (text) => this.sandbox.pushEvent(text, 'info'));
 
+    this.carRadio.step();
     // 11. Broadcast state via Host-Authority RoomSync
     if (this.traffic) {
       const traffic = this.sharedTraffic.step(this.traffic, new Set(this.roomSync.peers.keys()), this.roomSync.lootLine !== 'lost', dt);
@@ -3949,7 +3950,7 @@ export class GameSimulation {
         keycard: this.career.utilityBelt.keycard,
         labBadge: labVisit(this.career).badge,
         pin: this.crewPin && this.crewPin === this.career.pinnedWaypoint ? { x: this.crewPin.x, z: this.crewPin.z } : undefined,
-        parked: this.friendCars.news(local, this.vehicles),
+        parked: this.friendCars.news(local, this.vehicles, (car) => this.carRadio.playingIn(car)),
         riding: this.rideAlong.ride ?? undefined,
         ...this.sharedHeists.news(this.activeHeist?.nodeId),
         ...this.sharedPolice.news(local, this.agents, this.vehicles, this.elapsedSec, (id) => this.crewOnFoot.leftCar(id)),
