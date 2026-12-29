@@ -43,7 +43,7 @@ export function vehiclePicture({ archetype, color, accentColor, hasRamBumper }: 
     await new Promise((done) => setTimeout(done)); // the rig puts the loaded body on in the same turn
     const box = new THREE.Box3().setFromObject(rig.bodyGroup), mid = box.getCenter(new THREE.Vector3());
     const camera = new THREE.PerspectiveCamera(20);
-    camera.position.copy(mid).add(new THREE.Vector3(-0.8, 0.32, 0.62).normalize().multiplyScalar(box.getSize(new THREE.Vector3()).length() * 1.6));
+    camera.position.copy(mid).add(new THREE.Vector3(-0.8, 0.32, 0.62).normalize().multiplyScalar(box.getSize(new THREE.Vector3()).length() * 1.78));
     camera.lookAt(mid);
     return { model: rig.root, camera, size: [336, 192] };
   });
