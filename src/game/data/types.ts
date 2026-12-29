@@ -653,19 +653,23 @@ export interface ActiveRaidState {
   fromDrop?: boolean;
 }
 
-/** A smuggling run by air (#256): crates flown from a private hangar to an island drop, paid in Dirty Cash per crate */
+/** A smuggling run by air (#256): crates flown from a private hangar to an island drop, paid in Clean Cash per crate */
 export interface SmuggleRunState {
   dropSiteId: string;
   dropName: string;
   crates: number;
   delivered: number;
   payPerCrate: number;
+  /** Radar, spotlight, deposit and escrow hazard state (#6) */
+  hazards?: import('../sim/smuggleHazards').SmuggleHazardState;
 }
 
 export interface FreightJobState {
   offerIndex?: number;
   transitSec?: number;
   traveled?: number;
+  /** Return-load chain multiplier (+15% when accepted right at the previous drop-off) (#732) */
+  returnLoadBonus?: number;
   id: string;
   kind: 'pallet' | 'taxi';
   title: string;
@@ -773,6 +777,8 @@ export interface CareerEconomyState {
   maskOn?: boolean;
   /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
   paidSecretIds?: string[];
+  /** Secret ways found so far, which the map may show: tunnel ways in and bends, and the canal jump (#803) */
+  foundShortcutIds?: string[];
   takenSecretCrateIds?: string[];
   /** The work day each secret stash was last emptied, counted from the start of the career (#23) */
   secretEmptied?: Record<string, number>;
@@ -861,6 +867,8 @@ export interface CareerEconomyState {
   activeSmuggleRun?: SmuggleRunState | null;
   /** Texts and open street orders on the burner phone (#3) */
   streetOrders?: import('../sim/streetOrders').StreetOrderInbox;
+  /** Motor Town-style daily stocked supply hubs (#732) */
+  townSupply?: import('../sim/townSupply').TownSupplyState;
   /** Lightweight world memory & radio dispatch stings (#735) */
   notoriety?: import('../sim/worldMemory').NotorietyLog;
   /** which island drop the next smuggling run goes to, so runs keep taking turns across sessions (#256) */

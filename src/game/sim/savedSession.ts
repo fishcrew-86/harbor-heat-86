@@ -7,6 +7,7 @@ import { LAB_VAULT_DOOR } from '../data/synchemLab';
 import type { ActiveHeistProgress, AgentState, ItemEntity, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { migrateCareerForCity, readSuspendedSave, replacedSave, saveCareerToStorage, storedSave, writeSessionWith } from '../modes/economy';
+import { cancelSmuggleRun } from './smuggleHazards';
 import { isSoundSession, takeKnownGoods } from '../modes/saveGuard';
 import { AGENT_RADIUS, bodyFits, liftAshore, nearestDryGround, PITCH_LIMIT } from './agentPhysics';
 import { pressDoor } from './doors';
@@ -470,7 +471,18 @@ export class SavedSession {
       const session = saved.session as Session;
       const { townClock } = saved.career;
       if (session.v !== VERSION || !(Math.abs(this.now() - session.at) < RESUME_WITHIN_MS)
-        || session.clock?.timeSec !== townClock?.timeSec || session.clock?.day !== townClock?.day) return false;
+        || session.clock?.timeSec !== townClock?.timeSec || session.clock?.day !== townClock?.day) {
+        if (Math.abs(this.now() - session.at) >= RESUME_WITHIN_MS && this.sim.career.activeSmuggleRun) {
+          const run = this.sim.career.activeSmuggleRun;
+          if (run.hazards) {
+            const c = cancelSmuggleRun(run.hazards);
+            this.sim.career.cleanCash += c.returnedDeposit;
+          }
+          this.sim.career.activeSmuggleRun = null;
+          saveCareerToStorage(this.sim.career);
+        }
+        return false;
+      }
       if (!isSoundSession(session)) throw new Error('unreadable session');
       const robbed = session.robbed.map(num);
       restore(this.sim, saved, session, Math.max(0, this.now() - session.at) / 1000);

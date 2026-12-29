@@ -2,6 +2,7 @@ import './gpsMinimap.css';
 import { CONTROL_GROUPS, type ControlRow } from '../data/controls';
 import { ControlTooltipTracker, type ControlTipId } from './controlTooltips';
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
+import { formatSupplyHud } from '../sim/townSupply';
 import { civilianCarName, isTrafficTheft } from '../sim/carTheft';
 import { coolerPayLeft } from '../sim/freight';
 import { FREIGHT_JOBS } from '../data/economyConfig';
@@ -636,18 +637,33 @@ export class GameHUD {
       objKicker = streetOrderJobKicker(street);
       objMain = !street.pickedUp ? `Collect at the <b>${esc(street.supplierLabel)} dead-drop</b>`
         : `${street.handoff === 'meet' ? `Meet ${esc(street.buyerName)} at` : `Leave ${esc(street.buyerName)}'s package at`} <b>${esc(street.dropLabel)}</b>`;
-      objSub = `${esc(street.itemLabel)} <span class="sr-obj-pay">$${streetOrderQuote(street, hour).toLocaleString()} DIRTY</span>`;
+      objSub = `${esc(street.itemLabel)} <span class="sr-obj-pay">$${streetOrderQuote(street, hour).toLocaleString()} CLEAN</span>`;
       objTone = 'job';
     } else if (run && cardShowsSmuggleRun(this.city, snap.career, airborne)) {
-      // a smuggling run by air (#256)
-      objKicker = 'SMUGGLING RUN';
-      objMain = airborne ? `<kbd class="sr-kbd-big">G</kbd> drops a crate over the <b>${esc(run.dropName)}</b>` : `Fly the crates to the <b>${esc(run.dropName)}</b>`;
-      objSub = `${airborne ? '<strong style="color:#fde68a;font-size:1.05em">Under 90 m &amp; 150 km/h</strong> · ' : ''}${run.delivered}/${run.crates} delivered <span class="sr-obj-pay">$${deliveryPay(run.payPerCrate, hour).toLocaleString()} DIRTY / CRATE</span>`;
-      if (snap.smuggleCratesGone) {
-        objMain = 'Crates lost: get new ones at a <b>hangar office</b>';
-        objSub = `${run.delivered}/${run.crates} delivered to the ${esc(run.dropName)}`;
+      // a smuggling run by air (#256, #6 hazards)
+      const hz = snap.smuggleHazard;
+      const doneDrops = run.delivered >= run.crates;
+      objKicker = hz?.radarLocked
+        ? `RADAR LOCK · ${hz.radarGraceLeft.toFixed(1)}s`
+        : doneDrops && hz?.airstripHot && heat > 0
+          ? 'AIRSTRIP HOT'
+          : 'SMUGGLING RUN';
+      if (doneDrops) {
+        objMain = hz?.airstripHot && heat > 0
+          ? 'Shake your Heat, then land at the <b>County Airstrip</b>'
+          : 'Return to the <b>County Airstrip</b> to collect escrow';
+        objSub = `All ${run.crates} delivered · <span class="sr-obj-pay">ESCROW $${(hz?.escrowCleanCash ?? 0).toLocaleString()} CLEAN</span>`;
+      } else {
+        objMain = airborne ? `<kbd class="sr-kbd-big">G</kbd> drops a crate over the <b>${esc(run.dropName)}</b>` : `Fly the crates to the <b>${esc(run.dropName)}</b>`;
+        const escrowTxt = hz && hz.escrowCleanCash > 0 ? ` · ESCROW $${hz.escrowCleanCash.toLocaleString()}` : '';
+        const radarTxt = hz?.radarLocked ? `<strong style="color:#f87171">DIVE &lt;${hz.ceilingM}m!</strong> · ` : '';
+        objSub = `${radarTxt}${airborne && !hz?.radarLocked ? '<strong style="color:#fde68a;font-size:1.05em">Under 90 m &amp; 150 km/h</strong> · ' : ''}${run.delivered}/${run.crates} delivered${escrowTxt} <span class="sr-obj-pay">$${deliveryPay(run.payPerCrate, hour).toLocaleString()} CLEAN / CRATE</span>`;
       }
-      objTone = 'job';
+      if (snap.smuggleCratesGone && !doneDrops) {
+        objMain = 'Crates lost: re-buy at a <b>hangar office</b>';
+        objSub = `${run.delivered}/${run.crates} delivered to the ${esc(run.dropName)} · $1,000 Clean / crate`;
+      }
+      objTone = hz?.radarLocked || (doneDrops && hz?.airstripHot && heat > 0) ? 'alert' : 'job';
     } else if (fj) {
       const stop = fj.pickedUp ? fj.dropoffNodeId : fj.pickupNodeId;
       const target = this.city.freightNodes.find(n => n.id === stop)?.name ?? wp?.label ?? '';
@@ -666,7 +682,7 @@ export class GameHUD {
       }
       const coldShare = coolerPayLeft(fj, snap.items); // watch the pay melt away, by warmth and knocks
       objMain = `${verb} · <b>${esc(target || 'destination')}</b>`;
-      objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean * coldShare, hour) : fj.payoutClean).toLocaleString()}${fj.kind === 'pallet' && FREIGHT_JOBS[fj.offerIndex ?? 0].illegal ? ' DIRTY' : ''}</span>${coldShare < 1 ? ` <s>$${deliveryPay(fj.payoutClean, hour).toLocaleString()}</s>` : ''}`;
+      objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean * coldShare, hour) : fj.payoutClean).toLocaleString()}</span>${coldShare < 1 ? ` <s>$${deliveryPay(fj.payoutClean, hour).toLocaleString()}</s>` : ''}`;
       if (!fj.pickedUp && fj.kind === 'pallet' && wp?.label === TRUCK_PIN) {
         objKicker = 'FIRST, A TRUCK';
         objMain = goal?.exit ? 'Way out: <b>the garage door</b>' : `Get in the <b>${esc(TRUCK_PIN)}</b>`;
@@ -784,7 +800,16 @@ export class GameHUD {
 
     const exposure = snap.career.exposure;
     const raidPct = Math.round(hideoutRaidChance(snap.career) * 100);
+    const supplyJob = street
+      ? { kind: 'street' as const }
+      : fj?.kind === 'taxi'
+        ? { kind: 'taxi' as const }
+        : fj?.kind === 'pallet'
+          ? { kind: 'freight' as const, illegal: Boolean(FREIGHT_JOBS[fj.offerIndex ?? 0]?.illegal) }
+          : null;
+    const supplyHud = formatSupplyHud(snap.career.townSupply, snap.career.day, supplyJob);
     const extraRows = [
+      supplyHud ? `<div class="sr-meta-row" title="${esc(supplyHud.title)}"><span>${esc(supplyHud.label)}</span><b>${esc(supplyHud.value)}</b></div>` : '',
       exposure > 0 || heat >= 5 ? `<div class="sr-meta-row ${exposure >= 6 || raidPct >= 30 ? 'sr-meta-hot' : ''}"><span>EXPOSURE</span><b>${exposure}/${EXPOSURE_MAX} · ${raidPct}%</b></div>` : '',
       inCurfew(hour) ? `<div class="sr-meta-row sr-meta-curfew"><span>CURFEW</span><b>+${CURFEW_BONUS}% CARGO</b></div>` : '',
       snap.career.hideoutRaidAtSec !== null ? `<div class="sr-meta-row sr-meta-hot"><span>RAID TODAY</span><b>HIDE IT</b></div>` : '',
@@ -875,10 +900,12 @@ export class GameHUD {
       const gearLabel = v.gear === -1 ? 'R' : String(v.gear);
       const hpPct = Math.round((v.health / v.maxHealth) * 100);
       const stalling = spec.air && !v.disabled && !v.grounded && v.speed < STALL_SPEED * computePlaneCargoFactors(computeCargoLoadRatio(v)).stallSpeedScale + 3; // a load stalls sooner
+      const hz = snap.smuggleHazard;
+      const radarBadge = spec.air && hz?.radarLocked ? `<span class="sr-tag-red">RADAR ${hz.radarGraceLeft.toFixed(1)}s</span>` : '';
       this.bottomRight.style.display = 'block';
       this.bottomRight.className = 'sr-panel sr-bottom-right';
       setHtml(this.bottomRight, `
-        <div class="sr-veh-head"><span>${esc(isTrafficTheft(v) ? civilianCarName(v.archetype) : spec.name)}</span>${stalling ? '<span class="sr-tag-red sr-stall">STALL</span>' : `<span class="sr-veh-cap">${spec.air ? 'CARGO' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span>`}</div>
+        <div class="sr-veh-head"><span>${esc(isTrafficTheft(v) ? civilianCarName(v.archetype) : spec.name)}</span>${radarBadge || (stalling ? '<span class="sr-tag-red sr-stall">STALL</span>' : `<span class="sr-veh-cap">${spec.air ? 'CARGO' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span>`)}</div>
         <div class="sr-speed-row"><span class="sr-speed">${kmh}</span><span class="sr-unit">km/h</span>${v.disabled ? '' : spec.air
           ? `<span class="sr-air-stats">ALT ${Math.max(0, Math.round(v.pos.y))}m · PWR ${Math.round((v.power ?? 0) * 100)}%</span>`
           : `<span class="sr-gear">G${gearLabel}</span>`}${v.hasRamBumper ? '<span class="sr-tag-gold">RAM</span>' : ''}${v.disabled ? '<span class="sr-tag-red">DISABLED</span>' : ''}</div>
@@ -1185,7 +1212,9 @@ export class GameHUD {
       .sr-fund-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; margin-top: 3px; font: 600 10px/1.2 var(--hh-ui); letter-spacing: 0.04em; color: var(--hh-dim); white-space: nowrap; }
       .sr-clk-stop { color: var(--hh-mint); font-weight: 700; }
       .sr-debt { color: var(--hh-red); font-weight: 700; }
-      .sr-meta-row { display: flex; justify-content: space-between; gap: 6px; white-space: nowrap; margin-top: 3px; padding-top: 3px; border-top: 1px solid rgba(255,255,255,0.09); font: 700 10px/1.15 var(--hh-ui); letter-spacing: 0.05em; color: #ffca80; }
+      .sr-meta-row { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; margin-top: 3px; padding-top: 3px; border-top: 1px solid rgba(255,255,255,0.09); font: 700 10px/1.15 var(--hh-ui); letter-spacing: 0.05em; color: #ffca80; }
+      .sr-meta-row span { white-space: nowrap; }
+      .sr-meta-row b { text-align: right; }
       .sr-meta-curfew { color: #b4dcff; }
       .sr-meta-hot { color: #ff7b8a; }
 

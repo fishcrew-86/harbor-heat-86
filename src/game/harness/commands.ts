@@ -1,3 +1,4 @@
+import { pretendFriend } from './pretendFriend';
 import { ITEM_TEMPLATES } from '../data/itemConfig';
 import type { ItemKind, UtilityToolId, VehicleArchetypeId } from '../data/types';
 import { AgentHarness, type ButtonAction, type GotoOptions, type HoldInput, type MenuAction } from './agentHarness';
@@ -18,7 +19,8 @@ export type HarnessCommand =
   | { cmd: 'menu'; action: MenuAction }
   | { cmd: 'screen'; action: string; key?: string }
   | { cmd: 'reset'; seed?: number }
-  | { cmd: 'cheat'; teleport?: { x: number; z: number; y?: number; yaw?: number }; clean?: number; dirty?: number; debt?: number; heat?: number; exposure?: number; raidAtSec?: number; giveItem?: ItemKind; giveTool?: UtilityToolId; giveVehicle?: VehicleArchetypeId; placePreview?: ItemKind; placeCivilian?: { x: number; z: number }; station?: string; summon?: 'police' | 'gang'; fish?: string };
+  | { cmd: 'friend'; say?: string; ping?: string; bay?: number; ahead?: number; pingAhead?: number; side?: number }
+  | { cmd: 'cheat'; teleport?: { x: number; z: number; y?: number; yaw?: number }; clean?: number; dirty?: number; debt?: number; heat?: number; exposure?: number; raidAtSec?: number; giveItem?: ItemKind; giveTool?: UtilityToolId; giveVehicle?: VehicleArchetypeId; placePreview?: ItemKind; placeCivilian?: { x: number; z: number }; station?: string; summon?: 'police' | 'gang'; fish?: string; carHealth?: number; car?: string };
 
 export interface CommandResponse {
   ok: boolean;
@@ -40,7 +42,8 @@ export const HELP = {
     menu: '{cmd:"menu", action} — phone buttons: accept_freight freight:<0-5> text:accept text:decline (the street order waiting under Texts; then goto waypoint)',
     screen: '{cmd:"screen", action, key?} — a button on the open item screen (press interact at a usable item or counter opens it; interact again presses obs.screen.main; close shuts it). laptop: order <product> | route | place <id|keys> | sell <id> | stow | pack. tool_locker: store/take/protect <key> | pack. key_rack: key <vehicle id> | pack. cash_stash: put | take | pack. hidden_safe: hide_item | hide_cash | take_cash | take_item <n>. bed: rest | pack. fleet_screen: job | pack. printer: collect | pick_up. front: buy | launder | repair | bumper. auto_bay: repair | bumper | exit. bank: deposit | withdraw <amount>. fence: sell. bait_shop: buy | sell [mullet|catfish|bass|butterfly] (no kind = all). precinct: pay <vehicle id>. loan_shark: pay [amount]. keypad: buy',
     reset: '{cmd:"reset", seed?} — fresh career & world',
-    cheat: '{cmd:"cheat", teleport?:{x,z}, clean?, dirty?, debt?, heat?, exposure?, raidAtSec? (schedule a hideout raid at this day-clock second; 0 = now), giveItem?, giveTool?, giveVehicle?:coupe|sedan|van|truck|pickup|muscle|offroad|exotic, placeCivilian?:{x,z}, station?:<screen id or front id> (go there and open its screen), summon?:police|gang (park a police or gang car 10 m ahead; a gang turns hostile), fish?:<id>:<lb> (what takes the line already in the water)} — test setup only; do not use when judging normal play',
+    friend: '{cmd:"friend", say?, ping?:here|danger|ride, bay?, ahead?, pingAhead?, side?} — a pretend friend in front of you says a line or pings a spot (crew chat #760); for captures',
+    cheat: '{cmd:"cheat", teleport?:{x,z}, clean?, dirty?, debt?, heat?, exposure?, raidAtSec? (schedule a hideout raid at this day-clock second; 0 = now), giveItem?, giveTool?, giveVehicle?:coupe|sedan|van|truck|pickup|muscle|offroad|exotic, placeCivilian?:{x,z}, station?:<screen id or front id> (go there and open its screen), summon?:police|gang (park a police or gang car 10 m ahead; a gang turns hostile), fish?:<id>:<lb> (what takes the line already in the water), carHealth?:0..1 (health of car?:<vehicle id>, or the car you are in; 0 wrecks it)} — test setup only; do not use when judging normal play',
   },
   tips: [
     'Bearings are compass degrees: 0 = North (toward the city core, -Z), 90 = East. dir = ahead/left/right/behind relative to you.',
@@ -83,6 +86,9 @@ export function runCommand(h: AgentHarness, c: HarnessCommand): CommandResponse 
         break;
       case 'reset':
         h.reset(c.seed);
+        break;
+      case 'friend':
+        result = pretendFriend(h.sim, c);
         break;
       case 'cheat': {
         const done: string[] = [];
@@ -129,6 +135,7 @@ export function runCommand(h: AgentHarness, c: HarnessCommand): CommandResponse 
           done.push(`station:${c.station}`);
         }
         if (c.fish) done.push(`fish:${h.cheatFish(c.fish)}`);
+        if (c.carHealth !== undefined) done.push(`carHealth:${h.cheatCarHealth(Number(c.carHealth), c.car) ?? 'no car'}`);
         result = done;
         break;
       }
@@ -208,6 +215,11 @@ export function parseWords(words: string[]): HarnessCommand {
       return { cmd: 'screen', action: positional[0], key: positional[1] };
     case 'reset':
       return { cmd: 'reset', seed: num(positional[0] ?? flags.seed) };
+    case 'friend':
+      return {
+        cmd: 'friend', say: typeof flags.say === 'string' ? flags.say.replace(/_/g, ' ') : undefined, ping: typeof flags.ping === 'string' ? flags.ping : undefined,
+        bay: num(flags.bay), ahead: num(flags.ahead), pingAhead: num(flags.ping_ahead), side: num(flags.side),
+      };
     case 'cheat': {
       const civ = typeof flags.civilian === 'string' ? flags.civilian.split(',').map(Number) : null;
       const tp = typeof flags.teleport === 'string' ? flags.teleport.split(',').map(Number) : null;
@@ -225,6 +237,8 @@ export function parseWords(words: string[]): HarnessCommand {
         giveVehicle: typeof flags.vehicle === 'string' ? (flags.vehicle as VehicleArchetypeId) : undefined,
         placeCivilian: civ ? { x: civ[0], z: civ[1] } : undefined,
         fish: typeof flags.fish === 'string' ? flags.fish : undefined,
+        carHealth: num(flags.car_health),
+        car: typeof flags.car === 'string' ? flags.car : undefined,
         station: typeof flags.station === 'string' ? flags.station : undefined,
         placePreview: typeof flags.place_preview === 'string' ? (flags.place_preview as ItemKind) : undefined,
         summon: flags.summon === 'police' || flags.summon === 'gang' ? flags.summon : undefined,

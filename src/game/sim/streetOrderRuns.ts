@@ -13,6 +13,7 @@ import {
   stepStreetOrderInbox, streetOrderQuote, textGap, type StreetOrder, type StreetOrderInbox,
 } from './streetOrders';
 import { leadingTexts } from './welcomeTexts';
+import { supplyMultiplier } from './townSupply';
 
 export type StreetOrderAction = 'accept' | 'decline' | 'cancel' | 'pin';
 
@@ -28,7 +29,7 @@ const money = (n: number) => `$${n.toLocaleString('en-US')}`;
 
 /**
  * Street orders in the world (#3): texts arrive, the package waits at a supplier's dead-drop as a real item, and the
- * customer pays Dirty Cash for it. The package is ordinary illicit cargo, so searches, busts, trunks and raids treat it
+ * customer pays Clean Cash for it. The package is ordinary illicit cargo, so searches, busts, trunks and raids treat it
  * like any other. It carries its order's id as `freightJobId`, as contract pallets do.
  */
 export class StreetOrderRuns implements SimFeatureModule {
@@ -190,7 +191,7 @@ export class StreetOrderRuns implements SimFeatureModule {
     saveCareerToStorage(sim.career);
     if (!order) return;
     sim.sandbox.pushEvent(
-      `TEXT from ${order.buyerName}: ${order.itemLabel} to ${order.dropLabel}, ${money(streetOrderQuote(order, townHours(sim.townClock)))} dirty. Answer on your phone [P].`, 'gold');
+      `TEXT from ${order.buyerName}: ${order.itemLabel} to ${order.dropLabel}, ${money(streetOrderQuote(order, townHours(sim.townClock)))} clean. Answer on your phone [P].`, 'gold');
   }
 
   private near(pos: Vec3, order: StreetOrder): boolean {
@@ -205,10 +206,12 @@ export class StreetOrderRuns implements SimFeatureModule {
     if (!paid.ok) return;
     this.lateWarned.delete(order.id);
     this.remove(order);
-    sim.career.cleanCash += paid.payoutDirty;
+    const supplyMult = supplyMultiplier(sim.career.townSupply, sim.career.day, 'street');
+    const payout = supplyMult > 1 ? Math.round((paid.payoutDirty * supplyMult) / 10) * 10 : paid.payoutDirty;
+    sim.career.cleanCash += payout;
     this.repin();
     saveCareerToStorage(sim.career);
-    sim.sandbox.pushEvent(`${order.itemLabel} delivered to ${order.buyerName}${late ? ' (late)' : ''}: +${money(paid.payoutDirty)} Clean Cash${paid.curfewBonus ? ` (${CURFEW_BONUS}% curfew bonus included)` : ''}`, 'success');
+    sim.sandbox.pushEvent(`${order.itemLabel} delivered to ${order.buyerName}${late ? ' (late)' : ''}: +${money(payout)} Clean Cash${paid.curfewBonus ? ` (${CURFEW_BONUS}% curfew bonus included)` : ''}${supplyMult > 1 ? ' (supply boost)' : ''}`, 'success');
   }
 
   /** What [E] does here for an order: hand over a package you have with you, or pick one up */

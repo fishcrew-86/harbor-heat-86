@@ -255,6 +255,7 @@ function buildLayout(city: CityConfig): StreetLayout {
     // nothing in front of City Hall's signboard
     ...[resolveCityPlacementVec3(city, 'community_service_sign')].map((n) => ({ x: n.x, z: n.z, r: 7.5 })),
     ...city.frontBusinesses.map((f) => ({ x: f.x, z: f.z, r: 4 })),
+    ...city.sites.flatMap(({ nodes }) => (nodes.shop_window ? [{ x: nodes.shop_window.x, z: nodes.shop_window.z, r: 4 }] : [])),
     ...city.spawns.map((s) => ({ x: s.x, z: s.z, r: 4 })),
     ...city.heistNodes.map((h) => ({ x: h.x, z: h.z, r: 4 })),
     ...city.secretTriggers.map((t) => ({ x: (t as { x: number }).x, z: (t as { z: number }).z, r: 6 })),

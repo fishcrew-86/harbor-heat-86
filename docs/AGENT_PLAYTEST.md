@@ -145,13 +145,13 @@ Open Jobly on the burner phone [P]. Use **Pin free truck** to locate the player'
 
 The automated driver used the starter box truck for a continuous Pier → Yard → East → Pier circuit. It completed 17 jobs before the first rollover, earning $12,348 gross ($9,348 after starter rent). That is $348 above the target for a near-perfect circuit with no return trips empty. The first 12 deliveries earned $8,693 after tuning, down from $19,762 during development. This measures the three starter offers, not a guarantee for every route mix.
 
-The short Yard → East run pays the same as one full $600 litter bag. A 100m standard daytime taxi fare pays $1,550. The chop shop pays Dirty Cash by class and condition (about $480 for a clean Sedan, $760 for a Coupe) with a 90s cooldown. Even the riskiest freight load pays less than the $9,500 face value of one illicit tech crate. Longer routes, a second loading cycle, strict deadlines and police attention justify the higher quotes. Run `npm run test:scenarios -- freight` to check the economy and drive the free truck through a full two-pallet delivery.
+The short Yard → East run pays the same as one full $600 litter bag. A 100m standard daytime taxi fare pays $1,550. The chop shop pays Clean Cash by class and condition (about $480 for a clean Sedan, $760 for a Coupe) with a 90s cooldown. Even the riskiest freight load pays less than the $9,500 face value of one illicit tech crate. Longer routes, a second loading cycle, strict deadlines and police attention justify the higher quotes. Run `npm run test:scenarios -- freight` to check the economy and drive the free truck through a full two-pallet delivery.
 
 ### Street orders (#3)
 
 The first text comes 45 seconds in, or 45 seconds after Sal's first-job texts (#563) end or are skipped. Later ones come 3 to 4 minutes after the last, or 75 seconds after you accept one. At most two are open, and none come while you have Heat. `menu text:accept` or `menu text:decline` answers the oldest one waiting. Follow `goto waypoint` to the supplier's dead-drop, `press interact`, then `goto waypoint` and `press interact` again at the customer. On foot, by car or out of a parked car's trunk all work. The autopilot can cut corners off bridges and buildings; sidestep and try again.
 
-**Balance.** An order pays $500 plus $6 a metre from supplier to customer, more for radios and IDs: about $800 to $1,650 Dirty, +40% during curfew. Running four on foot made about $1,240 a minute. Driving takes about 20 seconds an order, so the 75 second gap between texts is the cap: about $1,040 a minute, the low end of freight's $1,000 to $2,000. Late, lost or cancelled after pickup costs 20% of the pay.
+**Balance.** An order pays $500 plus $6 a metre from supplier to customer, more for radios and IDs: about $800 to $1,650 Clean, +40% during curfew. Running four on foot made about $1,240 a minute. Driving takes about 20 seconds an order, so the 75 second gap between texts is the cap: about $1,040 a minute, the low end of freight's $1,000 to $2,000. Late, lost or cancelled after pickup costs 20% of the pay.
 
 ### Laptop orders (#310)
 

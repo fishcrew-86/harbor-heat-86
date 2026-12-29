@@ -32,19 +32,16 @@ const TICK = 1 / 60;
 
 export const smuggleHazardsScenarios: { name: string; run: () => string }[] = [
   {
-    name: 'smuggle hazards: a run takes crate and damage deposits, Dirty Cash first, and refuses when short',
+    name: 'smuggle hazards: a run takes crate and damage deposits in Clean Cash only, and refuses when short',
     run: () => {
       const total = SMUGGLE_DEPOSIT + DAMAGE_DEPOSIT;
-      const fromDirty = chargeSmuggleDeposit(5000, 1000);
-      assert(fromDirty.ok && fromDirty.dirtySpent === total && fromDirty.cleanSpent === 0, 'Expected both deposits from Dirty Cash');
-      assert(fromDirty.nextDirty === 1500 && fromDirty.nextClean === 1000 && fromDirty.heldDirty === DAMAGE_DEPOSIT, 'Unexpected balances after a Dirty Cash deposit');
+      const fromClean = chargeSmuggleDeposit(5000);
+      assert(fromClean.ok && fromClean.cleanSpent === total, 'Expected both deposits from Clean Cash');
+      assert(fromClean.nextClean === 1500 && fromClean.heldDeposit === DAMAGE_DEPOSIT, 'Unexpected balances after a Clean Cash deposit');
 
-      const split = chargeSmuggleDeposit(2800, 1000);
-      assert(split.ok && split.dirtySpent === 2800 && split.cleanSpent === 700, 'Expected Dirty then Clean split deposit');
-      assert(split.heldDirty === 800 && split.heldClean === 700, 'The damage deposit must come back in the money it was paid with');
-
-      const short = chargeSmuggleDeposit(2000, total - 2001);
-      assert(!short.ok && short.dirtySpent === 0 && short.cleanSpent === 0 && short.heldDirty + short.heldClean === 0, 'Expected refusal when total cash < both deposits');
+      const short = chargeSmuggleDeposit(total - 1);
+      assert(!short.ok && short.cleanSpent === 0 && short.heldDeposit === 0, 'Expected refusal when Clean Cash < both deposits');
+      assert(Boolean(short.reason?.includes('Clean Cash')), 'Expected helpful Clean Cash refusal hint');
       return 'OK';
     },
   },
@@ -163,25 +160,25 @@ export const smuggleHazardsScenarios: { name: string; run: () => string }[] = [
       const split = splitSmugglePayout(6000);
       assert(split.immediate === 3600 && split.escrow === 2400, 'Expected 60/40 split ($3,600 / $2,400)');
 
-      const s = createSmuggleHazardState(true, chargeSmuggleDeposit(2800, 1000));
+      const s = createSmuggleHazardState(true, chargeSmuggleDeposit(5000).heldDeposit);
       const flown = recordDropEscrow(recordDropEscrow(s, 6000).state, 6000).state;
-      assert(flown.escrowDirtyCash === 4800, 'Expected $4,800 held escrow after 2 drops');
+      assert(flown.escrowCleanCash === 4800, 'Expected $4,800 held escrow after 2 drops');
 
       const landed = settleAirstripTouchdown(flown, 2);
-      assert(landed.settled && landed.releasedDirtyCash === 4800 && !landed.state.activeRun, 'Heat from elsewhere should not hold a clean run');
-      assert(landed.returnedDirty === 800 && landed.returnedClean === 700, 'Expected the damage deposit back');
+      assert(landed.settled && landed.releasedCleanCash === 4800 && !landed.state.activeRun, 'Heat from elsewhere should not hold a clean run');
+      assert(landed.returnedDeposit === DAMAGE_DEPOSIT, 'Expected the damage deposit back');
 
       const hot = { ...flown, airstripHot: true };
       const waiting = settleAirstripTouchdown(hot, 1);
-      assert(!waiting.settled && waiting.releasedDirtyCash === 0 && waiting.state.activeRun, 'With police waiting, nothing is paid until the Heat is gone');
-      assert(settleAirstripTouchdown(waiting.state, 0).releasedDirtyCash === 4800, 'Expected the escrow once the Heat is gone');
+      assert(!waiting.settled && waiting.releasedCleanCash === 0 && waiting.state.activeRun, 'With police waiting, nothing is paid until the Heat is gone');
+      assert(settleAirstripTouchdown(waiting.state, 0).releasedCleanCash === 4800, 'Expected the escrow once the Heat is gone');
 
       const cancelled = cancelSmuggleRun(flown);
-      assert(cancelled.escrowForfeited === 4800 && cancelled.returnedDirty + cancelled.returnedClean === DAMAGE_DEPOSIT, 'Cancelling returns only the damage deposit');
+      assert(cancelled.escrowForfeited === 4800 && cancelled.returnedDeposit === DAMAGE_DEPOSIT, 'Cancelling returns only the damage deposit');
 
       const crashed = applySmuggleCrashPenalty(flown);
       assert(crashed.finePaid === DAMAGE_DEPOSIT && crashed.escrowForfeited === 4800, 'A crash takes the damage deposit and the escrow');
-      assert(!crashed.state.activeRun && crashed.state.heldDirty + crashed.state.heldClean === 0, 'Nothing is left to return after a crash');
+      assert(!crashed.state.activeRun && crashed.state.heldDeposit === 0, 'Nothing is left to return after a crash');
       return 'OK';
     },
   },

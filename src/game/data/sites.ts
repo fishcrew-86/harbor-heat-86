@@ -249,7 +249,13 @@ export const SITES: Site[] = [
       shakedown: { x: -76, baseY: 0, z: 14, yaw: 0 },
       // indoors, on the customer's side of the desk in the pawn shop's back office (#317)
       loan_shark: { x: -92.8, baseY: 0, z: 14, yaw: -Math.PI / 2 },
-      counter: { x: -76, baseY: 0, z: 22, yaw: 0 },
+      // the pavement outside the big window: kept clear of street furniture, so the display shows
+      shop_window: { x: -76, baseY: 0, z: 22, yaw: 0 },
+      // the customer's side of the till: buying the shop and laundering both happen here (#661)
+      counter: {
+        x: -88, baseY: 0, z: 19.3, yaw: 0,
+        approach: { roadNodeId: 'n_mw', via: [{ x: -75, y: 0, z: -44 }, { x: -75, y: 0, z: 14 }, { x: -83.5, y: 0, z: 14 }] },
+      },
     },
   },
   {

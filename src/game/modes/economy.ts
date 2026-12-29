@@ -3,6 +3,7 @@ import { FISH, FISH_IDS, type FishId } from '../data/fishConfig';
 import { activeEssential, isBed, isEssential, stashRoom } from '../data/essentials';
 import { freeSlot, hirePrice, newContract } from '../data/fleetConfig';
 import { HEAT } from '../data/heatRules';
+import { supplyMultiplier } from '../sim/townSupply';
 import { isGun } from '../data/gunConfig';
 import { isPrinter, ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, cashInFrontSafes, launderSecLeft, launderTimeLeft, putInFrontSafe, returnLostFrontSafes, seizeFrontSafe, tickFrontSafes } from './frontSafe';
@@ -649,8 +650,13 @@ export function advanceWorkDay(
     if (f) frontIncome += f.dailyCleanRevenue;
   }
   if (frontIncome > 0) {
-    state.bankCash += frontIncome; // fronts bank their takings
-    pushEvent(`FRONT BUSINESS REVENUE: +$${frontIncome.toLocaleString()} Clean Cash to the Bank`, 'success');
+    const mult = supplyMultiplier(state.townSupply, state.day, 'front');
+    const boosted = Math.round(frontIncome * mult);
+    state.bankCash += boosted; // fronts bank their takings
+    pushEvent(
+      `FRONT BUSINESS REVENUE: +$${boosted.toLocaleString()} Clean Cash to the Bank${mult > 1 ? ` (supply boost +${Math.round((mult - 1) * 100)}%)` : ''}`,
+      'success'
+    );
   }
 
   // Unpaid Loan Shark Debt compounds each day
@@ -888,7 +894,7 @@ export function startNextFreightJob(
     pickedUp: false,
   };
   const quote = tpl.kind === 'pallet' ? deliveryPay(tpl.payoutClean, hour) : tpl.payoutClean;
-  return { ok: true, msg: `ACCEPTED CONTRACT: ${tpl.title} (+$${quote.toLocaleString()} ${tpl.illegal ? 'Dirty' : 'Clean'})` };
+  return { ok: true, msg: `ACCEPTED CONTRACT: ${tpl.title} (+$${quote.toLocaleString()} Clean)` };
 }
 
 /** What Loan Shark Debt gains each day it goes unpaid */

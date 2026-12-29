@@ -2,6 +2,7 @@ import { payRate } from '../data/essentials';
 import type { AgentState, FreightNodeDef, VehicleState } from '../data/types';
 import { lowerExposure, payClean, saveCareerToStorage } from '../modes/economy';
 import { townHours } from './simClock';
+import { supplyMultiplier } from './townSupply';
 import type { SimFeatureModule } from './featureModule';
 import type { GameSimulation } from './simulation';
 
@@ -193,12 +194,13 @@ export function stepTaxi(sim: GameSimulation, dt: number) {
   const quality = Math.max(0.35, 1 - ride.damage / 100 - ride.roughness / 120 - (ride.police ? 0.18 : 0)
     - 0.3 * (1 - ride.patience / ride.budget));
   const tip = quality >= 0.85 ? Math.round(job.payoutClean * 0.15) : 0;
-  const pay = Math.round((Math.round(job.payoutClean * quality) + tip) * payRate(c));
+  const supplyMult = supplyMultiplier(c.townSupply, c.day, 'taxi');
+  const pay = Math.round((Math.round(job.payoutClean * quality) + tip) * payRate(c) * supplyMult);
   c.cleanCash += pay;
   c.taxiFares = (c.taxiFares ?? 0) + 1;
   const legit = ride.rider !== 'Wanted' && lowerExposure(c, 1) > 0;
   endShift(sim);
-  sim.sandbox.pushEvent(`Fare complete +$${pay.toLocaleString()} clean · ${Math.round(quality * 100)}% ride · $${tip.toLocaleString()} tip${legit ? ' · Exposure -1' : ''}`, 'success');
+  sim.sandbox.pushEvent(`Fare complete +$${pay.toLocaleString()} clean · ${Math.round(quality * 100)}% ride · $${tip.toLocaleString()} tip${supplyMult > 1 ? ' · supply boost' : ''}${legit ? ' · Exposure -1' : ''}`, 'success');
 }
 
 export function createTaxiModule(sim: GameSimulation): SimFeatureModule {

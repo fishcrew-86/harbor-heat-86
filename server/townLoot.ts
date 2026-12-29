@@ -44,6 +44,14 @@ export class TownLoot {
     this.save.hands = this.save.hands.filter((h) => h.to !== playerId || h.item.id !== id);
   }
 
+  /** This player won't be back: what never reached their game lies in town again */
+  giveUp(playerId: string): LootWire[] {
+    const items = this.onTheWay(playerId);
+    this.save.hands = this.save.hands.filter((h) => h.to !== playerId);
+    this.save.ground.push(...items);
+    return items;
+  }
+
   /** Given to this player, who hasn't said they have it */
   onTheWay(playerId: string): LootWire[] {
     return this.save.hands.filter((h) => h.to === playerId).map((h) => h.item);
