@@ -113,8 +113,7 @@ export const townSupplyScenarios: { name: string; run: (h: AgentHarness) => void
       const street = formatSupplyHud(east, 1, { kind: 'street' })!;
       expect(street.label === 'STREET SUPPLY' && street.value === '+15%', `East Depot street boost should be +15%, got ${street.value}`);
 
-      const freight = formatSupplyHud(east, 1, { kind: 'freight', illegal: false })!;
-      expect(freight.label === 'FREIGHT SUPPLY' && freight.value === '+0%', `East Depot freight boost should be +0%, got ${freight.value}`);
+      expect(formatSupplyHud(east, 1, { kind: 'freight', illegal: false }) === null, 'East Depot lifts no freight pay, so no row');
 
       const yardAndFish = recordFishSupply(recordFreightSupply(east, 'freight_outskirts_yard', 1).next, 250, 1).next;
       const multiIdle = formatSupplyHud(yardAndFish, 1, null)!;
@@ -123,8 +122,7 @@ export const townSupplyScenarios: { name: string; run: (h: AgentHarness) => void
       const legalFreight = formatSupplyHud(yardAndFish, 1, { kind: 'freight', illegal: false })!;
       expect(legalFreight.value === '+15%', `Yard + Fish legal freight should be +15%, got ${legalFreight.value}`);
 
-      const illegalFreight = formatSupplyHud(yardAndFish, 1, { kind: 'freight', illegal: true })!;
-      expect(illegalFreight.value === '+0%', `illegal freight must show +0%, got ${illegalFreight.value}`);
+      expect(formatSupplyHud(yardAndFish, 1, { kind: 'freight', illegal: true }) === null, 'illegal freight gets no boost, so no row');
 
       expect(formatSupplyHud(yardAndFish, 2, null) === null, 'HUD readout clears on new day');
     },

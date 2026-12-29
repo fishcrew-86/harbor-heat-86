@@ -115,7 +115,7 @@ export function supplyMultiplier(
   return 1 + (hasYard ? 0.1 : 0) + (hasFish ? 0.05 : 0);
 }
 
-/** HUD readout for supplied hubs: shows active job's real boost when on a job, or supplied hub names otherwise. */
+/** HUD readout for supplied hubs: shows the active job's boost if it has one, or supplied hub names otherwise. */
 export function formatSupplyHud(
   supply: TownSupplyState | undefined,
   day: number,
@@ -132,6 +132,7 @@ export function formatSupplyHud(
 
   if (job) {
     const pct = job.kind === 'freight' && job.illegal ? 0 : Math.round((supplyMultiplier(supply, day, job.kind) - 1) * 100);
+    if (!pct) return null; // nothing extra on this job
     const label = job.kind === 'taxi' ? 'TAXI SUPPLY' : job.kind === 'street' ? 'STREET SUPPLY' : 'FREIGHT SUPPLY';
     return { label, value: `+${pct}%`, title };
   }

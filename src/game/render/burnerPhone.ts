@@ -290,7 +290,7 @@ export class BurnerPhone {
     } else if (app === 'Jobly') {
       const truck = s.vehicles.find(v => v.id === FREIGHT_TRUCK_ID);
       const back = s.returnLoadIndex;
-      const pay = (i: number) => money(deliveryPay(FREIGHT_JOBS[i].payoutClean * freightRate({ offerIndex: i, returnLoadBonus: i === back ? RETURN_LOAD_BONUS : undefined }, c.townSupply, c.day), townHours(s.townClock)));
+      const pay = (i: number) => money(deliveryPay(FREIGHT_JOBS[i].payoutClean * freightRate({ offerIndex: i, returnLoadBonus: i === back ? RETURN_LOAD_BONUS : job?.offerIndex === i ? job.returnLoadBonus : undefined }, c.townSupply, c.day), townHours(s.townClock)));
       const supplied = supplyTag(c, 'freight');
       const rows = FREIGHT_JOBS.map((o, i) => {
         const locked = c.freightCompleted < o.unlock;
