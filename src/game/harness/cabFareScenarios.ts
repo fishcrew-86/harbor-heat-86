@@ -62,6 +62,8 @@ export const cabFareScenarios: { name: string; run: (h: AgentHarness) => void }[
       expect(callFare(plain[0], hour) < callFare(plain[plain.length - 1], hour), 'a longer trip should cost more');
       const pick = plain[plain.length - 1];
       for (const part of [pick.name, pick.pickup.name, pick.destination.name, `$${callFare(pick, hour).toLocaleString('en-US')}`, `${pick.meters.toLocaleString('en-US')} m trip`]) expect(page().includes(part), `the list should say ${part}`);
+      const slots = page().match(/bp-facts">.*?<\/span><\/span>/g)!.map((facts) => facts.split('<span').length - 1);
+      expect(slots.length === 6 && slots.every((n) => n === 4), `every fare needs the same four slots, or the columns shift: ${slots}`);
       sim.taxiAction(`take:${pick.id}`);
       const ride = sim.taxi, job = c.activeFreightJob;
       expect(ride && job && ride.pickup === pick.pickup && ride.destination === pick.destination && job.payoutClean === callFare(pick, hour) && ride.name === pick.name, 'the fare should be the one you picked');
