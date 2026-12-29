@@ -8,7 +8,7 @@ import { createPopulation, type Pedestrian } from '../sim/pedestrians';
 import type { AgentHarness } from './agentHarness';
 import { navFile } from './bakeNav';
 
-/** Street hold-ups (#380): rob pedestrians at gunpoint for Dirty Cash. Run with the rest in scenarios.ts. */
+/** Street hold-ups (#380): rob pedestrians at gunpoint for Clean Cash. Run with the rest in scenarios.ts. */
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);

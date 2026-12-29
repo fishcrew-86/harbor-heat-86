@@ -8,6 +8,7 @@ import { createFarCar } from './farCar';
 import { CABIN_RANGE, cabinPaint, roadPaint, setNeedle, turnWheel } from './roadVehicles';
 import { batchStaticMeshes } from './staticBatcher';
 import { mountVehicleModel, softLight } from './vehicleModels';
+import { createDamageSmoke, GARBAGE_TRUCK_ENGINE } from './damageSmoke';
 
 const flat = (color: number, roughness = 0.72, metalness = 0.14) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true });
@@ -146,12 +147,8 @@ export function createGarbageTruckRig(
   const trunkPivot = new THREE.Group();
   bodyGroup.add(trunkPivot);
 
-  const smokeMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(0.45, 8, 6),
-    new THREE.MeshBasicMaterial({ color: 0x3f434a, transparent: true, opacity: 0.45, depthWrite: false }),
-  );
-  smokeMesh.position.set(0, 2.1, 2.35);
-  smokeMesh.visible = false;
+  const smoke = createDamageSmoke(GARBAGE_TRUCK_ENGINE, VEHICLE_ARCHETYPES.garbage_truck.height);
+  const smokeMesh = smoke.group;
   bodyGroup.add(smokeMesh);
 
   const cargoAnchor = new THREE.Group();
@@ -193,6 +190,7 @@ export function createGarbageTruckRig(
     wheelMeshes,
     frontWheelPivots,
     smokeMesh,
+    smoke: smoke.update,
     trunkPivot,
     rearDoors: [],
     sprungWheels: { group: wheelGroup, pivots: wheelPivots, restY: TRUCK.wheelR },

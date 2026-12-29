@@ -5,6 +5,8 @@ import type { AgentState, CareerEconomyState, CityConfig, ItemEntity, ItemKind, 
 /** Where stolen goods turn into money. Nothing on the street says so, so the game tells you once you have some. */
 
 type Buyer = 'fence' | 'hideout';
+/** What they pay in: heist loot brought home is Dirty Cash, goods sold to the Fence are Clean (#729) */
+const PAYS: Record<Buyer, string> = { fence: 'Clean', hideout: 'Dirty' };
 const BUYER: Partial<Record<ItemKind, Buyer>> = { cyber_stash: 'fence', lab_sample: 'fence', vault_duffel: 'hideout', jewelry_bag: 'hideout' };
 
 const WHERE: Record<Buyer, { pin: string; journal: string; told: string }> = {
@@ -35,7 +37,7 @@ export function lootEntries(city: CityConfig, me: AgentState, vehicles: readonly
     if (!goods.length) return [];
     const { x, z } = resolveCityPlacementVec3(city, buyer);
     const worth = goods.reduce((sum, i) => sum + i.value, 0);
-    return [{ title: 'Loot', detail: `Worth $${worth.toLocaleString('en-US')} Dirty Cash. ${WHERE[buyer].journal}`, point: { label: WHERE[buyer].pin, x, z } }];
+    return [{ title: 'Loot', detail: `Worth $${worth.toLocaleString('en-US')} ${PAYS[buyer]} Cash. ${WHERE[buyer].journal}`, point: { label: WHERE[buyer].pin, x, z } }];
   });
 }
 
