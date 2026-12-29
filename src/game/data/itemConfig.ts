@@ -76,6 +76,12 @@ export const UTILITY_TOOL_SHOP: Record<
     costClean: 900,
     description: "Cuts a store's alarm wires at the alarm box, if you can find it.",
   },
+  crowbar: {
+    label: 'Crowbar',
+    costDirty: 90,
+    costClean: 90,
+    description: 'Pries open locked cash registers fast — loud enough for bystanders outside to hear and sets off alarms.',
+  },
 };
 
 /** Money printers (ADR-019), all priced in Dirty Cash. `floorOnly` ones are too big for the workbench. */
@@ -140,6 +146,16 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     illicit: true,
     shortLabel: 'Dirty Cash',
     weightKg: 6,
+  },
+  bat: {
+    kind: 'bat',
+    category: 'compact',
+    label: 'Baseball Bat',
+    shortLabel: 'Bat',
+    value: 50,
+    colorHex: 0xc2935a,
+    illicit: false,
+    weightKg: 1.5,
   },
   cyber_stash: {
     kind: 'cyber_stash',

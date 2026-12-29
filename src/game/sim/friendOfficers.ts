@@ -98,7 +98,7 @@ const standInOf = (key: string, o: OfficerWire): AgentState => ({
   suitColor: 0x1e3a8a, tieColor: 0x93c5fd,
   pos: { ...o.pos }, vel: { x: o.vx, y: 0, z: o.vz }, yaw: o.yaw, pitch: 0, vehicleId: null,
   slots: [null, null, null], activeSlot: 0,
-  utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false, cutters: false },
+  utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false, cutters: false, crowbar: false },
   masked: false, insideBuildingId: null, health: 100, alive: !o.down, shootCooldown: 0, walkPhase: 0, grounded: true,
 });
 
