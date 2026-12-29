@@ -347,6 +347,26 @@
 .is-badge7 { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%; background: #ffd164; font-size: 21px; }
 .is-stamp { width: max-content; margin: 16px 4px 0 auto; padding: 3px 14px; border: 4px solid #db204a; border-radius: 6px; color: #db204a; font: bold 24px var(--hh-mono); letter-spacing: 4px; transform: rotate(-8deg); opacity: .8; }
 
+/* --- the Corkboard: a polaroid for each record */
+.sr-modal.is-corkboard { --accent: #ffd164; width: min(720px, 96vw); }
+.is-cork { padding: 14px 16px 18px; border: 14px solid #7a4526; border-radius: 8px; background: radial-gradient(#8a5a2a55 1.5px, #0000 2px) 0 0/19px 23px, radial-gradient(#e6bd8066 1.5px, #0000 2px) 9px 7px/29px 17px, #c18c4f; box-shadow: inset 0 0 0 3px #a8683a, inset 0 6px 18px #0006; }
+.ck-notes { display: grid; grid-template-columns: repeat(6, 1fr); gap: 20px 16px; max-height: calc(96vh - 250px); padding: 12px 4px 6px; }
+.ck-pola { position: relative; grid-column: span 2; padding: 9px 9px 12px; background: #f6f1e2; color: #2a2433; box-shadow: 0 4px 9px #0007; transform: rotate(-1.4deg); }
+.ck-pola:nth-child(even) { transform: rotate(1.2deg); }
+.ck-pola:nth-child(4) { grid-column: 2 / span 2; }
+.ck-pin { position: absolute; z-index: 1; top: -8px; left: calc(50% - 8px); width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffb3ab, #e0322e 45%, #8f1513); box-shadow: 2px 5px 4px #0006; }
+.ck-photo { display: grid; place-items: center; height: 74px; background: var(--photo); color: #fff; }
+.ck-photo svg { width: 58px; height: 58px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.ck-of-fish { --photo: #1f6f8c; } .ck-of-jump { --photo: #d9703a; } .ck-of-score { --photo: #3b3f7a; } .ck-of-heat { --photo: #a52f3c; } .ck-of-freight { --photo: #2f7a6c; }
+.ck-blank .ck-photo { background: #8b8894; color: #ffffff8c; }
+.is-screen .ck-pola h3 { margin: 9px 0 5px; font: 700 17px/1.15 var(--hh-label); letter-spacing: 0; color: #2a2433; }
+.ck-pola p { margin: 0; }
+.ck-record span { display: block; font-weight: 500; font-size: 13px; }
+.ck-record strong { font: bold 25px var(--hh-mono); color: #a3192f; }
+.ck-record.ck-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 2px 0; border-bottom: 1px solid #2a243326; }
+.ck-record.ck-row strong { font-size: 16px; white-space: nowrap; }
+.ck-none { font-weight: 500; font-size: 13px; color: #5b5364; }
+
 /* --- the loan shark's I.O.U. */
 .sr-modal.is-loan_shark { --accent: #ff7989; width: min(480px, 96vw); }
 .is-owed { padding: 12px 0 8px; text-align: center; }
@@ -391,6 +411,8 @@
 }
 @media (max-width: 560px) {
   .is-shelf { grid-template-columns: 1fr 1fr; }
+  .ck-notes { grid-template-columns: 1fr; }
+  .ck-pola, .ck-pola:nth-child(4) { grid-column: auto; }
   .is-vault, .is-atmrow, .is-pad, .is-panel { grid-template-columns: 1fr; }
   .is-vaultdoor, .is-digits { display: none; }
 }

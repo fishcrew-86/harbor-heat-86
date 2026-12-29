@@ -20,7 +20,7 @@ import { CASINO_BETS, gambleDirtyCash } from '../modes/casinoGamble';
  * main action, Esc closes it, and so does walking away. The game keeps running behind it. Only one is open at a time.
  */
 export type StationId =
-  | 'laptop' | 'tool_locker' | 'key_rack' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer' | 'rat_pen'
+  | 'laptop' | 'tool_locker' | 'key_rack' | 'corkboard' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer' | 'rat_pen'
   | 'front' | 'auto_bay' | 'bank' | 'fence' | 'casino' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk';
 
 export interface Station {
@@ -77,7 +77,7 @@ export const OPEN_GUARD_SEC = 0.3;
 export const SETTLE_SEC = 0.5;
 const SELLABLE = ['cyber_stash', 'lab_sample'] as const;
 const NAMES: Record<StationId, string> = {
-  laptop: 'Laptop', tool_locker: 'Tool Locker', key_rack: 'Key Rack', cash_stash: 'Cash Stash', hidden_safe: 'Hidden Safe', bed: 'Bed',
+  laptop: 'Laptop', tool_locker: 'Tool Locker', key_rack: 'Key Rack', corkboard: 'Corkboard', cash_stash: 'Cash Stash', hidden_safe: 'Hidden Safe', bed: 'Bed',
   fleet_screen: 'Fleet Screen', printer: 'Money Printer', rat_pen: 'Rat Pen', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Harbor Credit Bank',
   fence: 'Fence', casino: 'Casino Table', precinct: 'Impound window', keypad: 'For Sale Keypad', loan_shark: 'Loan Shark', trunk: 'Vehicle Trunk',
 };
@@ -123,6 +123,8 @@ export class ItemScreens {
       if (locker.near) add('tool_locker', locker.placed!.id, locker.placed!, true);
       const rack = c.placedHideoutItems.find((p) => p.kind === 'key_rack' && p.hideoutId === building.id);
       if (rack && sim.rackStatus().near) add('key_rack', rack.id, rack, true);
+      const cork = c.placedHideoutItems.find((p) => p.kind === 'corkboard' && p.hideoutId === building.id);
+      if (cork && flat(me.pos, cork) < 2.6 && Math.abs(me.pos.y - building.baseY) < 1.5 && sim.sameRoom(me, cork)) add('corkboard', cork.id, cork, true);
       const fleet = sim.dispatchStatus();
       if (fleet.near) add('fleet_screen', fleet.panel!.id, fleet.panel!, true);
       for (const bed of [true, false]) {
@@ -290,6 +292,9 @@ export class ItemScreens {
         else if (last && !this.put) main('take_item', `Take the ${ITEM_TEMPLATES[last.kind]?.shortLabel ?? last.kind}`, false, String(c.hiddenItems.length - 1));
         break;
       }
+      case 'corkboard':
+        main('close', 'Step back');
+        break;
       case 'fleet_screen':
         main('job', 'Drive the next job');
         break;
@@ -448,6 +453,8 @@ export class ItemScreens {
 
       case 'key_rack:key': this.put = true; return sim.rackAction(key);
       case 'key_rack:pack': return sim.rackAction('pack');
+
+      case 'corkboard:pack': return sim.packCorkboard(open.ref);
 
       case 'bed:rest': return sim.essentialAction('sleep', '');
       case 'bed:pack':

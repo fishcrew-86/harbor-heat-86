@@ -153,7 +153,8 @@ import { canSee, Perception } from './perception';
 import { TunnelHunt } from './tunnelHunt';
 import { CarRadio, type RadioNow } from './carRadio';
 import { coopDeliverySplit, nearbyFishingBuddies, passengersAboard } from './coopLoops';
-import { recordHeatEscape, recordScoreMemory, recordStuntMemory } from './worldMemory';
+import { recordCleanTake, recordHeatEscape, recordReturnLoad, recordScoreMemory, recordStuntMemory } from './worldMemory';
+import { isWallItem, passesOver, wallSpot } from './wallPlacement';
 import { handsOnMask, startMaskUp, stepMaskUp } from './maskUp';
 import { RideAlong } from './rideAlong';
 import { CrewChat } from './crewChat';
@@ -1518,6 +1519,16 @@ export class GameSimulation {
     return item && this.printerInfo(item);
   }
 
+  /** Takes the Corkboard off the wall; its screen only offers this beside it (#793) */
+  public packCorkboard(id: string): void {
+    const c = this.career, placed = c.placedHideoutItems.find((p) => p.id === id && p.kind === 'corkboard');
+    if (!placed) return;
+    this.items = this.items.filter((i) => i.placedHideoutItemId !== id);
+    c.placedHideoutItems = c.placedHideoutItems.filter((p) => p !== placed);
+    c.placeableInventory.push({ id, kind: placed.kind, value: placed.value });
+    saveCareerToStorage(c);
+  }
+
   public dispatchStatus() {
     const me = this.getLocalAgent(), c = this.career;
     const panel = c.placedHideoutItems.find(p => p.kind === 'fleet_screen' && p.hideoutId === c.activeHideoutId);
@@ -1969,6 +1980,7 @@ export class GameSimulation {
     }
     this.clearFreightPin();
     this.career.activeFreightJob = null;
+    this.career.notoriety = recordReturnLoad(this.career.notoriety, false);
     this.sandbox.pushEvent(`${why}: ${job.title}`, 'info');
   }
 
@@ -2718,11 +2730,12 @@ export class GameSimulation {
     return true;
   }
 
-  private placementTaken(p: PlacementPreviewState, x: number, z: number, yaw: number): boolean {
+  private placementTaken(p: Pick<PlacementPreviewState, 'kind' | 'hideoutId' | 'y'>, x: number, z: number, yaw: number): boolean {
     const [w, , d] = placementSize(p.kind);
     return this.career.placedHideoutItems.some(other => {
       if (other.hideoutId !== p.hideoutId) return false;
       if (isEssential(p.kind) && isEssential(other.kind) && isBed(p.kind) === isBed(other.kind)) return false;
+      if (passesOver(p, other)) return false;
       const [width, , depth] = placementSize(other.kind);
       return footprintsOverlap({ x, z, yaw, w, d }, { ...other, w: width, d: depth }, .05);
     });
@@ -2743,7 +2756,11 @@ export class GameSimulation {
     let yaw = local.yaw + Math.PI + this.placementYawOffset; // its front faces you
     let snappedLabel: string | null = null;
 
-    if (this.placementSnapEnabled) {
+    const wall = isWallItem(p.kind) ? wallSpot(hideout, p.kind, local, this.placementSnapEnabled, (s) => this.placementTaken({ ...p, y: s.y }, s.x, s.z, s.yaw)) : null;
+    if (wall) {
+      ({ x: tx, y: ty, z: tz, yaw } = wall);
+      if (this.placementSnapEnabled && wall.clear) snappedLabel = 'the wall';
+    } else if (this.placementSnapEnabled) {
       const slots = getHideoutPlacementSlots(hideout);
       let bestDist = 1.35;
       const floorOnly = p.kind === 'fleet_screen' || p.kind === 'key_rack' || isBed(p.kind) || p.kind === 'laptop' || p.kind === 'tool_locker' || p.kind === 'rat_pen' || isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
@@ -2762,7 +2779,7 @@ export class GameSimulation {
       }
     }
 
-    const inBounds = fitsHideout(hideout, p.kind, tx, ty, tz, yaw);
+    const inBounds = (!wall || wall.clear) && fitsHideout(hideout, p.kind, tx, ty, tz, yaw);
     p.x = tx;
     p.y = ty;
     p.z = tz;
@@ -4917,7 +4934,7 @@ export class GameSimulation {
   }
 
   private skipPickup(local: AgentState, i: ItemEntity): boolean {
-    return !this.sameRoom(local, i.pos) || this.sharedLoot.busy(i) || Boolean((i.kind === 'laptop' || i.printer || isEssential(i.kind) || i.kind === 'fleet_screen' || i.kind === 'tool_locker' || i.kind === 'key_rack' || i.kind === 'rat_pen') && i.placedHideoutItemId);
+    return !this.sameRoom(local, i.pos) || this.sharedLoot.busy(i) || Boolean((i.kind === 'laptop' || i.printer || isEssential(i.kind) || i.kind === 'fleet_screen' || i.kind === 'tool_locker' || i.kind === 'key_rack' || i.kind === 'rat_pen' || isWallItem(i.kind)) && i.placedHideoutItemId);
   }
 
   private nearestLoose(local: AgentState, reach = 3.6): ItemEntity | undefined {
@@ -5168,7 +5185,7 @@ export class GameSimulation {
     }
     const heatAdd = this.activeHeist.jammed ? Math.max(1, node.heatGain - 1) : node.heatGain;
     const mem = recordScoreMemory(this.career.notoriety, node.rewardValue, node.name, this.career.day);
-    this.career.notoriety = mem.next;
+    this.career.notoriety = this.activeHeist.jammed && node.id === 'heist_bank_vault' ? recordCleanTake(mem.next, 'bank', node.rewardValue) : mem.next;
     if (mem.dispatch) this.carRadio.queueSting(mem.dispatch);
     this.addCrimeHeat(heatAdd, this.activeHeist.jammed ? `${node.name} hit, alarm jammed` : `${node.name} alarm triggered!`);
     this.sharedHeists.finish(node.id);
@@ -5677,6 +5694,7 @@ export class GameSimulation {
     if (van) van.trunkOpen = true;
     this.career.cleanCash += pay;
     this.career.freightCompleted++;
+    this.career.notoriety = recordReturnLoad(this.career.notoriety, chainMult > 1);
     this.clearFreightPin();
     this.career.activeFreightJob = null;
     if (quote.spill) this.addHeat(1, 'Solvent spill reported at the depot.');
@@ -5758,7 +5776,7 @@ export class GameSimulation {
     if (this.placementPreview?.active) {
       const p = this.placementPreview;
       const snapTxt = p.snapEnabled ? (p.snappedSlotLabel ? `SNAP: ${p.snappedSlotLabel}` : 'SNAP ON') : 'FREE';
-      return `PLACEMENT MODE: ${p.label} [${snapTxt}]${p.valid ? '' : ' · BLOCKED'} · [E]/Click Place · [R] Rotate · [G] Snap · [ / ] Cycle · [B]/Esc Cancel`;
+      return `PLACEMENT MODE: ${p.label} [${snapTxt}]${p.valid ? '' : ' · BLOCKED'} · [E]/Click Place${isWallItem(p.kind) ? '' : ' · [R] Rotate'} · [G] Snap · [ / ] Cycle · [B]/Esc Cancel`;
     }
 
     const street = this.streetOrders.prompt(local) ?? this.storeParcel.handsFull(local);

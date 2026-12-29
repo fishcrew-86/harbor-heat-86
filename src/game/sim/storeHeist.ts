@@ -158,6 +158,13 @@ export class StoreHeist {
     return s.cases.some((c) => c.broken) || s.drill !== null || s.safe.drilled > 0 || s.alarm.cut || this.stage !== 'quiet' || s.crew.some((n) => n.pose === 'tied' || n.pose === 'down');
   }
 
+  /** What has left the store so far, by anybody's hand: loose bags in it or its alley don't count (#793) */
+  get haul(): number {
+    const { cases, safe, bags } = this.state;
+    return cases.reduce((n, c) => n + (c.small ? 0 : GEM.smallPay), 0) + (GEM.trays - cases.filter((c) => c.tray).length) * GEM.trayPay
+      + (safe.loot ? 0 : GEM.safePay) - bags.reduce((n, b) => n + b.value, 0);
+  }
+
   inside(p: Vec3): boolean {
     const b = this.places?.bounds;
     return Boolean(b && p.x > b.minX && p.x < b.maxX && p.z > b.minZ && p.z < b.maxZ && p.y > -1 && p.y < 8);
