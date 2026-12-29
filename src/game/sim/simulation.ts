@@ -11,6 +11,7 @@ import { deliveryPay, inCurfew } from '../data/curfew';
 import { placementSize } from '../data/placementSize';
 import { fitsHideout, blockPrinters } from './placement';
 import { freightQuote } from './freight';
+import { findReturnLoadOffer, recordFreightSupply, RETURN_LOAD_BONUS, RETURN_LOAD_WINDOW_SEC, supplyMultiplier } from './townSupply';
 import { isParcel, StoreParcel } from './storeParcel';
 import { checkout, homeDock, isDockHome, DROP_LABEL, furnishings, offers } from './storefront';
 import { laptopSlot } from '../data/hideoutCatalog';
@@ -866,6 +867,7 @@ export class GameSimulation {
     this.freightLastIntegrity.clear();
     this.peakHeat = 0;
     this.suppressedAutoOpenTrunkId = null;
+    this.pendingReturnLoad = null;
     this.players.clear();
     const loaded = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
     migrateCareerForCity(loaded, this.city);
@@ -4891,6 +4893,13 @@ export class GameSimulation {
       return;
     }
 
+    // 7b. Chain a return freight load at the drop-off bay once not beside a vehicle (#732)
+    const ret = this.activeReturnLoad(local);
+    if (ret && !this.nearBoardableVehicle(local)) {
+      this.claimReturnLoad(ret);
+      return;
+    }
+
     // 8. Unified [E] interact: enter nearby vehicle when on foot
     this.toggleLocalEnterExit(local);
   }
@@ -5505,6 +5514,40 @@ export class GameSimulation {
 
   private readonly coolerKnocks = new KnockMeter();
   private readonly lootAdvice = new LootAdvice();
+  private pendingReturnLoad: { offerIndex: number; dropNodeId: string; expiresAtSec: number } | null = null;
+
+  private activeReturnLoad(local: AgentState): { offerIndex: number; dropNodeId: string; expiresAtSec: number } | null {
+    if (local.vehicleId || !this.pendingReturnLoad || this.career.activeFreightJob) return null;
+    if (this.elapsedSec > this.pendingReturnLoad.expiresAtSec) return null;
+    const node = this.city.freightNodes.find((n) => n.id === this.pendingReturnLoad!.dropNodeId);
+    if (!node || this.apart(local.pos, { x: node.x, y: node.baseY, z: node.z }) >= node.radius + 14) return null;
+    return this.pendingReturnLoad;
+  }
+
+  private nearBoardableVehicle(local: AgentState): boolean {
+    if (local.vehicleId) return true;
+    return Boolean(
+      findNearestVehicleRearTrunk(local, this.carsInReach(local)) ||
+      this.nearVehicleCabDoor(local) ||
+      this.nearFriendsDoor(local) ||
+      this.rideAlong.offer(local, this.carsInReach(local)) ||
+      this.carsInReach(local).some((v) => !v.driverId && this.apart(local.pos, v.pos) < 4.4)
+    );
+  }
+
+  private claimReturnLoad(ret: { offerIndex: number; dropNodeId: string; expiresAtSec: number }): void {
+    const idx = ret.offerIndex;
+    const offer = dispatchJobs[idx];
+    this.pendingReturnLoad = null;
+    const accepted = this.hideoutAcceptFreightJob(idx);
+    const chained = this.career.activeFreightJob as import('../data/types').FreightJobState | null;
+    if (accepted && chained && offer && !offer.illegal) {
+      chained.returnLoadBonus = RETURN_LOAD_BONUS;
+      saveCareerToStorage(this.career);
+      this.sandbox.pushEvent(`RETURN LOAD CHAINED (+15%): ${offer.title}`, 'gold');
+    }
+  }
+
   private pendingSfx: string[] = [];
   private freightLastIntegrity: Map<string, number> = new Map();
   private lastSpotterPinKey = '';
@@ -5604,8 +5647,10 @@ export class GameSimulation {
     if (offer.cargo !== 'supply' && !offer.illegal && !isHauler(van?.archetype)) return;
     if (offer.cargo === 'heavy' && van?.archetype !== 'truck') return;
     const quote = freightQuote(job, cargo);
+    const chainMult = offer.illegal ? 1 : job.returnLoadBonus ?? 1;
+    const supplyMult = offer.illegal ? 1 : supplyMultiplier(this.career.townSupply, this.career.day, 'freight');
     const pay = this.payWithCrew(
-      deliveryPay(quote.amount * payRate(this.career), townHours(this.townClock)),
+      deliveryPay(quote.amount * payRate(this.career) * chainMult * supplyMult, townHours(this.townClock)),
       'clean',
       drop.name
     );
@@ -5618,13 +5663,21 @@ export class GameSimulation {
     if (quote.spill) this.addHeat(1, 'Solvent spill reported at the depot.');
     if (quote.condition >= 95 && !quote.late) this.pendingSfx.push('smooth_chime');
     const legit = offer.illegal ? '' : this.legitWorkLowersExposure();
+    const sup = offer.illegal ? null : recordFreightSupply(this.career.townSupply, drop.id, this.career.day);
+    if (sup) this.career.townSupply = sup.next;
     saveCareerToStorage(this.career);
     if (offer.illegal) {
       this.sandbox.pushEvent(`ORGAN COOLER DELIVERED! +$${pay.toLocaleString()} Dirty Cash (${Math.round(quote.condition)}% intact${quote.late ? ' · warm' : ''})!`, 'success');
       return;
     }
-    const note = (quote.late ? ' · late' : '') + (quote.detour ? ' · detour' : '');
+    const note = (quote.late ? ' · late' : '') + (quote.detour ? ' · detour' : '') + (chainMult > 1 ? ' · return +15%' : '') + (supplyMult > 1 ? ' · supply boost' : '');
     this.sandbox.pushEvent(`FREIGHT PALLET DELIVERED! +$${pay.toLocaleString()} Clean Cash (${Math.round(quote.condition)}% cargo integrity${note})!${legit}`, 'success');
+    if (sup?.newlyStocked && sup.message) this.sandbox.pushEvent(sup.message, 'gold');
+    const returnIdx = findReturnLoadOffer(drop.id, this.career.freightCompleted);
+    if (returnIdx !== null) {
+      this.pendingReturnLoad = { offerIndex: returnIdx, dropNodeId: drop.id, expiresAtSec: this.elapsedSec + RETURN_LOAD_WINDOW_SEC };
+      this.sandbox.pushEvent(`RETURN LOAD READY (+15%): ${dispatchJobs[returnIdx].title} — press [E] within ${RETURN_LOAD_WINDOW_SEC}s to chain!`, 'gold');
+    }
   }
 
   /** This job's pallet (bound for this drop-off) in the hold of your own vehicle, stopped within reach of it (#72) */
@@ -5933,6 +5986,10 @@ export class GameSimulation {
       }
       const tooMany = this.nearestLoose(local);
       if (tooMany) return `Hands full · drop something [G] to pick up the ${tooMany.label}`;
+      const ret = this.activeReturnLoad(local);
+      if (ret && !this.nearBoardableVehicle(local)) {
+        return `[E] Take Return Load (+15%): ${dispatchJobs[ret.offerIndex].title}`;
+      }
       const gunSlot = local.slots.findIndex((id) => this.items.some((i) => i.id === id && isGun(i.kind))) + 1;
       const tillHint = this.stickUps.hint({ pos: local.pos, masked: local.masked, hasMask: local.utilityBelt.mask, gunOut: this.armedOnFoot(local), gunSlot }, this.tills);
       if (tillHint) return tillHint;
