@@ -18,13 +18,15 @@ export interface DamageSmoke {
 const PUFFS = 12;
 /** Seconds a puff takes from the engine to gone */
 const LIFE = 2.4;
-const shape = new THREE.IcosahedronGeometry(0.5, 1);
+// one shape for every car, so a plain BufferGeometry: removeRig frees any other kind along with the first car that goes
+const shape = new THREE.BufferGeometry().copy(new THREE.IcosahedronGeometry(0.5, 1));
 
 /** Grey for a hurt car, charcoal for a badly hurt one, black for a wreck */
 const TIERS = [0xb4b9c0, 0x62666c, 0x232427];
 /** What each shade glows after dark: a dim grey even for the black, so it still shows over a dark street */
 const NIGHT_GLOW = [0xb4b9c0, 0x8a8f96, 0x6a6e75];
 let paints: THREE.MeshLambertMaterial[] | undefined;
+/** Each shade as the time of day has it. Never drawn: every car copies it onto its own, which can then fade alone (occlusionFade.ts). */
 const paint = (tier: number) =>
   (paints ??= TIERS.map((c, i) =>
     // dark smoke glows a dim grey after dark, or it would vanish into the night road
@@ -41,8 +43,10 @@ export function smokeSeverity(v: Pick<VehicleState, 'health' | 'maxHealth' | 'di
 /** Where a damaged engine's smoke leaves a road vehicle's body, [height, forward]: over the hood, or the short nose of a van or truck */
 export const SMOKE_ENGINE: Record<RoadKind, [number, number]> = {
   coupe: [0.85, 1.35], sedan: [0.95, 1.45], police: [0.95, 1.5], muscle: [0.95, 1.55], exotic: [0.8, 1.3],
-  pickup: [1.15, 1.75], offroad: [1.2, 1.5], van: [1.1, 2.15], truck: [1.3, 2.5],
+  pickup: [1.15, 1.75], offroad: [1.2, 1.5], van: [1.1, 2.15], truck: [1.3, 2.88],
 };
+/** The garbage truck's cab stands over its engine: the smoke comes up its front, clear of the windshield */
+export const GARBAGE_TRUCK_ENGINE: [number, number] = [1.3, 3.1];
 
 let made = 0;
 /**
@@ -53,8 +57,9 @@ export function createDamageSmoke(engine: [number, number], roof: number): Damag
   const group = new THREE.Group();
   group.name = 'damage-smoke';
   group.visible = false;
+  const own = paint(0).clone();
   const puffs = Array.from({ length: PUFFS }, () => {
-    const m = new THREE.Mesh(shape, paint(0));
+    const m = new THREE.Mesh(shape, own);
     m.renderOrder = 2; // after the car's glass
     group.add(m);
     return m;
@@ -69,8 +74,10 @@ export function createDamageSmoke(engine: [number, number], roof: number): Damag
       const t = s >= 0.75 ? 2 : s >= 0.35 ? 1 : 0;
       if (t !== tier) {
         tier = t;
-        for (const p of puffs) p.material = paint(t);
+        own.color.copy(paint(t).color);
+        own.emissive.copy(paint(t).emissive);
       }
+      own.emissiveIntensity = paint(t).emissiveIntensity;
       const shown = Math.round(7 + s * (PUFFS - 7));
       const rise = roof - y0 + 1.6 + s * 1.6;
       const swell = 0.9 + s * 0.9;

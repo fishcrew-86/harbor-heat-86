@@ -3,7 +3,7 @@ import { GARBAGE_ARM_DURATION_SEC, GARBAGE_BINS } from '../data/garbageRoute';
 import type { VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { VehicleRig } from './entityMeshes';
-import { createDamageSmoke } from './damageSmoke';
+import { createDamageSmoke, GARBAGE_TRUCK_ENGINE } from './damageSmoke';
 
 const flat = (color: number, roughness = 0.72, metalness = 0.14) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true });
@@ -161,7 +161,7 @@ export function createGarbageTruckRig(
   const trunkPivot = new THREE.Group();
   bodyGroup.add(trunkPivot);
 
-  const smoke = createDamageSmoke([2.1, 2.35], VEHICLE_ARCHETYPES.garbage_truck.height);
+  const smoke = createDamageSmoke(GARBAGE_TRUCK_ENGINE, VEHICLE_ARCHETYPES.garbage_truck.height);
   const smokeMesh = smoke.group;
   bodyGroup.add(smokeMesh);
 

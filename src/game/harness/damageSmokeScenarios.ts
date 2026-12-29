@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import type { VehicleState } from '../data/types';
-import { ROAD_LAYOUT, type RoadKind } from '../data/roadLayout';
+import { DRIVER_EYE, ROAD_LAYOUT, type RoadKind } from '../data/roadLayout';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { SMOKES_BELOW } from '../sim/vehiclePhysics';
-import { createDamageSmoke, smokeSeverity, SMOKE_ENGINE } from '../render/damageSmoke';
+import { createDamageSmoke, GARBAGE_TRUCK_ENGINE, smokeSeverity, SMOKE_ENGINE } from '../render/damageSmoke';
+import { removeRig } from '../render/disposeRig';
+import { easeObjectFade, OCCLUDER_ALPHA } from '../render/occlusionFade';
 import type { AgentHarness } from './agentHarness';
 
 function expect(cond: unknown, msg: string): asserts cond {
@@ -52,6 +54,51 @@ export const damageSmokeScenarios: { name: string; run: (h: AgentHarness) => voi
       expect(hurt.widest < bad.widest && bad.widest < wreck.widest, `widest puff ${hurt.widest}, ${bad.widest}, ${wreck.widest}`);
       expect(hurt.top < wreck.top, `a wreck's column should climb higher: ${hurt.top} vs ${wreck.top}`);
       expect(hurt.light > bad.light && bad.light > wreck.light, `grey to black: ${hurt.light}, ${bad.light}, ${wreck.light}`);
+    },
+  },
+  {
+    name: 'damage smoke (#771): it never goes through the cab, however bad the damage or fast the drive',
+    run: () => {
+      const rigs = [...Object.keys(SMOKE_ENGINE) as RoadKind[], 'garbage_truck' as const].map((kind) => kind === 'garbage_truck'
+        ? { kind, engine: GARBAGE_TRUCK_ENGINE, roof: VEHICLE_ARCHETYPES[kind].height } : { kind, engine: SMOKE_ENGINE[kind], roof: ROAD_LAYOUT[kind].roof });
+      for (const { kind, engine, roof } of rigs) {
+        const [ex, ey, ez] = DRIVER_EYE[kind]!;
+        for (const v of [car(0.4), car(0.15), car(0, true), car(0.15, false, 20)]) {
+          const smoke = createDamageSmoke(engine, roof);
+          for (let t = 0; t < 5; t += 1 / 30) {
+            smoke.update(v, t);
+            for (const p of smoke.group.children.filter((q) => q.visible)) {
+              // either side of the cab alike: a passenger has eyes too
+              const near = Math.hypot(Math.abs(p.position.x) - ex, p.position.y - ey, p.position.z - ez) - p.scale.x / 2;
+              expect(near > 0.15, `${kind}: a puff comes ${near.toFixed(2)} m from the driver's eyes`);
+            }
+          }
+        }
+      }
+    },
+  },
+  {
+    name: "damage smoke (#771): one car fading or leaving town doesn't touch another's smoke",
+    run: () => {
+      const make = () => {
+        const smoke = createDamageSmoke(SMOKE_ENGINE.sedan, ROAD_LAYOUT.sedan.roof);
+        const root = new THREE.Group().add(smoke.group);
+        smoke.update(car(0.4), 1);
+        return { smoke, root, puff: smoke.group.children[0] as THREE.Mesh };
+      };
+      const a = make(), b = make();
+      const paintOf = (m: THREE.Mesh) => m.material as THREE.MeshLambertMaterial;
+      const full = paintOf(b.puff).opacity;
+      for (let i = 0; i < 60; i++) easeObjectFade(a.root, OCCLUDER_ALPHA);
+      expect(paintOf(a.puff).opacity < full && paintOf(b.puff).opacity === full, "only a's smoke fades");
+      a.smoke.update(car(0, true), 2); // worse damage while faded
+      expect(paintOf(a.puff).opacity < full, 'darker smoke stays faded');
+      for (let i = 0; i < 60; i++) easeObjectFade(a.root, 1);
+      expect(paintOf(a.puff).opacity === full, 'and comes back in full');
+      let freed = 0;
+      b.puff.geometry.addEventListener('dispose', () => freed++);
+      removeRig(a.root);
+      expect(!freed, "removing one car must not free the shape the others' smoke is drawn with");
     },
   },
   {

@@ -1195,7 +1195,7 @@ async function smoke(d: Driver): Promise<string[]> {
     await d.wait(pose ? 0.5 : 1.5);
     await d.still(name);
   };
-  const lineup: [VehicleArchetypeId, number, number][] = [['pickup', 0.3, 40], ['van', 0.3, 70], ['sedan', 0.1, 100], ['truck', 0.1, 130]];
+  const lineup: [VehicleArchetypeId, number, number][] = [['pickup', 0.3, 40], ['van', 0.3, 70], ['sedan', 0.1, 100], ['truck', 0.1, 130], ['garbage_truck', 0.1, 145]];
   for (const [arch, share, m] of lineup) {
     if (ONLY && ONLY !== arch) continue;
     const c = at(m);
@@ -1205,6 +1205,9 @@ async function smoke(d: Driver): Promise<string[]> {
     await shoot(`${arch}_side`, [c.x + rx * (L + 5), y + 1.7, c.z + rz * (L + 5), c.x, y + 1.6, c.z]);
     await shoot(`${arch}_friend`, [c.x + fx * (L + 3) + rx * 3.5, y + 1.65, c.z + fz * (L + 3) + rz * 3.5, c.x, y + 1.7, c.z]);
     await shoot(`${arch}_elevated`, [c.x - fx * 12 + rx * 10, y + 13, c.z - fz * 12 + rz * 10, c.x, y + 1, c.z]);
+    // close beside the nose: where the smoke starts, against the cab
+    const nose = L / 2 - 0.6;
+    for (const side of [1, -1]) await shoot(`${arch}_nose_${side > 0 ? 'right' : 'left'}`, [c.x + fx * nose + rx * 5 * side, y + 2, c.z + fz * nose + rz * 5 * side, c.x + fx * nose, y + 2, c.z + fz * nose]);
     log.push(`${arch} at ${Math.round(share * 100)}%`);
   }
   if (!ONLY || ONLY === 'ladder') {
