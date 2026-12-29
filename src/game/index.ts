@@ -1124,6 +1124,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         had.item = item; // their list changed: it may stand somewhere else now
         syncItemRig(had.rig, item, [item]);
       }
+      had.rig.syncLaptop?.(false, dt); // its model stands open until told otherwise
       had.rig.root.visible = Math.hypot(item.pos.x - camPos.x, item.pos.y - camPos.y, item.pos.z - camPos.z) <= 130;
     }
     gunFx.placeHeldGuns(snap, sim.elapsedSec, itemRigs, agentRigs);
