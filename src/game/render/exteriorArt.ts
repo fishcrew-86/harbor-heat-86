@@ -69,6 +69,9 @@ const SIDES: DoorSide[] = ['north', 'east', 'south', 'west'];
 const NORMAL: Record<DoorSide, [number, number]> = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] };
 type Rect = [u0: number, u1: number, y0: number, y1: number];
 
+/** These clasp the lit roof band, which stands off the wall itself: eased flat they would sink into it */
+const OVER_BAND = new Set(['ex_band_clip', 'ex_channel']);
+
 /** One outside wall: u runs to the viewer's right from its middle, y up from the building's base */
 class Wall {
   readonly taken: Rect[] = [];
@@ -92,7 +95,7 @@ class Wall {
   put(model: string, u: number, y: number, layer: Layer, tint?: Tint, scale: [number, number, number] = [1, 1, 1], out = 0, roll = 0): void {
     const [x, z] = this.world(u, out + this.proud);
     const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, this.yaw, 0)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, roll)));
-    this.out.push({ model, tint, layer, trim: { side: this.side, off: out + this.proud, deep: scale[2] }, matrix: new THREE.Matrix4().compose(new THREE.Vector3(x, this.b.baseY + y, z), turn, new THREE.Vector3(...scale)) });
+    this.out.push({ model, tint, layer, trim: OVER_BAND.has(model) ? undefined : { side: this.side, off: out + this.proud, deep: scale[2] }, matrix: new THREE.Matrix4().compose(new THREE.Vector3(x, this.b.baseY + y, z), turn, new THREE.Vector3(...scale)) });
   }
   free([u0, u1, y0, y1]: Rect): boolean {
     return u0 > -this.len / 2 - 0.4 && u1 < this.len / 2 + 0.4 && !this.taken.some(([a, b, c, d]) => a < u1 && b > u0 && c < y1 && d > y0);
