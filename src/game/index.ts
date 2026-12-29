@@ -76,7 +76,7 @@ import { createElevatorMeshes } from './render/elevatorMeshes';
 import { GlassFx } from './render/glassFx';
 import { StoreHeistFx } from './render/storeHeistFx';
 import { createInteriorLightPool } from './render/interiorLightPool';
-import { createHarborEnvironment, createPostFx, createSkyDome, createTimeOfDayLighting } from './render/atmosphere';
+import { createHarborEnvironment, createPostFx, createSkyDome, createTimeOfDayLighting, drawCityFirst } from './render/atmosphere';
 import {
   QUALITY_PRESETS,
   getWebGLRendererString,
@@ -210,7 +210,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     .then((data) => {
       const crossings = pedestrianCrossings(sim.city);
       sim.population = createPopulation(data, crossings);
-      const count = trafficCount(params, 0);
+      const count = trafficCount(params);
       if (count && !disposed) {
         fleet = new TrafficFleet(data.lanes, crossings, count);
         traffic = new TrafficMeshes(count, loadVehicleModel, trafficCabin);
@@ -265,12 +265,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   let traffic: TrafficMeshes | undefined;
   let trafficReady = false;
   let fleet: TrafficFleet | undefined;
-  // The base URL also supports local co-op through BroadcastChannel. Detach
-  // the solo fleet from physics, rendering and audio while another tab is here.
+  // In a shared town one game runs the traffic and the others show it (#764): every game has a fleet
   const syncTraffic = () => {
-    if (!traffic || !fleet) return;
-    sim.traffic = trafficCount(params, sim.roomSync.peers.size) ? fleet : undefined;
-    if (!sim.traffic) traffic.root.visible = false;
+    if (traffic && fleet) sim.traffic = fleet;
   };
   let trafficAudio: ReturnType<typeof createTrafficAudio>;
   let engineAudio: ReturnType<typeof createEngineAudio>;
@@ -357,6 +354,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     ]);
     if (params.get('debug') === '1') console.info('[staticBatcher]', stats, '[cityPack]', packStats, '[freeze]', freezeStats);
   }
+  drawCityFirst(cityScene.root);
   const nearDetail = createNearDetail(cityScene.root);
   // after the static batches (its doors move), before the light pool (which takes its lights)
   const lifts = createElevatorMeshes(sim.elevators.states);
@@ -405,7 +403,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   scene.add(friendTags);
   scene.add(crowd.root);
   const taxiMeshes = new TaxiMeshes();
-  scene.add(taxiMeshes.traveler.root);
+  scene.add(taxiMeshes.traveler.root, taxiMeshes.vip.root);
 
   // 4. Camera Rig & Diegetic HUD
   const cameraRig = new CameraRig((container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight));
@@ -979,7 +977,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     for (const id of sim.drainSfx()) playGameSfx(id, 0.75);
     witnesses.visible = overlaysVisible;
     if (witnesses.visible) witnesses.update(sim.perception, snap.pedestrians, snap.agents, cameraRig.camera.position);
-    if (traffic && sim.traffic) traffic.root.visible = snap.isHost && trafficReady;
+    if (traffic && sim.traffic) traffic.root.visible = trafficReady;
 
     // Sync vehicles
     const drawnVehicles = [...snap.vehicles, ...sim.friendCars.cars];
@@ -1153,10 +1151,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         scene.add(vis.root);
         peerMeshes.set(peer.peerId, vis);
       } else {
-        updateRemotePeerVisual(vis, peer, dt, sim.elapsedSec);
+        updateRemotePeerVisual(vis, peer, dt, sim.elapsedSec, sim.city);
       }
     }
-    friendPolice.update(snap.peers, dt, sim.elapsedSec);
+    friendPolice.update(snap.peers, dt, sim.elapsedSec, sim.city);
     seatCrews(snap);
     gunFx.playFriendShots(sim.elapsedSec, cameraRig.camera, (id) => peerMeshes.get(id)?.hands.held ?? null);
 
@@ -1468,7 +1466,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       engineAudio ??= createEngineAudio();
       engineAudio?.update(crewEngines(), { position: camera.position, rightX: axes[0], rightZ: axes[2] }, cameraRig.playMode === 'driver');
     } else silenceEngines();
-    if (sim.traffic && sim.roomSync.isHost && !held() && !document.hidden) {
+    if (sim.traffic && !held() && !document.hidden) {
       trafficAudio ??= createTrafficAudio();
       trafficAudio?.update(sim.traffic.cars, { position: camera.position, rightX: axes[0], rightZ: axes[2], through: throughEarth });
     } else silenceTraffic();

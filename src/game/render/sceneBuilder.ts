@@ -1467,7 +1467,8 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     const ring = new THREE.Mesh(
       // A thin painted kerb line rather than a big flat neon disc: it marks the spot without shouting over the scene.
       new THREE.RingGeometry(Math.min(fn.radius, 2.2) * 0.88, Math.min(fn.radius, 2.2), 40), // a spot marker, not a zone border
-      new THREE.MeshLambertMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.45, depthWrite: false })
+      // lit from within after dark, or it is a dark smudge on the lamp-lit street
+      glowsAtNight(new THREE.MeshLambertMaterial({ color: col, emissive: col, side: THREE.DoubleSide, transparent: true, opacity: 0.45, depthWrite: false }), 'emissiveIntensity', 0, 0.3)
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(fn.x, fn.baseY + 0.04, fn.z);

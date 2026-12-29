@@ -27,7 +27,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       const stand = stands.find((n) => n.id === 'taxi_credit')!;
       const park = () => { car.pos = { x: stand.x, y: stand.baseY, z: stand.z }; car.vel = { x: 0, y: 0, z: 0 }; car.speed = 0; h.wait(0.1); };
       park();
-      expect(prompt(h).includes('Jobly') && prompt(h).includes(`$${MEDALLION_PRICE}`), `without a license: ${prompt(h)}`);
+      expect(prompt(h).includes('Taxi app') && prompt(h).includes(`$${MEDALLION_PRICE}`), `without a license: ${prompt(h)}`);
       h.press('interact');
       expect(!sim.taxi && !sim.getLocalAgent().vehicleId, 'without a license [E] still gets you out');
       sim.taxiAction('buy');
@@ -38,7 +38,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       me.vehicleId = car.id;
       car.driverId = me.id;
       park();
-      expect(prompt(h) === '[E] Pick up a cab fare', `in the car: ${prompt(h)}`);
+      expect(prompt(h) === '[E] Take the nearest cab fare', `in the car: ${prompt(h)}`);
       h.press('interact');
       expect(sim.taxi && c.activeFreightJob?.kind === 'taxi' && me.vehicleId === car.id, 'the fare starts and you stay in the car');
       expect(!prompt(h).includes('cab fare'), 'nothing more to start');

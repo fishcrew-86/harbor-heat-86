@@ -1,7 +1,8 @@
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { hasFleetApp } from '../sim/fleetApp';
-import { CAB_NIGHT_BONUS, cabShift, isCabNight, MEDALLION_PRICE, WANTED_PAY, type TaxiAction } from '../sim/taxi';
+import type { TaxiAction } from '../sim/taxi';
+import { cabApp, cabAppSig, cabOnDuty } from './cabCard';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
@@ -23,6 +24,7 @@ import { radioLabel } from './radioDisplay';
 
 const apps = {
   Jobly: ['#ffd164', 'M3 9h18v11H3z M8 9V5h8v4 M3 13h18 M11 12v3h2v-3'],
+  Taxi: ['#ffb03a', 'M4 12l2-5h12l2 5v6H4z M4 12h16 M9 7V4h6v3 M7 18v2 M17 18v2 M7.5 15h.2 M16.3 15h.2'],
   Wallet: ['#66efd0', 'M20 8H4V6l13-3v5 M4 8v12h16V8 M21 12h-6v4h6z M17 14h.2'],
   Heat: ['#ff7989', 'M6 16v-5a6 6 0 0 1 12 0v5 M4 16h16v4H4z M12 1v1 M3 4l2 2 M21 4l-2 2 M10 11v2'],
   Journal: ['#c4a4ff', 'M6 3h14v18H6z M3 7h5 M3 12h5 M3 17h5 M11 8h6 M11 12h5'],
@@ -172,7 +174,7 @@ export class BurnerPhone {
       if (action === 'back') this.menu.app = undefined;
       else if (action.startsWith('cab-')) {
         actions.onTaxi(action.slice(4) as TaxiAction);
-        return close();
+        if (action !== 'cab-buy') return close(); // with a license in hand, on to the riders
       }
       else if (action.startsWith('fleet-')) {
         const wish = this.fleet.press(action, this.current);
@@ -268,7 +270,7 @@ export class BurnerPhone {
     const orders = c.streetOrders?.offers ?? [];
     const hauling = !!s.localVehicle && hauls(s.localVehicle);
     const onAir = app === 'Radio' && s.radio ? radioLabel(s.radio) : null;
-    const sig = [app, app === 'Fleet' ? this.fleet.sig(s) : hasFleetApp(c), isCabNight(townHours(s.townClock)), textStage(c), hauling, ...orders.map(o => o.id + o.status + o.pickedUp), onAir?.station, onAir?.track, radioVolume(), inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
+    const sig = [app, app === 'Fleet' ? this.fleet.sig(s) : hasFleetApp(c), textStage(c), hauling, ...orders.map(o => o.id + o.status + o.pickedUp), onAir?.station, onAir?.track, radioVolume(), inCurfew(townHours(s.townClock)), c.taxiMedallion, app === 'Taxi' && cabAppSig(s), s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, cashInFrontSafes(c), c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       c.week, c.day, c.paidSecretIds?.length, Object.values(c.secretEmptied ?? {}).join(),
@@ -307,24 +309,16 @@ export class BurnerPhone {
         </button>`;
       }).join('');
       const hour = townHours(s.townClock);
-      const cab = (action: string, title: string, side: string, about: string) =>
-        `<button class="bp-load bp-cab" data-action="cab-${action}"><b>${title}</b><strong>${side}</strong><span>${about}</span></button>`;
-      const cabs = c.taxiMedallion
-        ? cab('start', cabShift(hour), 'Start', isCabNight(hour) ? `Sedan or coupe · +${CAB_NIGHT_BONUS}% at night` : 'Sedan or coupe') + cab('wanted', 'Wanted rider', `+${Math.round((WANTED_PAY - 1) * 100)}%`, 'Sedan or coupe · +1 Heat')
-        : cab('buy', 'Drive a cab', `Buy ${money(MEDALLION_PRICE)}`, 'One-time license · any sedan or coupe');
       const fleet = `<button class="bp-load bp-cab" data-action="Fleet"><b>Hire drivers</b><strong>${hasFleetApp(c) ? 'Fleet app' : 'Get the app'}</strong><span>${c.aiFleetCount ? `${c.aiFleetCount} ${c.aiFleetCount === 1 ? 'van' : 'vans'}` : 'They earn while you play'}</span></button>`;
-      body = jobCard(s, this.city) + `<div class="bp-runs">${cabs}${fleet}
+      body = jobCard(s, this.city) + `<div class="bp-runs">${fleet}
         <header><small>${c.freightCompleted} DELIVERED</small>
           ${truck ? `<button data-action="truck">Pin ${truck.impounded ? 'impounded' : 'free'} truck</button>` : ''}
         </header>
         <p>Night pay +${CURFEW_BONUS}%${inCurfew(hour) ? ' (included)' : ', 22:00–05:00'}. Damage and delays cut pay.${job ? '<br>Press another run twice to swap.' : ''}</p>
         ${rows}
         </div>`;
-      if (s.taxi) {
-        body = '<small>TAXI / ON DUTY</small><h2>' + text(s.taxi.destination.name) + '</h2>'
-          + (!job?.pickedUp ? '<button data-action="cab-skip">Decline and find another</button>' : '')
-          + '<button data-action="cab-stop">Go off duty and cancel</button>';
-      }
+    } else if (app === 'Taxi') {
+      body = s.taxi ? cabOnDuty(s.taxi, job, s.localVehicle?.pos ?? s.localAgent.pos) : cabApp(s);
     } else if (app === 'Wallet') {
       body = [['Clean Cash', c.cleanCash], ['Bank', c.bankCash], ['Dirty Cash', c.dirtyCash],
         // the rest only while there is something in it
@@ -370,9 +364,9 @@ export class BurnerPhone {
       body = entry ? `<div class="bp-tasks"><div>${list.map((task, i) =>
         `<button data-action="task${i}" aria-current="${this.selected === i}">${task.title}</button>`).join('')}</div>
         <div>${entry.tip ? '<small>TEXT / NO NUMBER</small>' : ''}<h2>${text(entry.detail)}</h2>${entry.point ? '<button data-action="pin">Show on map</button>' : ''}${entry.cancel ? `<button data-action="${entry.cancel.startsWith('street-') ? entry.cancel.replace('street-', 'street-cancel-') : 'cancel-' + entry.cancel}">Cancel${entry.cost ? ` · pay ${money(entry.cost)}` : ''}</button>` : ''}</div></div>`
-        : `<h2>No active work</h2><p>Jobly has freight and cab work. The hangar offices at the County Airstrip have smuggling flights.</p>`;
+        : `<h2>No active work</h2><p>Jobly has freight, Taxi has riders. The hangar offices at the County Airstrip have smuggling flights.</p>`;
     }
-    this.root.classList.toggle('bp-guide', app === 'Heat');
+    this.root.classList.toggle('bp-guide', app === 'Heat' || app === 'Taxi');
     this.root.classList.toggle('bp-wide', app === 'Journal');
     this.root.style.setProperty('--accent', accent);
     this.root.innerHTML = `<div class="bp-brand">HARBOR <b>86</b><i></i> VHF</div>

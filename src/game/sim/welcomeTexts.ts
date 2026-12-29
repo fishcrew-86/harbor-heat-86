@@ -69,7 +69,7 @@ function textFor(stage: TextStage, c: CareerEconomyState, city: CityConfig, hour
       return {
         body: `First job: “${first.title.replace('->', '→')}”, $${deliveryPay(first.payoutClean, hour).toLocaleString('en-US')}. Take it in Jobly, the jobs app.`,
         buttons: [{ action: 'open-jobly', label: 'Open Jobly' }],
-        note: `Rather drive a cab? Jobly sells the license for $${MEDALLION_PRICE}.`,
+        note: `Rather drive a cab? The Taxi app sells the license for $${MEDALLION_PRICE}.`,
       };
     }
     case 3:

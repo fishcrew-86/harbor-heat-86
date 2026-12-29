@@ -7,7 +7,7 @@ import { FleetApp, fleetState } from '../render/fleetApp';
 import { FleetBoard } from '../render/fleetBoard';
 import { journal } from '../render/burnerPhone';
 import { hasFleetApp } from '../sim/fleetApp';
-import { cabShift, taxiAction } from '../sim/taxi';
+import { taxiAction } from '../sim/taxi';
 import { AgentHarness } from './agentHarness';
 import { coop } from './coopRoom';
 import { withSavedCareer } from './saveFixture';
@@ -199,10 +199,8 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     }) as () => void,
   },
   {
-    name: 'cab (#648): a shift is a day cab by day and a night cab by night, and the fare in the Journal is neither',
+    name: 'cab (#648): the fare in the Journal is not called a night cab by day',
     run: (h) => {
-      const names = [5, 6, 12, 18, 19, 23].map((hour) => cabShift(hour)).join();
-      expect(names === 'Night cab,Day cab,Day cab,Day cab,Night cab,Night cab', names);
       h.sim.career.taxiMedallion = true;
       taxiAction(h.sim, 'start');
       expect(h.sim.taxi, 'on duty by day');

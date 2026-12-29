@@ -111,6 +111,28 @@
 .bp-orders > div { display: grid; grid-template-columns: repeat(3, auto); gap: 5px; margin-top: 6px; }
 .bp-orders > div button { padding: 7px 6px; }
 .bp-load:disabled strong { color: inherit; }
+/* A cab fare: three lines of fixed columns, the same in every row. An empty slot keeps its place. */
+.bp-runs .bp-ride { box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); border-radius: 7px; }
+.bp-who, .bp-way, .bp-facts { display: grid; align-items: baseline; column-gap: 6px; }
+.bp-who { grid-template-columns: 58px minmax(0, 1fr) 82px; }
+.bp-who b { font: bold 16px/1.2 var(--hh-label); overflow-wrap: break-word; }
+.bp-way { grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr); }
+.bp-facts { grid-template-columns: minmax(0, 74fr) minmax(0, 80fr) minmax(0, 48fr) minmax(0, 114fr); color: #a9c6cb; }
+.bp-facts span:last-child { text-align: right; color: #ebfffa; }
+.bp-facts .bp-heat { color: #ff9fa5; }
+.bp-ride:disabled .bp-facts span { color: inherit; }
+.bp-ride u { color: var(--accent); text-decoration: none; }
+.bp-ride i { position: relative; top: -2px; padding: 2px 0; border-radius: 3px; background: #7be0a4; color: #10231d; font: bold 11px/1.2 var(--hh-mono); text-align: center; }
+@media (max-width: 380px) {
+  .bp-who { grid-template-columns: 58px minmax(0, 1fr); }
+  .bp-who b { grid-row: 2; grid-column: 1 / -1; }
+}
+.bp-ride i[data-mode=urgent] { background: #ff9d5c; }
+.bp-ride i[data-mode=vip] { background: #d9b8ff; }
+.bp-ride i[data-mode=wanted] { background: #ff7989; }
+.bp-ride:disabled i { opacity: 0.6; }
+.bp-rides p { margin: 8px 0 0; }
+.bp-rides p b { color: var(--accent); }
 .bp-runs header { display: flex; align-items: center; justify-content: space-between; }
 .bp-runs button[data-action=truck] { padding: 5px 9px; color: #82f0dd; background: #19343d; }
 
