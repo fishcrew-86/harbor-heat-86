@@ -16,11 +16,11 @@ const PATIENCE = 10; // s at the line, after which a driver asks for both crossi
 /** Nobody waits this long at a crossing or a junction: whoever does is stuck behind something */
 const JAM_SECONDS = 45;
 
-// Explicit counts retain the host-only test mode in shared rooms.
-export function trafficCount(params: URLSearchParams, peers: number): number {
+/** How many cars this game's traffic has. In a shared town one game runs it and the others show it (#764). */
+export function trafficCount(params: URLSearchParams): number {
   const override = params.get('traffic');
   if (override !== null) return ['5', '15', '25'].includes(override) ? Number(override) : 0;
-  return peers || params.get('ws') || params.get('room') ? 0 : 15;
+  return 15;
 }
 const MERGE = 14;
 
@@ -74,7 +74,37 @@ interface Driver extends TrafficBody {
   braking: boolean;
   travel: number;
   obstructed: number;
+  /** Bumped by a friend's car (#764): stands still this much longer */
+  halt?: number;
+  /** How far it could go on before it has to stand, after its last step (m) */
+  room?: number;
+  /** Following another game's traffic: where it last said this car was, and when that was heard (this fleet's clock) */
+  told?: Place & { speed: number; room: number; at: number };
 }
+
+/** Where on the lanes a car is */
+interface Place {
+  lane: number;
+  path: ReturnType<typeof route>;
+  s: number;
+  change?: Driver['change'];
+}
+
+/**
+ * A car as the game that runs the traffic tells the others (#764), all whole numbers: id, lane, exit, s (cm),
+ * speed (cm/s), flags, the lane it is changing to (+1, or 0), where that change began (cm), how long it has been held
+ * up by a car (0.1 s), the two crossings it holds for walkers (+1, or 0), and how far it can go before it must stand (cm,
+ * up to ROOM_M): a car that has to stop for somebody stops in the same place everywhere.
+ */
+export const TRAFFIC_ROW = 12;
+const ROOM_M = 100;
+const BRAKING = 1, SIGNAL_LEFT = 2, SIGNAL_RIGHT = 4;
+/** Following: how far ahead of where it was last told a car is let go before that word is old */
+const STALE_SEC = 0.25;
+/** Following: farther off on its lane than this, a car jumps into place */
+const SNAP_M = 4;
+/** A car a friend has run into stops where it is for this long */
+const BUMP_HALT_SEC = 1;
 
 function pose(car: Driver) {
   const { samples } = car.path;
@@ -127,21 +157,31 @@ export class TrafficFleet {
   private readonly busy = new Set<number>();
   private readonly requested = new Set<Crosswalk>();
   private sequence = 0;
+  private clock = 0;
+  /** A car stopped short since this was last asked: the others should hear of it now, not at the next snapshot */
+  private jolted = false;
+  /** As many cars as this game can show: another game's traffic is cut to this */
+  readonly capacity: number;
 
   constructor(private lanes: Lane[], private crossings: Crosswalk[], count = 5) {
+    this.capacity = count;
     this.paths = lanes.map(l => l.exits.map(e => route(l, lanes, e)));
     const pool = lanes.map((_, i) => i);
     if (count > pool.length) throw new Error('Not enough lanes for traffic');
     for (let id = 0; id < count; id++) {
       const [lane] = pool.splice(Math.floor(this.random()*pool.length), 1);
       const path = this.choose(lane);
-      const car = { id, lane, path, s: path.length * 0.4, speed: 0, yaw: 0, ticket: 0, trips: 0,
-        previous: { x: 0, z: 0, yaw: 0 }, braking: false, travel: 0, obstructed: 0,
-        pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, radius: 2.3 };
-      pose(car);
-      Object.assign(car.previous, { x: car.pos.x, z: car.pos.z, yaw: car.yaw });
-      this.cars.push(car);
+      this.cars.push(this.newCar(id, { lane, path, s: path.length * 0.4 }));
     }
+  }
+
+  private newCar(id: number, at: Place): Driver {
+    const car: Driver = { id, ...at, speed: 0, yaw: 0, ticket: 0, trips: 0,
+      previous: { x: 0, z: 0, yaw: 0 }, braking: false, travel: 0, obstructed: 0,
+      pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, radius: 2.3 };
+    pose(car);
+    Object.assign(car.previous, { x: car.pos.x, z: car.pos.z, yaw: car.yaw });
+    return car;
   }
 
   /**
@@ -159,7 +199,8 @@ export class TrafficFleet {
 
   // Lane drivers stay on their paths. Resolve the host against each moving
   // rectangle along its shallowest separating axis, preserving tangential speed.
-  resolveContact(player: VehicleState) {
+  resolveContact(player: VehicleState): { id: number; closing: number }[] {
+    const contacts: { id: number; closing: number }[] = [];
     const a = VEHICLE_ARCHETYPES[player.archetype];
     const ax = Math.sin(player.yaw), az = Math.cos(player.yaw);
     for (const car of this.cars) {
@@ -183,6 +224,7 @@ export class TrafficFleet {
       player.pos.x += nx*depth;
       player.pos.z += nz*depth;
       const closing = (player.vel.x-car.vel.x)*nx + (player.vel.z-car.vel.z)*nz;
+      contacts.push({ id: car.id, closing: Math.max(0, -closing) });
       if (closing < 0) {
         player.vel.x -= closing*nx;
         player.vel.z -= closing*nz;
@@ -203,10 +245,137 @@ export class TrafficFleet {
         player.speed = player.vel.x*Math.sin(player.yaw) + player.vel.z*Math.cos(player.yaw);
       }
     }
+    return contacts;
   }
 
   bodies() {
     return this.cars.map(({ id, pos, yaw }) => ({ archetype: trafficKind(id), pos, yaw }));
+  }
+
+  /** This traffic as this game tells the others (#764): a row of TRAFFIC_ROW whole numbers for each car */
+  rows(): number[][] {
+    const crossing = (c?: Crosswalk) => (c ? this.crossings.indexOf(c) + 1 : 0);
+    const cm = (m: number) => Math.max(0, Math.round(m * 100));
+    return this.cars.map((car) => {
+      const signal = car.change?.signal ?? 0;
+      const flags = (car.braking ? BRAKING : 0) | (signal < 0 ? SIGNAL_LEFT : signal > 0 ? SIGNAL_RIGHT : 0);
+      return [car.id, car.lane, Math.max(0, this.paths[car.lane].indexOf(car.path)), cm(car.s), cm(car.speed), flags,
+        car.change ? car.change.lane + 1 : 0, car.change ? cm(car.change.start) : 0, Math.min(99_999, Math.round(car.obstructed * 10)),
+        crossing(car.reserved), crossing(car.alsoReserved), cm(car.room ?? ROOM_M)];
+    });
+  }
+
+  /** Has a car stopped short since this was last asked? */
+  takeJolt(): boolean {
+    const was = this.jolted;
+    this.jolted = false;
+    return was;
+  }
+
+  /** A row another game sent, if it fits this town's lanes */
+  private read(row: readonly number[]) {
+    if (!Array.isArray(row) || row.length !== TRAFFIC_ROW || !row.every((n) => Number.isInteger(n) && n >= 0)) return null;
+    const [id, lane, exit, s, speed, flags, change, start, obstructed, reserved, also, room] = row;
+    const path = this.paths[lane]?.[exit];
+    const from = this.lanes[lane], to = change ? this.lanes[change - 1] : undefined;
+    if (!path || s / 100 > path.total + 1 || speed > 5_000 || (change && !to) ||
+        reserved > this.crossings.length || also > this.crossings.length) return null;
+    const signal = flags & SIGNAL_LEFT ? -1 : flags & SIGNAL_RIGHT ? 1 : 0;
+    return {
+      id, speed: speed / 100, room: Math.min(ROOM_M, room / 100), braking: Boolean(flags & BRAKING), obstructed: obstructed / 10,
+      reserved: reserved ? this.crossings[reserved - 1] : undefined, alsoReserved: also ? this.crossings[also - 1] : undefined,
+      place: { lane, path, s: s / 100, change: to ? { lane: change - 1, start: start / 100, x: to.start.x - from.start.x, z: to.start.z - from.start.z, signal } : undefined } as Place,
+    };
+  }
+
+  /**
+   * The traffic as the game that runs it tells it (#764): the same cars, as many as this game can show. Whoever is new
+   * starts where they are told, and whoever that game no longer has is gone. False, and nothing changes, if it doesn't fit
+   * this town.
+   */
+  follow(rows: readonly (readonly number[])[]): boolean {
+    const read = rows.slice(0, this.capacity).map((row) => this.read(row));
+    if (read.some((r) => !r) || new Set(read.map((r) => r!.id)).size !== read.length) return false;
+    const old = new Map(this.cars.map((c) => [c.id, c]));
+    this.cars.length = 0;
+    this.owners.clear();
+    for (const r of read) {
+      const { id, place, speed, room, ...shown } = r!;
+      const car = old.get(id) ?? this.newCar(id, place);
+      const first = !car.told;
+      Object.assign(car, shown, { halt: undefined });
+      car.told = { ...place, speed, room, at: this.clock };
+      if (first) {
+        // first word of it: no sliding in from where this game had it
+        Object.assign(car, place, { speed });
+        pose(car);
+        Object.assign(car.previous, { x: car.pos.x, z: car.pos.z, yaw: car.yaw });
+      }
+      this.cars.push(car);
+    }
+    return true;
+  }
+
+  /** Where a car `ds` metres on from `p` is, along the lanes. Where it turns at the end of a lane, nobody has said yet. */
+  private advance(p: Place, ds: number): Place {
+    let { lane, path, s, change } = p;
+    s += ds;
+    for (let i = 0; i < 4; i++) {
+      if (change && s >= change.start + MERGE) {
+        lane = change.lane;
+        path = this.paths[lane][0];
+        change = undefined;
+      } else if (s >= path.total) {
+        s -= path.total;
+        lane = path.next;
+        path = this.paths[lane][0];
+        change = undefined;
+      } else break;
+    }
+    return { lane, path, s, change };
+  }
+
+  /**
+   * Following another game's traffic (#764): each car moves on as fast as it was last told, and closes in on where that
+   * puts it by now. A car heard nothing of for a while waits where it should be.
+   */
+  stepFollowing(dt: number) {
+    this.clock += dt;
+    const k = Math.min(1, dt * 10);
+    for (const car of this.cars) {
+      const f = car.told;
+      if (!f) continue;
+      Object.assign(car.previous, { x: car.pos.x, z: car.pos.z, yaw: car.yaw });
+      // never on past where the owner's car has to stand
+      const since = this.clock - f.at, ahead = Math.min(f.room, f.speed * Math.min(since, STALE_SEC));
+      const going = since < STALE_SEC ? Math.max(0, Math.min(f.speed * dt, f.s + f.room - car.s)) : 0;
+      const aim = this.advance(f, ahead);
+      const here = this.advance(car, car.lane === f.lane ? going : f.speed * dt);
+      const close = here.lane === aim.lane && !here.change === !aim.change && Math.abs(here.s - aim.s) <= SNAP_M;
+      Object.assign(car, aim, { s: close ? here.s + (aim.s - here.s) * k : aim.s, speed: f.speed });
+      car.travel += going;
+      pose(car);
+    }
+  }
+
+  /** The game that ran the traffic has gone: this one runs it on from where every car is now */
+  takeOver() {
+    for (const car of this.cars) Object.assign(car, { told: undefined, ticket: 0, lineWait: 0, blockedSeconds: 0, stopped: 0, halt: undefined });
+    // whoever is past the line has the junction, or it would stop halfway round the corner for good
+    for (const car of this.cars) {
+      const lane = this.lanes[car.lane];
+      if (car.s <= junctionLine(lane, car.path.length) + 0.1) continue;
+      const other = this.owners.get(lane.junction);
+      if (!other || car.s - car.path.length > other.s - other.path.length) this.owners.set(lane.junction, car);
+    }
+  }
+
+  /** A friend's car ran into this one at `at` (#764). It stops there, if it is anywhere near. */
+  bump(id: number, at: Point, reach = 10): boolean {
+    const car = this.cars.find((c) => c.id === id);
+    if (!car || distance(car.pos, at) > reach) return false;
+    car.halt = BUMP_HALT_SEC;
+    return true;
   }
 
   // Prune dead ends until every remaining lane has a way to stay local.
@@ -356,6 +525,7 @@ export class TrafficFleet {
   }
 
   step(dt: number, people: readonly Vec3[], obstacles: readonly TrafficBody[] = []) {
+    this.clock += dt;
     this.drivers = this.patrols.size ? [...this.cars, ...this.patrols.values()] : this.cars;
     if (this.patrols.size) {
       const positions = new Set([...this.patrols.keys()].map(v => v.pos));
@@ -459,15 +629,25 @@ export class TrafficFleet {
       }
       const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
       let vehicleBlock = false;
+      let personGap = Infinity;
       for (const body of obstacles) {
         const previousGap = gap;
         const dx = body.pos.x-car.pos.x, dz = body.pos.z-car.pos.z;
         const ahead = dx*fx + dz*fz;
-        if (ahead > 0 && Math.abs(body.pos.y) < 2 && Math.abs(dx*fz-dz*fx) < lateralRadius(body, car.yaw)+1)
-          gap = Math.min(gap, ahead-body.radius-car.radius-1);
+        if (ahead > 0 && Math.abs(body.pos.y) < 2 && Math.abs(dx*fz-dz*fx) < lateralRadius(body, car.yaw)+1) {
+          const bodyGap = ahead-body.radius-car.radius-1;
+          gap = Math.min(gap, bodyGap);
+          if (!body.vehicle) personGap = Math.min(personGap, bodyGap);
+        }
         if (gap < previousGap) vehicleBlock = !!body.vehicle && Math.hypot(body.vel.x, body.vel.z) < 0.1;
       }
       car.obstructed = vehicleBlock && gap < 0.1 && car.speed < 0.1 ? car.obstructed+dt : 0;
+      // shaken by a friend's car, as it would be by this player's own, which it sees without a delay (#764)
+      const halted = Boolean(car.halt);
+      if (car.halt) {
+        gap = 0;
+        car.halt = Math.max(0, car.halt-dt);
+      }
       // Leave enough distance after this step to brake from the new speed.
       const decel = BRAKE * dt;
       // Straight movements can clear the shared junction faster than turns.
@@ -480,13 +660,29 @@ export class TrafficFleet {
       car.braking = target < car.speed - 0.01 || gap < 0.1;
       const prevSpeed = car.speed;
       car.speed += Math.max(-BRAKE*dt, Math.min(3*dt, target-car.speed));
-      // Bound sudden obstacle stops by emergency braking instead of snapping to zero in one tick (#707)
+      // Bound sudden obstacle stops by emergency braking instead of snapping to zero in one tick (#707),
+      // while keeping the hard stop for pedestrians and friend-bump halts (#764).
+      let emergencyBraking = false;
       const gapLimit = Math.max(0, gap) / dt;
       if (gapLimit < car.speed) {
-        car.speed = Math.max(gapLimit, Math.max(0, prevSpeed - EMERGENCY_BRAKE * dt));
+        car.speed = halted
+          ? gapLimit
+          : Math.max(gapLimit, Math.max(0, prevSpeed - EMERGENCY_BRAKE * dt));
+        emergencyBraking = !halted && car.speed > gapLimit;
       }
+      if (personGap < Infinity) {
+        const personLimit = Math.max(0, personGap) / dt;
+        if (personLimit <= car.speed) {
+          car.speed = personLimit;
+          emergencyBraking = false;
+        }
+      }
+      if (prevSpeed - car.speed > BRAKE*dt + 0.5) this.jolted = true;
       car.s += car.speed * dt;
       car.travel += car.speed * dt;
+      car.room = Math.min(ROOM_M, Math.max(0, emergencyBraking
+        ? (car.speed * car.speed) / (2 * EMERGENCY_BRAKE)
+        : gap - car.speed*dt));
       if (car.change && car.s >= car.change.start + MERGE) {
         car.lane = car.change.lane;
         car.path = this.choose(car.lane, car.district);

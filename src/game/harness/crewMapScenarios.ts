@@ -1,5 +1,5 @@
 import type { PeerStatePacket } from '../net/roomSync';
-import { clampToEdge, crewMarkers } from '../render/crewMarkers';
+import { clampToEdge, crewDestinations, crewMarkers } from '../render/crewMarkers';
 import { TAG_RANGE, tagHeight, tagStrength } from '../render/friendTags';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { gpsPlaces, pickGpsPin } from '../render/gpsMinimap';
@@ -76,6 +76,36 @@ export const crewMapScenarios: { name: string; run: (h: AgentHarness) => void }[
       expect(far.off && far.x === 240 && far.y === 108, `${JSON.stringify(far)}`);
       const near = clampToEdge(100, 100, 256, 216, 16);
       expect(!near.off && near.x === 100 && near.y === 100, 'a friend in view stays where they are');
+    },
+  },
+  {
+    name: "crew map (#398): the GPS list offers a friend's pin and where they are, and choosing one routes you there",
+    run: () => {
+      const a = new AgentHarness(), b = new AgentHarness();
+      try {
+        a.sim.roomSync.broadcastState = (packet) => { b.sim.roomSync.peers.set('a', { ...packet, peerId: 'a', ts: Date.now() }); };
+        const list = () => {
+          a.wait(0.1);
+          return crewDestinations(crewMarkers(b.sim.roomSync.peers.values(), b.sim.career.pinnedWaypoint));
+        };
+        const me = a.sim.getLocalAgent();
+        const alone = list();
+        expect(alone.length === 1 && alone[0].label.endsWith('(where they are)') && alone[0].x === me.pos.x && alone[0].z === me.pos.z,
+          `only where the friend stands, before any pin: ${JSON.stringify(alone)}`);
+        const bank = gpsPlaces(a.sim.city).find((p) => p.kind === 'heist')!;
+        a.sim.pinOnMap({ label: bank.label, x: bank.x, z: bank.z });
+        const [pin, friend] = list();
+        expect(pin.label.endsWith("'s pin") && pin.x === bank.x && pin.z === bank.z, `their pin first: ${JSON.stringify(pin)}`);
+        expect(pin.color === friend.color && pin.color.startsWith('#'), 'the pin and the friend share a colour');
+        b.sim.pinOnMap({ label: pin.label, x: pin.x, z: pin.z });
+        expect(b.sim.career.pinnedWaypoint?.x === bank.x && b.sim.career.pinnedWaypoint.z === bank.z, 'your GPS is set to their pin');
+        expect(list().length === 1, "once it is your pin, the list keeps only where they are");
+        b.sim.pinOnMap({ label: friend.label, x: friend.x, z: friend.z });
+        expect(b.sim.career.pinnedWaypoint?.label === friend.label && b.sim.career.pinnedWaypoint.x === me.pos.x, 'routes to where the friend stood');
+      } finally {
+        a.dispose();
+        b.dispose();
+      }
     },
   },
 ];

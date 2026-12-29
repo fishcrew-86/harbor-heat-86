@@ -22,11 +22,11 @@ export const storeHeistScenarios: { name: string; run: (h: AgentHarness) => void
     name: 'jewelry robbery (#558): the mask takes no belt slot, so drill, jammer and wire cutters fit beside it',
     run: (h: AgentHarness) => {
       const c = h.sim.career, me = h.sim.getLocalAgent();
-      c.dirtyCash = 50_000;
+      c.cleanCash = 50_000;
       me.utilityBelt.lockpick = false;
       for (const tool of ['drill', 'jammer', 'cutters']) deliverFixture(h.sim, tool);
       expect(me.utilityBelt.mask && equippedTools(me.utilityBelt).join() === 'jammer,drill,cutters', `belt: ${equippedTools(me.utilityBelt)}`);
-      expect(c.dirtyCash === 50_000 - 5500 - 3800 - UTILITY_TOOL_SHOP.cutters.costDirty, `paid: ${50_000 - c.dirtyCash}`);
+      expect(c.cleanCash === 50_000 - UTILITY_TOOL_SHOP.drill.costClean - UTILITY_TOOL_SHOP.jammer.costClean - UTILITY_TOOL_SHOP.cutters.costClean, `paid: ${50_000 - c.cleanCash}`);
       deliverFixture(h.sim, 'keycard');
       expect(!me.utilityBelt.keycard, 'a fourth tool still needs a Tool Locker');
       me.utilityBelt.mask = false;

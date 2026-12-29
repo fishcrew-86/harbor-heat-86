@@ -82,6 +82,35 @@ export const vehicleBatchScenarios: { name: string; run: (h: AgentHarness) => vo
     },
   },
   {
+    name: 'traffic pedestrian stop (#707): person stepping out at 3.5, 6, and 11 m ahead stops car safely clear',
+    run: () => {
+      const lanes = bakeLanes(HARBOR_CITY.roads, pedestrianCrossings(HARBOR_CITY));
+      const crossings = pedestrianCrossings(HARBOR_CITY);
+      const dt = 1 / 60;
+      const personRadius = 0.4;
+      for (const spawnAhead of [3.5, 6, 11]) {
+        const fleet = new TrafficFleet(lanes, crossings, 1);
+        const car = fleet.cars[0];
+        for (let i = 0; i < 600 && car.speed < 11.8; i++) fleet.step(dt, [], []);
+        expect(car.speed >= 11.8, `expected car to reach ~12 m/s before person spawn, got ${car.speed}`);
+        const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+        const personPos = { x: car.pos.x + fx * spawnAhead, y: 0, z: car.pos.z + fz * spawnAhead };
+        const person = { pos: personPos, vel: { x: 0, y: 0, z: 0 }, radius: personRadius };
+        let minAhead = Infinity;
+        for (let i = 0; i < 180; i++) {
+          fleet.step(dt, [personPos], [person]);
+          const dx = personPos.x - car.pos.x, dz = personPos.z - car.pos.z;
+          const ahead = dx * Math.sin(car.yaw) + dz * Math.cos(car.yaw);
+          minAhead = Math.min(minAhead, ahead);
+        }
+        const minClear = Math.min(spawnAhead, car.radius + personRadius + 0.9);
+        expect(car.speed < 0.05, `car did not stop for person at ${spawnAhead}m: speed=${car.speed.toFixed(2)}`);
+        expect(minAhead >= minClear,
+          `car drove too close/through person at ${spawnAhead}m: minAhead=${minAhead.toFixed(2)}m (need >= ${minClear.toFixed(2)}m)`);
+      }
+    },
+  },
+  {
     name: 'vehicle collisions (#704): off-center hit induces yaw spin and traffic contact bounces & slows struck car',
     run: () => {
       const a = makeVehicle('v_a', 'sedan', 0, 0, 0, 15);
@@ -109,14 +138,23 @@ export const vehicleBatchScenarios: { name: string; run: (h: AgentHarness) => vo
     name: 'car lock ownership (#709): only personal owned key holder can lock a vehicle',
     run: (h) => {
       const me = h.sim.getLocalAgent();
-      const unowned = h.sim.vehicles.find((v) => !v.isPersonalOwned && !v.driverId && v.ownerId !== me.id);
+      const unowned = h.sim.vehicles.find((v) => !v.isPersonalOwned && !v.driverId && v.ownerId !== me.id && !v.impounded);
       if (unowned) {
-        const prevOwner = unowned.ownerId;
+        unowned.locked = false;
+        if (me.vehicleId) h.press('enter_exit');
         h.cheatTeleport(unowned.pos.x, unowned.pos.z, unowned.pos.y);
         h.press('enter_exit');
+        expect(me.vehicleId === unowned.id, `expected to enter unowned vehicle ${unowned.id}, got ${me.vehicleId}`);
+        const prevOwner = unowned.ownerId;
         h.press('lock');
         expect(!unowned.locked, 'should not lock an unowned vehicle');
         expect(unowned.ownerId === prevOwner, 'locking should never steal ownerId on an unowned vehicle');
+        // Pre-locked non-owned car (e.g. from an older save) can be unlocked, but not re-locked.
+        unowned.locked = true;
+        h.press('lock');
+        expect(!unowned.locked, 'K should unlock a pre-locked unowned vehicle');
+        h.press('lock');
+        expect(!unowned.locked, 'K should not re-lock an unowned vehicle after unlocking it');
         h.press('enter_exit');
       }
       const owned = h.sim.vehicles.find((v) => v.isPersonalOwned && v.ownerId === me.id && !v.impounded);

@@ -121,6 +121,7 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     labVisit: shape({ day: amount, taken: list(text), badge: flag }),
     welcome: shape({ opened: flag, read: amount }),
     scoopedLitter: shape({ week: amount, day: amount, ids: list(text) }),
+    emptiedBins: shape({ week: amount, day: amount, ids: list(text) }),
     // the first jobs had no kind, and called their pay something else
     activeFreightJob: maybe(shape({ id: text, kind: (v) => (v === 'taxi' ? v : 'pallet'), title: text, pickupNodeId: text, dropoffNodeId: text,
       payoutClean: (v) => (v === undefined ? FREIGHT_JOBS[0].payoutClean : amount(v, '')),
@@ -137,7 +138,7 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     roadKey: maybe(text),
     racks: list(shape({ kind: text, outputReady: (v) => (v === undefined ? 0 : between(0, 10)(v, '') ?? 0) })),
   };
-  for (const key of ['ownedFrontIds', 'ownedHideoutIds', 'impoundedVehicleIds', 'blockedBridgeIds', 'paidSecretIds', 'takenSecretCrateIds']) fields[key] = list(text);
+  for (const key of ['ownedFrontIds', 'ownedHideoutIds', 'impoundedVehicleIds', 'blockedBridgeIds', 'paidSecretIds', 'foundShortcutIds', 'takenSecretCrateIds']) fields[key] = list(text);
 
   // furniture whose spot got lost is still yours: it goes back to the inventory
   const spotless: Plain[] = (Array.isArray(raw.placedHideoutItems) ? raw.placedHideoutItems : []).filter((x) =>

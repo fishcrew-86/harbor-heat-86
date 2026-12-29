@@ -3,6 +3,11 @@ export const MAX_CREW_PLAYERS = 8 as const;
 /** Goes up when an older game could no longer play with this server */
 export const PROTOCOL = 1 as const;
 
+/** Crew chat (#760): the longest line a player can send, and the quick calls they can ping a spot with */
+export const CREW_SAY_MAX = 120;
+export const CREW_CALLS = ['here', 'danger', 'ride'] as const;
+export type CrewCallWire = typeof CREW_CALLS[number];
+
 export interface Vec3Wire {
   x: number;
   y: number;
@@ -29,6 +34,8 @@ export interface ParkedWire {
   color: number;
   accent: number;
   ram: boolean;
+  /** Its radio, while it plays on for its owner: the setting and their broadcast clock (#757) */
+  radio?: { setting: string; sec: number };
 }
 
 export interface PeerStateWire {
@@ -58,7 +65,7 @@ export interface PeerStateWire {
   /** The radio in the vehicle they drive: its setting and their broadcast clock */
   radio?: { setting: string; sec: number };
   /** How the vehicle they drive looks */
-  car?: { color: number; accent: number; ram: boolean; steer: number; damaged: boolean };
+  car?: { color: number; accent: number; ram: boolean; steer: number; damaged: boolean; hasCrate?: boolean };
   /** A spot they marked on the map for the crew */
   pin?: { x: number; z: number };
   /** The vehicle they got out of, and where it stands */
@@ -70,6 +77,9 @@ export interface PeerStateWire {
   heistHits?: Record<string, number>;
   /** The police cars after them */
   police?: CruiserWire[];
+  /** Their clock when they sent it (ms), and for each friend the last such clock heard and how long ago (ms) */
+  sent?: number;
+  echo?: Record<string, [number, number]>;
   ts?: number;
 }
 
@@ -80,6 +90,22 @@ export interface ShotWire {
   from: Vec3Wire;
   /** The bullet, or every pellet */
   hits: { to: Vec3Wire; solid: boolean }[];
+}
+
+/**
+ * The town's civilian traffic as the game that runs it has it (#764). `age`: how long that traffic has been going (s).
+ * Each car is a row of whole numbers, see src/game/sim/traffic.ts (`TRAFFIC_ROW`).
+ */
+export interface TrafficWire {
+  age: number;
+  cars: number[][];
+}
+
+/** A friend's car ran into a traffic car, in their game: where their car was and how hard it closed (m/s) */
+export interface TrafficBumpWire {
+  id: number;
+  at: Vec3Wire;
+  speed: number;
 }
 
 export interface PersistedPlayerRecord {
@@ -162,9 +188,16 @@ export type ClientMessage =
   | { type: 'pause'; on: boolean }
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
+  | { type: 'traffic'; traffic: TrafficWire }
+  | { type: 'traffic_bump'; bump: TrafficBumpWire }
   | { type: 'radio'; driverId: string; setting: string }
+  | { type: 'coop_drop'; driverId: string }
+  | { type: 'coop_payout'; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
+  /** A line typed to the crew, and a quick call at a spot (#760). `n` tells repeats of one message apart. */
+  | { type: 'crew_say'; text: string; n: number }
+  | { type: 'crew_ping'; call: CrewCallWire; at: Vec3Wire; n: number }
   /** Emptied a till, for the player whose game decides who was first */
   | { type: 'till_claim'; shopId: string; visit: number }
   | { type: 'tills'; tills: TillsWire }
@@ -204,9 +237,15 @@ export type ServerMessage =
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  | { type: 'traffic'; peerId: string; traffic: TrafficWire }
+  | { type: 'traffic_bump'; peerId: string; bump: TrafficBumpWire }
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
+  | { type: 'coop_drop'; peerId: string; driverId: string }
+  | { type: 'coop_payout'; peerId: string; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
+  | { type: 'crew_say'; peerId: string; text: string; n: number }
+  | { type: 'crew_ping'; peerId: string; call: CrewCallWire; at: Vec3Wire; n: number }
   | { type: 'till_claim'; peerId: string; shopId: string; visit: number }
   | { type: 'tills'; peerId: string; tills: TillsWire }
   | { type: 'loot_added'; item: LootWire }
@@ -216,4 +255,6 @@ export type ServerMessage =
   | { type: 'loot_refused'; id: string }
   | { type: 'store_act'; peerId: string; act: StoreActWire }
   | { type: 'store'; peerId: string; state: StoreWire; forPeer?: string }
+  /** Still here: a page can't see the server's pings, and a dead line looks just like a quiet town (#715) */
+  | { type: 'beat' }
   | { type: 'error'; code: string; message: string };

@@ -4,7 +4,8 @@ import { MEDALLION_PRICE, type TaxiAction } from '../sim/taxi';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
-import { DEBT_DAILY_GROWTH } from '../modes/economy';
+import { formatNotorietyLines } from '../sim/worldMemory';
+import { DEBT_DAILY_GROWTH, hideoutRaidChance } from '../modes/economy';
 import { cashInFrontSafes, launderTimeLeft } from '../modes/frontSafe';
 import { CHOP_PIN, chopPay } from '../sim/carTheft';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
@@ -12,7 +13,7 @@ import { cashAdvice, lootEntries } from '../sim/lootAdvice';
 import { stashTips } from '../sim/secretStash';
 import type { SimSnapshot } from '../sim/simulation';
 import type { StreetOrderAction } from '../sim/streetOrderRuns';
-import { packageCost, streetOrderQuote, type StreetOrder } from '../sim/streetOrders';
+import { LATE_GRACE_SEC, packageCost, streetOrderQuote, streetOrderTimeText, type StreetOrder } from '../sim/streetOrders';
 import { FREIGHT_TRUCK_ID, hasNewText, hauls, jobPin, TEXT_SENDER, textStage, textThread, TRUCK_PIN } from '../sim/welcomeTexts';
 import { radioVolume, stepRadioVolume } from '../audio/radioVolume';
 import type { HudCallbacks } from './hud';
@@ -84,7 +85,7 @@ export function journal(s: SimSnapshot, city: CityConfig) {
   }
   const chop = city.freightNodes.find(n => n.kind === 'chop_shop');
   if (chop && s.localVehicle?.isStolen) entries.push({
-    title: 'Stolen car', detail: 'The chop shop in the Outskirts pays ' + money(chopPay(s.localVehicle)) + ' Dirty Cash for the ' + s.localVehicle.label,
+    title: 'Stolen car', detail: 'The chop shop in the Outskirts pays ' + money(chopPay(s.localVehicle)) + ' Clean Cash for the ' + s.localVehicle.label,
     point: { label: CHOP_PIN, x: chop.x, z: chop.z },
   });
   for (const o of s.career.streetOrders?.offers ?? []) {
@@ -92,7 +93,7 @@ export function journal(s: SimSnapshot, city: CityConfig) {
     const site = resolveCityPlacementVec3(city, o.pickedUp ? o.dropId : o.supplierId);
     entries.push({
       title: 'Order: ' + o.buyerName,
-      detail: (o.pickedUp ? `${o.itemLabel} to ${o.dropLabel}` : `Collect ${o.itemLabel} at the ${o.supplierLabel} dead-drop`) + ' · ' + money(streetOrderQuote(o, townHours(s.townClock))) + ' dirty',
+      detail: (o.pickedUp ? `${o.itemLabel} to ${o.dropLabel}` : `Collect ${o.itemLabel} at the ${o.supplierLabel} dead-drop`) + ' · ' + money(streetOrderQuote(o, townHours(s.townClock))) + ' clean',
       point: { label: '', x: site.x, z: site.z },
       cancel: 'street-' + o.id, cost: o.pickedUp ? packageCost(o) : 0,
     });
@@ -128,8 +129,8 @@ function textCard(o: StreetOrder, hour: number) {
   const open = o.status === 'accepted';
   return `<div class="bp-text bp-order"><header><b>${text(o.buyerName)}</b><strong>${money(streetOrderQuote(o, hour))}</strong></header>
     <p>“${text(ask)}”</p>
-    <small>${o.pickedUp ? 'YOU HAVE IT' : `PICKUP: ${text(o.supplierLabel.toUpperCase())}`} · ${open ? `<i data-left="${o.id}">${launderTimeLeft(o.remainingSec)}</i> LEFT` : `${launderTimeLeft(o.deadlineSec)} LIMIT`}</small>
-    <p>${o.pickedUp ? 'Late or lost' : 'Late or lost after pickup'}: you pay the supplier ${money(packageCost(o))}.</p>
+    <small>${o.pickedUp ? 'YOU HAVE IT' : `PICKUP: ${text(o.supplierLabel.toUpperCase())}`} · ${open ? `<i data-left="${o.id}">${streetOrderTimeText(o)}</i> LEFT` : `${launderTimeLeft(o.deadlineSec)} LIMIT`}</small>
+    <p>${o.pickedUp ? 'Being late' : 'After pickup, being late'} cuts pay until the ${LATE_GRACE_SEC}s grace runs out; lose it or miss grace and you owe the supplier ${money(packageCost(o))}.</p>
     <div>${open
       ? `<button data-action="street-pin-${o.id}">Show on map</button><button data-action="street-cancel-${o.id}">Cancel${o.pickedUp ? ` · pay ${money(packageCost(o))}` : ''}</button>`
       : `<button data-action="street-accept-${o.id}">Accept</button><button data-action="street-decline-${o.id}">Decline</button>`}</div></div>`;
@@ -267,7 +268,7 @@ export class BurnerPhone {
       if (time.textContent !== clock) time.textContent = clock;
       for (const left of this.root.querySelectorAll<HTMLElement>('[data-left]')) {
         const order = orders.find(o => o.id === left.dataset.left);
-        if (order) left.textContent = launderTimeLeft(order.remainingSec);
+        if (order) left.textContent = streetOrderTimeText(order);
       }
       return;
     }
@@ -289,7 +290,7 @@ export class BurnerPhone {
       const rows = FREIGHT_JOBS.map((o, i) => {
         const locked = c.freightCompleted < o.unlock;
         return `<button class="bp-load" aria-current="${job?.offerIndex === i}" ${locked ? 'disabled' : `data-action="freight-${i}"`}>
-          <b>${text(o.title.replace('->', '→'))}</b><strong>${money(deliveryPay(o.payoutClean, townHours(s.townClock)))}${o.illegal ? ' dirty' : ''}</strong>
+          <b>${text(o.title.replace('->', '→'))}</b><strong>${money(deliveryPay(o.payoutClean, townHours(s.townClock)))}</strong>
           <span>${text(o.requirement)}</span><em>${locked ? `After ${o.unlock} ${o.unlock === 1 ? 'run' : 'runs'}` : o.illegal ? `Cold for ${o.deadline}s` : `${o.deadline}s · ${o.routeMeters}m`}</em>
         </button>`;
       }).join('');
@@ -318,10 +319,15 @@ export class BurnerPhone {
         ['Loan Shark Debt', c.loanSharkDebt]].map(([label, n]) => `<div class="bp-row">${label}<b>${money(Number(n))}</b></div>`).join('')
         + (c.loanSharkDebt ? `<p>Debt grows ${Math.round(DEBT_DAILY_GROWTH * 100)}% a day. Pay the loan shark in person, at the back of ${text(loanSharkShop(this.city))}.</p><button data-action="shark">Show on map</button>` : '<p>Debt paid in full.</p>');
     } else if (app === 'Heat') {
+      const raidPct = Math.round(hideoutRaidChance(c) * 100);
+      const memRows = formatNotorietyLines(c).map((l) => `<div class="bp-row">${text(l.label)}<b>${text(l.value)}</b></div>`).join('');
+      const lastDispatch = c.notoriety?.dispatches.at(-1);
       body = (raid ? `<div class="bp-raid">RAID · ${text(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : '')
         + Array.from({ length: HEAT.max + 1 }, (_, i) =>
           `<div class="bp-risk" aria-current="${i === c.heat}"><b>${i}</b>${risk(i)}</div>`).join('')
-        + '<p>Front laundering gets riskier with Heat. Cool off in the Outskirts. </p><p>Exposure: what the police know about you. Seized goods raise it, even masked. The higher it is, the likelier a hideout raid. A legal job or a quiet day takes 1 off.</p>';
+        + `<p>Hideout raid chance today: <b>${raidPct}%</b> (Exposure ${c.exposure}).</p>`
+        + '<p>Front laundering gets riskier with Heat. Cool off in the Outskirts. </p><p>Exposure: what the police know about you. Seized goods raise it, even masked. The higher it is, the likelier a hideout raid. A legal job or a quiet day takes 1 off.</p>'
+        + `<small>NOTORIETY</small>${memRows}${lastDispatch ? `<p>${text(lastDispatch.text)}</p>` : ''}`;
     } else if (app === 'Texts') {
       const hour = townHours(s.townClock);
       const thread = textThread(c, this.city, hour, hauling);
@@ -332,9 +338,9 @@ export class BurnerPhone {
       }).join('') + `<button class="bp-quiet" data-action="stop-texts">${textStage(c) === 5 ? 'Delete these texts' : 'Skip all of Sal’s texts'}</button>`;
       if (orders.length) {
         body += (thread.length ? '<small>CUSTOMERS</small>' : '') + orders.map(o => textCard(o, hour)).join('')
-          + `<p>The clock starts when you accept. You get Dirty Cash, ${CURFEW_BONUS}% more from 22:00 to 05:00${inCurfew(hour) ? ' (included now)' : ''}. Police take the package if they search you.</p>`;
+          + `<p>The clock starts when you accept. You get Clean Cash, ${CURFEW_BONUS}% more from 22:00 to 05:00${inCurfew(hour) ? ' (included now)' : ''}. Police take the package if they search you.</p>`;
       } else if (!thread.length) {
-        body = '<h2>No new texts</h2><p>Customers text now and then while the police leave you alone. Collect the package at a dead-drop, bring it over in time, get Dirty Cash.</p>';
+        body = '<h2>No new texts</h2><p>Customers text now and then while the police leave you alone. Collect the package at a dead-drop, bring it over in time, get Clean Cash.</p>';
       }
     } else if (app === 'Radio') {
       const level = Math.round(radioVolume() * 10);

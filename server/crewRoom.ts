@@ -84,7 +84,7 @@ export class CrewRoom {
 
     const bayIndex = this.assignOrFindBay(playerId);
     if (bayIndex === null) {
-      client.send({ type: 'error', code: 'room_full', message: `All ${MAX_CREW_PLAYERS} crew bays are claimed.` });
+      client.send({ type: 'error', code: 'room_full', message: `All ${MAX_CREW_PLAYERS} garages in this town are taken. Ask the friend who runs it to free one.` });
       return { ok: false, error: 'room_full' };
     }
 
@@ -206,6 +206,8 @@ export class CrewRoom {
         break;
       }
       case 'shot':
+      case 'traffic':
+      case 'traffic_bump':
       case 'till_claim':
       case 'tills': // not only the host's: a newcomer may have just become host, and this tells them what was robbed
       case 'bridge_smashed': {
@@ -223,6 +225,14 @@ export class CrewRoom {
       }
       case 'radio': {
         this.broadcast({ type: 'radio', peerId: session.playerId, driverId: msg.driverId, setting: msg.setting }, client.sessionId);
+        break;
+      }
+      case 'coop_drop': {
+        this.broadcast({ type: 'coop_drop', peerId: session.playerId, driverId: msg.driverId }, client.sessionId);
+        break;
+      }
+      case 'coop_payout': {
+        this.broadcast({ type: 'coop_payout', peerId: session.playerId, toPeerId: msg.toPeerId, amount: msg.amount, currency: msg.currency, label: msg.label }, client.sessionId);
         break;
       }
       case 'glass': { // anyone's: whoever is first breaks it, and a second time changes nothing
@@ -257,6 +267,11 @@ export class CrewRoom {
         this.broadcast({ type: 'chat_event', peerId: session.playerId, text: msg.text }, client.sessionId);
         break;
       }
+      case 'crew_say':
+      case 'crew_ping':
+        // who said it is the server's to say
+        this.broadcast({ ...msg, peerId: session.playerId }, client.sessionId);
+        break;
       case 'loot_drop': {
         const { item } = msg;
         const result = this.loot.drop(item);
@@ -328,6 +343,25 @@ export class CrewRoom {
     this.saveState.brokenGlassIds = [];
     this.saveState.blockedBridgeIds = [];
     this.persist();
+  }
+
+  /**
+   * The host gives a garage back to the town (#716): `playerId` is new here if they return. False when it isn't theirs any
+   * more, or while they are playing.
+   */
+  public freeBay(bay: number, playerId: string): boolean {
+    const save = this.saveState;
+    if (save.bayOwners[bay] !== playerId || [...this.sessions.values()].some((s) => s.playerId === playerId)) return false;
+    delete save.bayOwners[bay];
+    delete save.players[playerId];
+    for (const [hideoutId, owner] of Object.entries(save.hideoutReservations)) {
+      if (owner !== playerId) continue;
+      delete save.hideoutReservations[hideoutId];
+      this.broadcast({ type: 'hideout_updated', hideoutId, ownerId: null });
+    }
+    for (const item of this.loot.giveUp(playerId)) this.broadcast({ type: 'loot_added', item });
+    this.persist();
+    return true;
   }
 
   public onDispose(): void {

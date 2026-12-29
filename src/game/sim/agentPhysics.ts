@@ -14,6 +14,8 @@ import {
 } from './math';
 
 export const AGENT_RADIUS = 0.48;
+/** How far the walk cycle (`walkPhase`) runs a metre walked; a friend's drawn walk and footsteps run at the same rate */
+export const WALK_PHASE_PER_M = 2.2;
 const AGENT_HEIGHT = 1.75;
 const WALK_SPEED = 5.4;
 const SPRINT_SPEED = 8.6;
@@ -30,7 +32,7 @@ const AIR_ACCEL = 9;
 /** Mouse-look sensitivity (radians per pixel). The renderer uses the same values to preview un-simulated look. */
 export const LOOK_SENS_X = 0.0026;
 export const LOOK_SENS_Y = 0.0024;
-export const PITCH_LIMIT = 0.65;
+export const PITCH_LIMIT = 1.22;
 
 /**
  * WASD + mouse-look on-foot locomotion: W/S walk forward/back, A/D strafe left/right relative to where the
@@ -139,15 +141,19 @@ export function stepAgentOnFoot(
   duckUnderCeiling(city, agent, AGENT_HEIGHT, 0);
   if (agent.grounded) agent.lastGroundY = agent.pos.y;
   const before = { x: agent.pos.x, z: agent.pos.z };
-  // Walls are judged from the take-off height while airborne: a jump never clears anything (a bridge
-  // barricade, a rail, a wall) that the player couldn't have stepped onto from where they jumped, and so
-  // never lands them inside a box.
-  const probe = { x: agent.pos.x, y: Math.min(agent.pos.y, agent.lastGroundY ?? agent.pos.y), z: agent.pos.z };
+  // Horizontal resolution already allows a 0.50 m step. Only count the extra
+  // clearance earned in the air, capped below the bridge and rooftop railings.
+  const groundRef = agent.lastGroundY ?? agent.pos.y;
+  const jumpProbeY = !agent.grounded && agent.pos.y > groundRef + 0.5
+    ? Math.min(agent.pos.y - 0.5, groundRef + 0.3)
+    : Math.min(agent.pos.y, groundRef);
+  const probe = { x: agent.pos.x, y: jumpProbeY, z: agent.pos.z };
   resolveHorizontalCollisions(probe, AGENT_RADIUS, AGENT_HEIGHT, colliders);
-  resolveRampSides(probe, AGENT_RADIUS, AGENT_HEIGHT, city.ramps);
-  resolveStairRails(probe, AGENT_RADIUS, AGENT_HEIGHT, city.ramps);
-  agent.pos.x = probe.x;
-  agent.pos.z = probe.z;
+  const railProbe = { x: probe.x, y: Math.min(agent.pos.y, groundRef), z: probe.z };
+  resolveRampSides(railProbe, AGENT_RADIUS, AGENT_HEIGHT, city.ramps);
+  resolveStairRails(railProbe, AGENT_RADIUS, AGENT_HEIGHT, city.ramps);
+  agent.pos.x = railProbe.x;
+  agent.pos.z = railProbe.z;
   // Pushed back by a wall: drop the velocity into it so the player slides along instead of sticking.
   const px = agent.pos.x - before.x;
   const pz = agent.pos.z - before.z;
@@ -167,7 +173,7 @@ export function stepAgentOnFoot(
   agent.insideBuildingId = inside ? inside.id : null;
 
   const horiz = Math.hypot(agent.vel.x, agent.vel.z);
-  if (horiz > 0.3 && agent.grounded) agent.walkPhase += horiz * dt * 2.2;
+  if (horiz > 0.3 && agent.grounded) agent.walkPhase += horiz * dt * WALK_PHASE_PER_M;
 }
 
 /** What a body on foot bumps into: a player's or bot's car, or one in the traffic */
@@ -178,7 +184,7 @@ export type CarBody = Pick<VehicleState, 'archetype' | 'pos' | 'yaw'>;
  * into a van slides you along its side instead of through it, so you stand at the bumper, not inside it.
  * Agents standing on a roof (above the body) are left alone.
  */
-export function pushAgentOutOfVehicles(agent: AgentState, vehicles: readonly CarBody[], walls: SolidBox[] = []): void {
+export function pushAgentOutOfVehicles(agent: AgentState, vehicles: readonly CarBody[], walls: SolidBox[] = [], onContact?: (car: CarBody) => void): void {
   if (agent.vehicleId || !agent.alive) return;
   const from = { ...agent.pos };
   const r = AGENT_RADIUS * 0.75;
@@ -198,6 +204,7 @@ export function pushAgentOutOfVehicles(agent: AgentState, vehicles: readonly Car
     const penX = spec.width * 0.5 + r - Math.abs(lx);
     const penZ = spec.length * 0.5 + r - Math.abs(lz);
     if (penX <= 0 || penZ <= 0) continue;
+    onContact?.(v);
     // Shortest way out: across the side or past the bumper.
     if (penX < penZ) {
       const s = lx >= 0 ? 1 : -1;
@@ -287,7 +294,7 @@ export function tryToggleEnterExitVehicle(
 
   if (!best) return { action: 'none' };
   if (best.impounded) return { action: 'impounded', vehicle: best };
-  if (best.locked && best.ownerId && best.ownerId !== agent.id) {
+  if (best.locked && best.ownerId !== agent.id) {
     return { action: 'locked', vehicle: best };
   }
   // Bulk freight never rides in the cabin: it has to go in a van or truck trunk

@@ -6,6 +6,7 @@ import { createRemotePeerMotion, PLAIN_CAR, stepRemotePeerMotion, type RemotePee
 import type { PeerStatePacket } from '../net/roomSync';
 import { type Rider, liftAshore, tryToggleEnterExitVehicle } from './agentPhysics';
 import { getPassengerCapacity, getSeatSpecs } from './passengerSeats';
+import { pickSpotterPin, type SpotterPin } from './passengerSupport';
 import { querySupportSurface, type SolidBox } from './math';
 
 /** Whose vehicle a player rides in, and which of its passenger seats they have */
@@ -167,11 +168,21 @@ export class RideAlong {
       if (seat < 0) return this.putOut(local, colliders);
       this.ride = { ...this.ride, seat };
     }
-    stepRemotePeerMotion(this.motion!, driver, dt);
+    stepRemotePeerMotion(this.motion!, driver, dt, this.city);
     this.car = standIn(driver, this.motion!, this.city);
     local.pos = { ...this.car.pos };
     local.vel = { ...this.car.vel };
     local.yaw = this.car.yaw;
+  }
+
+  /** Number of remote players currently riding in the local player's vehicle. */
+  public passengerCount(): number {
+    return this.aboard.size;
+  }
+
+  /** Active GPS pin placed by a riding passenger, if any. */
+  public spotterPin(): SpotterPin | null {
+    return pickSpotterPin(this.room.peers.values(), this.room.peerId);
   }
 
   /** Tells a driver who climbs in and out */

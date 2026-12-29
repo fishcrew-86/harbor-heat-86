@@ -1,4 +1,5 @@
 import type { CityConfig, RoadGraphNode, Vec3 } from '../data/types';
+import { nodeFound, sameWayIn } from '../sim/shortcutDiscovery';
 import { isBelowGround, tunnelCeiling } from '../sim/belowGround';
 
 /**
@@ -18,7 +19,7 @@ export function tunnelStretches(city: CityConfig): Stretch[] {
     const nodes = new Map(city.roadGraph.map((n) => [n.id, n]));
     list = city.roadGraph.flatMap((a) => a.neighbors.flatMap((id): Stretch[] => {
       const b = nodes.get(id);
-      return b && a.id < b.id && isUnder(a, b) ? [{ a, b, foot: !!(a.footOnly || b.footOnly) }] : [];
+      return b && a.id < b.id && (isUnder(a, b) || sameWayIn(city, a.id, b.id)) ? [{ a, b, foot: !!(a.footOnly || b.footOnly) }] : [];
     }));
     found.set(city, list);
   }
@@ -35,8 +36,26 @@ export const isUnder = (a: Pick<RoadGraphNode, 'zone'>, b: Pick<RoadGraphNode, '
 export const showsTunnels = (city: CityConfig, pos: Vec3, was: boolean): boolean =>
   isBelowGround(city, pos) && (pos.y < (was ? -3 : -3.8) || tunnelCeiling(city.tunnels!, pos.x, pos.z, pos.y) !== null);
 
-export function drawTunnels(ctx: CanvasRenderingContext2D, city: CityConfig, below: boolean, mapX: Map2D, mapZ: Map2D, scale: number, opacity = 1): boolean {
-  if (!city.tunnels?.length || opacity <= 0) return false;
+/** How far along a stretch you don't know the line goes, and whether a question mark fits there clear of the way in's badge */
+export function looseEnd(px: number): { part: number; marked: boolean } {
+  const part = Math.min(1, Math.max(0.5, 24 / px));
+  return { part, marked: px * part >= 18 };
+}
+
+/** Returns where it put its question marks, so names can keep clear of them */
+export function drawTunnels(ctx: CanvasRenderingContext2D, city: CityConfig, below: boolean, mapX: Map2D, mapZ: Map2D, scale: number, opacity = 1, found?: ReadonlySet<string>): { x: number; y: number }[] {
+  const marks: { x: number; y: number }[] = [];
+  if (!city.tunnels?.length || opacity <= 0) return marks;
+  const isKnown = (id: string) => !found || nodeFound(city, found, id);
+  // where you haven't been, a stretch is drawn halfway and ends in a question mark
+  const stretches = tunnelStretches(city).flatMap(({ a, b, foot }) => {
+    const [from, to] = isKnown(a.id) ? [a, b] : [b, a];
+    if (!isKnown(from.id)) return [];
+    const loose = !isKnown(to.id);
+    if (!loose) return [{ from, to, foot, loose }];
+    const { part, marked } = looseEnd(Math.hypot(to.x - from.x, to.z - from.z) * scale);
+    return [{ from, to: { x: from.x + (to.x - from.x) * part, z: from.z + (to.z - from.z) * part }, foot, loose: marked }];
+  });
   ctx.save();
   ctx.globalAlpha = opacity;
   if (below) {
@@ -46,12 +65,12 @@ export function drawTunnels(ctx: CanvasRenderingContext2D, city: CityConfig, bel
   ctx.lineJoin = 'round';
   const wide = below ? Math.max(5, 10 * scale) : 3.2;
   const strokes = [[INK, wide + (below ? 3 : 2.4)], [TUNNEL_COLOR, wide]] as const;
-  for (const [color, width] of strokes) for (const { a, b, foot } of tunnelStretches(city)) {
+  for (const [color, width] of strokes) for (const { from, to, foot } of stretches) {
     ctx.lineCap = below ? 'round' : 'butt';
     ctx.setLineDash(below && !foot ? [] : foot ? [2.5, 2.5] : [9, 4]);
     ctx.beginPath();
-    ctx.moveTo(mapX(a.x), mapZ(a.z));
-    ctx.lineTo(mapX(b.x), mapZ(b.z));
+    ctx.moveTo(mapX(from.x), mapZ(from.z));
+    ctx.lineTo(mapX(to.x), mapZ(to.z));
     ctx.strokeStyle = color;
     ctx.lineWidth = foot ? Math.max(2, width * 0.55) : width;
     ctx.stroke();
@@ -60,15 +79,33 @@ export function drawTunnels(ctx: CanvasRenderingContext2D, city: CityConfig, bel
     // rooms that are more than a line, like the bay
     ctx.setLineDash([]);
     ctx.fillStyle = TUNNEL_COLOR;
-    for (const t of city.tunnels) for (const f of t.floors) if (Math.min(f.width, f.depth) > 11) ctx.fillRect(mapX(f.x - f.width / 2), mapZ(f.z - f.depth / 2), f.width * scale, f.depth * scale);
+    const bends = city.roadGraph.filter((n) => n.zone === 'tunnel' && isKnown(n.id));
+    const seen = (f: { x: number; z: number; width: number; depth: number }) => !found || bends.some((n) => Math.abs(n.x - f.x) < f.width / 2 + 8 && Math.abs(n.z - f.z) < f.depth / 2 + 8);
+    for (const t of city.tunnels) for (const f of t.floors) if (Math.min(f.width, f.depth) > 11 && seen(f)) ctx.fillRect(mapX(f.x - f.width / 2), mapZ(f.z - f.depth / 2), f.width * scale, f.depth * scale);
+    ctx.font = 'bold 12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 2;
+    for (const { to } of stretches.filter((s) => s.loose)) {
+      marks.push({ x: mapX(to.x), y: mapZ(to.z) });
+      ctx.beginPath();
+      ctx.arc(mapX(to.x), mapZ(to.z), 8, 0, Math.PI * 2);
+      ctx.fillStyle = INK;
+      ctx.fill();
+      ctx.strokeStyle = TUNNEL_COLOR;
+      ctx.stroke();
+      ctx.fillStyle = '#faf5ff';
+      ctx.fillText('?', mapX(to.x), mapZ(to.z) + 1);
+    }
   }
   ctx.restore();
-  return below;
+  return marks;
 }
 
 /** The ways in and out: a small arch, white where a car fits and hollow where only a person does */
-export function drawTunnelExits(ctx: CanvasRenderingContext2D, city: CityConfig, mapX: Map2D, mapZ: Map2D, r: number): void {
-  for (const { x, z, fits } of (city.tunnels ?? []).flatMap((t) => t.exits)) {
+export function drawTunnelExits(ctx: CanvasRenderingContext2D, city: CityConfig, mapX: Map2D, mapZ: Map2D, r: number, found?: ReadonlySet<string>): void {
+  for (const { id, x, z, fits } of (city.tunnels ?? []).flatMap((t) => t.exits)) {
+    if (found && !found.has(id)) continue;
     const cx = mapX(x), cy = mapZ(z);
     ctx.beginPath();
     ctx.moveTo(cx - r, cy + r * 0.8);
