@@ -1094,7 +1094,7 @@ function dressDecks(city: CityConfig, out: Put[]): void {
 /** The sides of a solid ramp: a plinth, piers up to the slope with brick bays between them, and a moulding under the kerb */
 function dressRamp(r: RampDef, out: Put[]): void {
   const h = r.topY - r.baseY;
-  if (r.stairs || !r.solidBase || h < 1.2) return;
+  if (r.stairs || r.build || !r.solidBase || h < 1.2) return;
   const wall = { wall: mixed(r.color, 0xfff6e2, 0.5) };
   const pierTint = { wall: mixed(r.color, 0xfff6e2, 0.25) };
   const slope = Math.atan2(h, r.length);

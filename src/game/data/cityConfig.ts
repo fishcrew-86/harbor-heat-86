@@ -479,6 +479,7 @@ export const CITY_CONFIG: CityConfig = {
     // Rooftop Sky-Ramp launching South across Midtown Cross St onto the Sky-Landing Terrace!
     {
       id: 'ramp_rooftop_sky',
+      build: 'plywood',
       name: 'Rooftop Sky-Ramp',
       category: 'stunt',
       x: 63.0,
@@ -498,6 +499,7 @@ export const CITY_CONFIG: CityConfig = {
     // Terrace Exit Return Ramp (Terrace south edge z=-7, return ramp runs z=-7..+9)
     {
       id: 'ramp_terrace_return',
+      build: 'trestle',
       name: 'Terrace Exit Ramp',
       category: 'return',
       x: 63.0,
@@ -517,6 +519,7 @@ export const CITY_CONFIG: CityConfig = {
     // Credit Plaza Stunt Ramp launching onto Harbor Credit Mezzanine Annex
     {
       id: 'ramp_plaza',
+      build: 'plates',
       name: 'Credit Plaza Mezzanine Kicker',
       category: 'stunt',
       x: -32.0,
@@ -536,6 +539,7 @@ export const CITY_CONFIG: CityConfig = {
     // SECRET CANAL STUNT CROSSING (Launches cars across the 32m Harbor Canal into Outskirts; the ramp and its landing are rebuilt for real gravity in #168)
     {
       id: 'ramp_canal_stunt',
+      build: 'drain',
       name: 'Secret Canal Stunt Crossing',
       category: 'canal_stunt',
       x: 62.0,
@@ -554,6 +558,7 @@ export const CITY_CONFIG: CityConfig = {
     // In the vacant lot east of the scrapyard: over Midtown Cross St and into the open lot on the far side
     {
       id: 'ramp_midtown_gap',
+      build: 'dumpster',
       name: 'Midtown Gap Kicker',
       category: 'stunt',
       x: 74.0,

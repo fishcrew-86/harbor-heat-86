@@ -1,4 +1,4 @@
-import type { AgentState, BuildingDef, CityConfig, Vec3 } from '../data/types';
+import type { AgentState, BuildingDef, CityConfig, RampBuild, Vec3 } from '../data/types';
 import { getContainingInteriorBuilding, querySupportSurface } from '../sim/math';
 import { tunnelSupport } from '../sim/belowGround';
 import { stridePhase } from '../render/crewPose';
@@ -114,6 +114,12 @@ function deckSurface(id: string): FootSurface | 'interior' {
   return 'pavement'; // sidewalks, parking decks, aprons, roofs and terraces
 }
 
+/** The makeshift ramps, by what they are knocked together from (render/makeshiftRamps.ts) */
+const BUILD_SURFACE: Record<RampBuild, FootSurface> = {
+  plywood: 'boardwalk', planks: 'boardwalk', drain: 'pavement', slabs: 'pavement', dirt: 'grass',
+  plates: 'metal', dumpster: 'metal', trestle: 'metal', containers: 'metal', hauler: 'metal',
+};
+
 /** What a walker at `pos` stands on, from the map's support surfaces (the same ones the walk physics stands on) */
 export function footSurfaceAt(city: CityConfig, pos: Vec3): FootSurface {
   const hit = querySupportSurface(city, pos.x, pos.z, pos.y);
@@ -123,7 +129,7 @@ export function footSurfaceAt(city: CityConfig, pos: Vec3): FootSurface {
   const indoors = (): FootSurface => (inside ? interiorFloor(inside) : 'tile');
   if (hit.ramp) {
     if (hit.ramp.stairs) return inside ? indoors() : 'metal'; // a grand stair indoors, a steel stair outside
-    return hit.ramp.category === 'garage' ? 'pavement' : 'metal';
+    return hit.ramp.build ? BUILD_SURFACE[hit.ramp.build] : 'pavement';
   }
   const bridge = city.bridges.find((b) => b.id === hit.surfaceId);
   if (bridge) return bridge.kind === 'service' ? 'metal' : 'pavement'; // the exit bridges carry the road

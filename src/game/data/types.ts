@@ -144,6 +144,9 @@ export interface ParapetDef {
   color: number;
 }
 
+/** What a makeshift ramp is knocked together from: drawn by render/makeshiftRamps.ts */
+export type RampBuild = 'plywood' | 'plates' | 'drain' | 'dumpster' | 'trestle' | 'planks' | 'slabs' | 'dirt' | 'containers' | 'hauler';
+
 /**
  * Parameterized experimental / structural ramp spec
  */
@@ -165,6 +168,8 @@ export interface RampDef {
   ease?: number;
   /** It has walls down both sides, so nothing stands right beside it (parkingGarage.ts) */
   walled?: true;
+  /** Set on every ramp but stairs and those into a car park: it is made of scrap, not built (#642) */
+  build?: RampBuild;
   color: number;
   stripeColor: number;
   landingTargetId?: string;

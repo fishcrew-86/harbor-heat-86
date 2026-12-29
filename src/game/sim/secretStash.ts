@@ -19,7 +19,7 @@ type Career = Pick<CareerEconomyState, 'week' | 'day' | 'paidSecretIds' | 'taken
 /** Tips that lead to a stash you haven't found. `ramp` must reach the roof, or the tip stays quiet. */
 const TIPS: Record<string, { fromDay: number; text: string; ramp?: string }> = {
   secret_rooftop_stash: { fromDay: 2, text: 'Scrapyard garage, top deck. Take the bridge with the yellow rails across to the next roof.' },
-  secret_mezzanine_stash: { fromDay: 4, text: 'Credit Plaza. Hit the yellow ramp flat out and land on the annex roof.', ramp: 'ramp_plaza' },
+  secret_mezzanine_stash: { fromDay: 4, text: 'Credit Plaza. Hit the steel plates flat out and land on the annex roof.', ramp: 'ramp_plaza' },
 };
 
 export const careerDay = (c: Pick<Career, 'week' | 'day'>): number => (c.week - 1) * 5 + c.day;

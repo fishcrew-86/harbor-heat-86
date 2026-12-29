@@ -39,9 +39,9 @@ const rampStyle = {
 const ramps: RampDef[] = [
   { ...rampStyle, id: 'old_town_garage_ramp', name: 'Foundry Garage Approach', category: 'garage',
     x: -280, z: laneZ, length: 26, ease: 4, dirX: -1, dirZ: 0, landingTargetId: garage.id },
-  { ...rampStyle, id: 'old_town_foundry_return', name: 'Foundry Street Descent', category: 'return',
+  { ...rampStyle, id: 'old_town_foundry_return', build: 'slabs', name: 'Foundry Street Descent', category: 'return',
     x: foundry.x, z: -61, length: 20, dirX: 0, dirZ: -1, landingTargetId: foundry.id },
-  { ...rampStyle, id: 'old_town_yard_drop', name: 'Foundry Yard Drop', category: 'stunt',
+  { ...rampStyle, id: 'old_town_yard_drop', build: 'slabs', name: 'Foundry Yard Drop', category: 'stunt',
     x: -303, z: -91, length: 8, width: 7, dirX: 0, dirZ: -1, baseY: roofY, topY: roofY + 1.25 },
 ];
 /** Low walls along the open edges, outside the lane */

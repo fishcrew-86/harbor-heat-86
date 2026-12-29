@@ -79,8 +79,7 @@ export function addConstructionSiteArt(root: THREE.Object3D): Map<string, THREE.
     for (let i = 0; i < n; i++) { const t = length * ((i + 0.5) / n - 0.5); small('cs_rail', r.x + (along ? t : 0), r.baseY, r.z + (along ? 0 : t), along ? 0 : QUARTER, length / n, 1, 1); }
   }
 
-  jump.push(streetPlace('cs_kicker', KICKER.x, 0, KICKER.z, QUARTER), streetPlace('cs_gate_string', FENCE.x0, 0, mid(GATES.jump.z0, GATES.jump.z1), QUARTER));
-  put('cs_haul', HAUL_RAMP.x, 0, HAUL_RAMP.z, -QUARTER);
+  jump.push(streetPlace('cs_gate_string', FENCE.x0, 0, mid(GATES.jump.z0, GATES.jump.z1), QUARTER));
 
   // the crane
   const sections = Math.round((CRANE.mast - 1) / 3);
