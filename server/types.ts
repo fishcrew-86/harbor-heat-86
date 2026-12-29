@@ -59,7 +59,7 @@ export interface PeerStateWire {
   radio?: { setting: string; sec: number };
   /** How the vehicle they drive looks */
   car?: {
-    color: number; accent: number; ram: boolean; steer: number; damaged: boolean;
+    color: number; accent: number; ram: boolean; steer: number; damaged: boolean; hasCrate?: boolean;
     /** How it sounds: revs 0..1, throttle -1..1, skid 0..1, the horn held, and a count of crashes with the last one's strength */
     revs?: number; throttle?: number; skid?: number; horn?: boolean; bump?: { n: number; power: number };
   };
@@ -167,6 +167,8 @@ export type ClientMessage =
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
   | { type: 'radio'; driverId: string; setting: string }
+  | { type: 'coop_drop'; driverId: string }
+  | { type: 'coop_payout'; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
   /** Emptied a till, for the player whose game decides who was first */
@@ -209,6 +211,8 @@ export type ServerMessage =
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
+  | { type: 'coop_drop'; peerId: string; driverId: string }
+  | { type: 'coop_payout'; peerId: string; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'till_claim'; peerId: string; shopId: string; visit: number }
