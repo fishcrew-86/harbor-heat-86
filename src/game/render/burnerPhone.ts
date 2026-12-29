@@ -85,7 +85,7 @@ export function journal(s: SimSnapshot, city: CityConfig) {
   }
   const chop = city.freightNodes.find(n => n.kind === 'chop_shop');
   if (chop && s.localVehicle?.isStolen) entries.push({
-    title: 'Stolen car', detail: 'The chop shop in the Outskirts pays ' + money(chopPay(s.localVehicle)) + ' Dirty Cash for the ' + s.localVehicle.label,
+    title: 'Stolen car', detail: 'The chop shop in the Outskirts pays ' + money(chopPay(s.localVehicle)) + ' Clean Cash for the ' + s.localVehicle.label,
     point: { label: CHOP_PIN, x: chop.x, z: chop.z },
   });
   for (const o of s.career.streetOrders?.offers ?? []) {
@@ -93,7 +93,7 @@ export function journal(s: SimSnapshot, city: CityConfig) {
     const site = resolveCityPlacementVec3(city, o.pickedUp ? o.dropId : o.supplierId);
     entries.push({
       title: 'Order: ' + o.buyerName,
-      detail: (o.pickedUp ? `${o.itemLabel} to ${o.dropLabel}` : `Collect ${o.itemLabel} at the ${o.supplierLabel} dead-drop`) + ' · ' + money(streetOrderQuote(o, townHours(s.townClock))) + ' dirty',
+      detail: (o.pickedUp ? `${o.itemLabel} to ${o.dropLabel}` : `Collect ${o.itemLabel} at the ${o.supplierLabel} dead-drop`) + ' · ' + money(streetOrderQuote(o, townHours(s.townClock))) + ' clean',
       point: { label: '', x: site.x, z: site.z },
       cancel: 'street-' + o.id, cost: o.pickedUp ? packageCost(o) : 0,
     });
@@ -291,7 +291,7 @@ export class BurnerPhone {
       const rows = FREIGHT_JOBS.map((o, i) => {
         const locked = c.freightCompleted < o.unlock;
         return `<button class="bp-load" aria-current="${job?.offerIndex === i}" ${locked ? 'disabled' : `data-action="freight-${i}"`}>
-          <b>${text(o.title.replace('->', '→'))}</b><strong>${money(deliveryPay(o.payoutClean, townHours(s.townClock)))}${o.illegal ? ' dirty' : ''}</strong>
+          <b>${text(o.title.replace('->', '→'))}</b><strong>${money(deliveryPay(o.payoutClean, townHours(s.townClock)))}</strong>
           <span>${text(o.requirement)}</span><em>${locked ? `After ${o.unlock} ${o.unlock === 1 ? 'run' : 'runs'}` : o.illegal ? `Cold for ${o.deadline}s` : `${o.deadline}s · ${o.routeMeters}m`}</em>
         </button>`;
       }).join('');
@@ -339,9 +339,9 @@ export class BurnerPhone {
       }).join('') + `<button class="bp-quiet" data-action="stop-texts">${textStage(c) === 5 ? 'Delete these texts' : 'Skip all of Sal’s texts'}</button>`;
       if (orders.length) {
         body += (thread.length ? '<small>CUSTOMERS</small>' : '') + orders.map(o => textCard(o, hour)).join('')
-          + `<p>The clock starts when you accept. You get Dirty Cash, ${CURFEW_BONUS}% more from 22:00 to 05:00${inCurfew(hour) ? ' (included now)' : ''}. Police take the package if they search you.</p>`;
+          + `<p>The clock starts when you accept. You get Clean Cash, ${CURFEW_BONUS}% more from 22:00 to 05:00${inCurfew(hour) ? ' (included now)' : ''}. Police take the package if they search you.</p>`;
       } else if (!thread.length) {
-        body = '<h2>No new texts</h2><p>Customers text now and then while the police leave you alone. Collect the package at a dead-drop, bring it over in time, get Dirty Cash.</p>';
+        body = '<h2>No new texts</h2><p>Customers text now and then while the police leave you alone. Collect the package at a dead-drop, bring it over in time, get Clean Cash.</p>';
       }
     } else if (app === 'Radio') {
       const level = Math.round(radioVolume() * 10);

@@ -218,6 +218,7 @@ import { ChopLift } from './chopLift';
 import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
 import { cashAdvice, LootAdvice } from './lootAdvice';
 import { emptyStash, restock, stashTips } from './secretStash';
+import { findShortcuts } from './shortcutDiscovery';
 import { ItemScreens, type ScreenView, type Station } from './itemScreens';
 import { isWreckedPlane, towPlaneHome, wreckedPlanePrompt } from './planeTow';
 import { CRASH_DAMAGE } from './planePhysics';
@@ -3780,6 +3781,7 @@ export class GameSimulation {
       bodies.push(...peers.filter((p) => !p.inVehicle && !p.riding).map((p) => p.pos));
       const cars: TrafficBody[] = [...this.vehicles, ...this.friendCars.cars].filter((v) => !v.impounded).map((v) => ({
         vehicle: { yaw: v.yaw, width: VEHICLE_ARCHETYPES[v.archetype].width },
+        parked: !v.driverId && Math.hypot(v.vel.x, v.vel.z) < 0.3,
         pos: v.pos, vel: v.vel, radius: VEHICLE_ARCHETYPES[v.archetype].length / 2 + 0.35,
       }));
       for (const p of peers) if (p.inVehicle) cars.push({
@@ -5455,6 +5457,21 @@ export class GameSimulation {
     }
   }
 
+  private shortcutLookSec = 0;
+  /** Secret shortcuts go on your map when you, or a friend in town, get close; a friend's pin on one does it too (#803) */
+  private tickShortcuts(local: AgentState): void {
+    if (this.elapsedSec < this.shortcutLookSec) return;
+    this.shortcutLookSec = this.elapsedSec + 0.2;
+    const peers = [...this.roomSync.peers.values()];
+    const found = findShortcuts(this.city, this.career.foundShortcutIds ?? [], [local.pos, ...peers.map((p) => p.pos)], peers.flatMap((p) => p.pin ?? []));
+    if (!found.length) return;
+    (this.career.foundShortcutIds ??= []).push(...found.map((s) => s.id));
+    saveCareerToStorage(this.career);
+    const named = found.filter((s) => s.name);
+    for (const s of named) this.sandbox.pushEvent(`SHORTCUT FOUND: ${s.name} is on your map`, 'gold');
+    if (named.length) this.pendingSfx.push('smooth_chime');
+  }
+
   private checkZonesAndDeliveries(local: AgentState, dt: number): void {
     restock(this.career, this.city, this.items); // also after a resumed session (#565), which doesn't bring drops back
     // Secret rooftop triggers
@@ -5468,6 +5485,8 @@ export class GameSimulation {
         this.sandbox.pushEvent(`SECRET ROUTE DISCOVERED: ${st.name}! +$${st.rewardCash.toLocaleString()} Dirty Cash!`, 'gold');
       }
     }
+
+    this.tickShortcuts(local);
 
     // A smuggling run (#256): each crate carried onto the island drop's pad is paid in Dirty Cash
     const plane = this.getLocalVehicle();
@@ -5686,7 +5705,7 @@ export class GameSimulation {
     if (sup) this.career.townSupply = sup.next;
     saveCareerToStorage(this.career);
     if (offer.illegal) {
-      this.sandbox.pushEvent(`ORGAN COOLER DELIVERED! +$${pay.toLocaleString()} Dirty Cash (${Math.round(quote.condition)}% intact${quote.late ? ' · warm' : ''})!`, 'success');
+      this.sandbox.pushEvent(`ORGAN COOLER DELIVERED! +$${pay.toLocaleString()} Clean Cash (${Math.round(quote.condition)}% intact${quote.late ? ' · warm' : ''})!`, 'success');
       return;
     }
     const note = (quote.late ? ' · late' : '') + (quote.detour ? ' · detour' : '') + (chainMult > 1 ? ' · return +15%' : '') + (supplyMult > 1 ? ' · supply boost' : '');

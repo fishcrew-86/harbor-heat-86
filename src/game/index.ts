@@ -1215,6 +1215,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       ? sim.city.buildings.find((b) => b.id === snap.localAgent.insideBuildingId) ?? null
       : null;
     gps.trackInterior(insideBuilding, snap.localAgent.pos);
+    gps.setFound(snap.career.foundShortcutIds ?? []);
     const insideHideout = Boolean(insideBuilding?.interior?.role === 'hideout');
     const showCornerMap = shouldShowCornerMinimap({
       overlaysVisible,

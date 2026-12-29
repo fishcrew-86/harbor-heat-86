@@ -882,7 +882,7 @@ export function startNextFreightJob(
     pickedUp: false,
   };
   const quote = tpl.kind === 'pallet' ? deliveryPay(tpl.payoutClean, hour) : tpl.payoutClean;
-  return { ok: true, msg: `ACCEPTED CONTRACT: ${tpl.title} (+$${quote.toLocaleString()} ${tpl.illegal ? 'Dirty' : 'Clean'})` };
+  return { ok: true, msg: `ACCEPTED CONTRACT: ${tpl.title} (+$${quote.toLocaleString()} Clean)` };
 }
 
 /** What Loan Shark Debt gains each day it goes unpaid */
