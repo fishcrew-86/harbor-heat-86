@@ -27,8 +27,8 @@ export const GETAWAY = {
   leastUnseen: 0.4,
   /** A car knocked down by its whole health once is worth this little */
   leastWhole: 0.3,
-  /** On top for a car nobody saw and without a scratch */
-  perfect: 0.25,
+  /** Full pay is for a car nobody saw and without a scratch; anything less starts here */
+  notPerfect: 0.8,
   scratch: 0.01,
   /** How close to the buyer's spot you stop, how slowly, and for how long */
   reach: 6,
@@ -82,11 +82,11 @@ const money = (n: number) => `$${n.toLocaleString('en-US')}`;
 export const isGetawayCar = (v: Pick<VehicleState, 'id'>): boolean => v.id.startsWith(PREFIX);
 
 /** The Clean Cash a drive is worth so far */
-export function getawayPay(base: number, seen: number, damage: number): number {
+export function getawayPay(full: number, seen: number, damage: number): number {
+  if (seen === 0 && damage < GETAWAY.scratch) return full;
   const unseen = Math.max(GETAWAY.leastUnseen, 1 - GETAWAY.perSighting * seen);
   const whole = Math.max(GETAWAY.leastWhole, 1 - (1 - GETAWAY.leastWhole) * Math.max(0, damage));
-  const perfect = seen === 0 && damage < GETAWAY.scratch ? 1 + GETAWAY.perfect : 1;
-  return Math.round((base * unseen * whole * perfect) / 10) * 10;
+  return Math.round((full * GETAWAY.notPerfect * unseen * whole) / 10) * 10;
 }
 
 /** Tonight's jobs that are still to be had. They take turns from night to night. */

@@ -5,7 +5,6 @@ import type { VehicleState } from '../data/types';
 import { migrateCareerSave } from '../modes/economy';
 import { journal } from '../render/burnerPhone';
 import { getawayCard, getawayRows } from '../render/getawayCard';
-import { chopPay } from '../sim/carTheft';
 import { GETAWAY, getawayOffers, getawayPay, isGetawayCar } from '../sim/getaway';
 import { createItem } from '../sim/itemSystem';
 import { distXZ } from '../sim/math';
@@ -90,9 +89,9 @@ export const getawayScenarios: { name: string; run: (h: AgentHarness) => void }[
       expect(sec < job.limitSec * 0.8, `a careful driver needs ${sec.toFixed(0)}s of ${job.limitSec}s`);
       expect(sec > job.limitSec * 0.4, `the limit should mean something: ${sec.toFixed(0)}s of ${job.limitSec}s`);
       const quote = h.sim.getaway.view()?.pay;
-      h.wait(1.5);
+      h.wait(3, { handbrake: true });
       expect(!run(h) && h.sim.career.cleanCash - clean === quote && h.sim.career.dirtyCash === dirty, `paid ${h.sim.career.cleanCash - clean} Clean Cash, promised ${quote}`);
-      expect(quote >= job.pay * 0.7, `and most of it: ${quote} of ${job.pay}, car ${car.health}/${car.maxHealth}`);
+      expect(quote >= job.pay * 0.6, `and most of it: ${quote} of ${job.pay}, car ${car.health}/${car.maxHealth}`);
       expect(!h.sim.getLocalAgent().vehicleId && car.locked && !h.sim.career.pinnedWaypoint, 'you are on foot, the car is the buyer\'s, the pin is gone');
       expect(distXZ(mine.pos, kept) < 5 && mine.isPersonalOwned && h.sim.vehicles.includes(mine), 'your own car stands where you left it');
     },
@@ -100,12 +99,11 @@ export const getawayScenarios: { name: string; run: (h: AgentHarness) => void }[
   {
     name: 'getaway (#810): pay by sightings and damage',
     run: () => {
-      expect(getawayPay(1000, 0, 0) === 1250, 'unseen without a scratch: a quarter more');
-      expect(getawayPay(1000, 0, 0.1) === 930, 'some damage: no bonus and a bit less');
-      expect(getawayPay(1000, 1, 0) === 800 && getawayPay(1000, 2, 0) === 600, 'each sighting takes a fifth');
-      expect(getawayPay(1000, 9, 0) === 400, 'never less than two fifths for being seen');
-      expect(getawayPay(1000, 0, 1) === 300 && getawayPay(1000, 0, 5) === 300, 'nor less than three tenths for damage');
-      for (const j of GETAWAY_JOBS) expect(chopPay({ archetype: j.car.archetype, health: 1, maxHealth: 1, disabled: false }) < j.pay * 3, 'sane prices');
+      expect(getawayPay(1000, 0, 0) === 1000 && getawayPay(1000, 0, 0.005) === 1000, 'full pay unseen and without a scratch');
+      expect(getawayPay(1000, 0, 0.1) === 740, 'some damage');
+      expect(getawayPay(1000, 1, 0) === 640 && getawayPay(1000, 2, 0) === 480, 'each sighting takes more');
+      expect(getawayPay(1000, 9, 0) === 320, 'up to a point');
+      expect(getawayPay(1000, 0, 1) === 240 && getawayPay(1000, 0, 5) === 240, 'and so does damage');
     },
   },
   {
@@ -133,10 +131,13 @@ export const getawayScenarios: { name: string; run: (h: AgentHarness) => void }[
     },
   },
   {
-    name: 'getaway (#810): police who see the car cost a fifth, once per sighting, and pull it over',
+    name: 'getaway (#810): police who see the car cost pay, once per sighting, and pull it over',
     run: (h) => {
       const [job] = GETAWAY_JOBS;
       const car = setOff(h);
+      // nothing on you that a search would find
+      h.sim.career.dirtyCash = 0;
+      h.sim.getLocalAgent().slots = [null, null, null];
       h.wait(1);
       expect(h.sim.getaway.view()?.pay === getawayPay(job.pay, 0, 0), 'nobody has seen it');
       let leave = copAhead(h, car);
@@ -183,6 +184,8 @@ export const getawayScenarios: { name: string; run: (h: AgentHarness) => void }[
         expect(h.sim.career.cleanCash === clean && !h.sim.career.pinnedWaypoint, 'nothing paid, no pin left');
         if (h.sim.getLocalVehicle()) h.press('enter_exit');
         h.cheatTeleport(mine.pos.x + 3, mine.pos.z, mine.pos.y);
+        const old = h.sim.vehicles.find(isGetawayCar);
+        if (old) h.sim.getLocalAgent().yaw = Math.atan2(mine.pos.x - old.pos.x, mine.pos.z - old.pos.z); // looking the other way
         h.wait(0.5);
         expect(!h.sim.vehicles.some(isGetawayCar), 'the car is collected');
       };

@@ -1,6 +1,6 @@
 import { GETAWAY_NIGHT, isGetawayHour } from '../data/getawayJobs';
 import type { CareerEconomyState } from '../data/types';
-import { GETAWAY, getawayOffers, type GetawayView } from '../sim/getaway';
+import { getawayOffers, type GetawayView } from '../sim/getaway';
 
 const money = (n: number) => `$${n.toLocaleString('en-US')}`;
 const hour = (h: number) => `${String(h).padStart(2, '0')}:00`;
@@ -32,7 +32,7 @@ export function getawayRows(career: CareerEconomyState, day: number, now: number
     ${offers.map((j) => `<button class="bp-load" data-action="getaway-accept-${j.id}">
       <b>${j.car.label}</b><strong>${money(j.pay)}</strong>
       <span>${j.pickupName} → ${j.dropName}</span><em>${j.limitSec}s</em></button>`).join('')}
-    <p>Police seeing the car or damage cuts pay. Unseen and without a scratch: +${GETAWAY.perfect * 100}%.</p>`;
+    <p>Full pay for a car nobody saw and without a scratch. Police seeing it or damage cuts pay.</p>`;
 }
 
 /** One line for the Journal and the phone's own job card */
