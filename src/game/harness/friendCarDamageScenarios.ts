@@ -150,6 +150,7 @@ export const friendCarDamageScenarios: { name: string; run: () => void }[] = [
       take({ peer, speed: 10, at: on });
       Object.assign(there, { pos: { ...car.pos, z: car.pos.z - 4 } });
       take({ peer, speed: 40, at: on });
+      for (const speed of [NaN, null, 'fast', -5]) take({ peer, speed, at: on }); // tabs and a relay check nothing on the way
       expect(car.health === car.maxHealth, `forged rams do nothing (${car.health}/${car.maxHealth})`);
       take({ peer, speed: 6, at: on });
       expect(car.health < car.maxHealth, 'and a believable one counts');

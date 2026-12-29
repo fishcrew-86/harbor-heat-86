@@ -98,6 +98,7 @@ export class FriendCarDamage {
     const body = VEHICLE_ARCHETYPES[car.archetype];
     if (distXZ(rammer.pos, car.pos) > (body.length + theirs.length) / 2 + FRIEND_CAR_HIT.hitSlack) return null;
     if (distXZ(ram.at, car.pos) > body.length / 2 + FRIEND_CAR_HIT.hitSlack || Math.abs(ram.at.y - car.pos.y) > 3) return null;
+    if (!(ram.speed >= RAM_SPEED)) return null; // or no number at all: only the crew server checks it on the way
     if (ram.speed > Math.abs(rammer.speed) + Math.abs(car.speed) + FRIEND_CAR_HIT.speedSlack) return null;
     if (nowSec - (this.rammedBy.get(rammer.peerId) ?? -Infinity) < FRIEND_CAR_HIT.ramEverySec) return null;
     this.rammedBy.set(rammer.peerId, nowSec);
