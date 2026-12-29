@@ -94,6 +94,8 @@ export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRo
       { keys: ['P'], does: 'Phone: work, money, Heat', codes: ['KeyP'] },
       { keys: ['M'], does: 'City map. Click it to set a pin', codes: ['KeyM'] },
       { keys: ['C'], does: 'Switch camera', codes: ['KeyC'] },
+      { keys: ['Enter'], does: 'Crew chat: type a line to your friends in town' },
+      { keys: ['Y'], does: 'Ping where you look, then 1 Here, 2 Danger or 3 Need a ride', codes: ['KeyY'] },
       { keys: ['H'], does: 'Quick controls card', codes: ['KeyH'] },
       { keys: ['Esc'], does: 'Close what is open, or this menu', codes: ['Escape'] },
       { keys: ['F11'], does: 'Full screen', codes: ['F11'] },
@@ -131,5 +133,6 @@ export const QUICK_CARD: ControlRow[] = [
   { keys: ['W', 'S', 'Space'], does: 'Boat: throttle and reverse / Tighter turn. E steps off at a dock' },
   { keys: ['B'], does: 'In your hideout: place items. [ and ] pick, R turns, G snaps, E puts it down' },
   { keys: ['P', 'M', 'C'], does: 'Phone / City map / Camera' },
+  { keys: ['Enter', 'Y'], does: 'Crew chat / Ping where you look: 1 Here, 2 Danger, 3 Need a ride' },
   { keys: ['F11', 'Esc'], does: 'Full screen / Menu, with every key by vehicle' },
 ];
