@@ -1,4 +1,5 @@
 import { deliveryPay, inCurfew } from '../data/curfew';
+import { launderTimeLeft } from '../modes/frontSafe';
 
 /**
  * Street orders (#3): the customers who text the burner phone. This file is the bookkeeping only (offers, deadlines,
@@ -53,6 +54,8 @@ export const MAX_OPEN_ORDERS = 2;
 /** An unanswered text lapses after this */
 export const OFFER_SEC = 75;
 export const FIRST_TEXT_SEC = 45;
+/** Seconds past the deadline a picked-up order stays open at a graded payout cut (-10% to -40%) */
+export const LATE_GRACE_SEC = 60;
 const BASE_PAY = 500;
 const PAY_PER_METRE = 6;
 /** Streets are longer than the straight line, a walker does 5.4 m/s, and everyone gets this much slack */
@@ -64,8 +67,28 @@ export function createStreetOrderInbox(): StreetOrderInbox {
   return { offers: [], completedCount: 0, nextTextSec: FIRST_TEXT_SEC, seq: 0 };
 }
 
-export function streetOrderQuote(order: Pick<StreetOrder, 'basePayDirty'>, hour: number): number {
-  return deliveryPay(order.basePayDirty, hour);
+export function streetOrderLateFactor(order: Pick<StreetOrder, 'remainingSec' | 'pickedUp'>): number {
+  if (!order.pickedUp || order.remainingSec >= 0) return 1;
+  const lateFrac = Math.min(1, Math.max(0, -order.remainingSec / LATE_GRACE_SEC));
+  return 0.9 - 0.3 * lateFrac;
+}
+
+export function streetOrderQuote(order: Pick<StreetOrder, 'basePayDirty'> & Partial<Pick<StreetOrder, 'remainingSec' | 'pickedUp'>>, hour: number): number {
+  const base = deliveryPay(order.basePayDirty, hour);
+  const factor = streetOrderLateFactor({ remainingSec: order.remainingSec ?? 1, pickedUp: order.pickedUp ?? false });
+  return factor === 1 ? base : Math.round((base * factor) / 10) * 10;
+}
+
+/** Formats remaining time on an open street order, switching to "LATE · 0:48" (grace left) once past the deadline. */
+export function streetOrderTimeText(order: Pick<StreetOrder, 'remainingSec'>): string {
+  if (order.remainingSec < 0) return `LATE · ${launderTimeLeft(Math.max(0, LATE_GRACE_SEC + order.remainingSec))}`;
+  return launderTimeLeft(order.remainingSec);
+}
+
+/** Job-card kicker for an active street order. */
+export function streetOrderJobKicker(order: Pick<StreetOrder, 'remainingSec'>): string {
+  const clock = streetOrderTimeText(order);
+  return order.remainingSec < 0 ? clock : `ORDER · ${clock}`;
 }
 
 /** What the supplier wants for a package you took and never delivered */
@@ -153,8 +176,10 @@ export function completeStreetOrder(
 export function stepStreetOrderInbox(inbox: StreetOrderInbox, dt: number): StreetOrder[] {
   if (dt <= 0) return [];
   for (const o of inbox.offers) o.remainingSec -= dt;
-  const expired = inbox.offers.filter((o) => o.remainingSec <= 0);
-  if (expired.length) inbox.offers = inbox.offers.filter((o) => o.remainingSec > 0);
+  const isExpired = (o: StreetOrder) =>
+    o.status === 'accepted' && o.pickedUp ? o.remainingSec <= -LATE_GRACE_SEC : o.remainingSec <= 0;
+  const expired = inbox.offers.filter(isExpired);
+  if (expired.length) inbox.offers = inbox.offers.filter((o) => !isExpired(o));
   return expired;
 }
 
@@ -168,7 +193,9 @@ export function readStreetOrderInbox(saved: unknown, drops: readonly DeadDropSpo
   const text = (...values: unknown[]) => values.every((v) => typeof v === 'string');
   const offers = (Array.isArray(raw.offers) ? raw.offers : []).filter((o) =>
     o && text(o.id, o.buyerName, o.itemLabel, o.supplierLabel, o.dropLabel) && known(o.supplierId) && known(o.dropId) &&
-    count(o.basePayDirty, 0) > 0 && count(o.deadlineSec, 0) > 0 && count(o.remainingSec, 0) > 0 &&
+    count(o.basePayDirty, 0) > 0 && count(o.deadlineSec, 0) > 0 &&
+    typeof o.remainingSec === 'number' && Number.isFinite(o.remainingSec) &&
+    (o.status === 'accepted' && o.pickedUp ? o.remainingSec > -LATE_GRACE_SEC : o.remainingSec > 0) &&
     (o.status === 'pending' || o.status === 'accepted'));
   return {
     offers: offers.slice(0, MAX_OPEN_ORDERS),

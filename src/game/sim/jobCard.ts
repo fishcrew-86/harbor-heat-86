@@ -8,6 +8,7 @@ import type { CareerEconomyState, CityConfig } from '../data/types';
 export function cardShowsSmuggleRun(city: CityConfig, career: CareerEconomyState, airborne: boolean): boolean {
   const { activeSmuggleRun: run, activeFreightJob: job, pinnedWaypoint: pin } = career;
   if (!run || !job || airborne) return Boolean(run);
+  if (pin?.label.startsWith('AIRSTRIP ESCROW')) return true;
   const drop = city.sites.find(({ id }) => id === run.dropSiteId)?.nodes.drop;
   return Boolean(pin && drop && Math.hypot(pin.x - drop.x, pin.z - drop.z) < 1);
 }
