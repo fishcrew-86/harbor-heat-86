@@ -51,6 +51,12 @@ export const STYLES: Record<RoomKind, RoomStyle> = {
     decor: ['print', 'clock', 'shelf', 'print', 'extinguisher', 'noticeboard', 'print', 'phone', 'mirror', 'print', 'aircon'], prints: ['sale', 'hours', 'festival', 'face', 'days', 'pie', 'city', 'tide'],
     framed: true, step: 1.9, overhead: ['vent', 'smoke', 'sprinkler'], windows: null, sign: 'neon',
   },
+  pawn: {
+    walls: [{ over: 'stripes', under: 'planks', dado: 'wood', height: 1.05 }],
+    floors: [{ pattern: 'boards' }], ceiling: { shade: 'hung', color: 0xe9e2d0 }, lamp: 'lamp_panel', cornice: 'trim',
+    decor: ['print', 'clock', 'noticeboard', 'print', 'extinguisher', 'mirror', 'print', 'aircon'], prints: ['certificate', 'laser', 'portrait', 'invader', 'hours', 'city'],
+    framed: true, step: 1.9, overhead: ['vent', 'smoke', 'fan'], windows: null, sign: 'neon',
+  },
   cafe: {
     walls: [{ over: 'plaster', under: 'tiles', dado: 0xb84a3c, height: 1.15 }],
     floors: [{ pattern: 'checker' }], ceiling: { shade: 'hung', color: 0xefeadc }, lamp: 'lamp_globe', cornice: 'trim',
