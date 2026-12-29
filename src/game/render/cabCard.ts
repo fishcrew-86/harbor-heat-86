@@ -38,7 +38,7 @@ const metresTo = (a: Spot, b: Spot) => metres(Math.round(Math.hypot(b.x - a.x, b
 const fareFields = (f: FareFields): string =>
   `<span class="bp-who"><i data-mode="${f.wanted ? 'wanted' : f.mode}">${f.wanted ? 'WANTED' : FARES[f.mode].name.toUpperCase()}</i><b>${esc(f.name ?? 'Your rider')}</b><strong>${money(f.fare)}</strong></span>
   <span class="bp-way"><span>${esc(f.pickup.name)}</span><u>→</u><span>${esc(f.destination.name)}</span></span>
-  <span class="bp-facts"><span>${f.meters === undefined ? '' : `${metres(f.meters)} trip`}</span><span>${f.away}</span><span class="bp-heat">${f.wanted ? '+1 Heat' : ''}</span><span>Up to +${percent(FARES[f.mode].topExtra)}</span></span>`;
+  <span class="bp-facts"><span>${f.meters === undefined ? '' : `${metres(f.meters)} trip`}</span><span>${f.away}</span><span class="bp-heat">${f.wanted ? '+1 Heat' : ''}</span><span>${f.mode === 'urgent' ? 'Fast' : 'Smooth'}: up to +${percent(FARES[f.mode].topExtra)}</span></span>`;
 
 /** The Taxi app while you are free: a licence to buy, or the riders waiting for a cab, nearest first */
 export function cabApp(s: Pick<SimSnapshot, 'career' | 'cabCalls' | 'localVehicle' | 'localAgent' | 'townClock'>): string {

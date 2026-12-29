@@ -352,7 +352,7 @@ export class BurnerPhone {
         <div><small>${entry.tip ? 'TEXT / NO NUMBER' : `ACTIVE / ${entry.title}`}</small><h2>${text(entry.detail)}</h2>${entry.point ? '<button data-action="pin">Show on map</button>' : ''}${entry.cancel ? `<button data-action="${entry.cancel.startsWith('street-') ? entry.cancel.replace('street-', 'street-cancel-') : 'cancel-' + entry.cancel}">Cancel this job${entry.cost ? ` · pay ${money(entry.cost)}` : ''}</button>` : ''}</div></div>`
         : '<h2>No active work</h2><p>Open Jobly to take a contract, or Taxi to pick up a rider.</p>';
     }
-    this.root.classList.toggle('bp-guide', app === 'Heat');
+    this.root.classList.toggle('bp-guide', app === 'Heat' || app === 'Taxi');
     this.root.classList.toggle('bp-wide', app === 'Journal');
     this.root.style.setProperty('--accent', accent);
     this.root.innerHTML = `<div class="bp-brand">HARBOR <b>86</b><i></i> VHF</div>
