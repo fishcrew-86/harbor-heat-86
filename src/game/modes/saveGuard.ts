@@ -139,7 +139,7 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     roadKey: maybe(text),
     racks: list(shape({ kind: text, outputReady: (v) => (v === undefined ? 0 : between(0, 10)(v, '') ?? 0) })),
   };
-  for (const key of ['ownedFrontIds', 'ownedHideoutIds', 'impoundedVehicleIds', 'blockedBridgeIds', 'paidSecretIds', 'takenSecretCrateIds']) fields[key] = list(text);
+  for (const key of ['ownedFrontIds', 'ownedHideoutIds', 'impoundedVehicleIds', 'blockedBridgeIds', 'paidSecretIds', 'foundShortcutIds', 'takenSecretCrateIds']) fields[key] = list(text);
 
   // furniture whose spot got lost is still yours: it goes back to the inventory
   const spotless: Plain[] = (Array.isArray(raw.placedHideoutItems) ? raw.placedHideoutItems : []).filter((x) =>

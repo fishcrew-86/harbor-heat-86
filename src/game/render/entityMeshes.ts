@@ -42,7 +42,9 @@ export interface VehicleRig {
   sprungWheels?: { group: THREE.Group; pivots: THREE.Group[]; restY: number };
   frontWheelPivots: THREE.Group[];
   wheelMeshes: THREE.Object3D[];
-  smokeMesh: THREE.Mesh;
+  smokeMesh: THREE.Object3D;
+  /** Moves the smoke of a damaged engine, when the vehicle has its own column of it (#771) */
+  smoke?: (v: VehicleState, elapsed: number) => void;
   trunkPivot: THREE.Group;
   /** The 4x4's rear window, which is out of the way while its tailgate is down */
   hatch?: THREE.Object3D;
@@ -169,7 +171,8 @@ export function moveVehicleParts(rig: VehicleRig, v: VehicleState, elapsed: numb
   if (v.alarmSec && v.alarmSec > 0) {
     v.impactFlash = Math.sin(elapsed * Math.PI * 8) > 0 ? 0.65 : 0;
   }
-  if (rig.smokeMesh.visible) {
+  if (rig.smokeMesh.visible && rig.smoke) rig.smoke(v, elapsed);
+  else if (rig.smokeMesh.visible) {
     rig.smokeMesh.position.y = 1.2 + ((elapsed * 1.4) % 0.8);
     const s = 0.7 + ((elapsed * 1.4) % 0.8);
     rig.smokeMesh.scale.set(s, s, s);
