@@ -116,6 +116,8 @@ If you (or your AI coding agent) are jumping in to contribute, start here:
 | `P` | Open Burner-Deck Phone (jobs, orders, cab, deliveries) |
 | `M` | Toggle the full-city Neon Grid GPS map (search, tunnel layer, click to pin, right-click to clear) |
 | `C` | Switch camera |
+| `Enter` | Crew chat: type a short line to friends in town |
+| `Y` | Ping where you look for friends, then `1` Here, `2` Danger, `3` Need a ride |
 | `Shift` | Sprint on foot |
 | `Space` | Jump / Handbrake |
 | `H` | Controls help |
