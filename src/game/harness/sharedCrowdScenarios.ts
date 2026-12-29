@@ -223,12 +223,13 @@ export const sharedCrowdScenarios: { name: string; run: (h: AgentHarness) => voi
       expect(personIn(b, id)!.state === 'heldUp', `b's gun should hold them up at once, they are ${personIn(b, id)!.state}`);
       room.tick(0.5, [[b, AIM]]);
       expect(personIn(a, id)!.state === 'heldUp', `and in a's game, where they are ${personIn(a, id)!.state}`);
+      const aCash = a.sim.career.cleanCash, bCash = b.sim.career.cleanCash;
       room.tick(1 / 60, [[b, { ...AIM, interact: true, interactHeld: true }]]);
       room.tick(HOLD_UP.takeSec + 0.1, [[b, { ...AIM, interactHeld: true }]]);
-      const wallet = b.sim.items.find((i) => i.kind === 'cash_dirty' && !i.consumed);
-      expect(wallet?.value === walletCash(id), `b should get their $${walletCash(id)} wallet, got ${wallet?.value}`);
-      earned(b, wallet.value, ['cash_dirty']);
-      expect(!a.sim.items.some((i) => i.kind === 'cash_dirty' && !i.consumed && !i.holderId), 'the wallet is only in b\'s game');
+      const got = b.sim.career.cleanCash - bCash;
+      expect(got === walletCash(id), `b should get their $${walletCash(id)} wallet, got $${got}`);
+      earned(b, got);
+      expect(a.sim.career.cleanCash === aCash, 'the wallet is only b\'s');
       room.tick(0.6);
       expect(personIn(a, id)!.robbed && personIn(b, id)!.robbed, 'everyone knows they were robbed');
       expect(b.sim.career.heat > 0 && a.sim.career.heat === 0, "the robbery is b's Heat, not a's");
@@ -315,6 +316,7 @@ export const sharedCrowdScenarios: { name: string; run: (h: AgentHarness) => voi
       const hit = { id: 1, source: 'shot_1', at: { x: 0, y: 1, z: 0 }, dv: { x: 1, y: 0, z: 0 }, damage: 38, knockdown: false };
       expect(ok('crowd_hit', { hit }), 'a real hit is fine');
       expect(!ok('crowd_hit', { hit: { ...hit, dv: { x: 900, y: 0, z: 0 } } }) && !ok('crowd_hit', { hit: { ...hit, damage: -5 } }), 'made-up hits are refused'); // synthetic fixture
+      expect(ok('crowd_hit', { hit: { ...hit, radius: 1.15 } }) && !ok('crowd_hit', { hit: { ...hit, radius: 50 } }), 'a shot\'s push spreads a body\'s width, no more');
       const act = { act: 'rob', id: 1, from: { x: 0, y: 0, z: 0 } };
       expect(ok('crowd_act', { act }) && !ok('crowd_act', { act: { ...act, act: 'kill' } }), 'only hold, release and rob');
     }),

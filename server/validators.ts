@@ -71,7 +71,14 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (radio && isValidId(radio.setting) && isFiniteNum(radio.sec) && radio.sec >= 0) out.radio = { setting: radio.setting, sec: radio.sec };
   const car = p.car as Record<string, unknown> | null | undefined;
   if (car && isColor(car.color) && isColor(car.accent) && isFiniteNum(car.steer) && Math.abs(car.steer) <= 2) {
-    out.car = { color: car.color, accent: car.accent, ram: car.ram === true, steer: car.steer, damaged: car.damaged === true };
+    out.car = {
+      color: car.color,
+      accent: car.accent,
+      ram: car.ram === true,
+      steer: car.steer,
+      damaged: car.damaged === true,
+      ...(car.hasCrate === true ? { hasCrate: true } : {}),
+    };
   }
   const pin = p.pin as Record<string, unknown> | null | undefined;
   if (pin && isFiniteNum(pin.x) && isFiniteNum(pin.z) && Math.abs(pin.x) <= 10_000 && Math.abs(pin.z) <= 10_000) out.pin = { x: pin.x, z: pin.z };
@@ -200,9 +207,10 @@ function validateCrowdHit(raw: unknown): CrowdHitWire | null {
   if (!h || !isWhole(h.id, 1e9) || (h.id as number) < 0 || !isValidId(h.source) || !isVec(h.at, 10) || !isVec(h.dv, 60)) return null;
   if (!isFiniteNum(h.damage) || h.damage < 0 || h.damage > 1000 || typeof h.knockdown !== 'boolean') return null;
   if (h.struck !== undefined && (!isFiniteNum(h.struck) || h.struck < 0 || h.struck > 200)) return null;
+  if (h.radius !== undefined && (!isFiniteNum(h.radius) || h.radius <= 0 || h.radius > 5)) return null;
   const vec = ({ x, y, z }: Vec3Wire) => ({ x, y, z });
   return { id: h.id as number, source: h.source, at: vec(h.at), dv: vec(h.dv), damage: h.damage, knockdown: h.knockdown,
-    ...(h.struck !== undefined ? { struck: h.struck as number } : {}) };
+    ...(h.struck !== undefined ? { struck: h.struck as number } : {}), ...(h.radius !== undefined ? { radius: h.radius as number } : {}) };
 }
 
 function validateCrowdAct(raw: unknown): CrowdActWire | null {
@@ -312,6 +320,18 @@ export function validateClientMessage(
     case 'radio': {
       if (!isValidId(m.driverId) || !isValidId(m.setting)) return { ok: false, error: 'invalid_radio' };
       return { ok: true, msg: { type: 'radio', driverId: m.driverId, setting: m.setting } };
+    }
+    case 'coop_drop': {
+      if (!isValidId(m.driverId)) return { ok: false, error: 'invalid_coop_drop' };
+      return { ok: true, msg: { type: 'coop_drop', driverId: m.driverId } };
+    }
+    case 'coop_payout': {
+      if (!isValidId(m.toPeerId) || !isFiniteNum(m.amount) || m.amount <= 0 || m.amount > 50000) {
+        return { ok: false, error: 'invalid_coop_payout' };
+      }
+      if (m.currency !== 'clean' && m.currency !== 'dirty') return { ok: false, error: 'invalid_coop_payout' };
+      const label = typeof m.label === 'string' ? m.label.slice(0, 80) : 'crew assist';
+      return { ok: true, msg: { type: 'coop_payout', toPeerId: m.toPeerId, amount: Math.round(m.amount), currency: m.currency, label } };
     }
     case 'glass': {
       if (!Array.isArray(m.ids) || m.ids.length === 0 || m.ids.length > MAX_BROKEN_GLASS) {

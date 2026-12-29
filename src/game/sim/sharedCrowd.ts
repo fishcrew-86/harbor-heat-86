@@ -123,6 +123,7 @@ export class SharedCrowd {
     return {
       id, source: hit.sourceId, at: v({ x: hit.point.x - p.pos.x, y: hit.point.y - p.pos.y, z: hit.point.z - p.pos.z }),
       dv: v(hit.dv), damage: hit.damage, knockdown: hit.knockdown, ...(hit.struck !== undefined ? { struck: hit.struck } : {}),
+      ...(hit.radius !== undefined ? { radius: hit.radius } : {}),
     };
   }
 
@@ -143,7 +144,7 @@ export class SharedCrowd {
     const p = pop.people.find((q) => q.id === hit.id);
     if (this.leader || !p || !friendPos || Math.hypot(p.pos.x - friendPos.x, p.pos.z - friendPos.z) > MAX_REACH_M) return;
     pop.hit(hit.id, {
-      sourceId: `${from}:${hit.source}`, byPlayer: false, damage: hit.damage, knockdown: hit.knockdown, struck: hit.struck, dv: hit.dv,
+      sourceId: `${from}:${hit.source}`, byPlayer: false, damage: hit.damage, knockdown: hit.knockdown, struck: hit.struck, radius: hit.radius, dv: hit.dv,
       point: { x: p.pos.x + hit.at.x, y: p.pos.y + hit.at.y, z: p.pos.z + hit.at.z },
     });
   }

@@ -7,6 +7,7 @@ import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import type { ItemKind, PrinterStatus, UtilityToolId } from '../data/types';
 import { DEBT_DAILY_GROWTH, IMPOUND_FEE, debtTomorrow, equippedTools, hiddenCashCap, isIllicit } from '../modes/economy';
 import { FRONT_DAILY_LAUNDER_CAP, launderTimeLeft } from '../modes/frontSafe';
+import { CASINO_BETS } from '../modes/casinoGamble';
 import type { ScreenView } from '../sim/itemScreens';
 import { paidAtHideout } from '../sim/lootAdvice';
 import { boxedRats } from '../sim/ratRanch';
@@ -16,7 +17,7 @@ import { parcelName, parcelStep, type ParcelAt } from '../sim/storeParcel';
 import { offers, type Offer } from '../sim/storefront';
 import { fitToWindow } from './fitToWindow';
 import { icon } from './itemScreenIcons';
-import { printerEtaText, printerOfferSpecs } from './itemScreenDetails';
+import { printerEtaText, printerOfferSpecs, ratPenDisplay, ratSellOffers } from './itemScreenDetails';
 import './itemScreens.css';
 
 /**
@@ -191,6 +192,7 @@ export class ItemScreenUI {
       case 'auto_bay': return this.workOrder(s, v);
       case 'bank': return this.teller(s, v);
       case 'fence': return this.fence(s, v);
+      case 'casino': return this.casino(s, v);
       case 'precinct': return this.impound(s, v);
       case 'loan_shark': return this.loanShark(s, v);
       case 'keypad': return this.keypad(s, v);
@@ -261,10 +263,9 @@ export class ItemScreenUI {
 
   /** What buyers will take off you (#395) */
   private sell({ career: c }: SimSnapshot): string {
-    const boxed = boxedRats(c);
-    const cards = (Object.keys(RATS) as RatKind[]).filter((k) => boxed[k]).map((k) =>
-      btn('sell_rats', `${icon('rat_pen', GOLD)}<span class="is-name">${boxed[k]} ${boxed[k] === 1 ? RATS[k].label : RATS[k].plural}<small>${RATS[k].buyer} · ${usd(RATS[k].price)} each</small></span>
-        <strong class="is-clean">Sell for ${usd(boxed[k] * RATS[k].price)} clean</strong>`, { key: k, cls: 'is-card' })).join('');
+    const cards = ratSellOffers(boxedRats(c)).map((o) =>
+      btn('sell_rats', `${icon('rat_pen', GOLD)}<span class="is-name">${o.title}<small>${o.rateText}</small></span>
+        <strong class="is-clean">Sell for ${usd(o.payout)} clean</strong>`, { key: o.kind, cls: 'is-card' })).join('');
     return cards ? `<div class="is-shelf">${cards}</div><p class="is-dim">Buyers pay straight into your Bank.</p>`
       : '<div class="is-empty">Nothing to sell yet<small>Raise rats in a Rat Pen and box them up. They sell here.</small></div>';
   }
@@ -394,6 +395,7 @@ export class ItemScreenUI {
       <div class="is-cabinet"><div class="is-plate">TOOL LOCKER</div>
         <div class="is-shelves is-scroll">${gear.join('')}</div>
         <p class="is-dim">Click a shelf item to take it, or click an item on the right to store it. Raids search shelves, not the safe.</p>
+        ${btn('bat', 'Take spare Baseball Bat (free)', { cls: 'is-wide' })}
         ${btn('pack', 'Pack up the empty locker', { cls: 'is-quiet is-wide', off: c.storedGear.some((g) => !g.hidden) })}
       </div>
       <div class="is-door is-right"><i></i></div></div>`;
@@ -464,7 +466,7 @@ export class ItemScreenUI {
     const c = s.career, max = REAL_ESTATE_TIERS[c.realEstateTier].maxAiFleet;
     const lanes = s.fleetRuns.map((r) => `<div class="is-lane">${icon('van', r.contract.assignment === 'park' ? '#a9b7c9' : GOLD)}
       <div><b>Van ${r.slot} · ${esc(r.status)}</b><small>${r.contract.deliveries} loads · ${usd(r.contract.earnings)} earned${r.contract.expenses ? ` · ${usd(r.contract.expenses)} owed` : ''}</small></div>
-      <div class="is-switch">${(['east', 'pier', 'park'] as const).map((route) =>
+      <div class="is-switch">${(['east', 'pier', 'rats', 'fronts', 'park'] as const).map((route) =>
         btn('route', route === 'park' ? 'Park' : FLEET_ROUTES[route].name, { key: `${r.slot}:${route}`, cls: r.contract.assignment === route ? 'is-on' : '' })).join('')}</div></div>`).join('');
     const routes = Object.values(FLEET_ROUTES).map((r) =>
       `<div class="is-route"><b>${r.name}</b><strong>${usd(r.gross - r.upkeep)}</strong><small>net/load (${usd(r.upkeep)} upkeep) · ${pct(r.theft)}% theft</small></div>`).join('');
@@ -496,17 +498,16 @@ export class ItemScreenUI {
     if (!p) return '';
     const [state, color] = PEN_LIGHT[p.status];
     const rat = (kind: string) => `<i class="is-rat is-${kind}">${icon('rat_pen')}</i>`;
-    const grown = p.grown.feeder + p.grown.fancy, boxed = p.boxed.feeder + p.boxed.fancy;
-    const names = (n: typeof p.grown) => (Object.keys(RATS) as RatKind[]).filter((k) => n[k]).map((k) => `${n[k]} ${n[k] === 1 ? RATS[k].label : RATS[k].plural}`).join(' · ');
+    const { grownCount, grownText, boxedText } = ratPenDisplay(p);
     const next = { breeding: `${RAT_PEN.litter} ${RATS[p.raising].plural} in ${launderTimeLeft(p.litterSec)}`, full: 'Box them up to make room', no_feed: 'Fill the hopper to start', no_power: 'Your hideout is at its Power Limit' }[p.status];
     const feeds = (Object.keys(RAT_FEEDS) as RatFeed[]).map((k) => {
       const { label, raises } = RAT_FEEDS[k], cost = p.fills[k], swap = p.feed !== k && p.feedLeft > 0;
       return btn('feed', `${label} · ${cost ? usd(cost) : 'full'}<small>Raises ${RATS[raises].plural}, ${usd(RATS[raises].price)} each${swap ? '. Replaces what’s in there' : ''}</small>`, { key: k, off: !cost, cls: p.feed === k && p.feedLeft > 0 ? 'is-on' : '' });
     }).join('');
     return `<div class="is-rack"><div class="is-board7"><b>RATS</b><i class="is-led" style="--ink:${color}"></i></div>
-        <div class="is-cage">${rat('feeder').repeat(p.grown.feeder)}${rat('fancy').repeat(p.grown.fancy)}${'<i class="is-rat is-none"></i>'.repeat(Math.max(0, RAT_PEN.room - grown))}</div>
+        <div class="is-cage">${rat('feeder').repeat(p.grown.feeder)}${rat('fancy').repeat(p.grown.fancy)}${rat('show').repeat(p.grownShow)}${'<i class="is-rat is-none"></i>'.repeat(Math.max(0, RAT_PEN.room - grownCount))}</div>
         <div class="is-lcd"><div class="is-status">${state}<span>${next}</span></div>
-          <div class="is-content">${row('Grown', `${grown} / ${RAT_PEN.room}`)}${row('Feed and water', `${pct(p.feedLeft)}%`)}${bar(p.feedLeft, p.feedLeft > 0.2 ? MINT : GOLD)}${row('Boxed to sell', boxed ? names(p.boxed) : 'None')}</div></div></div>
+          <div class="is-content">${row('Grown', grownText)}${row('Feed and water', `${pct(p.feedLeft)}%`)}${bar(p.feedLeft, p.feedLeft > 0.2 ? MINT : GOLD)}${row('Boxed to sell', boxedText)}</div></div></div>
       ${mainBtn(v)}
       <div class="is-pair is-feeds">${feeds}</div>
       ${btn('pack', 'Pack up the pen', { cls: 'is-quiet is-wide' })}
@@ -575,8 +576,21 @@ export class ItemScreenUI {
     const left = `<div class="is-split-left"><div class="is-lamp"></div><div class="is-mat"><div class="is-plate">THE FENCE</div>
         ${goods.map((g) => `<div class="is-good">${icon('crate', VIOLET)}<b>${esc(g.label)}</b><strong>${usd(g.value)}</strong></div>`).join('')
           || '<div class="is-empty">"Got something for me?"<small>The Fence buys Tech Crates and Sample Cases. Click items on the right to sell one, or sell all below.</small></div>'}</div>
-      <div class="is-scale"><i></i><div><strong>${usd(total)}</strong><span>offer, in Dirty Cash</span></div></div>${mainBtn(v)}${cashChips(s)}</div>`;
+      <div class="is-scale"><i></i><div><strong>${usd(total)}</strong><span>offer, in Clean Cash</span></div></div>${mainBtn(v)}${cashChips(s)}</div>`;
     return `<div class="is-split">${left}${this.playerTray(s, v)}</div>`;
+  }
+
+  private casino(s: SimSnapshot, v: ScreenView): string {
+    const dirty = s.career.dirtyCash;
+    const buttons = CASINO_BETS.map((bet) =>
+      btn('bet', `Bet ${usd(bet)} Dirty`, { key: String(bet), cls: dirty >= bet ? 'is-on' : '', off: dirty < bet }),
+    ).join('');
+    return `<div class="is-split-left" style="width:100%">
+      <div class="is-mat"><div class="is-plate">PIERLIGHT CASINO — DIRTY CASH TABLE</div>
+        <div class="is-empty">"Dirty chips go in. Clean winnings come out."<small>Wager Dirty Cash at the table (48% win 2× Clean · 8% push 80% Clean · 44% house wins).</small></div>
+        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:12px 0">${buttons}</div>
+      </div>
+      ${mainBtn(v)}${cashChips(s)}</div>`;
   }
 
   private trunk(s: SimSnapshot, v: ScreenView): string {
