@@ -4010,7 +4010,7 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'cash: dirty cash stashed at the hideout survives a bust; dirty cash on you does not',
+    name: 'cash: dirty cash stashed at the hideout survives a bust; the police take a share of what is on you',
     run: (h) => {
       const c = h.sim.career;
       h.press('enter_exit');
@@ -4032,12 +4032,12 @@ const scenarios: Scenario[] = [
       const cop = h.sim.agents.find((a) => a.isPolice && a.alive);
       expect(cop, 'no police on patrol');
       h.cheatHeat(1);
-      for (let i = 0; i < 12 && c.dirtyCash > 0; i++) {
+      for (let i = 0; i < 12 && Number(c.dirtyCash) === 700; i++) {
         h.cheatTeleport(cop.pos.x + 2, cop.pos.z); // stand beside the cop until the box-in completes
         h.wait(0.5);
       }
       expect(h.observe().events.some((e) => e.includes('BUSTED')), `expected a bust: ${h.observe().events}`);
-      expect(c.dirtyCash === 0, `dirty cash on you should be seized, ${c.dirtyCash} left`);
+      expect(c.dirtyCash === 700 - Math.round(700 * dirtySeizeShare(1)), `the police should take the Heat 1 share of $700, ${c.dirtyCash} left`);
       expect(c.hideoutDirtyCash === carried, `the stash should survive the bust: ${c.hideoutDirtyCash} of ${carried}`);
     },
   },

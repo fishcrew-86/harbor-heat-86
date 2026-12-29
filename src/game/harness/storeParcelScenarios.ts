@@ -409,7 +409,7 @@ export const storeParcelScenarios: { name: string; run: (h: AgentHarness) => voi
     expect(!parcel.holderId && parcel.grounded, 'on the floor');
     sim['runHideoutRaid']();
     h.wait(0.2);
-    expect(!sim.career.order && !live(h).length && said(h).includes('Lost: Drill parcel'), said(h));
+    expect(!sim.career.order && !live(h).length && said(h).includes('Seized: Drill parcel'), said(h));
   }),
   scenario('going down leaves your order with you', (h) => {
     const { sim } = h, me = emptyHands(h);
