@@ -6,6 +6,7 @@ import type { PlayerInput, Vec3 } from '../data/types';
 import { castRay } from '../sim/ballistics';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { createPopulation, type Pedestrian } from '../sim/pedestrians';
+import { crowdWire } from '../sim/sharedCrowd';
 import { validateClientMessage } from '../../../server/validators';
 import type { AgentHarness } from './agentHarness';
 import { navFile } from './bakeNav';
@@ -306,6 +307,12 @@ export const sharedCrowdScenarios: { name: string; run: (h: AgentHarness) => voi
       expect(!lost.length, `nobody is reset: ${lost.map((w) => w.id).join()} went`);
       const walked = before.filter((w) => gap(personIn(b, w.id)!.pos, w.pos) > 0.5).length;
       expect(walked > 3, `they walk on, but only ${walked} moved`);
+      // someone the last owner was fading away, having nowhere to go, still goes and is replaced
+      const pop2 = b.sim.population!, fading = pop2.people.find((p) => p.state !== 'dead')!;
+      Object.assign(fading, { fading: true, fade: 0.5 });
+      pop2.takeOver();
+      room.tick(3);
+      expect(!personIn(b, fading.id) && pop2.people.length === 20, 'whoever was fading is replaced, not left there unseen');
       const { most, shared } = apart(b, c);
       expect(shared === 20 && most < 0.5, `b and c show the same people: ${shared} shared, ${most.toFixed(2)} m off at most`);
     }),
@@ -334,7 +341,7 @@ export const sharedCrowdScenarios: { name: string; run: (h: AgentHarness) => voi
       const row = crowd.people[0];
       for (const [why, bad] of [
         ['a short row', { ...crowd, people: [row.slice(0, 10)] }],
-        ['a joint 5 m off', { ...crowd, people: [[...row, ...new Array(44).fill(0), 500]] }],
+        ['a joint 200 m off', { ...crowd, people: [[...row, ...new Array(44).fill(0), 20_000]] }],
         ['a fraction', { ...crowd, people: [[0.5, ...row.slice(1)]] }],
         ['a negative age', { ...crowd, age: -1 }],
         ['too many people', { ...crowd, people: new Array(121).fill(row) }],
@@ -345,6 +352,204 @@ export const sharedCrowdScenarios: { name: string; run: (h: AgentHarness) => voi
       expect(ok('crowd_hit', { hit: { ...hit, radius: 1.15 } }) && !ok('crowd_hit', { hit: { ...hit, radius: 50 } }), 'a shot\'s push spreads a body\'s width, no more');
       const act = { act: 'rob', id: 1, from: { x: 0, y: 0, z: 0 } };
       expect(ok('crowd_act', { act }) && !ok('crowd_act', { act: { ...act, act: 'kill' } }), 'only hold, release and rob');
+    }),
+  },
+  {
+    name: "shared crowd (#663): someone a guest runs over at full speed is dead in everyone's game, and stays dead",
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      crowds(a, b);
+      room.tick(1);
+      const { id, spot, from, yaw } = behind(room, a, b, 14);
+      lineUp(b, spot, from, yaw);
+      room.tick(0.3);
+      drive(room, b, 25, 1); // past the speed that always kills
+      expect(personIn(b, id)!.state === 'dead' && b.sim.career.heat > 0, `b's car should kill them, they are ${personIn(b, id)!.state}`);
+      room.tick(2);
+      expect(personIn(a, id)!.state === 'dead', `they should be dead in a's game too, not ${personIn(a, id)!.state}`);
+      expect(personIn(b, id)!.state === 'dead', `and still in b's, not ${personIn(b, id)!.state}`);
+      expect(a.sim.career.heat === 0, "b's kill is no crime of a's");
+    }),
+  },
+  {
+    name: 'shared crowd (#663): a hit on someone still getting up counts, and one that does nothing is not told',
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      crowds(a, b);
+      const p = nearest(b);
+      Object.assign(p, { near: true, state: 'gettingUp', rise: 0.1, health: 100 });
+      const blow = { byPlayer: true, point: { ...p.pos }, dv: { x: 1, y: 0, z: 0 }, knockdown: false };
+      expect(b.sim.population!.hit(p.id, { ...blow, sourceId: 'one', damage: 38 }) !== 'ignored' && p.health === 62, 'it hurt them, so the owner must hear of it');
+      expect(b.sim.population!.hit(p.id, { ...blow, sourceId: 'two', damage: 0 }) === 'ignored', 'a nudge changes nothing');
+    }),
+  },
+  {
+    name: 'shared crowd (#663): two players hold up the same person, and only one gets the wallet',
+    run: coop('server', (room, earned) => {
+      const a = room.join('a'), b = room.join('b');
+      crowds(a, b);
+      room.tick(1);
+      const one = behind(room, a, a, 2.5), two = behind(room, a, b, 2.5, [one.yaw]), { id } = one;
+      armed(room, a, one.from, one.yaw);
+      armed(room, b, two.from, two.yaw);
+      room.tick(0.3);
+      for (const h of [a, b]) h.sim.getLocalAgent().pitch = 0;
+      room.tick(0.5, [[a, AIM], [b, AIM]]);
+      expect(personIn(a, id)!.state === 'heldUp' && personIn(b, id)!.state === 'heldUp', 'both hold them up');
+      const aCash = a.sim.career.cleanCash, bCash = b.sim.career.cleanCash;
+      room.tick(1 / 60, [[a, { ...AIM, interact: true, interactHeld: true }], [b, AIM]]);
+      room.tick(HOLD_UP.takeSec + 0.3, [[a, { ...AIM, interactHeld: true }], [b, AIM]]);
+      earned(a, a.sim.career.cleanCash - aCash);
+      expect(a.sim.career.cleanCash - aCash === walletCash(id), 'a gets the wallet');
+      room.tick(1 / 60, [[a, AIM], [b, { ...AIM, interact: true, interactHeld: true }]]);
+      room.tick(HOLD_UP.takeSec + 0.3, [[a, AIM], [b, { ...AIM, interactHeld: true }]]);
+      const second = b.sim.career.cleanCash - bCash;
+      earned(b, second);
+      expect(second === 0, `there is no second wallet, but b got $${second}`);
+      // and nobody holds up the dead: a kills someone else b has their gun on
+      const three = behind(room, a, b, 2.5, [], 1);
+      armed(room, b, three.from, three.yaw);
+      room.tick(0.3);
+      b.sim.getLocalAgent().pitch = 0;
+      room.tick(0.5, [[b, AIM]]);
+      expect(personIn(b, three.id)!.state === 'heldUp', 'b holds up the next one');
+      const p = personIn(a, three.id)!;
+      a.sim.population!.hit(p.id, { sourceId: 'test', byPlayer: false, point: p.pos, dv: { x: 0, y: 0, z: 0 }, damage: 999, knockdown: true });
+      room.tick(0.5, [[b, AIM]]);
+      expect(personIn(b, three.id)!.state === 'dead', `b still holds up someone who is dead: ${personIn(b, three.id)!.state}`);
+    }),
+  },
+  {
+    name: "shared crowd (#663): a guest's robbery leaves no phone call waiting in their game, and bystanders get no prompt",
+    run: coop('server', (room, earned) => {
+      const a = room.join('a'), b = room.join('b');
+      crowds(a, b);
+      room.tick(1);
+      const { id, from, yaw } = behind(room, a, b, 2.5);
+      armed(room, b, from, yaw);
+      const own = a.sim.getLocalVehicle();
+      if (own) own.driverId = null;
+      Object.assign(a.sim.getLocalAgent(), { vehicleId: null, pos: { x: from.x + Math.cos(yaw) * 2, y: from.y, z: from.z - Math.sin(yaw) * 2 } });
+      room.tick(0.3);
+      b.sim.getLocalAgent().pitch = 0;
+      room.tick(0.6, [[b, AIM]]);
+      expect(personIn(a, id)!.state === 'heldUp', 'a sees them held up');
+      expect(!a.observe().prompt?.includes('Keep them covered'), `a has no gun on them, but is told "${a.observe().prompt}"`);
+      const cash = b.sim.career.cleanCash;
+      room.tick(1 / 60, [[b, { ...AIM, interact: true, interactHeld: true }]]);
+      room.tick(HOLD_UP.takeSec + 0.1, [[b, { ...AIM, interactHeld: true }]]);
+      earned(b, b.sim.career.cleanCash - cash);
+      expect(personIn(b, id)!.robbed, 'b robs them');
+      room.tick(1);
+      expect(!personIn(b, id)!.call, 'nobody would ever take that call in b\'s game: it would go off if b came to host');
+    }),
+  },
+  {
+    name: 'shared crowd (#663): old crashes are not heard again when someone joins or the owner leaves',
+    run: coop('server', (room) => {
+      const a = room.join('a');
+      crowds(a);
+      room.tick(1);
+      const knock = (h: AgentHarness) => {
+        const p = nearest(h);
+        h.sim.population!.place(p.id, p.pos, 5);
+        h.sim.population!.hit(p.id, { sourceId: 'test', byPlayer: false, point: p.pos, dv: { x: 3, y: 0, z: 0 }, damage: 10, knockdown: true, struck: 8 }); // synthetic fixture
+        return p.id;
+      };
+      const heard = (h: AgentHarness, id: number) => h.sim.population!.events.filter((e) => e.id === id && e.type === 'struck').length;
+      const old = knock(a);
+      room.tick(3);
+      const b = room.join('b'), c = room.join('c');
+      crowds(b, c);
+      room.tick(1);
+      expect(leaderOf(b) === 'a' && heard(b, old) === 0, `b joined after that crash, but hears it ${heard(b, old)} times`);
+      const now = knock(a);
+      room.tick(1);
+      expect(heard(b, now) === 1 && heard(c, now) === 1, 'both hear the one that happens now');
+      room.leave(a);
+      room.tick(3);
+      expect(leaderOf(c) === 'b', 'b runs the crowd on');
+      expect(heard(c, now) === 1, `c hears it again when b takes over: ${heard(c, now)} times`);
+    }),
+  },
+  {
+    name: 'shared crowd (#663): a body thrown high, or left on a roof, does not cut the town off from the crowd',
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      crowds(a, b);
+      room.tick(1);
+      const p = nearest(a);
+      a.sim.population!.hit(p.id, { sourceId: 'test', byPlayer: false, point: p.pos, dv: { x: 0, y: 0, z: 0 }, damage: 10, knockdown: true });
+      for (const q of p.ragdoll!.points) q.y += 9;
+      const crowd = crowdWire(a.sim.population!, 1, []);
+      expect(validateClientMessage({ type: 'crowd', crowd }).ok, 'the server should pass on a crowd with someone 9 m up');
+      const speed = 62, push = { x: speed * 1.1, y: 10 };
+      expect(validateClientMessage({ type: 'crowd_hit', hit: { id: 1, source: 'plane', at: { x: 0, y: 1, z: 0 }, dv: { ...push, z: 0 }, damage: 1000, knockdown: true, struck: speed } }).ok,
+        `and a hit from the fastest vehicle, a plane at ${speed} m/s`);
+    }),
+  },
+  {
+    name: 'shared crowd (#663): numbers that are no numbers never reach the crowd, on a link with no server to check them',
+    run: coop('relay', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      crowds(a, b);
+      room.tick(1);
+      const pop = a.sim.population!, p = nearest(a), crowd = a.sim.sharedCrowd, me = a.sim.getLocalAgent().pos;
+      const hit = { id: p.id, source: 'x', at: { x: 0, y: 1, z: 0 }, dv: { x: 1, y: 0, z: 0 }, damage: 10, knockdown: true };
+      crowd.applyHit(pop, 'b', me, { ...hit, dv: { x: NaN, y: 0, z: 0 } });
+      crowd.applyHit(pop, 'b', me, { ...hit, damage: null as unknown as number });
+      crowd.applyHit(pop, 'b', me, { ...hit, at: undefined as unknown as Vec3 });
+      expect(!p.ragdoll && p.health === 150, `a broken hit should do nothing, they are ${p.state} on ${p.health}`);
+      const wire = crowdWire(pop, 9999, []), before = { ...personIn(b, p.id)!.pos };
+      wire.people[0][1] = NaN;
+      b.sim.sharedCrowd.hear(b.sim.population!, 'b', 'c', wire);
+      expect(leaderOf(b) === 'a' && gap(personIn(b, p.id)!.pos, before) < 0.1, 'a broken crowd is left alone');
+    }),
+  },
+  {
+    name: 'shared crowd (#663): two games with crowds about a second apart in age settle on one owner, on a slow line too',
+    run: coop('server', (room) => {
+      const a = room.join('a', { delayMs: 60 }), b = room.join('b', { delayMs: 60 });
+      crowds(a, b);
+      a.sim.sharedCrowd.age = 100;
+      b.sim.sharedCrowd.age = 101;
+      room.tick(4);
+      expect([leaderOf(a), leaderOf(b)].filter((l) => l === null).length === 1, `one of them runs the crowd, but a follows ${leaderOf(a)} and b ${leaderOf(b)}`);
+      const { most, shared } = apart(a, b);
+      expect(shared === 20 && most < 1, `they should see the same people: ${shared} shared, ${most.toFixed(2)} m off at most`);
+    }),
+  },
+  {
+    name: 'shared crowd (#663): nobody is stuck when the owner leaves, thrown, staggering, on a crossing or a step off the pavement',
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      crowds(a, b);
+      room.tick(20);
+      const popA = a.sim.population!, popB = b.sim.population!;
+      const [thrown, staggering, off] = [nearest(a), ...a.sim.population!.people].filter((p, i, all) => all.indexOf(p) === i).map((p) => p.id);
+      popA.hit(personIn(a, thrown)!.id, { sourceId: 'test', byPlayer: false, point: personIn(a, thrown)!.pos, dv: { x: 2, y: 8, z: 0 }, damage: 10, knockdown: true }); // synthetic fixture
+      const second = personIn(a, staggering)!;
+      second.near = true;
+      popA.hit(second.id, { sourceId: 'test', byPlayer: false, point: second.pos, dv: { x: 1, y: 0, z: 0 }, damage: 0, knockdown: false });
+      room.tick(0.2);
+      expect(personIn(b, thrown)!.state === 'ragdoll' && personIn(b, staggering)!.state === 'stumbling', 'one is in the air and one staggers');
+      room.leave(a);
+      room.tick(0.5);
+      expect(leaderOf(b) === null, 'b runs the crowd');
+      // as drawn between two words: just past the edge of the pavement
+      const p = personIn(b, off)!, edge = Array.from({ length: 160 }, (_, i) => ({ x: p.pos.x + Math.sin(i) * i * 0.05, y: p.pos.y, z: p.pos.z + Math.cos(i) * i * 0.05 }))
+        .find((q) => popB.pavementAt(q.x, q.z, q.y) === undefined);
+      expect(edge, 'an edge of the pavement near them');
+      Object.assign(p, { pos: edge, state: 'walking' });
+      popB.takeOver();
+      const start = new Map(popB.people.map((q) => [q.id, { ...q.pos }]));
+      const moved = new Set<number>();
+      for (let t = 0; t < 25; t += 0.5) {
+        room.tick(0.5);
+        for (const q of popB.people) if (start.has(q.id) && gap(q.pos, start.get(q.id)!) > 0.5) moved.add(q.id);
+      }
+      const stuck = popB.people.filter((q) => start.has(q.id) && !moved.has(q.id));
+      expect(!stuck.length, `stuck for 25 s: ${stuck.map((q) => `${q.id} (${q.state}${q.id === off ? ', off the pavement' : ''})`).join()}`);
     }),
   },
 ];

@@ -195,9 +195,9 @@ const isRows = (v: unknown, max: number, ok: (row: unknown[]) => boolean): v is 
 function validateCrowd(raw: unknown): CrowdWire | null {
   const c = raw as Record<string, unknown> | null | undefined;
   if (!c || !isFiniteNum(c.age) || c.age < 0 || c.age > 1e9) return null;
-  // cm across the map, and joints no farther than 4 m from their person
+  // cm across the map, and joints from the ground under their person: a body can be thrown high, or land on a roof
   const person = (row: unknown[]) => CROWD_ROW.includes(row.length) && Number.isInteger(row[0]) && (row[0] as number) >= 0
-    && row.every((n, i) => isWhole(n, i < 11 ? 2_000_000 : 400));
+    && row.every((n, i) => isWhole(n, i < 11 ? 2_000_000 : 10_000));
   const event = (row: unknown[]) => row.length === 6 && row.every((n) => isWhole(n, 2_000_000));
   if (!isRows(c.people, MAX_CROWD, person) || !isRows(c.events, MAX_CROWD_EVENTS, event)) return null;
   return { age: c.age, people: c.people, events: c.events };
@@ -205,7 +205,7 @@ function validateCrowd(raw: unknown): CrowdWire | null {
 
 function validateCrowdHit(raw: unknown): CrowdHitWire | null {
   const h = raw as Record<string, unknown> | null | undefined;
-  if (!h || !isWhole(h.id, 1e9) || (h.id as number) < 0 || !isValidId(h.source) || !isVec(h.at, 10) || !isVec(h.dv, 60)) return null;
+  if (!h || !isWhole(h.id, 1e9) || (h.id as number) < 0 || !isValidId(h.source) || !isVec(h.at, 10) || !isVec(h.dv, 100)) return null;
   if (!isFiniteNum(h.damage) || h.damage < 0 || h.damage > 1000 || typeof h.knockdown !== 'boolean') return null;
   if (h.struck !== undefined && (!isFiniteNum(h.struck) || h.struck < 0 || h.struck > 200)) return null;
   if (h.radius !== undefined && (!isFiniteNum(h.radius) || h.radius <= 0 || h.radius > 5)) return null;

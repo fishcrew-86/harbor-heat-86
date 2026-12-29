@@ -1460,10 +1460,11 @@ export class GameSimulation {
   /** Holds someone up, lets them go or robs them here, and tells the friend whose game runs the crowd (#663) */
   private crowdAct(act: 'hold' | 'release' | 'rob', id: number, from: Vec3): boolean {
     const pop = this.population!;
-    const done = act === 'hold' ? pop.holdUp(id, from) === 'heldUp' : act === 'rob' ? pop.rob(id, from) : (pop.release(id), true);
+    const held = act === 'hold' ? pop.holdUp(id, from) : null;
+    const done = held ? held === 'heldUp' : act === 'rob' ? pop.rob(id, from) : (pop.release(id), true);
     if (act === 'hold' && done) this.holdingUp.add(id);
     else this.holdingUp.delete(id);
-    const wire = done ? this.sharedCrowd.actWire(act, id, from) : null;
+    const wire = done || held === 'fled' ? this.sharedCrowd.actWire(act, id, from) : null;
     if (wire) this.roomSync.sendCrowdAct(wire);
     return done;
   }
@@ -3858,6 +3859,8 @@ export class GameSimulation {
         ramps: this.city.ramps, tunnels: this.city.tunnels, agents: [], vehicles: [], ignoreAgentId: null,
       };
       this.perception.step(dt, isHost ? this.agents : [], isHost ? this.population?.people ?? [] : [], hour, world);
+      // nobody takes a call in this game: it must not wait here until this player hosts
+      if (!isHost) for (const p of this.population?.people ?? []) p.call = undefined;
       const heat = this.perception.track(dt, local, this.agents, hour, world, this.career.heat, inOutskirts);
       if (heat > this.career.heat) this.addHeat(heat - this.career.heat, this.perception.seenDoing);
       else if (heat < this.career.heat) {
@@ -5842,7 +5845,7 @@ export class GameSimulation {
     const till = this.stickUps.prompt(this.gunmen(local), this.tills, Boolean(this.nearestLoose(local)), { hasLockpick: local.utilityBelt.lockpick, hasCrowbar: local.utilityBelt.crowbar });
     if (till) return till;
     if (this.victimInReach(local)) return this.robHold ? 'Taking the wallet… keep holding [E]' : '[E] Hold to take their wallet';
-    if (this.population?.people.some((p) => p.state === 'heldUp' && this.apart(p.pos, local.pos) <= HOLD_UP.releaseRange)) return 'Keep them covered · get close and hold [E] for the wallet';
+    if (this.population?.people.some((p) => p.state === 'heldUp' && this.holdingUp.has(p.id) && this.apart(p.pos, local.pos) <= HOLD_UP.releaseRange)) return 'Keep them covered · get close and hold [E] for the wallet';
 
     const store = this.robbery.prompt(local);
     if (store) return store;

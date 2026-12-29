@@ -236,7 +236,7 @@ export class PedestrianPopulation {
   /** Someone a hold-up can stop: standing or walking, not hurt or already fleeing a robbery */
   canHoldUp(id: number): boolean {
     const w = this.walkers.find((p) => p.id === id);
-    return Boolean(w && w.near && !HIT_STATES.has(w.state) && !w.ragdoll);
+    return Boolean(w && w.near && !HIT_STATES.has(w.state) && !w.ragdoll && !(w.told && HIT_STATES.has(w.told.state)));
   }
 
   /**
@@ -246,6 +246,7 @@ export class PedestrianPopulation {
   holdUp(id: number, from: Vec3): 'heldUp' | 'fled' | 'ignored' {
     const w = this.walkers.find((p) => p.id === id);
     if (!w || !this.canHoldUp(id)) return 'ignored';
+    if (this.following && (w.robbed || w.told?.robbed)) return 'fled'; // the crowd's owner says where to
     this.mine(w, OWN_ACT_SEC);
     if (w.robbed) {
       if (w.fleeSec <= 0) this.flee(w, from);
@@ -261,7 +262,7 @@ export class PedestrianPopulation {
   /** They hand over their wallet and run. False if they weren't being held up. */
   rob(id: number, from: Vec3): boolean {
     const w = this.walkers.find((p) => p.id === id);
-    if (!w || w.state !== 'heldUp') return false;
+    if (!w || w.state !== 'heldUp' || w.told?.robbed) return false;
     this.mine(w, OWN_ACT_SEC);
     w.robbed = true;
     this.flee(w, from);
@@ -362,7 +363,7 @@ export class PedestrianPopulation {
     // more than half-way up counts as standing, and before that a nudge changes nothing
     if (w.state === 'gettingUp') {
       if (w.rise >= 0.5) w.ragdoll = undefined;
-      else if (!hit.knockdown && !killed) return 'ignored';
+      else if (!hit.knockdown && !killed) return damage > 0 ? 'stumbled' : 'ignored';
     }
     const onFeet = !w.ragdoll;
     if (onFeet && !hit.knockdown && !killed) {
@@ -597,6 +598,7 @@ export class PedestrianPopulation {
       w.blocked = 0;
     }
     if (!w.way) {
+      w.goneAt ??= this.now; // as when they first stood up with nowhere to go
       w.blocked += dt;
       return;
     }
@@ -672,6 +674,8 @@ export class PedestrianPopulation {
       const hips = (q: Vec3[]) => ({ x: (q[9].x + q[10].x) / 2, y: (q[9].y + q[10].y) / 2, z: (q[9].z + q[10].z) / 2 });
       const [h0, h1] = was?.points && f.points ? [hips(was.points), hips(f.points)] : [];
       const vel = h0 && h1 && since > 0.02 ? clampSpeed({ x: (h1.x - h0.x) / since, y: (h1.y - h0.y) / since, z: (h1.z - h0.z) / since }, 30) : undefined;
+      // a friend has robbed or downed whoever this player is holding up
+      if (w.state === 'heldUp' && ((f.robbed && !w.robbed) || HIT_STATES.has(f.state))) w.ownUntil = undefined;
       w.told = { ...f, pos: { ...f.pos }, at: this.now, age, vel };
       this.walkers.push(w);
     }
@@ -750,11 +754,16 @@ export class PedestrianPopulation {
       }
       // lying down needs a body to lie in: one that fell from standing, should the owner not have said how they lay
       if (!w.ragdoll && (w.state === 'ragdoll' || w.state === 'down' || w.state === 'dead')) w.ragdoll = makeRagdoll(standingPoints(w.pos, w.yaw, w.scale), { x: 0, y: 0, z: 0 });
-      if (w.state === 'dead') w.goneAt ??= this.now;
-      else if (w.state === 'ragdoll' || w.state === 'down') w.timer = TUNING.downSec;
+      if (w.state === 'dead' || w.fading) w.goneAt ??= this.now;
+      if (w.state === 'dead') continue;
+      if (w.state === 'ragdoll' || w.state === 'down') w.timer = TUNING.downSec;
       else if (w.state === 'gettingUp' && !w.ragdoll) w.state = 'returning';
       else if (w.state === 'stumbling') Object.assign(w, { timer: 0.01, stumble: { x: 0, y: 0, z: 0 } });
-      else if (w.state !== 'returning' && w.state !== 'gettingUp') Object.assign(w, { state: 'idle', speed: 0, pause: this.hitRandom() });
+      else if (w.state !== 'returning' && w.state !== 'gettingUp') {
+        // drawn a little off the pavement between two words: from there no step leads anywhere
+        const at = this.nav.isWalkable(w.pos.x, w.pos.z) ? w.pos : this.nav.nearestWalkable(w.pos, 1) ?? w.pos;
+        Object.assign(w, { state: 'idle', speed: 0, pause: this.hitRandom(), pos: { ...at }, anchor: { ...at }, trail: [{ ...at }] });
+      }
     }
   }
 
