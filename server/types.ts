@@ -58,7 +58,7 @@ export interface PeerStateWire {
   /** The radio in the vehicle they drive: its setting and their broadcast clock */
   radio?: { setting: string; sec: number };
   /** How the vehicle they drive looks */
-  car?: { color: number; accent: number; ram: boolean; steer: number; damaged: boolean };
+  car?: { color: number; accent: number; ram: boolean; steer: number; damaged: boolean; hasCrate?: boolean };
   /** A spot they marked on the map for the crew */
   pin?: { x: number; z: number };
   /** The vehicle they got out of, and where it stands */
@@ -189,6 +189,8 @@ export type ClientMessage =
   | { type: 'elevators'; lifts: ElevatorsWire }
   | { type: 'elevator_call'; call: ElevatorCallWire }
   | { type: 'radio'; driverId: string; setting: string }
+  | { type: 'coop_drop'; driverId: string }
+  | { type: 'coop_payout'; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
   /** Emptied a till, for the player whose game decides who was first */
@@ -233,6 +235,8 @@ export type ServerMessage =
   | { type: 'elevators'; peerId: string; lifts: ElevatorsWire }
   | { type: 'elevator_call'; peerId: string; call: ElevatorCallWire }
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
+  | { type: 'coop_drop'; peerId: string; driverId: string }
+  | { type: 'coop_payout'; peerId: string; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'till_claim'; peerId: string; shopId: string; visit: number }
