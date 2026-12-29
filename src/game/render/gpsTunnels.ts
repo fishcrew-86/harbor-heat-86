@@ -1,5 +1,5 @@
 import type { CityConfig, RoadGraphNode, Vec3 } from '../data/types';
-import { nodeFound } from '../sim/shortcutDiscovery';
+import { nodeFound, sameWayIn } from '../sim/shortcutDiscovery';
 import { isBelowGround, tunnelCeiling } from '../sim/belowGround';
 
 /**
@@ -19,7 +19,7 @@ export function tunnelStretches(city: CityConfig): Stretch[] {
     const nodes = new Map(city.roadGraph.map((n) => [n.id, n]));
     list = city.roadGraph.flatMap((a) => a.neighbors.flatMap((id): Stretch[] => {
       const b = nodes.get(id);
-      return b && a.id < b.id && isUnder(a, b) ? [{ a, b, foot: !!(a.footOnly || b.footOnly) }] : [];
+      return b && a.id < b.id && (isUnder(a, b) || sameWayIn(city, a.id, b.id)) ? [{ a, b, foot: !!(a.footOnly || b.footOnly) }] : [];
     }));
     found.set(city, list);
   }
@@ -36,6 +36,12 @@ export const isUnder = (a: Pick<RoadGraphNode, 'zone'>, b: Pick<RoadGraphNode, '
 export const showsTunnels = (city: CityConfig, pos: Vec3, was: boolean): boolean =>
   isBelowGround(city, pos) && (pos.y < (was ? -3 : -3.8) || tunnelCeiling(city.tunnels!, pos.x, pos.z, pos.y) !== null);
 
+/** How far along a stretch you don't know the line goes, and whether a question mark fits there clear of the way in's badge */
+export function looseEnd(px: number): { part: number; marked: boolean } {
+  const part = Math.min(1, Math.max(0.5, 24 / px));
+  return { part, marked: px * part >= 18 };
+}
+
 export function drawTunnels(ctx: CanvasRenderingContext2D, city: CityConfig, below: boolean, mapX: Map2D, mapZ: Map2D, scale: number, opacity = 1, found?: ReadonlySet<string>): boolean {
   if (!city.tunnels?.length || opacity <= 0) return false;
   const isKnown = (id: string) => !found || nodeFound(city, found, id);
@@ -44,9 +50,9 @@ export function drawTunnels(ctx: CanvasRenderingContext2D, city: CityConfig, bel
     const [from, to] = isKnown(a.id) ? [a, b] : [b, a];
     if (!isKnown(from.id)) return [];
     const loose = !isKnown(to.id);
-    // at least 24 px off, clear of the badge of the way in
-    const part = Math.max(0.5, 24 / (Math.hypot(to.x - from.x, to.z - from.z) * scale));
-    return [{ from, to: loose ? { x: from.x + (to.x - from.x) * part, z: from.z + (to.z - from.z) * part } : to, foot, loose }];
+    if (!loose) return [{ from, to, foot, loose }];
+    const { part, marked } = looseEnd(Math.hypot(to.x - from.x, to.z - from.z) * scale);
+    return [{ from, to: { x: from.x + (to.x - from.x) * part, z: from.z + (to.z - from.z) * part }, foot, loose: marked }];
   });
   ctx.save();
   ctx.globalAlpha = opacity;

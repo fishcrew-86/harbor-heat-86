@@ -473,8 +473,9 @@ export class GpsMinimap {
 
   /** Which secret shortcuts you have found: the map says nothing of the rest */
   setFound(ids: readonly string[]): void {
-    if (ids.length === this.found.size && ids.every((id) => this.found.has(id))) return;
-    this.found = new Set(ids);
+    const next = new Set(ids);
+    if (next.size === this.found.size && ids.every((id) => this.found.has(id))) return;
+    this.found = next;
     this.places = this.placesNow();
     this.directory.setPlaces(this.places);
     this.routeKey = '';

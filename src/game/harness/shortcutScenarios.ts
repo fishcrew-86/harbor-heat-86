@@ -1,4 +1,4 @@
-import { tunnelStretches } from '../render/gpsTunnels';
+import { looseEnd, tunnelStretches } from '../render/gpsTunnels';
 import { gpsPlaces, gpsRoute } from '../render/gpsMinimap';
 import { findShortcuts, FOUND_WITHIN_M, namedShortcuts, nodeFound, waysInFound } from '../sim/shortcutDiscovery';
 import { AgentHarness } from './agentHarness';
@@ -66,7 +66,20 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       const nodes = city.roadGraph.filter((n) => n.zone === 'tunnel');
       expect(!findShortcuts(city, [works.id], [{ x: nodes[4].x, y: 0, z: nodes[4].z }]).some((s) => s.id === nodes[4].id), 'the street above gave a tunnel away');
       for (const n of nodes) for (const s of findShortcuts(city, [...found], [{ x: n.x, y: n.baseY ?? 0, z: n.z }])) found.add(s.id);
+      for (const exit of city.tunnels![0].exits) found.add(exit.id);
       expect(shown() === tunnelStretches(city).length && under(found), 'all of it should show, and be on the route, once you have been everywhere');
+      const loose = () => tunnelStretches(city).filter(({ a, b }) => nodeFound(city, found, a.id) !== nodeFound(city, found, b.id));
+      expect(loose().length === 0, `question marks left with everything found: ${loose().map(({ a, b }) => `${a.id}-${b.id}`)}`);
+      // every way in on its own has one stretch that goes on into the unknown, the drain with its basin too
+      for (const exit of city.tunnels![0].exits) {
+        const alone = new Set([exit.id]);
+        const on = tunnelStretches(city).filter(({ a, b }) => nodeFound(city, alone, a.id) !== nodeFound(city, alone, b.id));
+        expect(on.length === 1, `${exit.name}: ${on.length} stretches lead on`);
+      }
+      for (const px of [4, 7, 16, 20, 24, 40, 400]) {
+        const { part, marked } = looseEnd(px);
+        expect(part <= 1 && px * part <= px && (!marked || px * part >= 18), `a loose end of a ${px} px stretch goes past it: ${part}`);
+      }
       // lost down there, it does show the way out
       const deep = nodes.find((n) => !n.footOnly && n.id.endsWith('_ne'))!;
       expect(gpsRoute(city, { x: deep.x, y: deep.baseY!, z: deep.z }, port, [], false, new Set()).length > 1, 'no way out for somebody lost');
