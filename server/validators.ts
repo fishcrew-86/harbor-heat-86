@@ -1,3 +1,4 @@
+import { CREW_CALLS, CREW_SAY_MAX } from './types';
 import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, PlacedWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
@@ -184,6 +185,8 @@ function validateShot(raw: unknown): ShotWire | null {
   return { gun: s.gun, suppressed: s.suppressed, from: vec(s.from), hits };
 }
 
+/** Numbers a player's messages so a copy that arrives twice is shown once */
+const isSeq = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 const isVisit = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= MAX_TILL_VISIT;
 
 function validateTills(raw: unknown): TillsWire | null {
@@ -317,6 +320,16 @@ export function validateClientMessage(
     case 'chat_event': {
       if (!isNonEmptyStr(m.text, MAX_CHAT_LEN)) return { ok: false, error: 'invalid_chat_text' };
       return { ok: true, msg: { type: 'chat_event', text: m.text.trim() } };
+    }
+    case 'crew_say': {
+      // a typed line: printable, one line, and short enough for the event log
+      if (!isNonEmptyStr(m.text, CREW_SAY_MAX) || /[\u0000-\u001f\u007f\u2028\u2029]/.test(m.text) || !isSeq(m.n)) return { ok: false, error: 'invalid_crew_say' };
+      return { ok: true, msg: { type: 'crew_say', text: m.text.trim(), n: m.n } };
+    }
+    case 'crew_ping': {
+      const call = CREW_CALLS.find((c) => c === m.call);
+      if (!call || !isVec(m.at, 10_000) || !isSeq(m.n)) return { ok: false, error: 'invalid_crew_ping' };
+      return { ok: true, msg: { type: 'crew_ping', call, at: { x: m.at.x, y: m.at.y, z: m.at.z }, n: m.n } };
     }
     case 'till_claim': {
       if (!isValidId(m.shopId) || !isVisit(m.visit)) return { ok: false, error: 'invalid_till' };
