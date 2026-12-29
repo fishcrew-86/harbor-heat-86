@@ -9,6 +9,8 @@ export const GIFT_STEPS = [100, 500, 1000, 5000] as const;
 const SAVED_GOT = 100;
 /** After (re)connecting, the wait before asking about gifts never answered */
 const ASK_AGAIN_SEC = 0.5;
+/** A gift still unanswered is asked about this often: the line can drop and come back while the game is held in the menu */
+const UNANSWERED_SEC = 5;
 
 const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
 const kindOf = (dirty: boolean) => (dirty ? 'Dirty Cash' : 'Clean Cash');
@@ -153,6 +155,7 @@ export class CashGifts {
     const line = this.room.lootLine;
     if (line !== 'open') this.askAgainIn = null;
     else if (this.line !== 'open') this.askAgainIn = ASK_AGAIN_SEC;
+    else if (this.askAgainIn === null && this.book.out.length) this.askAgainIn = UNANSWERED_SEC;
     this.line = line;
     if (this.askAgainIn === null || (this.askAgainIn -= dt) > 0) return;
     this.askAgainIn = null;

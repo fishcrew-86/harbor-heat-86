@@ -786,7 +786,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       // Esc with the mouse captured never reaches the game as a key: losing the mouse is the only sign of it
       if (performance.now() - releasedAt > 1000 && document.hasFocus() && !menuOpen() && !gps.open) {
         if (sim.placementPreview?.active) sim.hideoutCancelPlacement();
-        else openPauseMenu();
+        else if (cashPrompt.isOpen) {
+          sim.cashGifts.close();
+          cashPrompt.update(null);
+        } else openPauseMenu();
       }
     } else if (menuOpen() || gps.open) {
       releaseMouse(); // granted late, when something had already opened

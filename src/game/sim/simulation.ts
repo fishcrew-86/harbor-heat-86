@@ -3761,7 +3761,10 @@ export class GameSimulation {
     this.items = this.usedItems.sweep(this.items, dt);
     stepWorldItems(this.items, this.agents, this.city, dt);
     this.sharedLoot.step(this.items, local.id, dt);
-    this.cashGifts.step((id) => this.friendBeside(local)?.peerId === id && !local.vehicleId, dt);
+    this.cashGifts.step((id) => {
+      const friend = this.roomSync.peers.get(id);
+      return Boolean(friend) && !local.vehicleId && friendInReach(local, [friend!], (p) => this.sameRoom(local, p.pos)) !== null;
+    }, dt);
     this.crewHomes.step(this.boughtHome(), dt);
     // like the police and the items, every player's game has its own people
     if (this.population) {

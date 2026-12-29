@@ -2,6 +2,7 @@ import { validateClientMessage } from '../../../server/validators';
 import { MAX_CASH_GIFT } from '../../../server/types';
 import { HARBOR_CITY } from '../data/harborCity';
 import { GIFT_STEPS } from '../sim/cashGifts';
+import { migrateCareerSave } from '../modes/economy';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { SavedSession } from '../sim/savedSession';
 import type { AgentHarness } from './agentHarness';
@@ -210,6 +211,57 @@ export const cashGiftScenarios: { name: string; run: () => void }[] = [
     c.room.tick(1);
     c.room.players.forEach((p) => c.room.recount(p.h));
   }),
+  scenario('three friends together: the prompt stays when the third steps closer', (c) => {
+    const [a, b, d] = [c.open('a'), c.open('b'), c.open('d')];
+    d.cheatTeleport(me(a).pos.x + 4, me(a).pos.z, 0, 0);
+    c.room.tick(0.5);
+    a.press('hand_off');
+    expect(a.sim.cashGifts.prompt?.friendId === 'b', `the prompt is for b, not ${a.sim.cashGifts.prompt?.friendId}`);
+    d.cheatTeleport(me(a).pos.x + 0.6, me(a).pos.z, 0, 0);
+    c.room.tick(0.5);
+    expect(a.sim.cashGifts.prompt?.friendId === 'b', 'b is still within reach, so the prompt stays theirs');
+    b.cheatTeleport(me(a).pos.x + 30, me(a).pos.z, 0, 0);
+    c.room.tick(0.5);
+    expect(!a.sim.cashGifts.prompt, 'and shuts when b walks off');
+  }),
+  scenario('the line drops and is back while the giver sits in the menu: the gift still gets its answer', (c, earned) => {
+    const [a, b] = [c.open('a'), c.open('b')];
+    c.give(a, 1, false);
+    c.room.tick(1 / 60); // it goes out
+    c.room.drop(a); // and never arrives
+    for (let i = 0; i < 30; i++) c.room.idle(a);
+    c.room.back(a);
+    for (let i = 0; i < 60 * 5; i++) c.room.idle(a);
+    expect(a.sim.roomSync.lootLine === 'open', 'connected again without one step of the game');
+    c.room.tick(8);
+    expect(a.sim.cashGifts.inFlight === 0, `$${a.sim.cashGifts.inFlight} is in nobody's wallet`);
+    expect(wallet(a).clean === 1500 && wallet(b).clean === 2500, `a ${wallet(a).clean}, b ${wallet(b).clean}`);
+    earned(a, -500);
+    earned(b, 500);
+  }),
+  ...(['tabs', 'relay'] as const).map((link) => scenario(`${link}: a gift message that no crew server sent is ignored`, (c) => {
+    const [a, b] = [c.open('a'), c.open('b')];
+    for (const amount of [5000, Number.NaN]) {
+      const gift = { id: `a-x-${amount}`, from: 'a', fromName: 'a', amount, dirty: false };
+      c.room.click(a, (sim) => sim.roomSync['transmit']({ type: 'cash_gift', gift }));
+    }
+    c.room.tick(1);
+    expect(wallet(b).clean === 2000 && wallet(b).dirty === 3000, `b's money moved: ${JSON.stringify(wallet(b))}`);
+  }, link)),
+  {
+    name: 'cash gifts (#778): a damaged list of gifts in the save is mended, and a sound one kept',
+    run: () => {
+      const gift = { id: 'a-x-1', to: 'b', toName: 'b', amount: 500, dirty: true };
+      const load = (cashGifts: unknown) => migrateCareerSave({ cleanCash: 100, cashGifts }).cashGifts;
+      expect(JSON.stringify(load({ out: [gift], got: ['b-y-1'] })) === JSON.stringify({ out: [gift], got: ['b-y-1'] }), 'a sound list is kept');
+      for (const bad of [{}, { out: 5, got: null }, { out: [null, 'x', { ...gift, amount: -500 }, { ...gift, amount: 1e12 }], got: [7] }]) {
+        const book = load(bad)!;
+        expect(Array.isArray(book.out) && Array.isArray(book.got) && book.got.length === 0, `not a list: ${JSON.stringify(book)}`);
+        expect(book.out.length === 0, `money out of nothing: ${JSON.stringify(book.out)}`);
+      }
+      expect(load('x') === undefined, 'no book at all is a new one');
+    },
+  },
   scenario('without a crew server nobody gives anybody cash', (c) => {
     const [a, b] = [c.open('a'), c.open('b')];
     a.press('hand_off');

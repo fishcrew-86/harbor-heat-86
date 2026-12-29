@@ -302,7 +302,7 @@ export class RoomSyncAdapter {
     } else if (msg.type === 'loot' || msg.type === 'loot_added' || msg.type === 'loot_taken' || msg.type === 'loot_refused') {
       this.callbacks.onLoot?.(msg);
     } else if (msg.type === 'cash_sent' || msg.type === 'cash_refused' || msg.type === 'cash_gift') {
-      this.callbacks.onCash?.(msg);
+      if (this.crew) this.callbacks.onCash?.(msg); // only the server says these, never a friend's tab or relay
     } else if (msg.type === 'homes' || msg.type === 'hideout_updated') {
       this.callbacks.onHome?.(msg);
     } else if (msg.type === 'till_claim') {

@@ -2,6 +2,7 @@ import { FISH } from '../data/fishConfig';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { GUNS } from '../data/gunConfig';
 import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { MAX_CASH_GIFT } from '../../../server/types';
 import { DEAD_DROP_NAMES, DEAD_DROPS } from '../data/placements';
 import type { CareerEconomyState, ItemEntity } from '../data/types';
 import { readStreetOrderInbox } from '../sim/streetOrders';
@@ -120,6 +121,7 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     fleetContracts: list(shape({ assignment: oneOf({ east: 1, pier: 1, park: 1 }), deliveries: amount, earnings: amount, expenses: amount })),
     labVisit: shape({ day: amount, taken: list(text), badge: flag }),
     welcome: shape({ opened: flag, read: amount }),
+    cashGifts: shape({ out: list(shape({ id: text, to: text, toName: text, amount: whole(1, MAX_CASH_GIFT), dirty: flag })), got: list(text) }),
     scoopedLitter: shape({ week: amount, day: amount, ids: list(text) }),
     emptiedBins: shape({ week: amount, day: amount, ids: list(text) }),
     // the first jobs had no kind, and called their pay something else
