@@ -5,5 +5,7 @@ export const newContract = (): FleetContract => ({ assignment: 'east', deliverie
 export const FLEET_ROUTES = {
   east: { name: 'East Freight', stop: 'fleet_city', gross: 850, upkeep: 150, theft: .03 },
   pier: { name: 'Neon Pier', stop: 'fleet_pier', gross: 1600, upkeep: 300, theft: .12 },
+  rats: { name: 'Rat Courier', stop: 'fleet_city', gross: 550, upkeep: 150, theft: .05 },
+  fronts: { name: 'Front Restock', stop: 'fleet_pier', gross: 650, upkeep: 150, theft: .04 },
 };
 export const fleetBay = (slot: number) => slot <= 1 ? 'fleet_outskirts' : `fleet_${slot}`;
