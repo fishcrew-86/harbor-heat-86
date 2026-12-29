@@ -11,7 +11,8 @@ export type PieceKind =
   | 'flag' | 'engine' | 'clay' | 'show_car' | 'turnstile' | 'rail' | 'booth' | 'vault' | 'piano' | 'jukebox'
   | 'bed' | 'nightstand' | 'wardrobe' | 'kitchen' | 'fridge' | 'tv' | 'bath' | 'toilet' | 'basin'
   | 'lockers' | 'shelf' | 'rack' | 'cabinet' | 'screen' | 'seats' | 'workbench' | 'lathe' | 'crates' | 'press' | 'plane' | 'lens' | 'pool_table' | 'flowers'
-  | 'floor_lamp' | 'sculpture' | 'ac' | 'pool' | 'dish' | 'tank' | 'scope' | 'loan_desk' | 'lift_post';
+  | 'floor_lamp' | 'sculpture' | 'ac' | 'pool' | 'dish' | 'tank' | 'scope' | 'loan_desk' | 'lift_post'
+  | 'showcase' | 'pawn_till' | 'electronics' | 'amps' | 'keyboard' | 'bicycle';
 
 export interface Piece {
   kind: PieceKind;
@@ -40,6 +41,7 @@ const SIZE: Record<PieceKind, [width: number, depth: number, height: number]> = 
   bath: [2.1, 0.85, 0.6], toilet: [0.5, 0.75, 0.9], basin: [0.6, 0.5, 1],
   lockers: [2.4, 0.5, 1.9], shelf: [2.4, 0.5, 2.1], rack: [2.2, 0.6, 1.7], cabinet: [0.8, 0.85, 1.8], screen: [10, 0.3, 3.4], seats: [5, 0.75, 1], workbench: [2.6, 0.8, 1.5], lathe: [2.2, 0.8, 1.35], crates: [2.2, 1.6, 2], press: [4.2, 1.9, 2.1], plane: [8.4, 7, 2.5], lens: [1.7, 1.7, 3.2], pool_table: [2.6, 1.45, 0.85],
   flowers: [2.4, 0.8, 1.4], floor_lamp: [0.4, 0.4, 1.9], sculpture: [1.5, 1.5, 2.8], ac: [3, 1.8, 1.5], pool: [6, 3.4, 0.55], dish: [1.8, 1.8, 2.6], tank: [2.8, 2.8, 3.6], scope: [0.4, 0.4, 1.1], lift_post: [0.5, 0.4, 3.7], loan_desk: [1.84, 1.46, 1.5],
+  showcase: [2.6, 0.72, 1.08], pawn_till: [2.6, 0.9, 1.12], electronics: [2.4, 0.5, 2.24], amps: [2.4, 0.6, 2.65], keyboard: [1.3, 0.5, 0.96], bicycle: [1.8, 0.46, 1],
 };
 
 export const pieceSize = (p: Piece) => {
@@ -58,6 +60,10 @@ const USES: Partial<Record<PieceKind, { kind: 'sit' | 'scope' | 'run'; action: s
   rack: { kind: 'run', action: 'Browse the rail', text: 'Shoulder pads. All of it has shoulder pads.' },
   shelf: { kind: 'run', action: 'Browse the shelf', text: 'Nothing here you need. Two things you want.' },
   flowers: { kind: 'run', action: 'Smell the flowers', text: 'Carnations, lilies and a little diesel.' },
+  showcase: { kind: 'run', action: 'Look in the case', text: 'Eleven wedding rings and a glass eye. Nobody asks.' },
+  electronics: { kind: 'run', action: 'Change the channel', text: 'Channel 4: the harbor. Channel 7: also the harbor.' },
+  amps: { kind: 'run', action: 'Strum a guitar', text: 'Out of tune, and five strings. Still sounds expensive.' },
+  keyboard: { kind: 'run', action: 'Try the synthesizer', text: 'It only plays the one drum beat. It is a very good beat.' },
   crates: { kind: 'run', action: 'Knock on the crate', text: 'Solid. Whatever is in there is packed tight.' },
 };
 export const pieceUse = (p: Piece) => USES[p.kind] ?? (p.text ? { kind: 'read' as const, action: 'Read it' } : null);

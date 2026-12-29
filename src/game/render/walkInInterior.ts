@@ -34,7 +34,7 @@ const SIGNS: Record<string, string> = {
   bldg_outskirts_freight: 'Bayline Freight', bldg_east_freight: 'East Freight', bldg_front_respray: 'Quick-Spray', exchange_garage_office: 'Exchange Garage', bldg_scrapyard_annex: 'Scrapyard Annex',
 };
 const STRAPS: Partial<Record<RoomKind, string[]>> = {
-  shop: ['CASH OR CARD', 'ASK AT THE COUNTER', 'OPEN SATURDAYS'], cafe: ['HOT COFFEE ALL DAY'], motel: ['VACANCIES', 'COLOR TV'], arcade: ['CHANGE GIVEN'], cinema: ['TWO SHOWS NIGHTLY'], bath: ['TOWELS 50c'], club: ['MEMBERS ONLY'],
+  shop: ['CASH OR CARD', 'ASK AT THE COUNTER', 'OPEN SATURDAYS'], pawn: ['WE BUY · SELL · LOAN'], cafe: ['HOT COFFEE ALL DAY'], motel: ['VACANCIES', 'COLOR TV'], arcade: ['CHANGE GIVEN'], cinema: ['TWO SHOWS NIGHTLY'], bath: ['TOWELS 50c'], club: ['MEMBERS ONLY'],
 };
 const DARK_TRIM: RoomKind[] = ['arcade', 'cinema', 'club'];
 /** Floor paint, one metre of it: worn, and fading out at both edges so a far-off line thins instead of breaking up */
