@@ -142,11 +142,14 @@ export interface Ground {
   vehicles: readonly VehicleState[];
 }
 
+/** A garage's apron is named after its building, but it is ground */
+export const isRoof = (surfaceId: string): boolean => surfaceId.startsWith('bldg_') && !surfaceId.endsWith('_apron');
+
 /** Dry, level with where you'd come from, out of doors, and clear of walls and parked cars */
 function standing({ city, colliders, vehicles }: Ground, x: number, z: number, y: number): Vec3 | null {
   const s = querySupportSurface(city, x, z, y);
   const spot = { x, y: s.y, z };
-  if (s.isWater || s.isRamp || Math.abs(s.y - y) > 2 || s.surfaceId.startsWith('bldg_') || getContainingInteriorBuilding(city, spot)) return null;
+  if (s.isWater || s.isRamp || Math.abs(s.y - y) > 2 || isRoof(s.surfaceId) || getContainingInteriorBuilding(city, spot)) return null;
   if (vehicles.some((v) => Math.abs(v.pos.y - s.y) < 3 && distXZ(v.pos, spot) < VEHICLE_ARCHETYPES[v.archetype].length / 2 + 0.8)) return null;
   return bodyFits(spot, AGENT_RADIUS, colliders as SolidBox[]) ? spot : null;
 }

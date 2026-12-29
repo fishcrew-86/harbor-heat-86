@@ -4,7 +4,7 @@ import { HARBOR_CITY } from '../data/harborCity';
 import type { AgentState, ItemEntity, ItemKind, Vec3 } from '../data/types';
 import { ownMarkers } from '../render/ownMarkers';
 import { bustRows } from '../render/bustHud';
-import { dirtySeizeShare, DUFFEL_PIN, DUFFEL_SEC, SEIZE_HIGH, SEIZE_LOW } from '../sim/bustPenalty';
+import { dirtySeizeShare, DUFFEL_PIN, DUFFEL_SEC, isRoof, SEIZE_HIGH, SEIZE_LOW } from '../sim/bustPenalty';
 import { CAB_FARE } from '../sim/quickCab';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { getContainingInteriorBuilding, querySupportSurface } from '../sim/math';
@@ -57,7 +57,7 @@ function reachable(h: AgentHarness, p: Vec3): void {
   const { city } = h.sim;
   const s = querySupportSurface(city, p.x, p.z, p.y);
   expect(!s.isWater && Math.abs(s.y - p.y) < 0.5, `it should lie on dry ground: ${JSON.stringify(p)} over ${s.surfaceId}`);
-  expect(!getContainingInteriorBuilding(city, p) && !s.surfaceId.startsWith('bldg_'), `not indoors or on a roof: ${s.surfaceId}`);
+  expect(!getContainingInteriorBuilding(city, p) && !isRoof(s.surfaceId), `not indoors or on a roof: ${s.surfaceId}`);
 }
 
 export const bustPenaltyScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
@@ -324,8 +324,8 @@ export const bustPenaltyScenarios: { name: string; run: (h: AgentHarness) => voi
       give(a, 'cyber_stash', { value: 7777 });
       give(a, 'sidearm', { ammo: 3 });
       room.click(a, () => bust(a));
-      room.recount(a); // the fine
       room.tick(1);
+      room.recount(a); // the fine is paid, and the duffel is the town's
       const [seen] = duffels(b);
       expect(duffels(b).length === 1 && seen.bag!.goods.length === 2 && seen.bag!.byName === 'Vinnie', `b sees ${duffels(b).length}`);
       expect(Math.abs(seen.bag!.leftSec - duffels(a)[0].bag!.leftSec) < 1, 'one clock');

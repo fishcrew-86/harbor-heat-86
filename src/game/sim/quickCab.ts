@@ -2,7 +2,7 @@ import { isInsideRoad } from '../data/streetLamps';
 import type { AgentState, CareerEconomyState, RoadDef, Vec3 } from '../data/types';
 import { cleanFunds, payClean } from '../modes/economy';
 import { AGENT_RADIUS, bodyFits } from './agentPhysics';
-import { streetSpot, type Ground } from './bustPenalty';
+import { isRoof, streetSpot, type Ground } from './bustPenalty';
 import { distXZ, querySupportSurface, type SolidBox } from './math';
 
 /** The cab at the kerb after an arrest (#804): one quick ride back to near where you were caught. */
@@ -107,7 +107,7 @@ function kerbNear({ city, colliders, vehicles }: Ground, me: Vec3): { pos: Vec3;
       const y = querySupportSurface(city, at(0).x, at(0).z, me.y).y;
       const clear = [-2, 0, 2].every((d) => {
         const p = at(d), s = querySupportSurface(city, p.x, p.z, me.y);
-        return !s.isWater && !s.isRamp && !s.surfaceId.startsWith('bldg_') && Math.abs(s.y - y) < 0.1 && bodyFits({ ...p, y }, 1.05, colliders as SolidBox[])
+        return !s.isWater && !s.isRamp && !isRoof(s.surfaceId) && Math.abs(s.y - y) < 0.1 && bodyFits({ ...p, y }, 1.05, colliders as SolidBox[])
           && !city.roads.some((r) => r !== road && isInsideRoad(r, p.x, p.z));
       });
       const pos = { ...at(0), y };
