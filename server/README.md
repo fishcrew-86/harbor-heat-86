@@ -49,6 +49,19 @@ You need Docker on a 64-bit system and a Cloudflare Tunnel with a fixed address.
 
 - **Try the image without a release:** `docker build -t harbor-heat-86 . && docker run --rm -p 4186:4186 harbor-heat-86`.
 
+## When all 8 garages are taken
+
+Every browser that joins gets a garage and keeps it, also while it's away. A second device, a private window or cleared browser data counts as a new browser, so a town can fill up. See who has which:
+
+```bash
+docker exec harbor-heat-86 node server/index.mjs garages         # on the Pi
+npm run crew:garages                                             # with npm run crew
+```
+
+To free number 3, add `free 3` (with npm: `npm run crew:garages -- free 3`). The server can keep running. It won't free the garage of someone who is playing.
+
+**The owner's progress goes with it.** It is saved in their browser under their garage's number, so if they come back and get another number, they start over. Their home becomes free too. Only free garages nobody uses.
+
 ## What friends share so far
 
 - Shared: seeing each other walk, drive and ride along, the car a friend got out of (only its owner can use it), names and pins on the map, bays, doors, windows anyone shoots out or drives through (broken for everybody until the last player leaves), locked bridges, which heist spots and Quick Stop tills are being robbed or have just been, gunshots (seen and heard, they hurt nobody in your game), and loot on the ground: money, stolen goods, guns and bags anyone drops. Dropped loot stays in town when its owner leaves or the server restarts. The time of day is the server's: it runs on while nobody plays, and stops only while someone alone in town has the menu open. Bought homes are kept too: nobody else can buy yours while you are away.
@@ -63,5 +76,6 @@ You need Docker on a 64-bit system and a Cloudflare Tunnel with a fixed address.
 - `townLoot.ts`: what lies on the ground, and who gets it.
 - `validators.ts`, `types.ts`: every message, and the checks each one has to pass.
 - `diskStore.ts`: saves the town as one JSON file.
+- `garages.ts`: the command that lists the garages and frees one.
 
 In the game, `src/game/net/crewLink.ts` is the other end of the line. `coopScenarios.ts` and `crewServerScenarios.ts` play whole games through it.
