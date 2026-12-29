@@ -1,8 +1,8 @@
 import { payRate } from '../data/essentials';
 import type { FreightNodeDef, VehicleState } from '../data/types';
+import { callFare, sortedCalls, type CabCall, type CabRider } from './cabBoard';
 import { cabStanding, FARES, fareBudget, fareMode, farePay, feelRide, LATE_SEC, rideComfort, standingAfter, vipRefusal, VIP_STANDING, type FareMode, type Jolt } from './fareModes';
 import { lowerExposure, payClean, saveCareerToStorage } from '../modes/economy';
-import { findRoadPath } from './pathfinding';
 import { townHours } from './simClock';
 import { supplyMultiplier } from './townSupply';
 import type { SimFeatureModule } from './featureModule';
@@ -10,7 +10,7 @@ import type { GameSimulation } from './simulation';
 
 export const MEDALLION_PRICE = 900;
 export const TAXI_EXIT_GRACE_SEC = 5;
-export type TaxiAction = 'buy' | 'start' | 'urgent' | 'vip' | 'wanted' | 'skip' | 'stop';
+export type TaxiAction = 'buy' | 'start' | 'urgent' | 'vip' | 'wanted' | 'skip' | 'stop' | `take:${string}`;
 
 export interface TaxiShift {
   carId: string;
@@ -18,7 +18,8 @@ export interface TaxiShift {
   destination: FreightNodeDef;
   hails: number;
   /** 'Rowdy' is only in saves from before fares had modes */
-  rider: 'Commuter' | 'Rowdy' | 'Rush' | 'VIP' | 'Wanted';
+  rider: CabRider | 'Rowdy';
+  name?: string;
   /** How the trip is judged and paid (fareModes.ts). Missing in older saves: Comfort. */
   mode?: FareMode;
   patience: number;
@@ -42,13 +43,6 @@ export function isCab(v: VehicleState | null, mode: FareMode = 'comfort'): v is 
 
 const JOLT_TEXT: Record<Jolt, string> = { brake: 'Brake softer!', turn: 'Easy on the corners!', speed: 'Easy on the gas!' };
 
-/** Metres by road between two stands */
-function roadMeters(sim: GameSimulation, a: FreightNodeDef, b: FreightNodeDef): number {
-  const at = (n: FreightNodeDef) => ({ x: n.x, y: n.baseY, z: n.z });
-  const stops = [a, ...findRoadPath(sim.city, at(a), at(b), sim.career.blockedBridgeIds, { avoidTunnels: true }), b];
-  return stops.slice(1).reduce((sum, p, i) => sum + distance(p, stops[i]), 0);
-}
-
 const distance = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 
 function endShift(sim: GameSimulation) {
@@ -65,6 +59,17 @@ function endShift(sim: GameSimulation) {
 export const cabRate = (sim: Pick<GameSimulation, 'career'>): number =>
   payRate(sim.career) * supplyMultiplier(sim.career.townSupply, sim.career.day, 'taxi');
 
+const KIND: Partial<Record<TaxiAction, CabRider>> = { start: 'Commuter', urgent: 'Rush', vip: 'VIP', wanted: 'Wanted' };
+
+/** Whom an action is about: somebody on the list, or the nearest of a kind. Declining moves on to somebody who isn't wanted. */
+function findCall(sim: GameSimulation, action: TaxiAction): CabCall | null {
+  const calls = sim.cabBoard.list();
+  if (action.startsWith('take:')) return calls.find((call) => call.id === action.slice(5)) ?? null;
+  const rider = action === 'skip' && sim.taxi ? KIND[fareMode(sim.taxi) === 'comfort' ? 'start' : fareMode(sim.taxi) === 'vip' ? 'vip' : 'urgent'] : KIND[action];
+  const near = sortedCalls(calls.filter((call) => call.rider === (rider ?? 'Commuter')), sim.getLocalAgent().pos, false);
+  return near.find((call) => action !== 'skip' || call.pickup.id !== sim.taxi?.pickup.id) ?? near[0] ?? null;
+}
+
 export function taxiAction(sim: GameSimulation, action: TaxiAction) {
   const c = sim.career;
   const say = (msg: string) => sim.sandbox.pushEvent(msg, 'info');
@@ -73,7 +78,7 @@ export function taxiAction(sim: GameSimulation, action: TaxiAction) {
     if (!payClean(c, MEDALLION_PRICE)) return say('Not enough clean cash for a medallion.');
     c.taxiMedallion = true;
     saveCareerToStorage(c);
-    return say('Taxi medallion issued for life. Go on duty in a sedan or coupe.');
+    return say('Taxi medallion issued for life. Pick a rider in the Taxi app, in a sedan or coupe.');
   }
   if (action === 'stop') {
     if (!sim.taxi) return;
@@ -81,8 +86,9 @@ export function taxiAction(sim: GameSimulation, action: TaxiAction) {
     return say('Off duty. Fare cancelled.');
   }
   const car = sim.getLocalVehicle();
-  const mode: FareMode = action === 'vip' ? 'vip' : action === 'urgent' || action === 'wanted' ? 'urgent'
-    : action === 'skip' && sim.taxi ? fareMode(sim.taxi) : 'comfort';
+  const call = findCall(sim, action);
+  if (!call) return say('Another cab got there first. Pick somebody else in the Taxi app.');
+  const { mode, rider, pickup, destination, name } = call;
   if (!c.taxiMedallion || !isCab(car, mode)) {
     return say(mode === 'vip' ? 'You need a medallion and a working sedan, coupe or Stiletto.' : 'You need a medallion and a working sedan or coupe.');
   }
@@ -92,29 +98,11 @@ export function taxiAction(sim: GameSimulation, action: TaxiAction) {
     return say('Finish your freight job first, or cancel it in the phone\'s Journal.');
   }
   if (c.activeSmuggleRun) return say('Finish your smuggling run first, or cancel it in the phone\'s Journal.');
-  const hour = townHours(sim.townClock);
-  const night = hour >= 19 || hour < 6;
-  const stands = sim.city.freightNodes.filter(n => n.kind === 'taxi_stand');
-  if (stands.length < 2) return say('No cab routes available.');
-  // Daytime commuters favour Credit Row, nightlife favours Chrome Alley and the ferry.
-  const demand = (n: FreightNodeDef) => night
-    ? (n.id === 'taxi_commercial' || n.id === 'taxi_docks' ? 3 : 2)
-    : (n.id === 'taxi_credit' ? 2 : 1);
-  const score = (n: FreightNodeDef) => distance(car.pos, n) / demand(n);
-  stands.sort((a, b) => score(a) - score(b));
-  // Two nearby queues in daylight. All four dispatch desks take calls at night.
-  const offers = night ? stands : stands.slice(0, 2);
-  const previous = offers.findIndex(n => n.id === sim.taxi?.pickup.id);
-  const pickup = offers[(previous + 1) % offers.length];
-  const destinations = stands.filter(n => n !== pickup).sort((a, b) => a.id.localeCompare(b.id));
-  const count = c.taxiFares ?? 0;
-  const destination = destinations[(count + Math.floor(hour / 3)) % destinations.length];
-  const rider = action === 'wanted' ? 'Wanted' : mode === 'vip' ? 'VIP' : mode === 'urgent' ? 'Rush' : 'Commuter';
-  const meters = distance(pickup, destination);
-  const budget = fareBudget(mode, roadMeters(sim, pickup, destination));
-  const payoutClean = Math.round((650 + meters * 9) * (night ? 1.25 : 1) * FARES[mode].pay * (rider === 'Wanted' ? 1.6 : 1));
+  const budget = fareBudget(mode, call.meters);
+  const payoutClean = callFare(call, townHours(sim.townClock));
+  sim.cabBoard.replace(call.id);
   sim.taxi = {
-    carId: car.id, pickup, destination, rider, mode, hails: offers.length, patience: 150, budget,
+    carId: car.id, pickup, destination, rider, name, mode, hails: sim.cabBoard.list().length, patience: 150, budget,
     damage: 0, roughness: 0, lastHealth: car.health, police: false,
   };
   c.activeFreightJob = {
@@ -123,7 +111,7 @@ export function taxiAction(sim: GameSimulation, action: TaxiAction) {
   };
   c.pinnedWaypoint = { label: 'PICKUP: ' + pickup.name, x: pickup.x, z: pickup.z };
   saveCareerToStorage(c);
-  say(`${rider === 'Wanted' ? 'WANTED RIDER' : `${FARES[mode].name.toUpperCase()} FARE`} at ${pickup.name}, $${payoutClean.toLocaleString()}. ${FARES[mode].pitch}`);
+  say(`${rider === 'Wanted' ? 'WANTED RIDER' : `${FARES[mode].name.toUpperCase()} FARE`}: ${name} at ${pickup.name}, $${payoutClean.toLocaleString()}. ${FARES[mode].pitch}`);
 }
 
 export function stepTaxi(sim: GameSimulation, dt: number) {
@@ -164,10 +152,10 @@ export function stepTaxi(sim: GameSimulation, dt: number) {
     ride.push = 0;
     ride.patience = ride.budget;
     if (ride.rider === 'Wanted') sim.addHeat(1, 'Wanted passenger spotted');
-    const { name, x, z } = ride.destination;
+    const { name, x, z } = ride.destination, who = ride.name ?? 'Aboard';
     c.pinnedWaypoint = { label: 'TAXI DROP: ' + name, x, z };
-    sim.sandbox.pushEvent(mode === 'urgent' ? `Aboard: “${name}, and step on it!”`
-      : mode === 'vip' ? `Aboard: “${name}. Don't spill my drink.”` : `Aboard: “${name}, no rush.”`, 'success');
+    sim.sandbox.pushEvent(mode === 'urgent' ? `${who}: “${name}, and step on it!”`
+      : mode === 'vip' ? `${who}: “${name}. Don't spill my drink.”` : `${who}: “${name}, no rush.”`, 'success');
     return;
   }
   const dmgDelta = Math.max(0, ride.lastHealth - car.health);
@@ -203,7 +191,7 @@ export function stepTaxi(sim: GameSimulation, dt: number) {
   const how = mode !== 'urgent' ? `${Math.round(rideComfort(ride) * 100)}% comfort · $${tip.toLocaleString()} tip`
     : ride.patience >= 0 ? `${Math.ceil(ride.patience)}s to spare · $${tip.toLocaleString()} early bonus` : `${Math.ceil(-ride.patience)}s late`;
   sim.sandbox.pushEvent(`Fare complete +$${pay.toLocaleString()} clean · ${how}${supplied ? ' · supply boost' : ''}${legit ? ' · Exposure -1' : ''}`, 'success');
-  if (before < VIP_STANDING && c.taxiStanding >= VIP_STANDING) sim.sandbox.pushEvent('VIPs are asking for you now. See Jobly.', 'success');
+  if (before < VIP_STANDING && c.taxiStanding >= VIP_STANDING) sim.sandbox.pushEvent('VIPs are asking for you now. See the Taxi app.', 'success');
   else if (c.taxiStanding < before) sim.sandbox.pushEvent('The VIP was not amused. Drive two good fares to win them back.', 'alert');
 }
 
@@ -211,6 +199,7 @@ export function createTaxiModule(sim: GameSimulation): SimFeatureModule {
   return {
     id: 'taxi',
     tick(_ctx, dt) {
+      sim.cabBoard.tick(dt);
       stepTaxi(sim, dt);
     },
     handleCommand(_ctx, playerId, cmd) {
@@ -220,6 +209,7 @@ export function createTaxiModule(sim: GameSimulation): SimFeatureModule {
     },
     reset() {
       sim.taxi = null;
+      sim.cabBoard.reset();
     },
   };
 }

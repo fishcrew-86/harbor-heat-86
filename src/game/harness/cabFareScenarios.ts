@@ -1,5 +1,7 @@
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { cabJobs } from '../render/cabCard';
+import { cabApp } from '../render/cabCard';
+import { callFare } from '../sim/cabBoard';
+import { townHours } from '../sim/simClock';
 import { cabStanding, FARES, farePay, rideComfort, vipRefusal, VIP_STANDING, type FareMode } from '../sim/fareModes';
 import type { AgentHarness } from './agentHarness';
 
@@ -48,6 +50,33 @@ function drive(h: AgentHarness, slam: boolean): void {
 
 export const cabFareScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
+    name: 'cab fares (#812): the Taxi app lists who is waiting, from where to where and for how much, and takes whom you pick',
+    run: (h) => {
+      const { sim } = h, c = sim.career, page = () => cabApp(sim.getSnapshot());
+      expect(page().includes('cab-buy') && !page().includes('cab-take'), 'without a license there is only the license');
+      sim.taxiAction('buy');
+      const calls = [...sim.cabBoard.list()], hour = townHours(sim.townClock);
+      expect(calls.length === 6 && new Set(calls.map((x) => x.pickup.id)).size === 4 && calls.every((x) => x.pickup !== x.destination), `six riders at all four stands: ${calls.map((x) => `${x.pickup.id}>${x.destination.id}`)}`);
+      for (const kind of ['Commuter', 'Rush', 'VIP', 'Wanted']) expect(calls.some((x) => x.rider === kind), `no ${kind}`);
+      const plain = calls.filter((x) => x.mode !== 'vip' && x.rider !== 'Wanted').sort((a, b) => a.meters - b.meters);
+      expect(callFare(plain[0], hour) < callFare(plain[plain.length - 1], hour), 'a longer trip should cost more');
+      const pick = plain[plain.length - 1];
+      for (const part of [pick.name, pick.pickup.name, pick.destination.name, `$${callFare(pick, hour).toLocaleString('en-US')}`, `${pick.meters} m trip`]) expect(page().includes(part), `the list should say ${part}`);
+      sim.taxiAction(`take:${pick.id}`);
+      const ride = sim.taxi, job = c.activeFreightJob;
+      expect(ride && job && ride.pickup === pick.pickup && ride.destination === pick.destination && job.payoutClean === callFare(pick, hour) && ride.name === pick.name, 'the fare should be the one you picked');
+      expect(!sim.cabBoard.list().includes(pick) && sim.cabBoard.list().length === 6, 'and somebody else takes that place on the list');
+      sim.taxiAction('skip');
+      expect(sim.getSnapshot().taxi?.mode === pick.mode && sim.getSnapshot().taxi?.pickup !== pick.pickup, 'declining should find the same kind of rider elsewhere');
+      sim.taxiAction('stop');
+      sim.taxiAction(`take:${pick.id}`);
+      expect(!sim.getSnapshot().taxi, 'somebody who left the list is gone');
+      const before = sim.cabBoard.list().map((x) => x.id).join();
+      h.wait(91);
+      expect(sim.cabBoard.list().map((x) => x.id).join() !== before, 'riders should come and go');
+    },
+  },
+  {
     name: 'cab fares (#812): a Comfort tip follows how smoothly you drive, and an Urgent rider never minds',
     run: (h) => {
       const comfortAfter = (action: 'start' | 'urgent', slam: boolean) => {
@@ -95,7 +124,7 @@ export const cabFareScenarios: { name: string; run: (h: AgentHarness) => void }[
       const { sim } = h, c = sim.career, car = sim.getLocalVehicle()!;
       c.taxiMedallion = true;
       const refusal = () => vipRefusal(c, car);
-      expect(refusal()?.startsWith(String(VIP_STANDING)) && cabJobs(refusal()).includes('disabled'), `a new cabbie should be locked out: ${refusal()}`);
+      expect(refusal()?.startsWith(String(VIP_STANDING)) && cabApp(sim.getSnapshot()).includes('disabled'), `a new cabbie should be locked out: ${refusal()}`);
       sim.taxiAction('vip');
       expect(!sim.taxi, 'and the game should refuse too');
       const base: Partial<Record<FareMode, number>> = {};
@@ -104,7 +133,7 @@ export const cabFareScenarios: { name: string; run: (h: AgentHarness) => void }[
         base.comfort ??= job.payoutClean;
         arrive(h);
       }
-      expect(!refusal() && cabJobs(refusal()).includes('data-action="cab-vip"'), `good fares should open VIPs: ${refusal()}`);
+      expect(!refusal() && !cabApp(sim.getSnapshot()).includes('disabled'), `good fares should open VIPs: ${refusal()}`);
       car.health = car.maxHealth * 0.5;
       expect(refusal()?.includes('Repair'), 'not in a wreck');
       car.health = car.maxHealth;

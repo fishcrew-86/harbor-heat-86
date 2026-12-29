@@ -187,7 +187,7 @@ const SESSION = shape({
   policeStop: maybe(shape({ carId: maybe(text), anchor: maybe(vec), pullOverSec: amount, progress: amount, rate: amount })),
   heist: maybe(shape({ nodeId: text, label: text, progress: between(0, 1), durationSec: between(0.1, 1e4), jammed: (v) => (typeof v === 'boolean' ? v : undefined) })),
   chopCooldown: amount,
-  taxi: maybe(shape({ carId: text, pickup: text, destination: text, rider: oneOf({ Commuter: 1, Rowdy: 1, Rush: 1, VIP: 1, Wanted: 1 }), mode: maybe(oneOf({ comfort: 1, urgent: 1, vip: 1 })), hails: amount, patience: between(-60, 1e4), budget: amount, damage: amount, roughness: amount })),
+  taxi: maybe(shape({ carId: text, pickup: text, destination: text, rider: oneOf({ Commuter: 1, Rowdy: 1, Rush: 1, VIP: 1, Wanted: 1 }), name: maybe(text), mode: maybe(oneOf({ comfort: 1, urgent: 1, vip: 1 })), hails: amount, patience: between(-60, 1e4), budget: amount, damage: amount, roughness: amount })),
 });
 
 /** Whether a session (savedSession.ts) can be resumed as it is. One that needs mending can't be trusted: it may hold things twice. */
