@@ -3900,6 +3900,7 @@ export class GameSimulation {
     this.checkZonesAndDeliveries(local, dt);
     this.lootAdvice.step(local, this.items, (text) => this.sandbox.pushEvent(text, 'info'));
 
+    this.carRadio.step();
     // 11. Broadcast state via Host-Authority RoomSync
     const activeItem = getActiveItem(local, this.items);
     const lv = this.getLocalVehicle();

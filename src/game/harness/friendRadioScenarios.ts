@@ -122,6 +122,27 @@ export const friendRadioScenarios: { name: string; run: () => void }[] = [
     expect(gone > HEARD_M, `a should have driven off, is ${gone.toFixed(1)} m away`);
     expect(heard(b) === null, `driven away, b still hears ${heard(b)?.from}`);
   }),
+  scenario("a ride in a friend's car turns off the one you left, and getting out doesn't start it again", (room) => {
+    const [a, b, c] = ['a', 'b', 'c'].map((n) => room.join(n, { delayMs: 40 }));
+    const car = drive(a);
+    standBy(c, car.pos, 3);
+    a.press('enter_exit');
+    const taxi = drive(b);
+    taxi.pos = { ...taxi.pos, x: car.pos.x - 6 };
+    while (b.sim.carRadio.now()!.setting !== 'off') b.press('radio_next');
+    room.tick(0.5);
+    expect(heard(c)?.from === 'parked_a', `c hears a's parked car at first, got ${heard(c)?.from}`);
+    a.cheatTeleport(taxi.pos.x - 2, taxi.pos.z, 0, 0);
+    room.tick(0.2);
+    a.press('interact');
+    room.tick(0.5);
+    expect(a.sim.rideAlong.ride, `a should be aboard b's car, the prompt says "${a.observe().prompt}"`);
+    expect(heard(c) === null, 'a got into another car: the one they left is off');
+    a.press('interact');
+    room.tick(0.5);
+    expect(!a.sim.rideAlong.ride && !me(a).vehicleId, 'a should be out again');
+    expect(a.sim.carRadio.outside() === null && heard(c) === null, `it must stay off: a hears ${a.sim.carRadio.outside()?.from}, c hears ${heard(c)?.from}`);
+  }),
   {
     name: "friend's radio (#757): the server passes on a parked car's radio and drops a broken one",
     run: () => {

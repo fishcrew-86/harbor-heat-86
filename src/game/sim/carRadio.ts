@@ -92,14 +92,24 @@ export class CarRadio {
     return v.radio;
   }
 
+  /**
+   * Once a sim step, and before each look: keeps track of the vehicle just left. Walking away doesn't turn it off: only a wreck, the pound, or
+   * getting into another vehicle does, a seat in a friend's included (#757). The game has no ignition switch, so that is
+   * what "the car is off" means here.
+   */
+  step(): void {
+    const { world } = this;
+    const driving = world.getLocalVehicle();
+    if (driving) this.left = driving;
+    else if (world.rideAlong.ride || (this.left && (!world.vehicles.includes(this.left) || this.left.disabled || this.left.impounded))) this.left = null;
+  }
+
   /** Null outside a vehicle */
   now(): RadioNow | null {
+    this.step();
     const { townClock: clock, rideAlong, roomSync, elapsedSec } = this.world;
     const vehicle = this.world.getLocalVehicle();
-    if (vehicle) {
-      this.left = vehicle;
-      return { setting: this.settingOf(vehicle), sec: clock.day * clock.dayLengthSec + clock.timeSec };
-    }
+    if (vehicle) return { setting: this.settingOf(vehicle), sec: clock.day * clock.dayLengthSec + clock.timeSec };
     if (!rideAlong.ride) return null;
     const { driverId } = rideAlong.ride;
     const heard = roomSync.peers.get(driverId)?.radio;
@@ -113,15 +123,10 @@ export class CarRadio {
     return Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z);
   }
 
-  /**
-   * The vehicle just left, while it is still on. Walking away doesn't turn it off: only a wreck, the pound, or getting into
-   * another vehicle does (#757). The game has no ignition switch, so that is what "the car is off" means here.
-   */
+  /** The vehicle just left, while it is still on */
   private stillLeft(): VehicleState | null {
-    const { left } = this;
-    if (this.world.getLocalVehicle() || this.world.rideAlong.ride) return null;
-    if (left && (!this.world.vehicles.includes(left) || left.disabled || left.impounded)) this.left = null;
-    return this.left;
+    this.step();
+    return this.world.getLocalVehicle() || this.world.rideAlong.ride ? null : this.left;
   }
 
   /** What the vehicle this player left plays, for friends to hear from it too (#757). Null once its radio or the car is off. */
