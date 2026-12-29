@@ -151,6 +151,9 @@ declare global {
       getQuality: () => QualityPresetId;
       /** Smoothness probe: per-frame timing and rendered motion since the last call (oldest first), then cleared */
       takeFrameStats: () => FrameStat[];
+      /** Opt-in sub-phase CPU profiler for sim.step() and syncSceneMeshes() */
+      startCpuHotspots: () => void;
+      takeCpuHotspots: () => { frames: number; sim: Record<string, number>; sync: Record<string, number> };
       /** Resolves once the initial parallel shader warmup has completed */
       whenShadersReady?: () => Promise<void>;
     };
@@ -966,17 +969,30 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     radioDisplay.update(now, radio?.noSignal ?? false, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
   };
 
+  let syncProf: Record<string, number> | null = null;
+  let profFrameCount = 0;
   const syncSceneMeshes = (dt = 0) => {
+    const _p = syncProf;
+    let _t0 = _p ? performance.now() : 0;
+    const _m = (k: string) => {
+      if (!_p) return;
+      const now = performance.now();
+      _p[k] = (_p[k] ?? 0) + (now - _t0);
+      _t0 = now;
+    };
     const snap = sim.getSnapshot();
+    _m('snapshot');
     syncDeadDrop(snap.career.order);
     streetOrderMeshes.update(snap);
     docks.update(snap.vehicles);
     crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);
+    _m('crowd');
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position, throughEarth)) playGameSfx(sound.id, sound.volume);
     for (const id of sim.drainSfx()) playGameSfx(id, 0.75);
     witnesses.visible = overlaysVisible;
     if (witnesses.visible) witnesses.update(sim.perception, snap.pedestrians, snap.agents, cameraRig.camera.position);
     if (traffic && sim.traffic) traffic.root.visible = trafficReady;
+    _m('witnesses');
 
     // Sync vehicles
     const drawnVehicles = [...snap.vehicles, ...sim.friendCars.cars];
@@ -1003,6 +1019,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
 
     taxiMeshes.update(snap, vehicleRigs, sim.elapsedSec);
+    _m('vehicles');
 
     const makeAgentRig = (a: AgentState): AgentRig => {
       const rig = createAgentRig(a.suitColor, a.tieColor);
@@ -1066,6 +1083,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
 
     // Sync physical items
+    _m('agents');
     const activeItemIds = new Set(snap.items.map((i) => i.id));
     for (const [id, rig] of itemRigs) {
       if (!activeItemIds.has(id)) {
@@ -1115,6 +1133,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       localVehicle: snap.localVehicle && poses.vehicle(snap.localVehicle),
     };
     doorMeshes.update(sim.doors, snap.localAgent.pos, camPos);
+    _m('items');
     tillCard.update(sim.career.ownedFrontIds);
     chopLift.update(sim.chopLift, sim.chopBusySec, cameraRig.camera.position);
     lifts.update(snap.localAgent.pos);
@@ -1132,6 +1151,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     gunFx.update(snap, sim.elapsedSec, itemRigs, overlaysVisible && !snap.localAgent.vehicleId && !gps.open && !menuOpen() && !cameraRig.debugPreset && !cameraRig.freePose);
 
     // Sync remote multiplayer peers (#342)
+    _m('doorsAndFx');
     const activePeerIds = new Set(snap.peers.map((p) => p.peerId));
     for (const [id, vis] of peerMeshes) {
       if (!activePeerIds.has(id)) {
@@ -1304,6 +1324,21 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   window.__HARBOR_HEAT_DEBUG__ = {
     takeFrameStats: () => frameStats.splice(0, frameStats.length),
+    startCpuHotspots: () => {
+      profFrameCount = 0;
+      sim.stepProfile = {};
+      syncProf = {};
+    },
+    takeCpuHotspots: () => {
+      const simOut = sim.stepProfile ?? {};
+      const syncOut = syncProf ?? {};
+      sim.stepProfile = null;
+      syncProf = null;
+      const n = Math.max(1, profFrameCount);
+      for (const k of Object.keys(simOut)) simOut[k] = Number((simOut[k] / n).toFixed(3));
+      for (const k of Object.keys(syncOut)) syncOut[k] = Number((syncOut[k] / n).toFixed(3));
+      return { frames: profFrameCount, sim: simOut, sync: syncOut };
+    },
     setVerificationView: (target, angle = 'approach') => {
       cameraRig.setVerificationView(target, angle);
       renderOnce();
@@ -1446,6 +1481,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     // ?interp=0 draws raw sim poses (A/B checks of frame smoothness)
     poses.alpha = held() || noInterp ? 1 : accumulator / FIXED_DT;
     syncSceneMeshes(frameDt);
+    if (syncProf) profFrameCount++;
     updateCameraFocus();
     // Mouse movement since the last 60 Hz sim step is previewed on the camera right away, so looking around
     // stays smooth on high-refresh screens (the sim applies the same delta on its next step).
