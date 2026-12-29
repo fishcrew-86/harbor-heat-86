@@ -639,15 +639,30 @@ export class GameHUD {
       objSub = `${esc(street.itemLabel)} <span class="sr-obj-pay">$${streetOrderQuote(street, hour).toLocaleString()} DIRTY</span>`;
       objTone = 'job';
     } else if (run && cardShowsSmuggleRun(this.city, snap.career, airborne)) {
-      // a smuggling run by air (#256)
-      objKicker = 'SMUGGLING RUN';
-      objMain = airborne ? `<kbd class="sr-kbd-big">G</kbd> drops a crate over the <b>${esc(run.dropName)}</b>` : `Fly the crates to the <b>${esc(run.dropName)}</b>`;
-      objSub = `${airborne ? '<strong style="color:#fde68a;font-size:1.05em">Under 90 m &amp; 150 km/h</strong> · ' : ''}${run.delivered}/${run.crates} delivered <span class="sr-obj-pay">$${deliveryPay(run.payPerCrate, hour).toLocaleString()} DIRTY / CRATE</span>`;
-      if (snap.smuggleCratesGone) {
-        objMain = 'Crates lost: get new ones at a <b>hangar office</b>';
-        objSub = `${run.delivered}/${run.crates} delivered to the ${esc(run.dropName)}`;
+      // a smuggling run by air (#256, #6 hazards)
+      const hz = snap.smuggleHazard;
+      const doneDrops = run.delivered >= run.crates;
+      objKicker = hz?.radarLocked
+        ? `RADAR LOCK · ${hz.radarGraceLeft.toFixed(1)}s`
+        : doneDrops && hz?.airstripHot && heat > 0
+          ? 'AIRSTRIP HOT'
+          : 'SMUGGLING RUN';
+      if (doneDrops) {
+        objMain = hz?.airstripHot && heat > 0
+          ? 'Shake your Heat, then land at the <b>County Airstrip</b>'
+          : 'Return to the <b>County Airstrip</b> to collect escrow';
+        objSub = `All ${run.crates} delivered · <span class="sr-obj-pay">ESCROW $${(hz?.escrowCleanCash ?? 0).toLocaleString()} CLEAN</span>`;
+      } else {
+        objMain = airborne ? `<kbd class="sr-kbd-big">G</kbd> drops a crate over the <b>${esc(run.dropName)}</b>` : `Fly the crates to the <b>${esc(run.dropName)}</b>`;
+        const escrowTxt = hz && hz.escrowCleanCash > 0 ? ` · ESCROW $${hz.escrowCleanCash.toLocaleString()}` : '';
+        const radarTxt = hz?.radarLocked ? `<strong style="color:#f87171">DIVE &lt;${hz.ceilingM}m!</strong> · ` : '';
+        objSub = `${radarTxt}${airborne && !hz?.radarLocked ? '<strong style="color:#fde68a;font-size:1.05em">Under 90 m &amp; 150 km/h</strong> · ' : ''}${run.delivered}/${run.crates} delivered${escrowTxt} <span class="sr-obj-pay">$${deliveryPay(run.payPerCrate, hour).toLocaleString()} CLEAN / CRATE</span>`;
       }
-      objTone = 'job';
+      if (snap.smuggleCratesGone && !doneDrops) {
+        objMain = 'Crates lost: re-buy at a <b>hangar office</b>';
+        objSub = `${run.delivered}/${run.crates} delivered to the ${esc(run.dropName)} · $1,000 Clean / crate`;
+      }
+      objTone = hz?.radarLocked || (doneDrops && hz?.airstripHot && heat > 0) ? 'alert' : 'job';
     } else if (fj) {
       const stop = fj.pickedUp ? fj.dropoffNodeId : fj.pickupNodeId;
       const target = this.city.freightNodes.find(n => n.id === stop)?.name ?? wp?.label ?? '';
@@ -884,10 +899,12 @@ export class GameHUD {
       const gearLabel = v.gear === -1 ? 'R' : String(v.gear);
       const hpPct = Math.round((v.health / v.maxHealth) * 100);
       const stalling = spec.air && !v.disabled && !v.grounded && v.speed < STALL_SPEED * computePlaneCargoFactors(computeCargoLoadRatio(v)).stallSpeedScale + 3; // a load stalls sooner
+      const hz = snap.smuggleHazard;
+      const radarBadge = spec.air && hz?.radarLocked ? `<span class="sr-tag-red">RADAR ${hz.radarGraceLeft.toFixed(1)}s</span>` : '';
       this.bottomRight.style.display = 'block';
       this.bottomRight.className = 'sr-panel sr-bottom-right';
       setHtml(this.bottomRight, `
-        <div class="sr-veh-head"><span>${esc(isTrafficTheft(v) ? civilianCarName(v.archetype) : spec.name)}</span>${stalling ? '<span class="sr-tag-red sr-stall">STALL</span>' : `<span class="sr-veh-cap">${spec.air ? 'CARGO' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span>`}</div>
+        <div class="sr-veh-head"><span>${esc(isTrafficTheft(v) ? civilianCarName(v.archetype) : spec.name)}</span>${radarBadge || (stalling ? '<span class="sr-tag-red sr-stall">STALL</span>' : `<span class="sr-veh-cap">${spec.air ? 'CARGO' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span>`)}</div>
         <div class="sr-speed-row"><span class="sr-speed">${kmh}</span><span class="sr-unit">km/h</span>${v.disabled ? '' : spec.air
           ? `<span class="sr-air-stats">ALT ${Math.max(0, Math.round(v.pos.y))}m · PWR ${Math.round((v.power ?? 0) * 100)}%</span>`
           : `<span class="sr-gear">G${gearLabel}</span>`}${v.hasRamBumper ? '<span class="sr-tag-gold">RAM</span>' : ''}${v.disabled ? '<span class="sr-tag-red">DISABLED</span>' : ''}</div>
