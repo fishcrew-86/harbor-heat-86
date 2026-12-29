@@ -252,7 +252,7 @@ export class ItemScreens {
         return `[E] ${s.name}${car ? ` · ${usd(IMPOUND_FEE)} for your ${car.label}` : ''}`;
       }
       case 'loan_shark': return `[E] ${s.name}${c.loanSharkDebt > 0 ? ` · you owe ${usd(c.loanSharkDebt)}` : ''}`;
-      case 'bait_shop': return `[E] ${s.name}${baitShopNote(sim, me)}`;
+      case 'bait_shop': return `[E] Shop at ${s.name}${baitShopNote(sim, me)}`;
       case 'fence': return this.goods(me).length ? '[E] Show the Fence your goods' : '[E] Talk to the Fence';
       default: return `[E] ${s.name}`;
     }

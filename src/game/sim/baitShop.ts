@@ -69,7 +69,7 @@ export function rodBlocked({ beltFull, missing }: BaitShopView['rod']): string |
 
 export function baitShopNote(sim: GameSimulation, me: AgentState): string {
   const { rod, count, total } = baitShopView(sim, me);
-  return count ? ` · sell ${count} fish for ${usd(total)}` : rod.state === 'for_sale' ? ` · ${rod.label} ${usd(rod.price)}` : '';
+  return count ? ` · your ${count} fish: ${usd(total)}` : rod.state === 'for_sale' ? ` · ${rod.label} ${usd(rod.price)}` : '';
 }
 
 /** Sells one kind of fish, or all of them when no kind is given */

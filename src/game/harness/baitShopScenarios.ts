@@ -32,7 +32,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       for (const id of BAIT_SHOPS) {
         const c = visit(h, id, 1000);
         const name = h.sim.city.buildings.find((b) => b.id === id)!.name;
-        expect(prompt(h).startsWith(`[E] ${name}`), `${id}: ${prompt(h)}`);
+        expect(prompt(h).startsWith(`[E] Shop at ${name}`), `${id}: ${prompt(h)}`);
         h.press('interact');
         expect(screen(h)?.id === 'bait_shop' && screen(h)?.ref === id && screen(h)?.name === name, `${id}: ${screen(h)?.id} ${screen(h)?.name}`);
         expect(!prompt(h), 'no prompt behind the screen');
@@ -84,7 +84,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       const c = visit(h, 'marsh_bait', 0);
       c.catches.push({ fish: 'mullet', lb: 2 }, { fish: 'bass', lb: 9 }, { fish: 'mullet', lb: 2 }, { fish: 'butterfly', lb: 0.8 });
       c.fishRecords.bass = 9;
-      expect(prompt(h).endsWith('sell 4 fish for $1,110'), prompt(h));
+      expect(prompt(h).endsWith('your 4 fish: $1,110'), prompt(h));
       h.press('interact');
       const { rows, total } = shop(h);
       expect(rows.map((r) => `${r.fish} ${r.count} ${r.lb} ${r.pay}`).join(', ') === 'mullet 2 4 180, bass 1 9 180, butterfly 1 0.8 750' && total === 1110, JSON.stringify(rows));
