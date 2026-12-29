@@ -22,6 +22,7 @@ import { icon } from './itemScreenIcons';
 import { printerEtaText, printerOfferSpecs, ratPenDisplay, ratSellOffers } from './itemScreenDetails';
 import { btn, cashChips, esc, mainBtn, usd } from './itemScreenParts';
 import './itemScreens.css';
+import './baitShopScreen.css';
 
 /**
  * The pictures behind [E] (#542, ADR-026). Each usable item's screen is shaped like the item, with the Burner Phone's

@@ -3,7 +3,6 @@ import { rodBlocked, type BaitShopView, type RodState } from '../sim/baitShop';
 import type { ScreenView } from '../sim/itemScreens';
 import type { SimSnapshot } from '../sim/simulation';
 import { btn, cashChips, esc, mainBtn, usd } from './itemScreenParts';
-import './baitShopScreen.css';
 
 /** The bait shop's counter: the rod on the pegboard, your catch on ice beside it (#648) */
 
@@ -58,7 +57,7 @@ function wares(v: ScreenView, { rod }: BaitShopView): string {
 const priceList = () => `<div class="is-prices"><small>WHAT WE PAY</small>${FISH_IDS.map((id) =>
   `<div>${fishPic(id)}<span>${esc(FISH[id].label)}<small>about ${FISH[id].lb[1]} lb</small></span><b>${usd(FISH[id].price)}</b></div>`).join('')}</div>`;
 
-function catchPane(v: ScreenView, { rod, rows, count, total }: BaitShopView): string {
+function catchPane(v: ScreenView, { rod, rows, count }: BaitShopView): string {
   if (!count) {
     const how = rod.state === 'for_sale' ? 'Buy the rod first. Then stand' : rod.state === 'belt' ? 'Stand' : 'Get your rod. Then stand';
     return `<section class="is-ice"><h3>YOUR CATCH</h3>
@@ -68,8 +67,7 @@ function catchPane(v: ScreenView, { rod, rows, count, total }: BaitShopView): st
   const list = rows.map((r) => `<div class="is-fish">${fishPic(r.fish)}
       <div class="is-fishname"><b>${esc(r.label)}</b><small>${r.count} fish · ${lbText(r.lb)}${r.count > 1 ? ' in all' : ''}</small></div>
       ${btn('sell', `Sell<strong>${usd(r.pay)}</strong>`, { key: r.fish, cls: 'is-sellone' })}</div>`).join('');
-  return `<section class="is-ice"><h3>YOUR CATCH<span>${count} fish</span></h3><div class="is-fishes">${list}</div>
-    <div class="is-total"><span>Everything together</span><strong>${usd(total)} Clean</strong></div>${mainBtn(v)}</section>`;
+  return `<section class="is-ice"><h3>YOUR CATCH<span>${count} fish</span></h3><div class="is-fishes">${list}</div>${mainBtn(v)}</section>`;
 }
 
 export function baitShopScreen(s: SimSnapshot, v: ScreenView): string {

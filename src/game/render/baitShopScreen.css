@@ -30,8 +30,10 @@
 .is-ware .is-fix { padding: 8px 0 0; text-align: center; font-size: 13px; }
 
 .is-ice { background: linear-gradient(160deg, #fff2, #0000 45%), linear-gradient(#234452, #122833); }
+/* the big button sits at the bottom, level with the one under the rod */
+.is-screen .is-ice button.is-main { margin-top: auto; }
 .is-ice h3 span { color: #cfdde2; }
-.is-fishes { display: grid; gap: 7px; }
+.is-fishes { display: grid; gap: 7px; margin-bottom: 12px; }
 .is-fish { display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 10px; border-radius: 8px; background: #0b1924cc; }
 .is-fish .is-pic { width: 92px; }
 .is-fishname { flex: 1; min-width: 0; }
@@ -39,8 +41,6 @@
 .is-fishname small { font: 500 13px var(--hh-label); color: #b9cfd4; }
 .is-screen button.is-sellone { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 124px; background: #1c5a52; }
 .is-sellone strong { font: bold 16px var(--hh-mono); color: #66efd0; }
-.is-total { display: flex; justify-content: space-between; align-items: baseline; margin-top: auto; padding: 10px 4px 0; }
-.is-total strong { font: bold 20px var(--hh-mono); color: #66efd0; }
 .is-nofish { padding: 4px 0 10px; }
 .is-nofish b { font-size: 19px; }
 .is-nofish > small { display: block; margin-top: 3px; font: 500 14px/1.4 var(--hh-label); color: #dbe7ea; }
