@@ -339,7 +339,7 @@ export const storeParcelScenarios: { name: string; run: (h: AgentHarness) => voi
       sim['triggerBusted'](me);
       h.wait(0.2);
       expect(!sim.career.order && !live(h).length && !sedan.trunkSlots.length && !me.slots.some(Boolean), `the drill should be gone: ${said(h)}`);
-      expect(said(h).includes('Seized: Drill parcel'), said(h));
+      expect(said(h).includes('Lost: Drill parcel'), said(h));
       expect(money(h) <= cash && !me.utilityBelt.drill, 'nothing comes back');
       expect(!pin(h) || (inTrunk && pin(h)!.label.startsWith('IMPOUND ·')), `GPS: ${pin(h)?.label}`);
     }
@@ -355,6 +355,7 @@ export const storeParcelScenarios: { name: string; run: (h: AgentHarness) => voi
     loadParcel(h, sedan);
     me.vehicleId = sedan.id;
     sedan.driverId = me.id;
+    sim.career.dirtyCash = 0; // the police take a share of it (#804)
     const cash = money(h);
     sim['triggerBusted'](me);
     h.wait(0.2);
@@ -408,7 +409,7 @@ export const storeParcelScenarios: { name: string; run: (h: AgentHarness) => voi
     expect(!parcel.holderId && parcel.grounded, 'on the floor');
     sim['runHideoutRaid']();
     h.wait(0.2);
-    expect(!sim.career.order && !live(h).length && said(h).includes('Seized: Drill parcel'), said(h));
+    expect(!sim.career.order && !live(h).length && said(h).includes('Lost: Drill parcel'), said(h));
   }),
   scenario('going down leaves your order with you', (h) => {
     const { sim } = h, me = emptyHands(h);
