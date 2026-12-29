@@ -20,8 +20,8 @@ const ROUTE_LOOK: Record<FleetRoute, [picture: string, color: string]> = {
   east: ['crate', '#ffd164'], pier: ['anchor', '#6dceff'], rats: ['rat_pen', '#c4a4ff'], fronts: ['shop', '#66efd0'],
 };
 const STATE_COLOR: Record<FleetState['kind'], string> = { road: '#66efd0', dock: '#ffd164', parked: '#a9b7c9', broken: '#ff7989', police: '#6dceff' };
-/** The riskiest route fills the bar */
-const TOP_THEFT = Math.max(...Object.values(FLEET_ROUTES).map((r) => r.theft));
+/** One light for every 3% */
+const risk = (theft: number) => `<span class="fb-risk">${Array.from({ length: 4 }, (_, i) => `<i class="${i < Math.ceil(theft / 0.03 - 1e-9) ? 'is-on' : ''}"></i>`).join('')}</span>`;
 
 const meter = (part: number, color: string) => `<span class="fb-meter"><i style="width:${Math.round(Math.max(0, Math.min(1, part)) * 100)}%;background:${color}"></i></span>`;
 const at = (run: FleetRun) => `${Math.round(run.along * 100)}%`;
@@ -79,7 +79,7 @@ export class FleetBoard {
       <span class="fb-mid"><span class="fb-who">${face ? `<img src="${face}" alt="">` : ''}<b>${fleetDriver(slot).name}</b><em>${esc(state.label)}</em></span>
         <span class="fb-trip ${run.route ? '' : 'is-back'}" data-along="${slot}" style="--at:${at(run)}">${icon('yard', '#a9b7c9')}<span class="fb-line"><i></i><u>${icon('van')}</u></span>${going ? icon(...ROUTE_LOOK[going]) : ''}</span></span>
       <span class="fb-stats"><strong>${usd(k.earnings)}</strong><small>${k.deliveries} ${k.deliveries === 1 ? 'load' : 'loads'}${k.expenses ? ` · <q>−${usd(k.expenses)} repairs</q>` : ''}</small>
-        <span class="fb-health">${icon('wrench')}${meter(health, health > 0.6 ? '#66efd0' : health > 0.3 ? '#ffd164' : '#ff7989')}</span></span>`;
+        <span class="fb-health">Condition${meter(health, health > 0.6 ? '#66efd0' : health > 0.3 ? '#ffd164' : '#ff7989')}</span></span>`;
     const cls = `fb-card is-${state.kind}`, ink = `style="--ink:${STATE_COLOR[state.kind]}"`;
     if (!orders) return `<div class="${cls}" ${ink}><div class="fb-head">${head}</div></div>`;
     const top = btn('fleet_open', head, { key: String(slot), cls: 'fb-head' });
@@ -87,7 +87,7 @@ export class FleetBoard {
     const routes = (Object.keys(FLEET_ROUTES) as FleetRoute[]).map((id) => {
       const r = FLEET_ROUTES[id], extra = routeExtra(id);
       return btn('fleet_route', `${icon(...ROUTE_LOOK[id])}<b>${r.name}</b><strong>${usd(r.gross - r.upkeep)}</strong>
-        <small>${Math.round(r.theft * 100)}% theft</small>${meter(r.theft / TOP_THEFT, '#ff7989')}${extra ? `<small>${extra}</small>` : ''}`,
+        <small>${Math.round(r.theft * 100)}% theft</small>${risk(r.theft)}${extra ? `<small>${extra}</small>` : ''}`,
       { key: `${slot}:${id}`, cls: `fb-route ${k.assignment === id ? 'is-on' : ''}` });
     }).join('');
     const parked = k.assignment === 'park';

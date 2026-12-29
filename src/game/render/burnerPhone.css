@@ -46,6 +46,7 @@
   margin: 12px auto 2px; width: 100%; background: #23232e;
   box-shadow: inset 0 1px #626170, 0 3px #11111b; padding: 8px 14px;
 }
+.bp-content kbd { padding: 1px 8px 3px; border-radius: 4px; background: #363649; color: #fff; font: bold 16px var(--hh-mono); }
 .bp-return kbd { color: #cac5d6; font: 12px var(--hh-mono); }
 .bp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 13px 5px; padding: 5px 0; }
 .bp-grid button { background: none; padding: 6px 2px; font-size: 16px; }

@@ -36,8 +36,11 @@
 .fb-stats strong { font: bold 20px var(--hh-mono); color: #66efd0; }
 .fb-stats small { font: 500 13px var(--hh-label); color: #b9cfd4; }
 .fb-stats q { quotes: none; color: #ff9fa5; }
-.fb-health { display: flex; align-items: center; gap: 6px; width: 112px; }
-.is-screen .fb-health svg { width: 15px; stroke: #b9cfd4; }
+.fb-health { display: flex; align-items: center; gap: 7px; width: 148px; font: 500 13px var(--hh-label); color: #b9cfd4; }
+.fb-risk { display: flex; gap: 4px; }
+.fb-risk i { width: 8px; height: 8px; border-radius: 50%; background: #0008; }
+.fb-risk i.is-on { background: #ff7989; }
+.fb-route.is-on .fb-risk i.is-on { background: #b3203c; }
 .fb-meter { flex: 1; display: block; height: 7px; border-radius: 4px; background: #0009; overflow: hidden; }
 .fb-meter i { display: block; height: 100%; border-radius: 4px; }
 .fb-routes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 2px 8px 6px; }
@@ -45,14 +48,14 @@
 .fb-route .is-tile { width: 30px; border-radius: 8px; grid-row: span 2; }
 .fb-route b { font-size: 14px; line-height: 1.1; }
 .fb-route strong { font: bold 16px var(--hh-mono); color: #66efd0; }
-.is-screen .fb-route small { font-size: 11.5px; grid-column: 1; white-space: nowrap; }
-.is-screen .fb-route .fb-meter + small { grid-column: 1 / -1; }
+.is-screen .fb-route small { font-size: 13px; opacity: 1; grid-column: 1; white-space: nowrap; }
+.is-screen .fb-route .fb-risk + small { grid-column: 1 / -1; }
 .is-screen button.fb-route.is-on { background: #ffd164; color: #142532; }
 .fb-route.is-on strong { color: inherit; }
 .fb-do { display: grid; grid-template-columns: 1fr 1.5fr 1fr; gap: 6px; padding: 0 8px 8px; }
 .is-screen .fb-do button { padding: 6px 8px; font-size: 13px; }
 .is-screen .fb-do .fb-dismiss { color: #ff9fa5; }
-.is-screen button.fb-hire { border: 2px dashed #9be36b; border-radius: 9px; }
+.is-screen button.fb-hire { order: -1; border: 2px dashed #9be36b; border-radius: 9px; }
 .is-screen button.fb-hire:hover { background: #9be36b22; }
 .fb-hire .fb-photo { height: 50px; opacity: .6; }
 .is-screen button.fb-hire small { font-size: 13px; }

@@ -132,7 +132,7 @@ function textCard(o: StreetOrder, hour: number) {
   const open = o.status === 'accepted';
   return `<div class="bp-text bp-order"><header><b>${text(o.buyerName)}</b><strong>${money(streetOrderQuote(o, hour))}</strong></header>
     <p>“${text(ask)}”</p>
-    <small>${o.pickedUp ? 'YOU HAVE IT' : `PICKUP: ${text(o.supplierLabel.toUpperCase())}`} · ${open ? `<i data-left="${o.id}">${streetOrderTimeText(o)}</i> LEFT` : `${launderTimeLeft(o.deadlineSec)}`}</small>
+    <small>${o.pickedUp ? 'YOU HAVE IT' : `FROM ${text(o.supplierLabel.toUpperCase())}`} · ${open ? `<i data-left="${o.id}">${streetOrderTimeText(o)}</i> LEFT` : `${launderTimeLeft(o.deadlineSec)} LIMIT`}</small>
     <p>Late cuts pay. After the ${LATE_GRACE_SEC}s grace, or if lost, you owe the supplier ${money(packageCost(o))}.</p>
     <div>${open
       ? `<button data-action="street-pin-${o.id}">Show on map</button><button data-action="street-cancel-${o.id}">Cancel${o.pickedUp ? ` · pay ${money(packageCost(o))}` : ''}</button>`
@@ -144,9 +144,9 @@ function risk(level: number) {
   if (level < HEAT.chase) return 'Keep a low profile.';
   if (level < HEAT.aggressive) return 'Police chase you. Stop near a cop and you’re busted.';
   if (level < HEAT.lockdown) return 'They chase harder.';
-  if (level >= HEAT.hideoutRisk) return 'Your hideout is likelier to be raided.';
+  if (level >= HEAT.hideoutRisk) return 'Lockdown. Your hideout is likelier to be raided.';
   if (level === HEAT.lockdown) return 'Two bridges close: take the green gantry. Fronts can be raided.';
-  return 'Bridges stay closed.';
+  return 'Bridges stay closed. Fronts can be raided.';
 }
 
 export class BurnerPhone {
@@ -310,15 +310,15 @@ export class BurnerPhone {
       const cab = (action: string, title: string, side: string, about: string) =>
         `<button class="bp-load bp-cab" data-action="cab-${action}"><b>${title}</b><strong>${side}</strong><span>${about}</span></button>`;
       const cabs = c.taxiMedallion
-        ? cab('start', cabShift(hour), 'Start', isCabNight(hour) ? `Sedan or coupe · +${CAB_NIGHT_BONUS}% at night` : 'Sedan or coupe') + cab('wanted', 'Wanted rider', `+${Math.round((WANTED_PAY - 1) * 100)}%`, '+1 Heat')
-        : cab('buy', 'Drive a cab', `Buy ${money(MEDALLION_PRICE)}`, 'Any sedan or coupe');
+        ? cab('start', cabShift(hour), 'Start', isCabNight(hour) ? `Sedan or coupe · +${CAB_NIGHT_BONUS}% at night` : 'Sedan or coupe') + cab('wanted', 'Wanted rider', `+${Math.round((WANTED_PAY - 1) * 100)}%`, 'Sedan or coupe · +1 Heat')
+        : cab('buy', 'Drive a cab', `Buy ${money(MEDALLION_PRICE)}`, 'License for any sedan or coupe');
       const fleet = `<button class="bp-load bp-cab" data-action="Fleet"><b>Hire drivers</b><strong>${hasFleetApp(c) ? 'Fleet app' : 'Get the app'}</strong><span>${c.aiFleetCount ? `${c.aiFleetCount} ${c.aiFleetCount === 1 ? 'van' : 'vans'} out working` : 'They earn while you play'}</span></button>`;
       body = jobCard(s, this.city) + `<div class="bp-runs">${cabs}${fleet}
         <header><small>${c.freightCompleted} DELIVERED</small>
           ${truck ? `<button data-action="truck">Pin ${truck.impounded ? 'impounded' : 'free'} truck</button>` : ''}
         </header>
+        <p>+${CURFEW_BONUS}% 22:00–05:00${inCurfew(hour) ? ' (included)' : ''} · Late or detour −10% · Damage cuts pay${job ? '<br>Press another run twice to swap.' : ''}</p>
         ${rows}
-        <p>+${CURFEW_BONUS}% 22:00–05:00${inCurfew(hour) ? ' (included)' : ''} · Late −10% · Detour −10% · Damage cuts pay</p>
         </div>`;
       if (s.taxi) {
         body = '<small>TAXI / ON DUTY</small><h2>' + text(s.taxi.destination.name) + '</h2>'
@@ -337,7 +337,7 @@ export class BurnerPhone {
       body = (raid ? `<div class="bp-raid">RAID · ${text(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : '')
         + Array.from({ length: HEAT.max + 1 }, (_, i) =>
           `<div class="bp-risk" aria-current="${i === c.heat}"><b>${i}</b>${risk(i)}</div>`).join('')
-        + '<p>Heat drops in the Outskirts.</p>'
+        + '<p>Heat drops in the Outskirts. It makes laundering riskier.</p>'
         + `<div class="bp-row">Exposure<b>${c.exposure}</b></div><div class="bp-row">Hideout raid chance today<b>${raidPct}%</b></div>`
         + '<p>Exposure is what the police know. Seized goods raise it, a legal job or a quiet day takes 1 off.</p>'
         + `${memRows && `<small>NOTORIETY</small>${memRows}`}${lastDispatch ? `<p>${text(lastDispatch.text)}</p>` : ''}`;
@@ -351,14 +351,14 @@ export class BurnerPhone {
       }).join('') + `<button class="bp-quiet" data-action="stop-texts">${textStage(c) === 5 ? 'Delete these texts' : 'Skip all of Sal’s texts'}</button>`;
       if (orders.length) {
         body += (thread.length ? '<small>CUSTOMERS</small>' : '') + orders.map(o => textCard(o, hour)).join('')
-          + `<p>Pays Clean Cash, +${CURFEW_BONUS}% 22:00–05:00${inCurfew(hour) ? ' (included)' : ''}. Police take the package if they search you.</p>`;
+          + `<p>The clock starts when you accept. Pays Clean Cash, +${CURFEW_BONUS}% 22:00–05:00${inCurfew(hour) ? ' (included)' : ''}. Police take the package if they search you.</p>`;
       } else if (!thread.length) {
         body = '<h2>No new texts</h2><p>Customers text when you have no Heat. Fetch their package at a dead-drop, bring it in time, get Clean Cash.</p>';
       }
     } else if (app === 'Radio') {
       const level = Math.round(radioVolume() * 10);
       body = `${onAir ? '<small>ON AIR</small>' : ''}<h2>${text(onAir ? onAir.station : 'Get in a vehicle')}</h2>
-        <p>${text(onAir?.track || 'Then , and . change the station.')}</p>
+        <p>${onAir?.track ? text(onAir.track) : 'Change station: <kbd>,</kbd> <kbd>.</kbd>'}</p>
         <div class="bp-row">Volume<b>${'▮'.repeat(level)}${'▯'.repeat(10 - level)}</b></div>
         <div class="bp-volume"><button data-action="volume-down">Quieter</button><button data-action="volume-up">Louder</button></div>`;
     } else if (app === 'Fleet') {
@@ -370,7 +370,7 @@ export class BurnerPhone {
       body = entry ? `<div class="bp-tasks"><div>${list.map((task, i) =>
         `<button data-action="task${i}" aria-current="${this.selected === i}">${task.title}</button>`).join('')}</div>
         <div>${entry.tip ? '<small>TEXT / NO NUMBER</small>' : ''}<h2>${text(entry.detail)}</h2>${entry.point ? '<button data-action="pin">Show on map</button>' : ''}${entry.cancel ? `<button data-action="${entry.cancel.startsWith('street-') ? entry.cancel.replace('street-', 'street-cancel-') : 'cancel-' + entry.cancel}">Cancel${entry.cost ? ` · pay ${money(entry.cost)}` : ''}</button>` : ''}</div></div>`
-        : `<h2>No active work</h2><p>Freight and cabs: Jobly. Smuggling flights: the hangar offices at the County Airstrip, +${CURFEW_BONUS}% 22:00–05:00.</p>`;
+        : `<h2>No active work</h2><p>Jobly has freight and cab work. The hangar offices at the County Airstrip have smuggling flights.</p>`;
     }
     this.root.classList.toggle('bp-guide', app === 'Heat');
     this.root.classList.toggle('bp-wide', app === 'Journal');

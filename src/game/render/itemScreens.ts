@@ -172,7 +172,7 @@ export class ItemScreenUI {
     const activeTab = reset && action === 'tab' ? this.root.querySelector<HTMLButtonElement>('.is-tabs button.is-on') : null;
     // the thing you just sold or took is gone: the next one like it is under your thumb
     const next = same ?? (reset ? undefined : buttons.find((b) => b.dataset.action === action));
-    (activeTab || ((!reset || action === 'tab') && next) || (reset && buttons.find((b) => b.classList.contains('is-main'))) || buttons[0])?.focus({ preventScroll: true });
+    (activeTab || ((!reset || action === 'tab') && next) || (reset && buttons.find((b) => b.classList.contains('is-main'))) || buttons.find((b) => b.dataset.action !== 'fleet_hire'))?.focus({ preventScroll: true });
     const list = this.root.querySelector('.is-scroll');
     if (!reset && list) list.scrollTop = scroll;
   }
@@ -217,7 +217,7 @@ export class ItemScreenUI {
     return `<div class="is-lid" style="--accent:${app ? APPS[app] : MINT}">
         <div class="is-lcd">
           <div class="is-status">HARBOR-OS <span data-clock></span> DAY ${c.day}</div>
-          <div class="is-title">${app ?? 'Desktop'}<span>${app === 'Darkweb' ? '/ HAND OR VAN DELIVERY' : app ? '/ APP' : '/ HOME'}</span></div>
+          <div class="is-title">${app ?? 'Desktop'}<span>${app === 'Darkweb' ? '/ HAND OR VAN DELIVERY' : ''}</span></div>
           <div class="is-content is-scroll">${body}</div>
           ${cashChips(s)}
         </div>
@@ -465,7 +465,7 @@ export class ItemScreenUI {
   }
 
   private fleet(s: SimSnapshot, v: ScreenView): string {
-    return `<div class="is-crt"><div class="is-lcd"><div class="is-status">FREIGHT DISPATCH <span>${s.career.clockPausedInOutskirts ? 'PAUSED' : 'LIVE'}</span></div>
+    return `<div class="is-crt"><div class="is-lcd"><div class="is-status">FREIGHT DISPATCH <span>${s.career.clockPausedInOutskirts ? '' : 'LIVE'}</span></div>
         <div class="is-content is-scroll">${this.board.view(s, false)}</div></div></div>
       <div class="is-panel"><p class="is-note"><b>Hire and route vans</b>Fleet app, on laptop or phone</p>
         ${btn('job', `<kbd>E</kbd><span>${esc(v.main?.label ?? '')}<small>${esc(s.nextContract.title.replace('->', '→'))} · ${usd(s.nextContractPay)}</small></span>`, { cls: 'is-main' })}

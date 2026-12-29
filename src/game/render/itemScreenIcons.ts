@@ -41,11 +41,10 @@ export const ICONS: Record<string, string> = {
   coupe: 'M1 16v-3l6-2 4-4h6l3 4 3 2v3z M6 16m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M18 16m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
   van: 'M2 16V5h14l5 6v5z M16 5v6h5 M7 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M17 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
   truck: 'M1 16V4h13v12z M14 8h5l4 5v3h-9 M6 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M18 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
-  // the fleet's yard, stops and repairs
+  // the fleet's yard and stops
   yard: 'M2 21V9l10-5 10 5v12 M6 21v-8h12v8 M6 17h12',
   anchor: 'M12 8v13 M12 3.500m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M8 11h8 M4 14c0 4 4 7 8 7s8-3 8-7',
   shop: 'M4 10v11h16V10 M3 4h18l1 6H2z M8 4v6 M16 4v6 M9 21v-6h6v6',
-  wrench: 'M20 5l-4 4-2-2 4-4a6 6 0 0 0-8 7L3 17l4 4 7-7a6 6 0 0 0 6-9z',
   // Fronts
   laundromat: 'M4 2h16v20H4z M4 7h16 M7 4.5h3 M17 4.5h.2 M12 14.5m-5 0a5 5 0 1 0 10 0a5 5 0 1 0-10 0 M7.5 15c2-2 3 1 5 0s3-1 4-.5',
   pawn_shop: 'M12 2v4 M5 9h14 M12 6l-7 3 M12 6l7 3 M5 13m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M19 13m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M12 18m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M12 9v6',
