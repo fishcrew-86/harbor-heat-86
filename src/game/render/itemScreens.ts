@@ -427,7 +427,7 @@ export class ItemScreenUI {
         <div class="ck-photo">${icon(`record_${n.id}`)}</div><h3>${esc(n.title)}</h3>
         ${n.lines.length ? n.lines.map((l) => `<p class="ck-record${n.lines.length > 1 ? ' ck-row' : ''}"><span>${esc(l.label)}</span><strong>${esc(l.value)}</strong></p>`).join('') : `<p class="ck-none">${esc(n.empty)}</p>`}</div>`).join('');
     return `<div class="is-cork"><div class="is-plate">CREW RECORDS</div><div class="ck-notes is-scroll">${notes}</div></div>
-      ${mainBtn(v)}${btn('pack', 'Take the board down', { cls: 'is-quiet is-wide' })}`;
+      <div class="ck-foot">${mainBtn(v)}${btn('pack', 'Take the board down', { cls: 'is-quiet' })}</div>`;
   }
 
   private cashStash(s: SimSnapshot, v: ScreenView): string {

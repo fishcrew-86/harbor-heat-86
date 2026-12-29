@@ -19,7 +19,7 @@ export function corkNotes(c: Pick<CareerEconomyState, 'fishRecords' | 'notoriety
     { id: 'fish', title: 'Heaviest fish', empty: 'Nothing caught yet. Bring a rod to the water.',
       lines: FISH_IDS.flatMap((id) => line(FISH[id].label, c.fishRecords?.[id], (lb) => `${lb.toFixed(1)} lb`)) },
     { id: 'jump', title: 'Longest jump', empty: 'No jump yet. Hit a ramp at speed.', lines: line('Off a ramp', n?.bestJumpM, (m) => `${m} m`) },
-    { id: 'score', title: 'Cleanest take', empty: 'None yet. Rob the Gem Exchange or the bank vault without setting off the alarm.',
+    { id: 'score', title: 'Cleanest take, no alarm', empty: 'None yet. Rob the Gem Exchange or the bank vault without setting off the alarm.',
       lines: [...line('Gem Exchange', n?.cleanGemTake, usd), ...line('Bank vault', n?.cleanBankTake, usd)] },
     { id: 'heat', title: 'Highest Heat escaped', empty: 'No big chase yet. Lose the police from Heat 2 or more.', lines: line('Got away from', n?.highestHeatEscaped, (h) => `Heat ${h}`) },
     { id: 'freight', title: 'Return load streak', empty: 'No streak yet. Take a return load when you drop off freight.', lines: line('In a row', n?.bestReturnStreak, (r) => `${r} load${r === 1 ? '' : 's'}`) },
