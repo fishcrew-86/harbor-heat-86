@@ -285,7 +285,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
     if (door.open && store.left) return step(`Take what you can carry: ${bags}`, store.ringing ? 'The door shuts soon. One bag is enough to go.' : 'One bag is enough to go');
     if (!store.left) return step(s.bags.length ? 'Pick up the loose bags' : 'All bags are out: get to your Hideout');
     if (s.drill) return step(s.drill.jammed ? 'Restart the drill' : `Keep the drill running: ${Math.ceil(VAULT.drillSec - door.drilled)} s`, 'Guards and police will try to stop it');
-    if (door.sealed || (!s.card && me.utilityBelt.drill && (store.ringing || door.drilled > 0))) return step(`Fix a Thermal Vault Drill to the ${def.room} door`, me.utilityBelt.drill ? '' : 'You have none with you. Order one on your laptop.');
+    if (door.sealed || (!s.card && me.utilityBelt.drill && (store.ringing || door.drilled > 0))) return step(`Fix a Thermal Vault Drill to the ${def.room} door`, !me.utilityBelt.drill ? 'You have none with you. Order one on your laptop.' : this.w.drillInUse?.() ? 'Yours is still at work on another door or safe.' : '');
     if (s.card) return step(`Open the ${def.room} with the keycard`, !s.alarm.cut && !store.ringing ? `Quieter: cut the alarm first, in the ${def.alarms.map((a) => a.where).join(' or the ')}` : '');
     const where = [...def.cards.map((c) => c.where), "a guard's belt"];
     if (!me.masked && !store.robbed) return step(`Look around for the ${def.room} keycard`, `It is in the ${where.slice(0, -1).join(', ')} or on ${where[where.length - 1]}. No mask needed to look.`, false);

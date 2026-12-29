@@ -9,6 +9,7 @@ import {
 } from './types';
 import { emptyLoot, TownLoot } from './townLoot';
 import { TownTime } from './townTime';
+import { compareVaults } from './vaultRank';
 import { isValidId, MAX_BROKEN_GLASS, normalizeCrewCode, validateClientMessage } from './validators';
 
 export interface RoomClient {
@@ -210,6 +211,8 @@ export class CrewRoom {
         break;
       }
       case 'shot':
+      case 'traffic':
+      case 'traffic_bump':
       case 'till_claim':
       case 'tills': // not only the host's: a newcomer may have just become host, and this tells them what was robbed
       case 'bridge_smashed': {
@@ -271,8 +274,10 @@ export class CrewRoom {
       }
       case 'vault': {
         const kept = this.vaults.get(msg.state.id);
-        if (kept && this.sessions.size > 1 && (msg.state.epoch !== kept.epoch || msg.state.rev <= kept.rev)) break;
-        this.vaults.set(msg.state.id, msg.state);
+        // a word meant for one player always reaches them: they weigh it against their own
+        const stands = !kept || this.sessions.size < 2 || compareVaults(msg.state, kept) > 0;
+        if (stands) this.vaults.set(msg.state.id, msg.state);
+        else if (msg.forPeer === undefined) break;
         this.broadcast({ ...msg, peerId: session.playerId }, client.sessionId);
         break;
       }
@@ -344,6 +349,8 @@ export class CrewRoom {
     if (!session) return;
     this.advanceTime();
     this.sessions.delete(client.sessionId);
+    // whoever is left plays on without telling the server, so the room's claim on these gets old
+    if (this.sessions.size < 2) for (const [id, vault] of this.vaults) this.vaults.set(id, { ...vault, shared: false });
     const rec = this.saveState.players[session.playerId];
     if (rec) rec.lastSeenMs = this.now();
     // Bay ownership and hideoutReservations deliberately stay persisted for offline crewmates (#227).

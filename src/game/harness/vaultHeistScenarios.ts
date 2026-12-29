@@ -1,3 +1,4 @@
+import { VAULT_BAGS } from '../../../server/vaultRank';
 import { VAULT, VAULTS, VAULT_IDS, WAYS_IN, type Spot, type VaultId } from '../data/vaultHeist';
 import type { UtilityToolId, Vec3 } from '../data/types';
 import { bodyFits, AGENT_RADIUS } from '../sim/agentPhysics';
@@ -504,6 +505,14 @@ vaultHeistScenarios.push(
         me.pos = { ...v.store.places!.walk.nodes.street };
         expect(step() === null, `${v.id}: nothing to say in the street before a robbery`);
       }
+      casino.state.door.sealed = true;
+      me.utilityBelt.drill = true;
+      me.pos = { ...casino.store.places!.center };
+      expect(step()?.main.includes('Drill') && !step()!.sub, `a drill in your belt is ready to use: ${step()?.sub}`);
+      lockup.state.drill = { by: sim.roomSync.peerId, jammed: false } as never;
+      expect(step()!.sub.includes('at work on another'), `and one that runs elsewhere is not: ${step()!.sub}`);
+      lockup.state.drill = null;
+      casino.state.door.sealed = false;
       for (const v of [casino, lockup]) v.state.taken[0] = true;
       for (const v of [casino, lockup]) {
         me.pos = { ...v.store.places!.walk.nodes.street };
@@ -699,6 +708,20 @@ vaultHeistScenarios.push(
       expect(b.sent.filter((m) => m.type === 'vault').length === 2, 'both are passed on');
       expect(!a.sent.some((m) => m.type === 'vault'), 'an older one is dropped');
       expect(a.sent.some((m) => m.type === 'vault_act' && m.peerId === 'ben' && m.heist === 'casino' && m.act.i === 3), 'asks are passed on with who asked');
+      // one rule for the games and the server: the room's robbery stands over a newcomer's own, even one further along
+      const got = (id: string) => b.sent.filter((m) => m.type === 'vault' && m.state.id === id).length;
+      crew.onMessage(a as never, { type: 'vault', state: { ...state, rev: 6, shared: true } });
+      const heard = got(state.id);
+      const own = { ...state, epoch: state.epoch + 1, rev: 90, taken: state.taken.map(() => true) };
+      crew.onMessage(a as never, { type: 'vault', state: own });
+      expect(got(state.id) === heard, 'a newcomer\'s own is not passed on');
+      crew.onMessage(a as never, { type: 'vault', state: own, forPeer: 'ben' });
+      expect(got(state.id) === heard + 1, 'but a word for one player always reaches them');
+      crew.onMessage(a as never, { type: 'vault', state: { ...state, visit: state.visit + 1, rev: 1, shared: true } });
+      expect(got(state.id) === heard + 2, 'the next night counts though its count starts over');
+      crew.onMessage(a as never, { type: 'vault', state: { ...state, epoch: state.epoch + 2, rev: 5, shared: true, taken: own.taken } });
+      expect(got(state.id) === heard + 3, 'and a new host whose robbery stands is believed');
+      expect(VAULT_IDS.every((id) => h.sim.vaults.all.find((v) => v.id === id)!.store.def.loot.length === VAULT_BAGS), 'the server counts the bags right');
       crew.onJoin(c as never, 'cy', 'Cy');
       expect(c.sent.some((m) => m.type === 'welcome' && m.vaults?.length === 2 && m.vaults.some((v) => v.rev === 5)), 'a newcomer is told');
     },

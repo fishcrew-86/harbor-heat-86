@@ -1,3 +1,4 @@
+import { compareVaults } from '../../../server/vaultRank';
 import { VAULT, VAULTS, WAYS_IN, vaultPlaces, type LootDef, type Spot, type VaultDef, type VaultId, type VaultPlaces, type WayIn } from '../data/vaultHeist';
 import type { CityConfig, Vec3 } from '../data/types';
 import { createBigScoreHeist, stepHeistEngine, triggerHeistDetection, type HeistRunState } from './heistEngine';
@@ -143,7 +144,7 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
   /** A new night: fresh bags, and everything that can move somewhere else */
   restock(): void {
     const { state: s } = this;
-    this.replace({ ...newVault(this.def, this.places, this.newSeed(), s.epoch, s.visit + 1, s.plan, s.rev), grants: s.grants, nextGrant: s.nextGrant });
+    this.replace({ ...newVault(this.def, this.places, this.newSeed(), s.epoch, s.visit + 1, s.plan, s.rev), grants: s.grants, nextGrant: s.nextGrant, shared: s.shared });
     this.dirty = true;
   }
 
@@ -155,17 +156,17 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
 
   /**
    * The host's word, or the room's when joining. Of two sessions' robberies one stands,
-   * and both sides pick the same (`outranks`). Within one, the newer state wins and
+   * and both sides pick the same (`compareVaults`). Within one, the newer state wins and
    * whatever either side saw taken stays taken. Returns false when ours is the newer and the sender should hear it.
    */
   receive(next: VaultState): boolean {
-    const old = this.state;
-    if (next.epoch === old.epoch ? next.visit < old.visit : outranks(old, next)) return false;
+    const old = this.state, newer = compareVaults(next, old) >= 0;
     if (next.epoch !== old.epoch || next.visit !== old.visit) {
+      if (!newer) return false;
       this.replace(next);
       return true;
     }
-    const newer = next.rev >= old.rev, [to, other] = newer ? [next, old] : [old, next];
+    const [to, other] = newer ? [next, old] : [old, next];
     to.taken = to.taken.map((t, i) => t || other.taken[i]);
     to.card ||= other.card;
     to.chainOff ||= other.chainOff;
@@ -177,7 +178,7 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
 
   /** Picks a saved robbery up again after a reload. `mine` when the drill on the door is the player's own. */
   restore(saved: VaultState, me: string, mine: boolean): void {
-    this.replace({ ...structuredClone(saved), grants: [] });
+    this.replace({ ...structuredClone(saved), grants: [], shared: false });
     if (this.state.drill && mine) this.state.drill.by = me;
   }
 
@@ -473,13 +474,6 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
     });
     return best;
   }
-}
-
-/** Of two different robberies, the room's stands over a newcomer's, then the one further along */
-const rank = (s: VaultState) => [Number(Boolean(s.shared)), s.taken.filter(Boolean).length, Number(s.card), s.epoch];
-function outranks(a: VaultState, b: VaultState): boolean {
-  const [x, y] = [rank(a), rank(b)], i = x.findIndex((v, k) => v !== y[k]);
-  return i >= 0 && x[i] > y[i];
 }
 
 const dist = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z) + Math.abs(a.y - b.y) * 4;
