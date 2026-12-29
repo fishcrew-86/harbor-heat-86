@@ -653,13 +653,15 @@ export interface ActiveRaidState {
   fromDrop?: boolean;
 }
 
-/** A smuggling run by air (#256): crates flown from a private hangar to an island drop, paid in Dirty Cash per crate */
+/** A smuggling run by air (#256): crates flown from a private hangar to an island drop, paid in Clean Cash per crate */
 export interface SmuggleRunState {
   dropSiteId: string;
   dropName: string;
   crates: number;
   delivered: number;
   payPerCrate: number;
+  /** Radar, spotlight, deposit and escrow hazard state (#6) */
+  hazards?: import('../sim/smuggleHazards').SmuggleHazardState;
 }
 
 export interface FreightJobState {
@@ -740,7 +742,7 @@ export interface StoreOrder {
   drop: string;
 }
 
-export type FleetRoute = 'east' | 'pier';
+export type FleetRoute = 'east' | 'pier' | 'rats' | 'fronts';
 export interface FleetContract {
   assignment: FleetRoute | 'park';
   deliveries: number;
@@ -868,6 +870,8 @@ export interface CareerEconomyState {
   activeSmuggleRun?: SmuggleRunState | null;
   /** Texts and open street orders on the burner phone (#3) */
   streetOrders?: import('../sim/streetOrders').StreetOrderInbox;
+  /** Lightweight world memory & radio dispatch stings (#735) */
+  notoriety?: import('../sim/worldMemory').NotorietyLog;
   /** which island drop the next smuggling run goes to, so runs keep taking turns across sessions (#256) */
   smuggleRunIdx?: number;
   /** Street litter already scooped today, so a reload doesn't put it back (#482) */

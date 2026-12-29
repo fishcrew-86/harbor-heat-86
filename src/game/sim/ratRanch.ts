@@ -1,7 +1,7 @@
-import { RAT_FEEDS, RAT_PEN, RATS, type RatCount, type RatFeed, type RatKind, type RatPenState } from '../data/ratPen';
+import { RAT_FEEDS, RAT_PEN, RATS, SHOW_RAT_PRICE, type RatCount, type RatFeed, type RatKind, type RatPenState } from '../data/ratPen';
 import type { AgentState, CareerEconomyState, PlacedHideoutItem } from '../data/types';
 import { cleanFunds, payClean } from '../modes/economy';
-import { boxGrown, fillCost, fillHopper, newRatPen, ratTotal } from '../modes/ratPens';
+import { boxGrown, fillCost, fillHopper, newRatPen, penGrownCount } from '../modes/ratPens';
 import type { ScreenMain } from './itemScreens';
 
 /** What you do at a Rat Pen and with its rats on the laptop (#395). Each action changes the career; the caller saves it. */
@@ -26,15 +26,16 @@ export function penById(c: Career, id: string): PlacedHideoutItem | undefined {
 
 /** After the name in the [E] prompt */
 export function penNote(placed: PlacedHideoutItem): string {
-  const pen = penOf(placed), ready = ratTotal(pen.grown);
+  const pen = penOf(placed), ready = penGrownCount(pen);
   const state = { breeding: '', full: 'full', no_feed: 'needs feed', no_power: 'no power' }[pen.status];
-  return [ready ? `${ready} grown` : '', state].filter(Boolean).map((s) => ` · ${s}`).join('');
+  return [ready ? `${ready} grown${pen.grownShow ? ' (incl. Show Rat!)' : ''}` : '', state].filter(Boolean).map((s) => ` · ${s}`).join('');
 }
 
 export function penView(placed: PlacedHideoutItem) {
   const pen = penOf(placed);
   return {
     status: pen.status, feed: pen.feed, grown: pen.grown, boxed: pen.boxed,
+    grownShow: pen.grownShow ?? 0, boxedShow: pen.boxedShow ?? 0,
     feedLeft: pen.feedSec / RAT_PEN.hopperSec,
     /** Until the litter in the nest is grown */
     litterSec: Math.ceil(RAT_PEN.litterSec - pen.litterSec),
@@ -45,7 +46,7 @@ export function penView(placed: PlacedHideoutItem) {
 export type RatPenView = ReturnType<typeof penView>;
 
 export function penMain(c: Career, placed: PlacedHideoutItem): ScreenMain {
-  const pen = penOf(placed), ready = ratTotal(pen.grown);
+  const pen = penOf(placed), ready = penGrownCount(pen);
   if (ready) return { action: 'box', key: '', label: `Box up ${ready} ${ready === 1 ? 'rat' : 'rats'}` };
   if (pen.feedSec < RAT_PEN.hopperSec * REFILL_BELOW) {
     const cost = fillCost(pen, pen.feed);
@@ -65,8 +66,10 @@ export function feedPen(c: Career, placed: PlacedHideoutItem, feed: string): Ran
 }
 
 export function boxPen(placed: PlacedHideoutItem): RanchResult {
+  const show = penOf(placed).grownShow ?? 0;
   const n = boxGrown(penOf(placed));
-  return n ? { ok: true, msg: `Boxed ${n} ${n === 1 ? 'rat' : 'rats'}. Sell them on your laptop, in Darkweb.` } : { ok: false, msg: 'No rats are grown yet.' };
+  const showNote = show ? ` (including ${show} rare Show ${show === 1 ? 'Rat' : 'Rats'}!)` : '';
+  return n ? { ok: true, msg: `Boxed ${n} ${n === 1 ? 'rat' : 'rats'}${showNote}. Sell them on your laptop, in Darkweb.` } : { ok: false, msg: 'No rats are grown yet.' };
 }
 
 /** The pen goes back into storage with its rats, feed and boxes, ready to place again */
@@ -77,22 +80,38 @@ export function packPen(c: Career, placed: PlacedHideoutItem): RanchResult {
 }
 
 /** Boxed rats in the pens standing in your Hideout */
-export function boxedRats(c: Career): RatCount {
-  const all: RatCount = { feeder: 0, fancy: 0 };
+export function boxedRats(c: Career): RatCount & { show: number } {
+  const all: RatCount & { show: number } = { feeder: 0, fancy: 0, show: 0 };
   for (const p of homePens(c)) {
     all.feeder += p.ratPen?.boxed.feeder ?? 0;
     all.fancy += p.ratPen?.boxed.fancy ?? 0;
+    all.show += p.ratPen?.boxedShow ?? 0;
   }
   return all;
+}
+
+export function ratBatchLabel(kind: RatKind, count: number, show = 0): string {
+  const { label, plural } = RATS[kind];
+  return [
+    count ? `${count} ${count === 1 ? label : plural}` : '',
+    show ? `${show} Show ${show === 1 ? 'Rat' : 'Rats'}` : '',
+  ].filter(Boolean).join(' + ');
 }
 
 /** Legal pay goes to the Bank (ADR-026) */
 export function sellRats(c: Career, kind: string): RanchResult | null {
   if (!Object.hasOwn(RATS, kind)) return null;
-  const { label, plural, price } = RATS[kind as RatKind];
-  const n = boxedRats(c)[kind as RatKind];
-  if (!n) return { ok: false, msg: `No boxed ${plural} to sell.` };
-  for (const p of homePens(c)) if (p.ratPen) p.ratPen.boxed[kind as RatKind] = 0;
-  c.bankCash += n * price;
-  return { ok: true, msg: `Sold ${n} ${n === 1 ? label : plural}: +${usd(n * price)} Clean Cash to the Bank` };
+  const { plural, price } = RATS[kind as RatKind];
+  const boxed = boxedRats(c);
+  const n = boxed[kind as RatKind];
+  const show = kind === 'fancy' ? boxed.show : 0;
+  if (!n && !show) return { ok: false, msg: `No boxed ${plural} to sell.` };
+  for (const p of homePens(c)) {
+    if (!p.ratPen) continue;
+    p.ratPen.boxed[kind as RatKind] = 0;
+    if (kind === 'fancy') p.ratPen.boxedShow = 0;
+  }
+  const earned = n * price + show * SHOW_RAT_PRICE;
+  c.bankCash += earned;
+  return { ok: true, msg: `Sold ${ratBatchLabel(kind as RatKind, n, show)}: +${usd(earned)} Clean Cash to the Bank` };
 }

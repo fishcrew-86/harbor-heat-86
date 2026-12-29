@@ -180,6 +180,8 @@ export class CrewLink implements RoomTransport {
         break;
       case 'door':
       case 'radio':
+      case 'coop_drop':
+      case 'coop_payout':
       case 'glass':
       case 'chat_event':
       case 'bridge_smashed':
@@ -234,6 +236,10 @@ export class CrewLink implements RoomTransport {
         return { type: 'door', doorId: msg.doorId, holdSec: msg.holdSec };
       case 'radio':
         return { type: 'radio', driverId: msg.driverId, setting: msg.setting };
+      case 'coop_drop':
+        return { type: 'coop_drop', driverId: msg.driverId };
+      case 'coop_payout':
+        return { type: 'coop_payout', toPeerId: msg.toPeerId, amount: msg.amount, currency: msg.currency, label: msg.label };
       case 'chat_event':
         return { type: 'chat_event', text: msg.text };
       case 'bridge_smashed':
