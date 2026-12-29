@@ -23,12 +23,18 @@ export interface Gunman { pos: Vec3; yaw: number; aiming: boolean; isLocal: bool
 /** What a shop is like this time, the same for everyone in the room */
 export interface ShopVisit { cash: number; mood: ClerkMood; customer: boolean }
 
+export interface StickUpTools {
+  hasLockpick: boolean;
+  hasCrowbar: boolean;
+}
+
 export interface StickUpWorld {
   pos: Vec3;
   gunmen: readonly Gunman[];
   interactHeld: boolean;
   walls: readonly SolidBox[];
   tills: Tills;
+  tools?: StickUpTools;
 }
 
 export interface StickUpHooks {
@@ -44,7 +50,7 @@ export interface StickUpHooks {
 }
 
 interface Shop { index: number; building: BuildingDef; clerk: Site['nodes'][string]; till: Vec3; customer: Site['nodes'][string] }
-interface Person { body: Pedestrian; isClerk: boolean; homeYaw: number; alarmSec: number; left: number; cover: number }
+interface Person { body: Pedestrian; hp: number; isClerk: boolean; homeYaw: number; alarmSec: number; left: number; cover: number }
 interface Scene {
   shop: Shop;
   visit: number;
@@ -143,22 +149,76 @@ export class StickUps {
     this.stepClaim(dt, world);
   }
 
-  /** [E] pressed: true if it starts emptying a till */
-  press(gunmen: readonly Gunman[], tills: Tills): boolean {
+  /** 100_000+ IDs belong to shop clerks/customers so simulation routes gunshots here (#712) */
+  isShopPerson(id: number): boolean {
+    return id >= FIRST_ID;
+  }
+
+  /** Shoot a Quick Stop clerk or customer (#712). Killing them triggers loud alarm & leaves till locked until forced. */
+  hitPerson(id: number, damage: number): boolean {
+    for (const scene of this.scenes.values()) {
+      const p = scene.people.find((x) => x.body.id === id);
+      if (!p || p.body.state === 'dead') continue;
+      p.hp = Math.max(0, p.hp - damage);
+      scene.scared = true;
+      scene.mine = true;
+      if (p.hp <= 0) {
+        p.body.state = 'dead';
+        p.body.call = undefined;
+        this.raiseAlarm(scene, p.isClerk);
+        this.hooks.heat(2, p.isClerk ? 'Shot a shop clerk!' : 'Shot a shop customer!');
+        this.hooks.say(p.isClerk ? 'Clerk down — use a Lockpick (silent) or Crowbar (loud) to force the register.' : 'Customer down!', 'alert');
+        return true;
+      }
+      p.body.state = 'heldUp';
+      return false;
+    }
+    return false;
+  }
+
+  /** [E] pressed: true if it starts emptying/forcing a till */
+  press(gunmen: readonly Gunman[], tills: Tills, tools?: StickUpTools): boolean {
     const scene = this.atTill(gunmen);
     if (!scene || !this.full(scene, tills) || this.pending) return false;
+    const clerkDead = scene.people[0].body.state === 'dead';
+    if (clerkDead) {
+      if (!tools?.hasLockpick && !tools?.hasCrowbar) {
+        this.hooks.say('Register locked — need a Lockpick (silent) or Crowbar (fast, loud) to force it.', 'alert');
+        return true;
+      }
+      if (!tools.hasLockpick && tools.hasCrowbar) {
+        // Crowbar is fast (1.2s) and loud enough for bystanders outside to hear (#712)
+        scene.run.breachSec = 1.2;
+        scene.mine = true;
+        this.raiseAlarm(scene, false);
+        this.hooks.heat(2, 'Prying open a shop register with a crowbar!');
+        this.hooks.say('Crowbar pry — loud alarm triggered!', 'alert');
+      } else {
+        // Lockpick is silent (3.5s)
+        scene.run.breachSec = 3.5;
+      }
+    }
     scene.run.breachProgress = 0;
     this.hold = scene;
     return true;
   }
 
   /** `loot`: something lies in reach that [E] is about once the till is empty, such as its cash when your hands were full */
-  prompt(gunmen: readonly Gunman[], tills: Tills, loot = false): string | null {
-    if (this.hold) return 'Emptying the till… keep holding [E]';
+  prompt(gunmen: readonly Gunman[], tills: Tills, loot = false, tools?: StickUpTools): string | null {
+    if (this.hold) return this.hold.people[0].body.state === 'dead' ? 'Forcing the register… keep holding [E]' : 'Emptying the till… keep holding [E]';
     const me = gunmen.find((g) => g.isLocal);
     if (!me) return null;
     const scene = [...this.scenes.values()].find((s) => inside(s.shop.building, me.pos));
-    if (!scene || scene.people[0].body.state !== 'heldUp') return null;
+    if (!scene) return null;
+    const clerkState = scene.people[0].body.state;
+    if (clerkState === 'dead') {
+      if (!this.full(scene, tills)) return loot ? null : 'This till is empty · let it fill up again';
+      if (distXZ(me.pos, scene.shop.till) > STICK_UP.reach) return 'Clerk is dead · get to the till to force it';
+      if (tools?.hasLockpick) return '[E] Hold to lockpick the register (silent)';
+      if (tools?.hasCrowbar) return '[E] Hold to pry register with Crowbar (fast, LOUD)';
+      return 'Clerk is dead · need a Lockpick (silent) or Crowbar (loud)';
+    }
+    if (clerkState !== 'heldUp') return null;
     if (!this.full(scene, tills)) return loot ? null : 'This till is empty · let it fill up again';
     return this.atTill(gunmen) ? '[E] Hold to empty the till' : 'Keep the clerk covered · get to the till and hold [E]';
   }
@@ -203,7 +263,8 @@ export class StickUps {
     const me = gunmen.find((g) => g.isLocal);
     if (!me) return null;
     for (const s of this.scenes.values()) {
-      if (s.people[0].body.state === 'heldUp' && inside(s.shop.building, me.pos) && distXZ(me.pos, s.shop.till) <= reach) return s;
+      const state = s.people[0].body.state;
+      if ((state === 'heldUp' || state === 'dead') && inside(s.shop.building, me.pos) && distXZ(me.pos, s.shop.till) <= reach) return s;
     }
     return null;
   }
@@ -213,8 +274,8 @@ export class StickUps {
     const id = FIRST_ID + shop.index * 100;
     // pedestrianMeshes.ts dresses people by id: clerks get the bright jackets, to stand out from their shelves
     const jacket = BRIGHT[shop.index % BRIGHT.length], clerk = id + ((jacket - (id % 7) + 7) % 7);
-    const people = [person(clerk, shop.clerk, true, CLERK_MOODS[mood].alarmSec)];
-    if (customer) people.push(person(id + 10 + (visit % 90), shop.customer, false, STICK_UP.customerSec));
+    const people: Person[] = [{ ...person(clerk, shop.clerk, true, CLERK_MOODS[mood].alarmSec), hp: 100 }];
+    if (customer) people.push({ ...person(id + 10 + (visit % 90), shop.customer, false, STICK_UP.customerSec), hp: 100 });
     const run = createQuickStopHeist({ siteId: shop.building.id, payDirty: cash, grabSec: CLERK_MOODS[mood].tillSec });
     return { shop, visit, mood, run, people, scared: false, mine: false, greeted: false, calm: 0 };
   }
@@ -230,9 +291,10 @@ export class StickUps {
     // once the till is gone or the alarm has rung there is nothing left to raise
     const alert = scene.scared && scene.run.escalation !== 'loud' && this.full(scene, tills) && this.pending?.scene !== scene;
     for (const p of scene.people) {
+      const { body } = p;
+      if (body.state === 'dead') { body.call = undefined; continue; }
       const cover = here.find((g) => (g.aiming && aimedAt(g, p.body.pos) && clear(walls, g.pos, p.body.pos))
         || (p.isClerk && distXZ(g.pos, scene.shop.till) <= STICK_UP.reach));
-      const { body } = p;
       if (cover) {
         p.cover = HOLD_UP.coverSec;
         p.left = p.alarmSec;
@@ -321,7 +383,7 @@ function person(id: number, node: Site['nodes'][string], isClerk: boolean, alarm
     id, pos: { x: node.x, y: node.baseY, z: node.z }, yaw: node.yaw, speed: 0, near: true, state: 'idle',
     health: CIVILIAN_TUNING.health, scale: 0.96 + (id % 7) / 100, rise: 0, faceUp: false, fade: 1, indoors: true,
   };
-  return { body, isClerk, homeYaw: node.yaw, alarmSec, left: alarmSec, cover: 0 };
+  return { body, hp: 100, isClerk, homeYaw: node.yaw, alarmSec, left: alarmSec, cover: 0 };
 }
 
 const inside = (b: BuildingDef, p: Vec3) =>

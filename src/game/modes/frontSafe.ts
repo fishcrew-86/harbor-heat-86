@@ -23,7 +23,10 @@ export function launderSecLeft(state: CareerEconomyState, frontId: string): numb
 }
 
 /** "4:30" for a counter or a phone line */
-export const launderTimeLeft = (sec: number): string => `${Math.floor(Math.ceil(sec) / 60)}:${String(Math.ceil(sec) % 60).padStart(2, '0')}`;
+export const launderTimeLeft = (sec: number): string => {
+  const s = Math.max(0, Math.ceil(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
 
 export function putInFrontSafe(state: CareerEconomyState, frontId: string, amount: number): void {
   const safe = (state.frontSafes[frontId] ??= { dirty: 0, loadSec: 0, paid: 0 });

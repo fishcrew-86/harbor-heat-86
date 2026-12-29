@@ -8,6 +8,10 @@ import type { PeerStatePacket, RoomSyncMessage, RoomTransport } from './roomSync
  */
 
 const RETRY_MS = 3000;
+/** The server says something every 4 s (BEAT_MS in server/crewHost.ts). After this long without a word the line is dead, whatever the browser thinks. */
+const SILENT_MS = 12_000;
+/** Longer than this between two looks and the game itself stood still: a tab in the background, or a computer asleep */
+const STALLED_MS = 2000;
 /** The list of locked bridges goes out again this often: a game that hasn't heard of the Heat yet ignores the first one */
 const BRIDGES_MS = 1000;
 
@@ -35,6 +39,8 @@ export class CrewLink implements RoomTransport {
   /** The same browser joined in another tab, or the server won't have us back. It never reconnects after this. */
   onEnd: ((message: string) => void) | null = null;
   private retryAt = 0;
+  private heardAt = Date.now();
+  private polledAt = Date.now();
   private ended = false;
   private lost = false;
   private bridges = '';
@@ -95,23 +101,42 @@ export class CrewLink implements RoomTransport {
   private listen(socket: WebSocket): void {
     socket.onmessage = (ev) => {
       if (this.socket !== socket) return;
+      this.heardAt = Date.now();
       const msg = read(ev.data);
       if (msg) this.receive(msg);
     };
     socket.onclose = () => {
       if (this.socket !== socket) return;
-      this.socket = null;
       this.retryAt = Date.now() + RETRY_MS;
-      if (this.lost || this.ended) return;
-      this.lost = true;
-      this.say('Lost the crew server. Trying again...');
+      this.lose();
     };
+  }
+
+  private lose(): void {
+    this.socket = null;
+    if (this.lost || this.ended) return;
+    this.lost = true;
+    this.say('Lost the crew server. Trying again...');
+  }
+
+  /** A network that died says nothing, and the browser may take minutes to notice (#715) */
+  private listenForSilence(now: number): void {
+    if (now - this.polledAt > STALLED_MS) this.heardAt = now;
+    this.polledAt = now;
+    const { socket } = this;
+    if (!socket || now - this.heardAt <= SILENT_MS) return;
+    this.lose();
+    socket.close();
   }
 
   /** Called every step: a lost connection is tried again while the game runs */
   poll(): void {
-    if (this.ended || this.socket || Date.now() < this.retryAt) return;
-    this.retryAt = Date.now() + RETRY_MS;
+    if (this.ended) return;
+    const now = Date.now();
+    this.listenForSilence(now);
+    if (this.socket || now < this.retryAt) return;
+    this.retryAt = now + RETRY_MS;
+    this.heardAt = now;
     try {
       const socket = new WebSocket(this.request.url);
       this.socket = socket;
@@ -155,6 +180,8 @@ export class CrewLink implements RoomTransport {
         break;
       case 'door':
       case 'radio':
+      case 'coop_drop':
+      case 'coop_payout':
       case 'help_up':
       case 'glass':
       case 'chat_event':
@@ -207,6 +234,10 @@ export class CrewLink implements RoomTransport {
         return { type: 'door', doorId: msg.doorId, holdSec: msg.holdSec };
       case 'radio':
         return { type: 'radio', driverId: msg.driverId, setting: msg.setting };
+      case 'coop_drop':
+        return { type: 'coop_drop', driverId: msg.driverId };
+      case 'coop_payout':
+        return { type: 'coop_payout', toPeerId: msg.toPeerId, amount: msg.amount, currency: msg.currency, label: msg.label };
       case 'help_up':
         return { type: 'help_up', to: msg.to };
       case 'chat_event':
