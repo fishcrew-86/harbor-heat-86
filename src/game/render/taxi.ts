@@ -61,25 +61,31 @@ export class CabKit {
 
 /** A single local shift owns the removable cab kit and the passenger at its pinned stand. */
 export class TaxiMeshes {
+  /** Who waves at the stand: a VIP wears a dark suit */
   readonly traveler = createAgentRig(0xffb322, 0x167777);
+  readonly vip = createAgentRig(0x1b1d2b, 0x14151f);
   private kit = new CabKit();
 
   constructor() {
-    this.traveler.root.visible = false;
-    this.traveler.maskMesh.visible = false;
+    for (const rig of [this.traveler, this.vip]) {
+      rig.root.visible = false;
+      rig.maskMesh.visible = false;
+    }
   }
 
   update(s: SimSnapshot, rigs: Map<string, VehicleRig>, time: number) {
     const fare = s.taxi;
     const rig = fare && rigs.get(fare.carId);
     const v = s.localVehicle;
-    const person = this.traveler;
-    person.root.visible = false;
+    const vip = fare?.mode === 'vip', person = vip ? this.vip : this.traveler;
+    this.traveler.root.visible = this.vip.root.visible = false;
     if (!fare || !rig || !v || v.id !== fare.carId) {
       this.kit.root.removeFromParent();
       return;
     }
-    if (this.kit.root.parent !== rig.bodyGroup) this.kit.fit(rig);
+    // a VIP rides in a private car: no sign on the roof, no checks down the side
+    if (vip) this.kit.root.removeFromParent();
+    else if (this.kit.root.parent !== rig.bodyGroup) this.kit.fit(rig);
     const occupied = s.career.activeFreightJob?.pickedUp;
     this.kit.sign.color.setHex(occupied ? 0x998877 : 0xffffff);
     if (occupied) return;
@@ -93,7 +99,7 @@ export class TaxiMeshes {
 
   dispose() {
     this.kit.dispose();
-    for (const root of [this.kit.root, this.traveler.root]) root.traverse(o => {
+    for (const root of [this.kit.root, this.traveler.root, this.vip.root]) root.traverse(o => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();
         o.material.dispose();

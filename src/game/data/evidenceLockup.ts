@@ -25,6 +25,8 @@ const H = 9;
 const UPPER = 4.5;
 /** Routes start at the Foundry exit on the Midtown Spur and run west along Precinct Row (local lz 24) */
 const ROAD = 'old_town_foundry_exit';
+/** The alley door opens into the records office, south of the wall it shares with the evidence cage */
+export const SIDE_DOOR_Z = 1.9;
 /** The squad-room stair, along the east wall, rising north to the walkway */
 const STAIR_X = 14.2;
 
@@ -35,8 +37,14 @@ const building: BuildingDef = {
   id: ID, name: 'Old Town Precinct & Evidence Lockup', district: 'Old Town', ...at(0, 0), baseY: 0,
   width: W, depth: D, height: H, color: 0x9a5a48, accentColor: 0x2f5fa0,
   interior: {
-    doorSide: 'south', secondaryDoorSide: 'north', additionalDoorSides: ['west'], doorWidth: 3.6, doorHeight: 3,
+    doorSide: 'south', secondaryDoorSide: 'north', additionalDoorSides: ['west'], doorOffsets: { west: SIDE_DOOR_Z }, doorWidth: 3.6, doorHeight: 3,
     wallThickness: 0.36, floorColor: 0x55585a, role: 'big_score', label: 'PRECINCT & EVIDENCE', dressing: 'evidence_lockup',
+    innerDoors: [
+      // past the front desk, the evidence cage, and the security room upstairs
+      { id: 'lck_door_desk', ...at(4.72, 5), baseY: 0, nx: 0, nz: 1, width: 2.24, height: 3, wallThickness: 0.3, accent: 0x2f4a6b },
+      { id: 'lck_door_cage', ...at(-6, -7.8), baseY: 0, nx: 1, nz: 0, width: 2.4, height: 3, wallThickness: 0.12, accent: 0x5b6266 },
+      { id: 'lck_door_security', ...at(-9.05, -1), baseY: UPPER, nx: 0, nz: 1, width: 3.1, height: 3, wallThickness: 0.3, accent: 0x2f4a6b },
+    ],
   },
 };
 
@@ -164,7 +172,7 @@ const pillars: PillarDef[] = [
 const street: RoadDef = { id: 'old_town_precinct_row', name: 'Precinct Row', x: -415, z: -44, width: 90, depth: 14, orientation: 'ew' };
 
 // Routes from the road, walked step by step by the spatial validator: every entry and the carry-out route.
-const ALLEY = [p3(-26, 24), p3(-26, 0)];
+const ALLEY = [p3(-26, 24), p3(-26, SIDE_DOOR_Z)];
 /** Into the sally port through its gate in the west fence */
 const YARD = [p3(-26, 24), p3(-26, -28), p3(-22, -28), p3(-17, -28)];
 const frontIn = [p3(0, 24)];
@@ -178,7 +186,7 @@ const site: Site = {
   id: ID, district: 'Old Town', tierHint: 'full_interior',
   nodes: {
     front_entry: node(0, 13, Math.PI, 0, { roadNodeId: ROAD, via: frontIn }),
-    side_entry: node(-16, 0, Math.PI / 2, 0, { roadNodeId: ROAD, via: ALLEY }),
+    side_entry: node(-16, SIDE_DOOR_Z, Math.PI / 2, 0, { roadNodeId: ROAD, via: ALLEY }),
     back_entry: node(0, -13, 0, 0, { roadNodeId: ROAD, via: [...YARD, p3(0, -20)] }),
     roof_access: node(15, -7, -Math.PI / 2, H),
     roof_entry: node(-11, -9.2, 0, H, { roadNodeId: ROAD, via: roofPath }),
@@ -202,7 +210,7 @@ const site: Site = {
     camera_cage_in: node(-15.3, -12.3, Math.PI * 0.25, 3.4),
     camera_records: node(-15.3, 12.3, Math.PI * 0.75, 3.2),
     camera_front: node(4.8, 13.4, 0, 3.8),
-    camera_side_door: node(-16.4, 3.4, -Math.PI * 0.5, 3.4),
+    camera_side_door: node(-16.85, 5.6, -Math.PI * 0.5, 3.4),
     camera_back_door: node(3.4, -13.4, Math.PI, 3.6),
     camera_yard: node(-21.6, -39.6, Math.PI * 0.75, 2.8),
   },

@@ -23,6 +23,7 @@ import { Fishing } from './fishing';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { StreetOrderRuns } from './streetOrderRuns';
 import type { StreetOrder } from './streetOrders';
+import { CabBoard, type CabCall } from './cabBoard';
 import { createTaxiModule, type TaxiAction, type TaxiShift } from './taxi';
 import { createWelcomeModule } from './welcomeTexts';
 import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
@@ -282,6 +283,8 @@ export interface SimSnapshot {
   career: CareerEconomyState;
   townClock: TownClock;
   taxi: TaxiShift | null;
+  /** People waiting for a cab */
+  cabCalls: readonly CabCall[];
   /** The street order the job card shows (#3) */
   streetOrder: StreetOrder | null;
   nextContract: typeof dispatchJobs[number];
@@ -650,6 +653,7 @@ export class GameSimulation {
   /** The screens that usable items open with [E] (#542) */
   public readonly screens = new ItemScreens(this);
   public taxi: TaxiShift | null = null;
+  public readonly cabBoard = new CabBoard(() => this.city);
   /** Customers texting the burner phone (#3) */
   public readonly streetOrders = new StreetOrderRuns(this);
   /** The parcel of the laptop order, from the Dead-Drop to your home (#672) */
@@ -6159,6 +6163,7 @@ export class GameSimulation {
       career: this.career,
       townClock: { ...this.townClock },
       taxi: this.taxi,
+      cabCalls: this.cabBoard.list(),
       streetOrder: this.streetOrders.current(),
       nextContract: dispatchJobs[0],
       nextContractPay: deliveryPay(dispatchJobs[0].payoutClean, townHours(this.townClock)),

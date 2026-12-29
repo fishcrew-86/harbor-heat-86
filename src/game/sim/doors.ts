@@ -98,25 +98,29 @@ const SWING_LINGER_SEC = 0.4;
 
 const HOME_DOOR_COLORS = [0x2f5a52, 0x8a3f30, 0x34506e, 0xb8893a];
 /** Painted steel for the police and the prison, oak for City Hall */
-const PUBLIC_DOOR_COLORS: Record<string, number> = { police_station: 0x2f4a6b, city_hall: 0x7a4b28, prison: 0x5d666c };
+const PUBLIC_DOOR_COLORS: Record<string, number> = { police_station: 0x2f4a6b, city_hall: 0x7a4b28, prison: 0x5d666c, casino: 0x5a2a36, evidence_lockup: 0x2f4a6b };
+/** Big Scores that are open to the public like a shop */
+const PUSH_THROUGH = new Set(['jewelry_exchange', 'casino', 'evidence_lockup']);
 
 /** A pair of swing doors in every street and staff entrance of the shops and public buildings */
 export function buildSwingDoors(city: CityConfig): DoorDef[] {
   return city.buildings.flatMap((b) => {
     const intr = b.interior;
-    if (!intr || (intr.role !== 'quick_stop' && intr.role !== 'front_shop' && intr.role !== 'lab' && intr.dressing !== 'jewelry_exchange')) return [];
+    if (!intr || (intr.role !== 'quick_stop' && intr.role !== 'front_shop' && intr.role !== 'lab' && !PUSH_THROUGH.has(intr.dressing ?? ''))) return [];
     const sides = [intr.doorSide, intr.secondaryDoorSide, ...(intr.additionalDoorSides ?? [])].filter((s): s is DoorSide => s !== undefined && s !== intr.dockSide);
-    const hatches = (intr.roofDoors ?? []).map((d): DoorDef => ({ ...d, buildingId: b.id, kind: 'swing', label: 'roof door', accent: 0x4b5153, solid: true }));
+    const hatches = (intr.roofDoors ?? []).map((d): DoorDef => ({ ...d, buildingId: b.id, kind: 'swing', label: 'roof door', accent: 0x4b5153, solid: true }))
+      .concat((intr.innerDoors ?? []).map((d) => ({ ...d, buildingId: b.id, kind: 'swing', label: 'door', solid: true })));
     return hatches.concat(sides.map((side): DoorDef => {
       const [nx, nz] = NORMAL[side];
       const off = intr.doorOffsets?.[side] ?? 0;
       const size = intr.doorSizes?.[side] ?? { width: intr.doorWidth, height: intr.doorHeight };
       const out = (nx ? b.width : b.depth) / 2 - intr.wallThickness / 2;
+      const glassFront = intr.dressing === 'casino' && side === intr.doorSide; // glass and brass off the street, painted steel elsewhere
       return {
         id: `${b.id}_door_${side}`, buildingId: b.id, kind: 'swing', label: 'door',
         x: b.x + nx * out + (nz ? off : 0), z: b.z + nz * out + (nx ? off : 0), baseY: b.baseY, nx, nz,
         width: size.width, height: size.height, wallThickness: intr.wallThickness,
-        accent: b.houseRoof ? HOME_DOOR_COLORS[b.id.length * 3 + b.id.charCodeAt(b.id.length - 1) & 3] : PUBLIC_DOOR_COLORS[intr.dressing ?? ''] ?? b.accentColor ?? b.color, home: Boolean(b.houseRoof), solid: intr.dressing !== undefined && (intr.dressing === 'walk_in' ? Boolean(b.houseRoof) : !/tower|jewelry/.test(intr.dressing)),
+        accent: glassFront ? 0xd6a24a : b.houseRoof ? HOME_DOOR_COLORS[b.id.length * 3 + b.id.charCodeAt(b.id.length - 1) & 3] : PUBLIC_DOOR_COLORS[intr.dressing ?? ''] ?? b.accentColor ?? b.color, home: Boolean(b.houseRoof), solid: intr.dressing !== undefined && (intr.dressing === 'walk_in' ? Boolean(b.houseRoof) : !/tower|jewelry/.test(intr.dressing) && !glassFront),
       };
     }));
   });
