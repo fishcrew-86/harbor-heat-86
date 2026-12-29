@@ -41,7 +41,7 @@ export class BustHud {
     const style = document.createElement('style');
     style.textContent = `
       .bh-root { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
-      .bh-card { position: absolute; top: 118px; left: 50%; transform: translateX(-50%); width: min(430px, 88vw); box-sizing: border-box; padding: 12px 16px 13px; background: rgba(14, 12, 22, 0.93); border: 1px solid rgba(255, 90, 110, 0.6); border-top: 4px solid var(--hh-red); border-radius: 5px; box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5); }
+      .bh-card { position: absolute; top: 124px; left: 50%; transform: translateX(-50%); width: min(430px, 88vw); box-sizing: border-box; padding: 12px 16px 13px; background: rgba(14, 12, 22, 0.93); border: 1px solid rgba(255, 90, 110, 0.6); border-top: 4px solid var(--hh-red); border-radius: 5px; box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5); }
       .bh-title { font: 900 25px/1 var(--hh-display); letter-spacing: 0.07em; color: var(--hh-red); margin-bottom: 9px; }
       .bh-row { display: grid; grid-template-columns: 116px 1fr; gap: 10px; padding: 4px 0; font: 600 13px/1.35 var(--hh-ui); color: var(--hh-ink); }
       .bh-row b { font: 700 11.5px/1.5 var(--hh-ui); letter-spacing: 0.03em; color: var(--hh-dim); }
@@ -49,7 +49,7 @@ export class BustHud {
       .bh-kept b { color: var(--hh-mint); }
       .bh-back { margin: 3px -8px; padding: 6px 8px; background: rgba(87, 214, 255, 0.13); border-left: 3px solid var(--hh-cyan); }
       .bh-back b { color: var(--hh-cyan); }
-      .bh-chip { position: absolute; top: 84px; left: 50%; transform: translateX(-50%); display: flex; gap: 9px; align-items: center; padding: 5px 11px; background: rgba(12, 14, 20, 0.84); border: 1px solid rgba(87, 214, 255, 0.5); border-radius: 4px; font: 700 12.5px/1 var(--hh-ui); color: var(--hh-ink); white-space: nowrap; }
+      .bh-chip { position: absolute; top: 122px; left: 50%; transform: translateX(-50%); display: flex; gap: 9px; align-items: center; padding: 5px 11px; background: rgba(12, 14, 20, 0.84); border: 1px solid rgba(87, 214, 255, 0.5); border-radius: 4px; font: 700 12.5px/1 var(--hh-ui); color: var(--hh-ink); white-space: nowrap; }
       .bh-chip b { color: var(--hh-cyan); font-size: 15px; }
       .bh-chip.bh-hurry { border-color: var(--hh-red); }
       .bh-chip.bh-hurry b { color: var(--hh-red); }

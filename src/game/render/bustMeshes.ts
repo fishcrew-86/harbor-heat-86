@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { WaitingCab } from '../sim/quickCab';
 import { createVehicleRig, type ItemRig, type VehicleRig } from './entityMeshes';
 import { catchesLamps } from './lampLight';
+import { CabKit } from './taxi';
 
 /** What an arrest leaves in the world (#804): the duffel with your goods, and the cab waiting at the kerb. */
 
@@ -34,25 +35,7 @@ export function createSeizedDuffel(): ItemRig {
   return { root, bounds: new THREE.Box3(new THREE.Vector3(-0.46, -REST, -0.24), new THREE.Vector3(0.46, 0.36, 0.26)) };
 }
 
-function signFace(): THREE.Texture | null {
-  if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 40;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#fff3c4';
-  g.fillRect(0, 0, 128, 40);
-  g.fillStyle = '#16130c';
-  g.font = '900 32px Arial, sans-serif';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillText('TAXI', 64, 22);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-/** Yellow sedan, lit roof sign and a chequered stripe. Only you see it: every arrest has its own cab. */
+/** Yellow sedan with the cab sign and stripes. Only you see it: every arrest has its own cab. */
 export class QuickCabMesh {
   private rig: VehicleRig | null = null;
 
@@ -70,12 +53,7 @@ export class QuickCabMesh {
   private build(): VehicleRig {
     const rig = createVehicleRig({ archetype: 'sedan', color: 0xf2b90f, accentColor: 0x17181c, hasRamBumper: false });
     rig.ramBumperMesh.visible = rig.smokeMesh.visible = false;
-    const box = new THREE.Box3().setFromObject(rig.bodyGroup);
-    const face = new THREE.MeshStandardMaterial({ map: signFace(), emissive: 0xffe9a0, emissiveMap: signFace(), emissiveIntensity: 0.9 });
-    const cap = new THREE.MeshStandardMaterial({ color: 0x17181c });
-    const sign = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.2, 0.22), [cap, cap, cap, cap, face, face]);
-    sign.position.set(0, Math.min(box.max.y, 1.75) + 0.08, -0.15);
-    rig.bodyGroup.add(sign);
+    new CabKit().fit(rig);
     this.scene.add(rig.root);
     return rig;
   }
