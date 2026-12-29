@@ -1,7 +1,7 @@
 import type { Vec3, VehicleArchetypeId } from './types';
 
 /** The road vehicles, modelled in Blender (art/baku/cars.js) as hollow shells with a furnished cabin */
-export type RoadKind = Exclude<VehicleArchetypeId, 'boat' | 'plane'>;
+export type RoadKind = Exclude<VehicleArchetypeId, 'boat' | 'plane' | 'garbage_truck'>;
 
 /** Where things sit on each model; repeats the numbers in art/baku/cars.js. x is to the left, z forward. */
 export interface RoadLayout {
@@ -44,6 +44,7 @@ export const DRIVER_EYE: Partial<Record<VehicleArchetypeId, DriverEye>> = {
   police: [0.37, 1.22, -0.36],
   van: [0.47, 1.62, 0.7],
   truck: [0.5, 1.8, 1.5, 0.27],
+  garbage_truck: [0.52, 1.9, 1.85, 0.25],
   pickup: [0.42, 1.45, -0.16],
   muscle: [0.37, 1.12, -0.44],
   offroad: [0.42, 1.52, -0.34],

@@ -114,9 +114,9 @@ export const carTheftScenarios: { name: string; run: (h: AgentHarness) => void }
       expect(h.sim.career.dirtyCash === dirtyCash && h.sim.vehicles.includes(mine), 'no deal with the cops on you');
       h.sim.career.heat = 0;
       const pay = chopPay(mine);
-      expect(prompt(h).includes(`$${pay.toLocaleString()} Dirty Cash`), `the prompt should name the price, not "${prompt(h)}"`);
+      expect(prompt(h).includes(`$${pay.toLocaleString()} Clean Cash`), `the prompt should name the price, not "${prompt(h)}"`);
       h.press('interact');
-      expect(h.sim.career.dirtyCash === dirtyCash + pay && h.sim.career.cleanCash === cleanCash, 'paid in Dirty Cash only');
+      expect(h.sim.career.cleanCash === cleanCash + pay && h.sim.career.dirtyCash === dirtyCash, 'paid in Clean Cash only');
       expect(!h.sim.vehicles.includes(mine) && !h.sim.getLocalAgent().vehicleId, 'the car stays with them and you are on foot');
     },
   },

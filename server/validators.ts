@@ -1,3 +1,4 @@
+import { CREW_CALLS, CREW_SAY_MAX } from './types';
 import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
@@ -71,7 +72,14 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (radio && isValidId(radio.setting) && isFiniteNum(radio.sec) && radio.sec >= 0) out.radio = { setting: radio.setting, sec: radio.sec };
   const car = p.car as Record<string, unknown> | null | undefined;
   if (car && isColor(car.color) && isColor(car.accent) && isFiniteNum(car.steer) && Math.abs(car.steer) <= 2) {
-    out.car = { color: car.color, accent: car.accent, ram: car.ram === true, steer: car.steer, damaged: car.damaged === true };
+    out.car = {
+      color: car.color,
+      accent: car.accent,
+      ram: car.ram === true,
+      steer: car.steer,
+      damaged: car.damaged === true,
+      ...(car.hasCrate === true ? { hasCrate: true } : {}),
+    };
   }
   const pin = p.pin as Record<string, unknown> | null | undefined;
   if (pin && isFiniteNum(pin.x) && isFiniteNum(pin.z) && Math.abs(pin.x) <= 10_000 && Math.abs(pin.z) <= 10_000) out.pin = { x: pin.x, z: pin.z };
@@ -175,6 +183,8 @@ function validateShot(raw: unknown): ShotWire | null {
   return { gun: s.gun, suppressed: s.suppressed, from: vec(s.from), hits };
 }
 
+/** Numbers a player's messages so a copy that arrives twice is shown once */
+const isSeq = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 const isVisit = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= MAX_TILL_VISIT;
 
 function validateTills(raw: unknown): TillsWire | null {
@@ -264,6 +274,18 @@ export function validateClientMessage(
       if (!isValidId(m.driverId) || !isValidId(m.setting)) return { ok: false, error: 'invalid_radio' };
       return { ok: true, msg: { type: 'radio', driverId: m.driverId, setting: m.setting } };
     }
+    case 'coop_drop': {
+      if (!isValidId(m.driverId)) return { ok: false, error: 'invalid_coop_drop' };
+      return { ok: true, msg: { type: 'coop_drop', driverId: m.driverId } };
+    }
+    case 'coop_payout': {
+      if (!isValidId(m.toPeerId) || !isFiniteNum(m.amount) || m.amount <= 0 || m.amount > 50000) {
+        return { ok: false, error: 'invalid_coop_payout' };
+      }
+      if (m.currency !== 'clean' && m.currency !== 'dirty') return { ok: false, error: 'invalid_coop_payout' };
+      const label = typeof m.label === 'string' ? m.label.slice(0, 80) : 'crew assist';
+      return { ok: true, msg: { type: 'coop_payout', toPeerId: m.toPeerId, amount: Math.round(m.amount), currency: m.currency, label } };
+    }
     case 'glass': {
       if (!Array.isArray(m.ids) || m.ids.length === 0 || m.ids.length > MAX_BROKEN_GLASS) {
         return { ok: false, error: 'invalid_glass_ids' };
@@ -287,6 +309,16 @@ export function validateClientMessage(
     case 'chat_event': {
       if (!isNonEmptyStr(m.text, MAX_CHAT_LEN)) return { ok: false, error: 'invalid_chat_text' };
       return { ok: true, msg: { type: 'chat_event', text: m.text.trim() } };
+    }
+    case 'crew_say': {
+      // a typed line: printable, one line, and short enough for the event log
+      if (!isNonEmptyStr(m.text, CREW_SAY_MAX) || /[\u0000-\u001f\u007f\u2028\u2029]/.test(m.text) || !isSeq(m.n)) return { ok: false, error: 'invalid_crew_say' };
+      return { ok: true, msg: { type: 'crew_say', text: m.text.trim(), n: m.n } };
+    }
+    case 'crew_ping': {
+      const call = CREW_CALLS.find((c) => c === m.call);
+      if (!call || !isVec(m.at, 10_000) || !isSeq(m.n)) return { ok: false, error: 'invalid_crew_ping' };
+      return { ok: true, msg: { type: 'crew_ping', call, at: { x: m.at.x, y: m.at.y, z: m.at.z }, n: m.n } };
     }
     case 'till_claim': {
       if (!isValidId(m.shopId) || !isVisit(m.visit)) return { ok: false, error: 'invalid_till' };

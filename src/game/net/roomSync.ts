@@ -1,4 +1,4 @@
-import type { ClientMessage, CruiserWire, LootWire, ParkedWire, ServerMessage, ShotWire } from '../../../server/types';
+import type { ClientMessage, CrewCallWire, CruiserWire, LootWire, ParkedWire, ServerMessage, ShotWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
@@ -75,6 +75,8 @@ export interface PeerCar {
   steer: number;
   /** Badly enough hurt to smoke */
   damaged: boolean;
+  /** True while a plane holds at least one unconsumed smuggling crate (#733) */
+  hasCrate?: boolean;
 }
 
 export type RoomSyncMessage =
@@ -88,6 +90,9 @@ export type RoomSyncMessage =
   | { type: 'shot'; peerId: string; shot: ShotWire }
   | { type: 'glass'; peerId: string; ids: string[]; forPeer?: string }
   | { type: 'chat_event'; peerId: string; text: string }
+  /** Crew chat (#760): a typed line, and a quick call at a spot */
+  | { type: 'crew_say'; peerId: string; text: string; n: number }
+  | { type: 'crew_ping'; peerId: string; call: CrewCallWire; at: Vec3; n: number }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   /** The Gem Exchange (#558): a player asks the host to do something, and the host tells everyone how it stands */
@@ -96,6 +101,8 @@ export type RoomSyncMessage =
   | { type: 'till_claim'; peerId: string; shopId: string; visit: number }
   | { type: 'tills'; peerId: string; tills: Tills }
   | { type: 'radio'; peerId: string; driverId: string; setting: RadioSetting }
+  | { type: 'coop_drop'; peerId: string; driverId: string }
+  | { type: 'coop_payout'; peerId: string; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   | { type: 'leave'; peerId: string };
 
 /** Carries messages to friends some other way than tabs or a relay: the crew server (net/crewLink.ts) */
@@ -114,6 +121,9 @@ export interface RoomSyncCallbacks {
   onLoot?: (msg: LootMessage) => void;
   onHome?: (msg: HomeMessage) => void;
   onRemoteEvent: (text: string) => void;
+  /** A friend's chat line or quick call (sim/crewChat.ts) */
+  onCrewSay?: (peerId: string, text: unknown, n: unknown) => void;
+  onCrewPing?: (peerId: string, call: unknown, at: unknown, n: unknown) => void;
   /** The crew server's clock */
   onTownTime?: (days: number) => void;
   onHostWorldSync?: (blockedBridgeIds: string[]) => void;
@@ -134,6 +144,10 @@ export interface RoomSyncCallbacks {
   onTillClaim?: (shopId: string, visit: number, peerId: string) => void;
   /** A passenger tuned the radio in this player's vehicle (#404) */
   onRadioTuned?: (peerId: string, setting: RadioSetting) => void;
+  /** A passenger in this pilot's plane pressed [G] to drop a crate (#733) */
+  onCoopDrop?: (peerId: string) => void;
+  /** A driver shared a delivery assist payout with this riding passenger (#733) */
+  onCoopPayout?: (peerId: string, amount: number, currency: 'clean' | 'dirty', label: string) => void;
 }
 
 /** False for a packet this game can't show, such as a vehicle only a newer version has: using it would stop the game */
@@ -266,6 +280,10 @@ export class RoomSyncAdapter {
     } else if (msg.type === 'chat_event') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onRemoteEvent(msg.text);
+    } else if (msg.type === 'crew_say') {
+      if (msg.peerId !== this.peerId) this.callbacks.onCrewSay?.(msg.peerId, msg.text, msg.n);
+    } else if (msg.type === 'crew_ping') {
+      if (msg.peerId !== this.peerId) this.callbacks.onCrewPing?.(msg.peerId, msg.call, msg.at, msg.n);
     } else if (msg.type === 'bridge_smashed') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onBridgeSmashed?.(msg.bridgeId);
@@ -285,6 +303,23 @@ export class RoomSyncAdapter {
       if (msg.peerId !== this.peerId) this.callbacks.onTills?.(msg.tills);
     } else if (msg.type === 'radio') {
       if (msg.peerId !== this.peerId && msg.driverId === this.peerId) this.callbacks.onRadioTuned?.(msg.peerId, msg.setting);
+    } else if (msg.type === 'coop_drop') {
+      if (msg.peerId !== this.peerId && msg.driverId === this.peerId) this.callbacks.onCoopDrop?.(msg.peerId);
+    } else if (msg.type === 'coop_payout') {
+      if (
+        msg.peerId !== this.peerId &&
+        msg.toPeerId === this.peerId &&
+        Number.isFinite(msg.amount) &&
+        msg.amount > 0 &&
+        msg.amount <= 50000 &&
+        (msg.currency === 'clean' || msg.currency === 'dirty')
+      ) {
+        const amount = Math.round(msg.amount);
+        if (amount > 0) {
+          const label = typeof msg.label === 'string' ? msg.label.slice(0, 80) : 'crew assist';
+          this.callbacks.onCoopPayout?.(msg.peerId, amount, msg.currency, label);
+        }
+      }
     } else if (msg.type === 'leave') {
       this.peers.delete(msg.peerId);
     }
@@ -349,6 +384,14 @@ export class RoomSyncAdapter {
     this.transmit({ type: 'radio', peerId: this.peerId, driverId, setting });
   }
 
+  public sendCoopDrop(driverId: string): void {
+    this.transmit({ type: 'coop_drop', peerId: this.peerId, driverId });
+  }
+
+  public sendCoopPayout(toPeerId: string, amount: number, currency: 'clean' | 'dirty', label: string): void {
+    this.transmit({ type: 'coop_payout', peerId: this.peerId, toPeerId, amount, currency, label });
+  }
+
   /** Loot is shared through the crew server only: without one nobody could say who was first */
   public get lootLine(): 'open' | 'lost' | null {
     return this.crew ? (this.crew.connected ? 'open' : 'lost') : null;
@@ -366,6 +409,14 @@ export class RoomSyncAdapter {
   /** A line of text for everyone else in town */
   public sendNews(text: string): void {
     this.transmit({ type: 'chat_event', peerId: this.peerId, text });
+  }
+
+  public sendCrewSay(text: string, n: number): void {
+    this.transmit({ type: 'crew_say', peerId: this.peerId, text, n });
+  }
+
+  public sendCrewPing(call: CrewCallWire, at: Vec3, n: number): void {
+    this.transmit({ type: 'crew_ping', peerId: this.peerId, call, at: { x: at.x, y: at.y, z: at.z }, n });
   }
 
   public sendHome(msg: HomeMessage): void {

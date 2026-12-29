@@ -66,6 +66,18 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
     id: 'lighthouse_tower', name: 'North Light', district: 'lighthouse', x: 590, z: lighthouseZ - 50, baseY: 0,
     width: 12, depth: 12, height: 23, color: 0xe6dfc9, accentColor: 0xcf5546, hasRoofDetails: true,
   };
+  const lighthouseHangars: BuildingDef[] = [
+    {
+      id: 'lighthouse_hangar_1', name: 'Lighthouse Hangar 1', district: 'lighthouse', x: 597, z: -198, baseY: 0,
+      width: 18, depth: 20, height: 8.5, color: 0xb4b8b5, accentColor: 0xcf5546, noRoofBeacon: true, noNeonSign: true,
+      interior: { doorSide: 'east', doorWidth: 14, doorHeight: 6.0, wallThickness: 0.5, floorColor: 0x666a6a, role: 'hangar', label: 'LIGHTHOUSE HANGAR 1' },
+    },
+    {
+      id: 'lighthouse_hangar_2', name: 'Lighthouse Hangar 2', district: 'lighthouse', x: 597, z: -174, baseY: 0,
+      width: 18, depth: 20, height: 8.5, color: 0xaab2b6, accentColor: 0x3f8fa8, noRoofBeacon: true, noNeonSign: true,
+      interior: { doorSide: 'east', doorWidth: 14, doorHeight: 6.0, wallThickness: 0.5, floorColor: 0x666a6a, role: 'hangar', label: 'LIGHTHOUSE HANGAR 2' },
+    },
+  ];
   const hangars: BuildingDef[] = [0, 1, 2].map((unit) => ({
     id: `public_airstrip_hangar_${unit + 1}`, name: `County Hangar ${unit + 1}`, district: 'Harbor County Airstrip',
     x: 472, z: 220 + unit * 27, baseY: 0, width: 24, depth: 20, height: 8, color: 0xaab3b7,
@@ -74,6 +86,14 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
     id: building.id, district: building.district, tierHint: 'exterior',
     nodes: { apron: { x: building.x, z: building.z + building.depth / 2 + 3, baseY: 0, yaw: Math.PI } },
   }));
+  sites.push(...lighthouseHangars.map((b) => ({
+    id: b.id, district: b.district, tierHint: 'full_interior' as const,
+    nodes: {
+      apron: { x: 612.5, z: b.z, baseY: 0, yaw: -Math.PI / 2 },
+      hangar_door: { x: b.x + b.width / 2, z: b.z, baseY: 0, yaw: -Math.PI / 2 },
+      hangar_floor: { x: b.x + 2, z: b.z, baseY: 0, yaw: Math.PI / 2 },
+    },
+  })));
   // the island docks a boat ties up at (#233), low enough to step down into one (#657): a landing on the deck to step off onto, and a berth alongside
   sites.push(
     { id: 'smugglers_cay_dock', district: 'smugglers_cay', tierHint: 'exterior', nodes: {
@@ -122,12 +142,13 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
       label: 'AIR DROP', sublabel: name.toUpperCase(), pos: { x: x - 3.2, y: 2.2, z: z + 2.8 }, baseY: 0, yaw: -Math.PI / 2, width: 2.6, color: '#2b3a3f',
     }))],
     landingStrips: airportRoads,
-    buildings: [...city.buildings, ...hangars, lighthouse],
+    buildings: [...city.buildings, ...hangars, ...lighthouseHangars, lighthouse],
     sites: [...city.sites, ...sites],
     placements: {
       ...city.placements,
       night_dockside_buyer: { siteId: 'port_buyer_berth', nodeId: 'freighter_apron' },
       ...Object.fromEntries(drops.map(({ id }) => [id, { siteId: id, nodeId: 'drop' }])),
+      ...Object.fromEntries(lighthouseHangars.map((b) => [`${b.id}_apron`, { siteId: b.id, nodeId: 'apron' }])),
       smugglers_cay_berth: { siteId: 'smugglers_cay_dock', nodeId: 'berth' },
       rocky_island_berth: { siteId: 'rocky_island_dock', nodeId: 'berth' },
     },
@@ -139,6 +160,7 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
       { id: 'county_airstrip_access', name: 'Airfield Access', x: 436, z: 154, width: 12, depth: 60, orientation: 'ns' },
     ],
     decks: [...city.decks,
+      { id: 'lighthouse_hangars_apron', label: 'Lighthouse Hangars Apron', x: 612.5, z: -186, width: 13, depth: 46, topY: 0.03, thickness: 0.03, color: 0x8f8e88, vehicleApron: true },
       { id: 'smugglers_cay_dock', label: 'Smugglers’ Cay Dock', x: 626, z: 421, width: 8, depth: 18, topY: ISLAND_DOCK_Y, thickness: 0.25, color: 0x8e7453 },
       { id: 'rocky_island_dock', label: 'Rocky Island Dock', x: -577, z: -236, width: 18, depth: 8, topY: ISLAND_DOCK_Y, thickness: 0.25, color: 0x8e7453 },
       { id: 'port_crane_catwalk', label: 'Container Crane Catwalk', x: 280, z: 32, width: 52, depth: 9, topY: 5, thickness: 0.45, color: 0x777f83 },
@@ -157,6 +179,26 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
       { id: 'port_crane_return', name: 'Container Yard Return', category: 'return', x: 317, z: 32, width: 7, length: 22, dirX: -1, dirZ: 0, baseY: 0, topY: 5, solidBase: true, color: 0x777f83, stripeColor: 0xc18d38, approachClearance: 7, landingTargetId: 'port_crane_catwalk' },
     ],
     props: [...city.props,
+      // Lighthouse Island hangars dressing: office corner (expected by role: 'hangar'), workbenches, fuel drums, lamps, and windsock mast
+      ...lighthouseHangars.flatMap((b) => {
+        const ox0 = b.x - b.width / 2 + 0.3;
+        const ox1 = ox0 + 6;
+        const oz0 = b.z + b.depth / 2 - 0.3 - 6;
+        return [
+          { id: `${b.id}_office_wall_x`, kind: 'partition' as const, x: ox1, z: oz0 + 3.95, baseY: 0, yaw: 0, width: 0.2, depth: 4.1, height: 2.8, color: 0xd7d2c4, solid: true },
+          { id: `${b.id}_office_wall_z`, kind: 'partition' as const, x: (ox0 + ox1) / 2, z: oz0, baseY: 0, yaw: 0, width: 6, depth: 0.2, height: 2.8, color: 0xd7d2c4, solid: true },
+          { id: `${b.id}_office_desk`, kind: 'table' as const, x: ox0 + 1.6, z: oz0 + 4.4, baseY: 0, yaw: 0, width: 2.2, depth: 1, height: 0.8, color: 0x7a5a3a, solid: true },
+          { id: `${b.id}_office_cabinet`, kind: 'counter' as const, x: ox0 + 0.5, z: oz0 + 1.6, baseY: 0, yaw: 0, width: 0.6, depth: 1.8, height: 1.6, color: 0x6b7a84, solid: true },
+          { id: `${b.id}_workbench`, kind: 'table' as const, x: b.x - 2, z: b.z - b.depth / 2 + 1.4, baseY: 0, yaw: 0, width: 3.6, depth: 1.1, height: 0.95, color: 0x8a6a4a, solid: true },
+          { id: `${b.id}_tool_chest`, kind: 'counter' as const, x: b.x + 1.8, z: b.z - b.depth / 2 + 1.0, baseY: 0, yaw: 0, width: 1.4, depth: 0.7, height: 1.3, color: b.accentColor ?? 0xc4742c, solid: true },
+          { id: `${b.id}_fuel_drums`, kind: 'crate' as const, x: b.x + 4.8, z: b.z - b.depth / 2 + 1.3, baseY: 0, yaw: 0, width: 2.2, depth: 1.4, height: 1.1, color: 0x3d6f8f, solid: true },
+          { id: `${b.id}_tug`, kind: 'crate' as const, x: b.x + 4.5, z: b.z + b.depth / 2 - 2.6, baseY: 0, yaw: 0, width: 2.4, depth: 1.6, height: 1.2, color: 0xd9b23c, solid: true },
+          { id: `${b.id}_tarp_load`, kind: 'crate' as const, x: b.x + 0.6, z: b.z + b.depth / 2 - 2.4, baseY: 0, yaw: 0, width: 3.0, depth: 2.0, height: 1.6, color: 0x6b6a4a, solid: true },
+          { id: `${b.id}_lamp_n`, kind: 'lamp' as const, x: b.x + b.width / 2 - 0.6, z: b.z - b.depth / 2 - 0.9, baseY: 0, yaw: 0, width: 0.3, depth: 0.3, height: 5.5, color: 0x3a3f44, solid: true },
+          { id: `${b.id}_lamp_s`, kind: 'lamp' as const, x: b.x + b.width / 2 - 0.6, z: b.z + b.depth / 2 + 0.9, baseY: 0, yaw: 0, width: 0.3, depth: 0.3, height: 5.5, color: 0x3a3f44, solid: true },
+        ];
+      }),
+      { id: 'lighthouse_windsock_mast', kind: 'lamp', x: 610, z: -236, baseY: 0, yaw: 0, width: 0.3, depth: 0.3, height: 6.5, color: 0xcf5546, solid: true },
       // each air drop: a dark pad to set the crates on, a lamp over it, and a pile of empty crates beside it
       ...drops.flatMap(({ id, x, z }) => [
         { id: `${id}_pad`, kind: 'rack_pad' as const, x, z, baseY: 0, width: 5, depth: 5, height: 0.04, yaw: 0, color: 0xb8973a, solid: false },
