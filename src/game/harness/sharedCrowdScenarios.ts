@@ -210,6 +210,32 @@ export const sharedCrowdScenarios: { name: string; run: (h: AgentHarness) => voi
     }),
   },
   {
+    name: "shared crowd (#663): a guest's bat knocks someone down in everyone's game",
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      crowds(a, b);
+      room.tick(1);
+      const { id, spot, from, yaw } = behind(room, a, b, 1.2);
+      armed(room, b, from, yaw);
+      const me = b.sim.getLocalAgent();
+      const bat = createItem('bat', { ...me.pos });
+      b.sim.items.push(bat);
+      bat.holderId = me.id;
+      me.slots[me.activeSlot] = bat.id;
+      room.recount(b);
+      room.tick(0.3);
+      expect(!me.vehicleId && gap(me.pos, spot) < 2, 'b stands right behind them');
+      me.yaw = yaw;
+      room.tick(1 / 60, [[b, { fireSidearm: true }]]);
+      expect(personIn(b, id)!.ragdoll, 'b sees them go down at once');
+      room.tick(2);
+      const told = personIn(a, id)!, seen = personIn(b, id)!;
+      expect(HURT.has(told.state) && told.health < 150, `a's game should have them hurt too, they are ${told.state} on ${told.health}`);
+      expect(told.health === seen.health, `both games agree on their health: ${told.health} and ${seen.health}`);
+      expect(a.sim.career.heat === 0, "b's swing is no crime of a's");
+    }),
+  },
+  {
     name: 'shared crowd (#663): a guest holds someone up and robs them, and everyone sees it',
     run: coop('server', (room, earned) => {
       const a = room.join('a'), b = room.join('b');

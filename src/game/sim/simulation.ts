@@ -1372,14 +1372,15 @@ export class GameSimulation {
     if (this.population) {
       for (const p of this.population.people) {
         if (p.state === 'dead' || !inBatCone(local.pos, local.yaw, p.pos)) continue;
-        this.population.hit(p.id, {
+        const blow: CivilianHit = {
           sourceId: `bat_${local.id}_${this.shotSeq++}`,
           byPlayer: true,
           point: { ...p.pos },
           damage: BAT_DAMAGE,
           knockdown: true,
           dv: { x: fx * 5.5, y: 0, z: fz * 5.5 },
-        });
+        };
+        if (this.population.hit(p.id, blow) !== 'ignored') this.toldCrowd(p.id, blow);
         this.addCrimeHeat(1, 'Assaulted a pedestrian with a bat!');
         break;
       }
