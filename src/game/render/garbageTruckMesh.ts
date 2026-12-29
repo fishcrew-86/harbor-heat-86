@@ -7,7 +7,7 @@ import { packCity } from './cityPack';
 import { createFarCar } from './farCar';
 import { CABIN_RANGE, cabinPaint, roadPaint, setNeedle, turnWheel } from './roadVehicles';
 import { batchStaticMeshes } from './staticBatcher';
-import { mountVehicleModel } from './vehicleModels';
+import { mountVehicleModel, softLight } from './vehicleModels';
 
 const flat = (color: number, roughness = 0.72, metalness = 0.14) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true });
@@ -31,6 +31,10 @@ const TRUCK = {
 const RIGID_PARTS = ['wheel', 'cabin', 'steer', 'boom', 'forearm', 'claw', 'blade', 'bags'];
 const MOVING_PARTS = [...RIGID_PARTS, 'needle_speed', 'needle_rpm', 'glass'];
 
+let tapePaint: Record<string, THREE.Material> | undefined;
+/** Reflective tape and lettering: it still shows a little on an unlit street */
+const tape = () => (tapePaint ??= { hazRed: softLight(0xd93829, 0.16), hazWhite: softLight(0xf3efe4, 0.16) });
+
 /**
  * The side arm's cycle: when, then how far the boom, the forearm and the claw are turned from upright, level and level.
  * Folded away; down at the can; clamped; up over the charging hopper; tipped in; and back the same way.
@@ -38,11 +42,12 @@ const MOVING_PARTS = [...RIGID_PARTS, 'needle_speed', 'needle_rpm', 'glass'];
 type ArmPose = [t: number, boom: number, forearm: number, claw: number];
 const FOLDED: ArmPose = [0, 0, -Math.PI / 2, -Math.PI / 2];
 const ARM_CYCLE: readonly ArmPose[] = [
-  FOLDED, [0.09, -0.55, -1.2, -0.5], [0.2, -1.35, -1.35, 0], [0.25, -1.35, -1.35, 0],
-  [0.4, -0.5, 0.6, 0], [0.52, 0, 1.75, 0.5], [0.6, 0, 1.9, 2.5], [0.72, 0, 1.9, 2.5],
-  [0.78, 0, 1.6, 0.6], [0.85, -0.6, 0.4, 0], [0.92, -0.45, -0.9, -0.7], [1, ...(FOLDED.slice(1) as [number, number, number])],
+  FOLDED, [0.09, -0.55, -1.2, -0.5], [0.2, -1.35, -1.35, 0], [0.24, -1.35, -1.35, 0],
+  [0.36, -0.5, 0.6, 0], [0.46, 0, 1.75, 0.5], [0.52, 0, 1.9, 2.5], [0.62, 0, 1.9, 2.5],
+  [0.67, 0, 1.6, 0.6], [0.75, -0.5, 0.6, 0], [0.84, -1.35, -1.35, 0], [0.86, -1.35, -1.35, 0], [0.93, -0.55, -1.2, -0.5],
+  [1, 0, -Math.PI / 2, -Math.PI / 2],
 ];
-const CAN_HELD = [0.2, 0.85], SHAKEN = [0.6, 0.72];
+const CAN_HELD = [0.2, 0.85], SHAKEN = [0.52, 0.62];
 
 /**
  * The 1980s Municipal Garbage Truck (#725), modelled in Blender (art/baku/garbageTruck.js): a white cab-over with a
@@ -95,7 +100,7 @@ export function createGarbageTruckRig(
   const rig: Pick<VehicleRig, 'far'> = {}; // filled in once the model has loaded
   let parts: Record<'steer' | 'needle_speed' | 'needle_rpm' | 'glass' | 'boom' | 'forearm' | 'claw' | 'blade' | 'bags', THREE.Object3D> | undefined;
   let armBusy = false;
-  mountVehicleModel('garbage_truck', root, bodyGroup, { ...roadPaint(), skin: olive, beaconL, beaconR }, [spec.width, spec.height * 0.6, spec.length], (part) => {
+  mountVehicleModel('garbage_truck', root, bodyGroup, { ...roadPaint(), ...tape(), skin: olive, beaconL, beaconR }, [spec.width, spec.height * 0.6, spec.length], (part) => {
     const [steer, needle_speed, needle_rpm, glass, boom, forearm, claw, blade, bags] = ['steer', 'needle_speed', 'needle_rpm', 'glass', 'boom', 'forearm', 'claw', 'blade', 'bags'].map(part);
     const cabinPart = part('cabin');
     for (const o of [cabinPart, steer]) o.traverse((m) => { if (m instanceof THREE.Mesh) m.material = cabinPaint(m.material, o === steer); });
@@ -174,7 +179,7 @@ export function createGarbageTruckRig(
     heldBin.visible = armBusy && t >= CAN_HELD[0] && t <= CAN_HELD[1];
 
     // the blade packs what was tipped in, and is held up out of the way while the hopper is open
-    const sweep = armBusy ? Math.sin(THREE.MathUtils.clamp((t - 0.6) / 0.4, 0, 1) * Math.PI) : 0;
+    const sweep = armBusy ? Math.sin(THREE.MathUtils.clamp((t - 0.55) / 0.45, 0, 1) * Math.PI) : 0;
     const blade = state.trunkOpen ? 1.05 : sweep * 1.05;
     parts.blade.rotation.x += (blade - parts.blade.rotation.x) * (armBusy ? 0.5 : 0.16);
   };
