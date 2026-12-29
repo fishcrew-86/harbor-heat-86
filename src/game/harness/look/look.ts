@@ -29,7 +29,7 @@ import { parseWords } from '../commands';
 const ROOT = process.cwd();
 const VIEWER_PATH = '/src/game/harness/look/viewer.html';
 
-const UI_TARGETS: Record<string, { selector: string | null; panel?: 'pause' | 'settings' | 'controls' | 'phone' | 'screen' | 'map' | 'help' | 'debug' }> = {
+const UI_TARGETS: Record<string, { selector: string | null; panel?: 'pause' | 'settings' | 'controls' | 'phone' | 'screen' | 'map' | 'help' | 'debug' | 'chat' | 'calls' }> = {
   hud: { selector: null },
   compass: { selector: '.sr-compass' },
   'top-left': { selector: '.sr-top-left' },
@@ -46,6 +46,9 @@ const UI_TARGETS: Record<string, { selector: string | null; panel?: 'pause' | 's
   gps: { selector: '.sr-gps' },
   help: { selector: '.sr-help', panel: 'help' },
   debug: { selector: '.sr-debug-bar', panel: 'debug' },
+  // crew chat (#760): the whole frame with the chat box or the quick-call row open; --do "friend say=hi ping=danger" fills it
+  chat: { selector: null, panel: 'chat' },
+  calls: { selector: null, panel: 'calls' },
   // the Esc menu and its pages (#563)
   pause: { selector: '.fs-panel', panel: 'pause' },
   settings: { selector: '.fs-panel', panel: 'settings' },
