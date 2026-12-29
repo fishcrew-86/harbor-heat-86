@@ -70,5 +70,5 @@ GET https://sound.dudeltron14.win/api/audio/<id>
 
 1. Find candidate sounds via the UI or `GET /api/search`.
 2. Download or trim/layer the WAV you need locally.
-3. Check licensing terms before shipping any third-party recording outside crew builds.
+3. **Public repo & licensing:** Sound Garden mixes crew-made recordings with third-party SFX packs. Do not commit raw third-party packs into this repo, and verify each sound's license allows redistribution in a public repo before committing or shipping outside crew builds.
 4. For any in-game audio addition or change, follow `AGENTS.md` Rules 7 & 8: inspect with `npm run look -- sound <file>`, attach a playable preview to the PR, and have a human listen.
