@@ -518,16 +518,18 @@ export function createDistantSkyline(city: CityConfig): THREE.Group {
   };
   const windowed: THREE.BufferGeometry[] = [], plain: THREE.BufferGeometry[] = [], beacons: THREE.BufferGeometry[] = [];
   const far = (a: number) => city.northSkyline && Math.sin(a) < -0.22; // the north has its own towers
+  // along the edge of the square world, not on an oval: the far ground starts there, and an oval's corners stand in the sea
+  const reach = (a: number) => 1 / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
   const n = 90;
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + hash(i) * 0.05;
     if (far(a)) continue;
-    const rx = city.worldHalfX + 70 + hash(i + 50) * 110;
-    const rz = city.worldHalfZ + 70 + hash(i + 90) * 110;
+    const rx = city.worldHalfX + 86 + hash(i + 50) * 110;
+    const rz = city.worldHalfZ + 86 + hash(i + 90) * 110;
     const w = 18 + hash(i + 3) * 26;
     const d = 18 + hash(i + 7) * 26;
     const h = 20 + hash(i + 11) * 80 * (0.4 + 0.6 * hash(i + 17));
-    const spot = new THREE.Matrix4().makeRotationY(hash(i + 23) * 3).setPosition(Math.cos(a) * rx, -4, Math.sin(a) * rz);
+    const spot = new THREE.Matrix4().makeRotationY(hash(i + 23) * 3).setPosition(Math.cos(a) * reach(a) * rx, -4, Math.sin(a) * reach(a) * rz);
     const color = FAR_TOWERS[Math.floor(hash(i + 31) * FAR_TOWERS.length)];
     const trim = new THREE.Color(color).multiplyScalar(0.72).getHex();
     const style = Math.floor(hash(i + 37) * 3); // small windows, broad ones, tall ones
@@ -578,10 +580,8 @@ export function createDistantSkyline(city: CityConfig): THREE.Group {
   for (let i = 0; i < low; i++) {
     const a = (i / low) * Math.PI * 2 + hash(i + 200) * 0.02;
     if (far(a)) continue;
-    // along the edge of the square world, not a circle: the far ground starts there
-    const reach = 1 / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
     const back = 34 + hash(i + 210) * 42;
-    const x = Math.cos(a) * reach * (city.worldHalfX + back), z = Math.sin(a) * reach * (city.worldHalfZ + back);
+    const x = Math.cos(a) * reach(a) * (city.worldHalfX + back), z = Math.sin(a) * reach(a) * (city.worldHalfZ + back);
     const spot = new THREE.Matrix4().makeRotationY(hash(i + 220) * 0.5 + (Math.abs(Math.cos(a)) > Math.abs(Math.sin(a)) ? Math.PI / 2 : 0)).setPosition(x, -0.4, z);
     if (hash(i + 230) < 0.42) {
       for (let k = 0; k < 3; k++) {
