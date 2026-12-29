@@ -91,7 +91,7 @@ export class FleetApp {
     const vans = runs.map((run) => {
       const { slot, contract: k } = run;
       const head = `<button class="bp-van" data-action="fleet-open-${slot}" aria-expanded="${run === open}"><b>${slot} · ${fleetDriver(slot).name}</b><i data-van="${slot}">${away(s, run)}</i>
-        <span class="bp-${fleetState(run).kind}">${fleetState(run).label}</span><em>${k.deliveries} ${k.deliveries === 1 ? 'load' : 'loads'} · ${money(k.earnings)}${k.expenses ? ` · −${money(k.expenses)} repairs` : ''}</em></button>`;
+        <span class="bp-${fleetState(run).kind}">${fleetState(run).label}</span><em>${k.deliveries} ${k.deliveries === 1 ? 'load' : 'loads'} · ${money(k.earnings)} earned${k.expenses ? ` · ${money(k.expenses)} repairs due` : ''}</em></button>`;
       if (run !== open) return head;
       const routes = (Object.keys(FLEET_ROUTES) as FleetRoute[]).map((id) => {
         const r = FLEET_ROUTES[id];

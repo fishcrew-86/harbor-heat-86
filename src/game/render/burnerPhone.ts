@@ -132,7 +132,7 @@ function textCard(o: StreetOrder, hour: number) {
   const open = o.status === 'accepted';
   return `<div class="bp-text bp-order"><header><b>${text(o.buyerName)}</b><strong>${money(streetOrderQuote(o, hour))}</strong></header>
     <p>“${text(ask)}”</p>
-    <small>${o.pickedUp ? 'YOU HAVE IT' : `FROM ${text(o.supplierLabel.toUpperCase())}`} · ${open ? `<i data-left="${o.id}">${streetOrderTimeText(o)}</i> LEFT` : `${launderTimeLeft(o.deadlineSec)} LIMIT`}</small>
+    <small>${o.pickedUp ? 'YOU HAVE IT' : `PICKUP ${text(o.supplierLabel.toUpperCase())}`} · ${open ? `<i data-left="${o.id}">${streetOrderTimeText(o)}</i> LEFT` : `${launderTimeLeft(o.deadlineSec)} LIMIT`}</small>
     <p>Late cuts pay. After the ${LATE_GRACE_SEC}s grace, or if lost, you owe the supplier ${money(packageCost(o))}.</p>
     <div>${open
       ? `<button data-action="street-pin-${o.id}">Show on map</button><button data-action="street-cancel-${o.id}">Cancel${o.pickedUp ? ` · pay ${money(packageCost(o))}` : ''}</button>`
@@ -311,13 +311,13 @@ export class BurnerPhone {
         `<button class="bp-load bp-cab" data-action="cab-${action}"><b>${title}</b><strong>${side}</strong><span>${about}</span></button>`;
       const cabs = c.taxiMedallion
         ? cab('start', cabShift(hour), 'Start', isCabNight(hour) ? `Sedan or coupe · +${CAB_NIGHT_BONUS}% at night` : 'Sedan or coupe') + cab('wanted', 'Wanted rider', `+${Math.round((WANTED_PAY - 1) * 100)}%`, 'Sedan or coupe · +1 Heat')
-        : cab('buy', 'Drive a cab', `Buy ${money(MEDALLION_PRICE)}`, 'License for any sedan or coupe');
-      const fleet = `<button class="bp-load bp-cab" data-action="Fleet"><b>Hire drivers</b><strong>${hasFleetApp(c) ? 'Fleet app' : 'Get the app'}</strong><span>${c.aiFleetCount ? `${c.aiFleetCount} ${c.aiFleetCount === 1 ? 'van' : 'vans'} out working` : 'They earn while you play'}</span></button>`;
+        : cab('buy', 'Drive a cab', `Buy ${money(MEDALLION_PRICE)}`, 'One-time license · any sedan or coupe');
+      const fleet = `<button class="bp-load bp-cab" data-action="Fleet"><b>Hire drivers</b><strong>${hasFleetApp(c) ? 'Fleet app' : 'Get the app'}</strong><span>${c.aiFleetCount ? `${c.aiFleetCount} ${c.aiFleetCount === 1 ? 'van' : 'vans'}` : 'They earn while you play'}</span></button>`;
       body = jobCard(s, this.city) + `<div class="bp-runs">${cabs}${fleet}
         <header><small>${c.freightCompleted} DELIVERED</small>
           ${truck ? `<button data-action="truck">Pin ${truck.impounded ? 'impounded' : 'free'} truck</button>` : ''}
         </header>
-        <p>+${CURFEW_BONUS}% 22:00–05:00${inCurfew(hour) ? ' (included)' : ''} · Late or detour −10% · Damage cuts pay${job ? '<br>Press another run twice to swap.' : ''}</p>
+        <p>Night pay +${CURFEW_BONUS}%${inCurfew(hour) ? ' (included)' : ', 22:00–05:00'}. Damage and delays cut pay.${job ? '<br>Press another run twice to swap.' : ''}</p>
         ${rows}
         </div>`;
       if (s.taxi) {
@@ -329,7 +329,7 @@ export class BurnerPhone {
       body = [['Clean Cash', c.cleanCash], ['Bank', c.bankCash], ['Dirty Cash', c.dirtyCash],
         // the rest only while there is something in it
         ...[['Cash Stash', c.hideoutDirtyCash], ['Hidden Safe', c.safeDirtyCash], ['Being laundered', cashInFrontSafes(c)], ['Loan Shark Debt', c.loanSharkDebt]].filter(([, n]) => Number(n) > 0)].map(([label, n]) => `<div class="bp-row">${label}<b>${money(Number(n))}</b></div>`).join('')
-        + (c.loanSharkDebt ? `<p>Grows ${Math.round(DEBT_DAILY_GROWTH * 100)}% a day. Pay at the back of ${text(loanSharkShop(this.city))}.</p><button data-action="shark">Show on map</button>` : '');
+        + (c.loanSharkDebt ? `<p>Debt grows ${Math.round(DEBT_DAILY_GROWTH * 100)}% a day. Pay at the back of ${text(loanSharkShop(this.city))}.</p><button data-action="shark">Show on map</button>` : '');
     } else if (app === 'Heat') {
       const raidPct = Math.round(hideoutRaidChance(c) * 100);
       const memRows = formatNotorietyLines(c).filter((l) => l.value !== '—' && l.value !== '0').map((l) => `<div class="bp-row">${text(l.label)}<b>${text(l.value)}</b></div>`).join('');
@@ -337,9 +337,9 @@ export class BurnerPhone {
       body = (raid ? `<div class="bp-raid">RAID · ${text(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : '')
         + Array.from({ length: HEAT.max + 1 }, (_, i) =>
           `<div class="bp-risk" aria-current="${i === c.heat}"><b>${i}</b>${risk(i)}</div>`).join('')
-        + '<p>Heat drops in the Outskirts. It makes laundering riskier.</p>'
+        + '<p>Heat makes laundering riskier. Lose it in the Outskirts.</p>'
         + `<div class="bp-row">Exposure<b>${c.exposure}</b></div><div class="bp-row">Hideout raid chance today<b>${raidPct}%</b></div>`
-        + '<p>Exposure is what the police know. Seized goods raise it, a legal job or a quiet day takes 1 off.</p>'
+        + '<p>More Exposure, more raids. Seized goods raise it. A legal job or a quiet day takes 1 off.</p>'
         + `${memRows && `<small>NOTORIETY</small>${memRows}`}${lastDispatch ? `<p>${text(lastDispatch.text)}</p>` : ''}`;
     } else if (app === 'Texts') {
       const hour = townHours(s.townClock);
@@ -358,7 +358,7 @@ export class BurnerPhone {
     } else if (app === 'Radio') {
       const level = Math.round(radioVolume() * 10);
       body = `${onAir ? '<small>ON AIR</small>' : ''}<h2>${text(onAir ? onAir.station : 'Get in a vehicle')}</h2>
-        <p>${onAir?.track ? text(onAir.track) : 'Change station: <kbd>,</kbd> <kbd>.</kbd>'}</p>
+        <p>${onAir?.track ? text(onAir.track) : 'In a vehicle, <kbd>,</kbd> and <kbd>.</kbd> change station.'}</p>
         <div class="bp-row">Volume<b>${'▮'.repeat(level)}${'▯'.repeat(10 - level)}</b></div>
         <div class="bp-volume"><button data-action="volume-down">Quieter</button><button data-action="volume-up">Louder</button></div>`;
     } else if (app === 'Fleet') {

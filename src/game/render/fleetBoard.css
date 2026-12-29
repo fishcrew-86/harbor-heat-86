@@ -25,6 +25,7 @@
 .fb-who { display: flex; align-items: center; gap: 8px; font-size: 17px; }
 .fb-who img { width: 34px; height: 34px; border-radius: 50%; background: #d9c9a6; border: 2px solid var(--ink); }
 .fb-who em { padding: 2px 9px; border-radius: 11px; background: var(--ink); color: #142532; font: 700 13px var(--hh-label); white-space: nowrap; }
+.is-screen button.fb-head .fb-who small { margin-left: auto; font-size: 13px; }
 .fb-trip { display: flex; align-items: center; gap: 7px; }
 .fb-trip > .is-tile { width: 24px; border-radius: 7px; box-shadow: none; }
 .fb-line { position: relative; flex: 1; height: 6px; margin: 0 12px; border-radius: 3px; background: #0009; }

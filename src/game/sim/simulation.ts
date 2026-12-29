@@ -1581,7 +1581,7 @@ export class GameSimulation {
     this.savedFleet.delete(key);
     delete c.vehicleCondition[key];
     saveCareerToStorage(c);
-    this.sandbox.pushEvent(`Let driver ${run.slot} go. Your place for another van is free.`, 'info');
+    this.sandbox.pushEvent(`${fleetDriver(run.slot).name} is gone, with van ${run.slot}. You have room for another.`, 'info');
   }
 
   /** Test/dev helper: add a player-owned vehicle of any archetype next to a position. */

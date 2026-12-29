@@ -76,9 +76,9 @@ export class FleetBoard {
     const health = van.disabled ? 0 : van.health / van.maxHealth;
     const going = run.route ?? (k.assignment === 'park' ? null : k.assignment);
         const head = `<span class="fb-photo">${photo ? `<img src="${photo}" alt="">` : icon('van')}<b>${slot}</b></span>
-      <span class="fb-mid"><span class="fb-who">${face ? `<img src="${face}" alt="">` : ''}<b>${fleetDriver(slot).name}</b><em>${esc(state.label)}</em></span>
+      <span class="fb-mid"><span class="fb-who">${face ? `<img src="${face}" alt="">` : ''}<b>${fleetDriver(slot).name}</b><em>${esc(state.label)}</em>${orders && !open ? '<small>Orders ▾</small>' : ''}</span>
         <span class="fb-trip ${run.route ? '' : 'is-back'}" data-along="${slot}" style="--at:${at(run)}">${icon('yard', '#a9b7c9')}<span class="fb-line"><i></i><u>${icon('van')}</u></span>${going ? icon(...ROUTE_LOOK[going]) : ''}</span></span>
-      <span class="fb-stats"><strong>${usd(k.earnings)}</strong><small>${k.deliveries} ${k.deliveries === 1 ? 'load' : 'loads'}${k.expenses ? ` · <q>−${usd(k.expenses)} repairs</q>` : ''}</small>
+      <span class="fb-stats"><strong>${usd(k.earnings)}</strong><small>${k.deliveries} ${k.deliveries === 1 ? 'load' : 'loads'}${k.expenses ? ` · <q>${usd(k.expenses)} repairs due</q>` : ''}</small>
         <span class="fb-health">Condition${meter(health, health > 0.6 ? '#66efd0' : health > 0.3 ? '#ffd164' : '#ff7989')}</span></span>`;
     const cls = `fb-card is-${state.kind}`, ink = `style="--ink:${STATE_COLOR[state.kind]}"`;
     if (!orders) return `<div class="${cls}" ${ink}><div class="fb-head">${head}</div></div>`;
