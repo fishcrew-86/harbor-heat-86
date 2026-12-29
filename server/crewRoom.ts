@@ -6,6 +6,7 @@ import {
   type StoreWire,
   type ServerMessage,
 } from './types';
+import { compareStores } from './storeRank';
 import { emptyLoot, TownLoot } from './townLoot';
 import { TownTime } from './townTime';
 import { isValidId, MAX_BROKEN_GLASS, normalizeCrewCode, validateClientMessage } from './validators';
@@ -256,7 +257,7 @@ export class CrewRoom {
       case 'store': {
         // with friends in the room, neither an older state nor a newcomer's own robbery replaces the one in progress
         const kept = this.robbery;
-        if (kept && this.sessions.size > 1 && (msg.state.epoch !== kept.epoch || msg.state.rev <= kept.rev)) break;
+        if (kept && this.sessions.size > 1 && compareStores(msg.state, kept) <= 0) break;
         this.robbery = msg.state;
         this.broadcast({ ...msg, peerId: session.playerId }, client.sessionId);
         break;
@@ -329,6 +330,8 @@ export class CrewRoom {
     if (!session) return;
     this.advanceTime();
     this.sessions.delete(client.sessionId);
+    // whoever is left plays on without telling the server, so this word gets old
+    if (this.robbery && this.sessions.size < 2) this.robbery = { ...this.robbery, shared: false };
     const rec = this.saveState.players[session.playerId];
     if (rec) rec.lastSeenMs = this.now();
     // Bay ownership and hideoutReservations deliberately stay persisted for offline crewmates (#227).
