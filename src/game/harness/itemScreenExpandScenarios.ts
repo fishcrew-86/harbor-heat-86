@@ -27,20 +27,25 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     },
   },
   {
-    name: 'item-screens (#648): first front can be bought explicitly with Dirty Cash even when Clean Cash is enough',
+    name: 'item-screens (#648): fronts reject Dirty Cash purchase and require Clean Cash (#729)',
     run: (h) => {
       const first = h.sim.city.frontBusinesses.find((f) => f.id === 'front_laundromat')!;
-      const second = h.sim.city.frontBusinesses.find((f) => f.id !== first.id)!;
-      const dirtyPrice = first.costClean * FIRST_FRONT_DIRTY_MULTIPLIER;
       h.cheatCash(25000, 30000);
       h.cheatStation(first.id);
       h.screen('buy', 'dirty');
       expect(
-        h.sim.career.ownedFrontIds.includes(first.id)
+        !h.sim.career.ownedFrontIds.includes(first.id)
           && h.sim.career.cleanCash === 25000
-          && h.sim.career.dirtyCash === 30000 - dirtyPrice,
-        `expected dirty buy on first front (clean=25000, dirty=${30000 - dirtyPrice}), got clean=${h.sim.career.cleanCash}, dirty=${h.sim.career.dirtyCash}, owned=${h.sim.career.ownedFrontIds.join(',')}`,
+          && h.sim.career.dirtyCash === 30000,
+        `dirty buy must be rejected on first front (#729), got owned=${h.sim.career.ownedFrontIds.join(',')}`,
       );
+      h.screen('buy', 'clean');
+      expect(
+        h.sim.career.ownedFrontIds.includes(first.id)
+          && h.sim.career.cleanCash === 25000 - first.costClean,
+        `clean buy should succeed on first front, got clean=${h.sim.career.cleanCash}`,
+      );
+      const second = h.sim.city.frontBusinesses.find((f) => f.id !== first.id)!;
       h.cheatCash(25000, 50000);
       h.cheatStation(second.id);
       h.screen('buy', 'dirty');
@@ -113,12 +118,12 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       const c1 = h.cheatGiveItem('lab_sample')!;
       const c2 = h.cheatGiveItem('cyber_stash')!;
       const v1 = h.sim.items.find((i) => i.id === c1)!.value;
-      const before = h.sim.career.dirtyCash;
+      const before = h.sim.career.cleanCash;
       h.cheatStation('fence');
       h.screen('sell', c1);
       expect(
-        h.sim.career.dirtyCash === before + v1 && !me.slots.includes(c1) && me.slots.includes(c2),
-        `expected only ${c1} sold (+$${v1}), got delta=${h.sim.career.dirtyCash - before}, c2Held=${me.slots.includes(c2)}`,
+        h.sim.career.cleanCash === before + v1 && !me.slots.includes(c1) && me.slots.includes(c2),
+        `expected only ${c1} sold (+$${v1} Clean Cash), got delta=${h.sim.career.cleanCash - before}, c2Held=${me.slots.includes(c2)}`,
       );
     },
   },
