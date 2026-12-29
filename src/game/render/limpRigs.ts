@@ -6,6 +6,8 @@ import type { AgentRig } from './entityMeshes';
 
 /** Getting up: from the limp pose into the standing one (s) */
 const RISE_SEC = 0.8;
+/** Standing further than this from where they lay (m), they were put there, as by an arrest: no getting up to draw */
+const PUT_ELSEWHERE = 3;
 
 interface Pose { obj: THREE.Object3D; pos: THREE.Vector3; quat: THREE.Quaternion; scale: THREE.Vector3 }
 interface Limp { standing: Pose[]; last: Pose[]; rise: number | null }
@@ -61,6 +63,10 @@ export class LimpRigs {
       return;
     }
     if (!l || l.rise === null) return;
+    if (l.last[0].pos.distanceTo(rig.root.position) > PUT_ELSEWHERE) {
+      this.limp.delete(rig);
+      return;
+    }
     l.rise = Math.min(1, l.rise + dt / RISE_SEC);
     const t = smooth(l.rise);
     for (const p of l.last) {

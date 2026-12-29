@@ -847,7 +847,7 @@ export class AgentHarness {
     }
     me.pos = { x, y, z };
     me.vel = { x: 0, y: 0, z: 0 };
-    this.sim.knockdown.stand();
+    this.sim.knockdown.stand(me);
     this.wait(0.1);
   }
 
