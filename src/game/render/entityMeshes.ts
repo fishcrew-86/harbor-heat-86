@@ -3,6 +3,7 @@ import { HELM_SEAT } from '../data/roadLayout';
 import { movingRig } from './movingMesh';
 import { createCooler } from './coolerMesh';
 import { createJewelryBag } from './storeHeistFx';
+import { createSeizedDuffel } from './bustMeshes';
 import { createArtItem, type FreightCargo } from './itemMeshes';
 import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
@@ -844,6 +845,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
   if (item.kind === 'key_rack') return createKeyRack();
   if (item.kind === 'power_cooler') return createCooler();
   if (item.kind === 'jewelry_bag') return createJewelryBag();
+  if (item.kind === 'seized_duffel') return createSeizedDuffel();
   if (item.kind === 'tool_locker') return createLocker();
   if (item.kind === 'rat_pen') return createRatPen();
   // the shapes below stand in when the Blender models aren't loaded

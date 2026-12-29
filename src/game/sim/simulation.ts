@@ -35,6 +35,8 @@ import { inFenceBackRoom } from '../data/fenceShop';
 import { LAB_ID, LAB_VAULT_DOOR } from '../data/synchemLab';
 import { HEIST_LOCKDOWN_SEC, SharedHeists } from './sharedHeists';
 import { SharedLoot } from './sharedLoot';
+import { bustLine, canRecover, clockText, dirtySeizeShare, DUFFEL_GOODS, DUFFEL_PIN, DUFFEL_SEC, duffelSpot, goodsText, packDuffel, stepDuffels, toolToSeize, unpackDuffel, type BustReport } from './bustPenalty';
+import { QuickCab, type WaitingCab } from './quickCab';
 import { CrewHomes } from './crewHomes';
 import { FriendCars } from './friendCars';
 import { friendInReach, handOver, handOverPrompt } from './friendHandOver';
@@ -250,6 +252,12 @@ export interface PoliceStop {
 
 export type LockerAction = 'pack' | 'store' | 'take' | 'protect';
 export interface SimSnapshot {
+  /** An arrest a moment ago */
+  bust: BustReport | null;
+  quickCab: WaitingCab | null;
+  cabRides: number;
+  /** Duffels with seized goods in town, yours first */
+  seizedGoods: { mine: boolean; name: string; leftSec: number; pos: Vec3; away: number }[];
   dispatch: ReturnType<GameSimulation['dispatchStatus']>;
   laptop: ReturnType<GameSimulation['laptopStatus']>;
   fleetRuns: readonly FleetRun[];
@@ -323,6 +331,8 @@ const PRINTER_SAVE_SEC = 5;
 /** How long a rest at your bed takes */
 const REST_SEC = 3;
 const GUN_SAVE_SEC = 2;
+/** The bust card stays up this long */
+const BUST_CARD_SEC = 12;
 /** A Hideout Raid (#45) searches the ground and parked cars this close to your hideout */
 const HIDEOUT_RAID_RADIUS = 24;
 /** Metres between parking bays in the precinct impound lot (#44); the lot strip holds about four cars */
@@ -612,6 +622,9 @@ export class GameSimulation {
   private lastLitterResetDay = 1;
   readonly sharedHeists: SharedHeists;
   readonly sharedLoot: SharedLoot;
+  /** The last arrest, for the bust card, and the cab that waits after it (#804) */
+  public bust: BustReport | null = null;
+  public readonly quickCab = new QuickCab();
   readonly crewHomes: CrewHomes;
   readonly friendCars = new FriendCars();
   private policeRespawnTimers: Map<string, number> = new Map();
@@ -863,6 +876,7 @@ export class GameSimulation {
     this.taxi = null;
     this.stickUps.reset();
     this.policeStop = null;
+    this.bust = this.quickCab.cab = null;
     this.nextStopCheck = this.zoneRollAt = this.ramUntil = this.shovedUntil = 0;
     this.activeHeist = null;
     this.freightLastIntegrity.clear();
@@ -3756,6 +3770,7 @@ export class GameSimulation {
     // 5. Step world items
     this.items = this.usedItems.sweep(this.items, dt);
     stepWorldItems(this.items, this.agents, this.city, dt);
+    this.stepSeizedGoods(local, dt);
     this.sharedLoot.step(this.items, local.id, dt);
     this.crewHomes.step(this.boughtHome(), dt);
     // like the police and the items, every player's game has its own people
@@ -4411,6 +4426,7 @@ export class GameSimulation {
   /** The crew server says this is yours now */
   private receiveLoot(item: ItemEntity): void {
     const local = this.getLocalAgent();
+    if (item.bag) return this.openDuffel(local, item);
     if (!this.items.includes(item)) this.items.push(item);
     if (item.kind === 'cash_dirty' && this.mergeHeldCash(local, item)) return;
     if (local.alive && !(local.vehicleId && item.category === 'bulk') && giveItemToAgent(local, item)) {
@@ -4544,6 +4560,7 @@ export class GameSimulation {
       this.pressRide(local);
       return;
     }
+    if (this.quickCab.inReach(local)) return this.takeCab(local);
     const cargo = getActiveItem(local, this.items);
     const c = this.career;
     if (cargo?.movingOwner === local.id && !local.vehicleId && local.insideBuildingId && local.insideBuildingId === c.activeHideoutId) {
@@ -4884,6 +4901,7 @@ export class GameSimulation {
     }
     const picked = tryPickupNearestItem(local, this.items, 3.6, skipPickup);
     if (picked) {
+      if (picked.bag) return this.openDuffel(local, picked);
       this.forgetPlacement(picked);
       this.sandbox.pushEvent(`Picked up ${picked.label}`, 'gold');
       if (emptyStash(this.career, picked)) saveCareerToStorage(this.career);
@@ -5284,8 +5302,12 @@ export class GameSimulation {
   private triggerBusted(local: AgentState): void {
     let parcel: string | null = null;
     this.policeStop = null;
+    this.nextStopCheck = this.elapsedSec + 60; // they have only just searched you
+    const caughtAt = { ...local.pos };
     // #44 (ADR-015): confiscate only Illicit Goods on you and in your car; legit job cargo stays and the job carries on
     const seized: ItemKind[] = [];
+    const salvage: ItemEntity[] = [];
+    const jobCargo: ItemKind[] = [];
     let seizedBundles = 0;
     const seize = (id: string | null): boolean => {
       const it = id ? this.items.find((x) => x.id === id) : undefined;
@@ -5299,6 +5321,8 @@ export class GameSimulation {
       }
       seized.push(it.kind);
       if (it.kind === 'cash_dirty') seizedBundles += it.value;
+      else if (canRecover(it) && salvage.length < DUFFEL_GOODS) salvage.push(it);
+      else jobCargo.push(it.kind);
       return true;
     };
     const kept: ItemKind[] = [];
@@ -5352,12 +5376,14 @@ export class GameSimulation {
     }
 
     if (parcel) this.storeParcel.clear(); // seized with what was in it
-    const seizedDirty = this.career.dirtyCash;
-    this.career.dirtyCash = 0;
-    const tools = this.illegalTools(local);
-    for (const tool of tools) local.utilityBelt[tool] = false;
+    // bundles count as Dirty Cash on you (#804): the police take a share of it all, and you keep the rest
+    const dirtyBefore = this.career.dirtyCash + seizedBundles;
+    const dirtyTaken = Math.round(dirtyBefore * dirtySeizeShare(this.career.heat));
+    this.career.dirtyCash = dirtyBefore - dirtyTaken;
+    const tool = toolToSeize(this.illegalTools(local));
+    if (tool) local.utilityBelt[tool] = false;
     const exposure = seized.reduce((sum, kind) =>
-      sum + Math.max(1, Math.ceil((ITEM_TEMPLATES[kind].bustFine ?? 0) / 1000)), tools.length + (seizedDirty > 0 ? 1 : 0));
+      sum + Math.max(1, Math.ceil((ITEM_TEMPLATES[kind].bustFine ?? 0) / 1000)), (tool ? 1 : 0) + (dirtyTaken > 0 && !seizedBundles ? 1 : 0));
     if (exposure) raiseExposure(this.career, exposure);
     const fine = bustFine(this.career.heat, seized);
     const { toDebt } = chargeFine(this.career, fine);
@@ -5371,21 +5397,73 @@ export class GameSimulation {
     local.aiming = false;
     this.activeHeist = null;
     this.career.maskOn = false;
+
+    const ground = { city: this.city, colliders: this.solidColliders, vehicles: this.vehicles };
+    if (salvage.length) this.leaveDuffel(local, salvage, duffelSpot(ground, caughtAt));
+    // an island home has its own boat at the dock instead
+    const cab = !homeDock(this.career) || Boolean(lv) ? this.quickCab.call(ground, local.pos, caughtAt) : false;
+    // cash, goods and the duffel change in one save
     saveCareerToStorage(this.career);
 
-    // Short and scannable: what went, what it cost, what you kept (#44 blind review)
-    const names = (kinds: ItemKind[]) =>
-      [...new Set(kinds)].map((k) => {
-        const n = kinds.filter((x) => x === k).length;
-        return `${n > 1 ? `${n}× ` : ''}${ITEM_TEMPLATES[k]?.shortLabel ?? ITEM_TEMPLATES[k]?.label ?? k}`;
-      });
-    const dirtyTaken = seizedDirty + seizedBundles;
-    const took = [...(parcel ? [parcel] : []), ...tools.map(tool => UTILITY_TOOL_SHOP[tool].label), ...names(seized.filter((k) => k !== 'cash_dirty')), ...(dirtyTaken > 0 ? [`$${dirtyTaken.toLocaleString()} dirty`] : [])];
     const fineText = fine === 0 ? 'No fine' : `Fine $${fine.toLocaleString()}${toDebt > 0 ? ` ($${toDebt.toLocaleString()} to debt)` : ' paid'}`;
-    this.sandbox.pushEvent(
-      `BUSTED · Seized: ${took.length > 0 ? took.join(', ') : 'nothing'} · ${fineText}${kept.length > 0 ? ` · Kept: ${names(kept).join(', ')}` : ''}${impounded ? ` · ${impounded.label} impounded: $${IMPOUND_FEE.toLocaleString()} ${IMPOUND_WHERE}` : lv ? ' · Released at the precinct' : ` · Back at the hideout${boatHome ? ', with your boat at the dock' : ''}`}`,
-      'alert'
-    );
+    this.bust = {
+      seq: (this.bust?.seq ?? 0) + 1, atSec: this.elapsedSec, dirtyBefore, dirtyTaken,
+      lost: [...(tool ? [UTILITY_TOOL_SHOP[tool].label] : []), ...(parcel ? [parcel] : []), ...(jobCargo.length ? [goodsText(jobCargo)] : [])],
+      recoverable: goodsText(salvage.map((i) => i.kind)), kept: goodsText(kept), fine: fineText, cab,
+      after: impounded ? `${impounded.label} impounded: $${IMPOUND_FEE.toLocaleString()} ${IMPOUND_WHERE}` : lv ? 'Released at the precinct' : `Back at the hideout${boatHome ? ', with your boat at the dock' : ''}`,
+    };
+    this.sandbox.pushEvent(bustLine(this.bust), 'alert');
+  }
+
+  private leaveDuffel(local: AgentState, goods: ItemEntity[], pos: Vec3): void {
+    const duffel = packDuffel(goods, pos, { id: this.roomSync.peerId, name: local.name });
+    this.items.push(duffel);
+    this.sharedLoot.claim(duffel);
+    if (!this.career.pinnedWaypoint) this.setPinnedWaypoint({ label: DUFFEL_PIN, x: pos.x, z: pos.z });
+    if (this.roomSync.lootLine === 'open') this.roomSync.sendNews(`${local.name} got busted. Their goods are in a duffel on your map for ${clockText(DUFFEL_SEC)}.`);
+  }
+
+  /** On the crew server's ground the name says whose it was; anything else in this game is yours */
+  private ownsDuffel(item: ItemEntity): boolean {
+    return !item.townLootId || item.bag?.by === this.roomSync.peerId;
+  }
+
+  private seizedGoods(local: AgentState): SimSnapshot['seizedGoods'] {
+    return this.items.flatMap((i) => (i.bag && !i.consumed
+      ? [{ mine: this.ownsDuffel(i), name: i.bag.byName, leftSec: i.bag.leftSec, pos: i.pos, away: distXZ(i.pos, local.pos) }] : []))
+      .sort((a, b) => Number(b.mine) - Number(a.mine) || a.leftSec - b.leftSec);
+  }
+
+  private stepSeizedGoods(local: AgentState, dt: number): void {
+    this.quickCab.step(dt, local);
+    for (const item of stepDuffels(this.items, dt, (i) => this.sharedLoot.busy(i))) {
+      if (this.ownsDuffel(item)) this.sandbox.pushEvent('Too late: the police came back for your seized goods.', 'alert');
+    }
+    const pin = this.career.pinnedWaypoint;
+    if (pin?.label === DUFFEL_PIN && !this.items.some((i) => i.bag && !i.consumed && distXZ(i.pos, { x: pin.x, y: 0, z: pin.z }) < 3)) this.career.pinnedWaypoint = null;
+  }
+
+  private openDuffel(local: AgentState, item: ItemEntity): void {
+    const mine = item.bag?.by === this.roomSync.peerId || !item.townLootId && this.roomSync.lootLine === null;
+    const { inHand, atFeet } = unpackDuffel(item, local, this.items, (i) => this.sharedLoot.claim(i));
+    // in one save: the duffel is gone and the goods are yours
+    saveCareerToStorage(this.career);
+    this.sandbox.pushEvent(`${mine ? 'Got your goods back' : `Saved ${item.bag?.byName}'s goods`}: ${goodsText([...inHand, ...atFeet])}${atFeet.length ? ` · Hands full, at your feet: ${goodsText(atFeet)}` : ''}`, 'gold');
+  }
+
+  private cabPrompt(local: AgentState): string | null {
+    const held = getActiveItem(local, this.items);
+    if (!this.quickCab.inReach(local)) return null;
+    return held?.category === 'bulk' ? `The ${ITEM_TEMPLATES[held.kind].shortLabel ?? held.label} won't fit in the cab` : this.quickCab.prompt(local, this.career.heat, cleanFunds(this.career));
+  }
+
+  private takeCab(local: AgentState): void {
+    if (!this.cabPrompt(local)?.startsWith('[E]')) return;
+    const fare = this.quickCab.ride(local, this.career);
+    if (fare === null) return;
+    saveCareerToStorage(this.career);
+    const where = getDistrictAt(this.city, local.pos.x, local.pos.z);
+    this.sandbox.pushEvent(`Cab to ${where}: ${fare ? `$${fare} Clean` : 'the driver let you off the fare'}. You were caught close by.`, 'success');
   }
 
   private friendBeside(local: AgentState): PeerStatePacket | null {
@@ -5761,6 +5839,8 @@ export class GameSimulation {
       return `PLACEMENT MODE: ${p.label} [${snapTxt}]${p.valid ? '' : ' · BLOCKED'} · [E]/Click Place · [R] Rotate · [G] Snap · [ / ] Cycle · [B]/Esc Cancel`;
     }
 
+    const cab = this.cabPrompt(local);
+    if (cab) return cab;
     const street = this.streetOrders.prompt(local) ?? this.storeParcel.handsFull(local);
     if (!street || street.startsWith('[E]')) return street ?? this.promptBesideOrders(local);
     // no free hand for the package: [E] still does whatever else is here, so say that first
@@ -5972,7 +6052,7 @@ export class GameSimulation {
           return `[E] Buy Municipal Garbage Truck ($${GARBAGE_TRUCK_COST_CLEAN.toLocaleString()} Clean)`;
         }
       }
-      if (loot) return `[E] Pick up ${loot.label}`;
+      if (loot) return loot.bag ? `[E] Take ${this.ownsDuffel(loot) ? 'back your' : `${loot.bag.byName}'s`} ${goodsText(loot.bag.goods.map((g) => g.kind))} · ${clockText(loot.bag.leftSec)} left` : `[E] Pick up ${loot.label}`;
       if (!ride && !this.carsInReach(local).some((v) => !v.driverId && this.apart(local.pos, v.pos) < 4.2)) {
         const nearLitter = allCollectableLitter(this.city).some(
           (p) => !this.collectedLitterIds.has(p.id) && this.apart(local.pos, { x: p.x, y: 0, z: p.z }) < 3.6
@@ -6062,6 +6142,10 @@ export class GameSimulation {
       nextContract: dispatchJobs[0],
       nextContractPay: deliveryPay(dispatchJobs[0].payoutClean, townHours(this.townClock)),
       policeStop: this.policeStop,
+      bust: this.bust && this.elapsedSec - this.bust.atSec < BUST_CARD_SEC ? this.bust : null,
+      quickCab: this.quickCab.cab,
+      cabRides: this.quickCab.rides,
+      seizedGoods: this.seizedGoods(local),
       radio: this.carRadio.now(),
       radioSting: this.carRadio.activeSting(),
       dispatch: this.dispatchStatus(),

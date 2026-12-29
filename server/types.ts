@@ -140,6 +140,15 @@ export interface LootWire {
   spareAmmo?: number;
   suppressor?: 'fitted' | 'off';
   trashCount?: number;
+  /** A duffel with what the police took off `by` (#804). It is gone when `leftSec` runs out. */
+  bag?: SeizedBagWire;
+}
+
+export interface SeizedBagWire {
+  leftSec: number;
+  by: string;
+  byName: string;
+  goods: { kind: string; label: string; value: number; ammo?: number; spareAmmo?: number; suppressor?: 'fitted' | 'off' }[];
 }
 
 /** See TownLoot */
@@ -147,6 +156,8 @@ export interface LootSave {
   ground: LootWire[];
   hands: { to: string; item: LootWire }[];
   seen: string[];
+  /** When a seized duffel is gone (server time, ms), by loot id. Missing in older towns. */
+  until?: Record<string, number>;
 }
 
 /** Quick Stop tills by shop: seconds until each fills up again, how often it was robbed, and by whom last */

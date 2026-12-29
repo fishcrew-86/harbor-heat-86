@@ -1178,9 +1178,11 @@ export class GpsMinimap {
     }
     // the pinned one goes first and stays on its place: the route ends there
     for (const marker of [...this.own].sort((a, b) => Number(isPinned(b, waypoint)) - Number(isPinned(a, waypoint)))) {
-      const x = mapX(marker.x), y = mapZ(marker.z);
+      let x = mapX(marker.x), y = mapZ(marker.z);
+      // goods on a clock stay on the corner map's edge, so you always see which way and how long
+      if (marker.kind === 'seized' && !this.open) ({ x, y } = clampToEdge(x, y, width, height, r + 14));
       if (x < 0 || y < 0 || x > width || y > height) continue;
-      const jobStop = marker.kind === 'pickup' || marker.kind === 'dropoff';
+      const jobStop = marker.kind === 'pickup' || marker.kind === 'dropoff' || marker.kind === 'seized' || marker.kind === 'cab';
       if (!this.open && !jobStop) {
         if (Math.hypot(x - me.x, y - me.y) < me.r + r) continue; // you're standing at it
         if (this.scale < 0.5 && marker.kind !== 'hideout') continue; // up in a plane: only the big things
@@ -1218,6 +1220,17 @@ export class GpsMinimap {
         ctx.stroke();
       }
       drawOwnIcon(ctx, marker.kind, at.x, at.y, at.r);
+      if (marker.note) {
+        ctx.font = `800 ${Math.round(at.r * 1.25)}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.lineWidth = 4;
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = '#141127';
+        ctx.strokeText(marker.note, at.x, at.y + at.r + 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(marker.note, at.x, at.y + at.r + 2);
+      }
     }
   }
 

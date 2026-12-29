@@ -59,8 +59,12 @@ Items and **Dirty Cash** the police will confiscate, such as heist loot, stolen 
 _Avoid_: Contraband (when meaning all of it), loot
 
 **Bust**:
-An arrest. The police confiscate the **Illicit Goods** on the player and in their vehicle.
+An arrest. The police confiscate **Illicit Goods** on the player and in their vehicle, and a share of the **Dirty Cash** that grows with **Heat**.
 _Avoid_: Arrest, caught
+
+**Seized Duffel**:
+A bag near the spot of a **Bust** with the goods the police took. Any player can take them back before its time runs out. It never holds cash.
+_Avoid_: Loot bag, evidence bag
 
 **Police Stop**:
 Police searching a player who is not wearing a **Mask**. Finding **Illicit Goods** ends in a **Bust**.

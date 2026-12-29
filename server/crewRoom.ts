@@ -61,7 +61,7 @@ export class CrewRoom {
     this.store = store;
     this.now = now;
     this.saveState = createEmptyCrewSave(this.crewCode, this.now());
-    this.loot = new TownLoot(this.saveState.loot ??= emptyLoot());
+    this.loot = new TownLoot(this.saveState.loot ??= emptyLoot(), this.now);
     this.time = new TownTime(this.saveState, this.now);
   }
 
@@ -72,7 +72,7 @@ export class CrewRoom {
     } else {
       this.saveState = createEmptyCrewSave(this.crewCode, this.now());
     }
-    this.loot = new TownLoot(this.saveState.loot ??= emptyLoot());
+    this.loot = new TownLoot(this.saveState.loot ??= emptyLoot(), this.now);
     this.time = new TownTime(this.saveState, this.now);
     if (!existing) this.persist();
   }
@@ -277,7 +277,7 @@ export class CrewRoom {
         else if (result === 'added') {
           this.persist();
           this.broadcast({ type: 'loot_added', item });
-        } else if (this.loot.has(item.id)) client.send({ type: 'loot_added', item });
+        } else if (this.loot.has(item.id)) client.send({ type: 'loot_added', item: this.loot.live(item) });
         else client.send({ type: 'loot_taken', id: item.id, by: '' });
         break;
       }
@@ -357,7 +357,7 @@ export class CrewRoom {
       delete save.hideoutReservations[hideoutId];
       this.broadcast({ type: 'hideout_updated', hideoutId, ownerId: null });
     }
-    for (const item of this.loot.giveUp(playerId)) this.broadcast({ type: 'loot_added', item });
+    for (const item of this.loot.giveUp(playerId)) this.broadcast({ type: 'loot_added', item: this.loot.live(item) });
     this.persist();
     return true;
   }

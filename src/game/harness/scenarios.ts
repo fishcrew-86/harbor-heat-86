@@ -36,6 +36,7 @@ import { createCameraCollisionWorld, sightBlockedByCity } from '../render/camera
 import { buildShotFloorBoxes, castRay } from '../sim/ballistics';
 import { createEmptyPlayerInput, roadRoute } from '../sim/botAI';
 import { AgentHarness } from './agentHarness';
+import { dirtySeizeShare } from '../sim/bustPenalty';
 import { crewScenarios } from './crewScenarios';
 import { civilianScenarios } from './civilianScenarios';
 import { crewMapScenarios } from './crewMapScenarios';
@@ -4083,7 +4084,7 @@ const scenarios: Scenario[] = [
 
       expect(item(crate).consumed && !van.trunkSlots.includes(crate), 'the heist crate should be seized');
       expect(item(gun!).consumed, 'the street sidearm should be seized');
-      expect(c.dirtyCash === 0, 'dirty cash on you should be seized');
+      expect(c.dirtyCash === 900 - Math.round(900 * dirtySeizeShare(2)), `a share of the dirty cash should be seized (#804), $${c.dirtyCash} is left`);
       expect(!item(pallet).consumed && van.trunkSlots.includes(pallet), 'the freight pallet should stay in the van');
       expect(!item(bag!).consumed && h.sim.getLocalAgent().slots.includes(bag!), 'the e-waste bag should stay in hand');
       expect(c.activeFreightJob === job, 'the freight job should carry on');

@@ -752,7 +752,7 @@ export class GameHUD {
     const logEl = this.topLeft.querySelector('#sr-log') as HTMLDivElement;
     const feed: { text: string; tone: string; age: number; count: number }[] = [];
     for (const e of snap.hud.eventLog) {
-      if (e.age >= EVENT_SHOW_SEC || (fj && e.text.startsWith('ACCEPTED CONTRACT')) || e.text.startsWith('Welcome to') || isBannerEvent(e.text)) continue;
+      if (e.age >= EVENT_SHOW_SEC || (fj && e.text.startsWith('ACCEPTED CONTRACT')) || e.text.startsWith('Welcome to') || (snap.bust && e.text.startsWith('BUSTED ·')) || isBannerEvent(e.text)) continue;
       if (snap.screen && /^Placed\s/.test(e.text)) continue;
       const text = feedText(e.text);
       if (!text) continue;

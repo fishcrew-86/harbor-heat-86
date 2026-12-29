@@ -45,6 +45,8 @@ export type ItemKind =
   | 'organ_cooler'
   | 'bat'
   | 'street_package'
+  /** What the police took off somebody, for a few minutes after the arrest (#804) */
+  | 'seized_duffel'
   | 'order_parcel'
   | 'order_parcel_illicit';
 
@@ -461,7 +463,27 @@ export interface SavedGun {
   suppressor?: 'fitted' | 'off';
 }
 
+/** One of the things in a seized duffel */
+export interface SeizedGood {
+  kind: ItemKind;
+  label: string;
+  value: number;
+  ammo?: number;
+  spareAmmo?: number;
+  suppressor?: 'fitted' | 'off';
+}
+/** The duffel left behind by an arrest (sim/bustPenalty.ts): goods only, never cash */
+export interface SeizedBag {
+  leftSec: number;
+  /** The player who was arrested */
+  by: string;
+  byName: string;
+  goods: SeizedGood[];
+}
+
 export interface ItemEntity {
+  /** For a seized duffel: what is in it and how long it lies there */
+  bag?: SeizedBag;
   movingOwner?: string;
   movingOrigin?: string;
   /** What it weighs, when that isn't up to its kind: a parcel is as heavy as what is in it */

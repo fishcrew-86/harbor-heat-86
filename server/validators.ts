@@ -1,5 +1,5 @@
 import { CREW_CALLS, CREW_SAY_MAX } from './types';
-import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
+import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, SeizedBagWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -150,14 +150,39 @@ const isVec = (v: unknown, most: number): v is Vec3Wire => {
 };
 const isRounds = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 9999;
 
+/** The longest a seized duffel lies in town, and the most in one */
+const MAX_BAG_SEC = 300;
+const MAX_BAG_GOODS = 24;
+
+function validateBag(raw: unknown): SeizedBagWire | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const b = raw as Record<string, unknown>;
+  if (!isFiniteNum(b.leftSec) || b.leftSec < 0 || b.leftSec > MAX_BAG_SEC || !isValidId(b.by) || !isNonEmptyStr(b.byName, 64)) return null;
+  if (!Array.isArray(b.goods) || !b.goods.length || b.goods.length > MAX_BAG_GOODS) return null;
+  const goods: SeizedBagWire['goods'] = [];
+  for (const g of b.goods as Record<string, unknown>[]) {
+    if (!g || typeof g !== 'object' || !isValidId(g.kind) || !isNonEmptyStr(g.label, 64) || !isFiniteNum(g.value) || g.value < 0 || g.value > MAX_LOOT_VALUE) return null;
+    goods.push({
+      kind: g.kind, label: g.label, value: g.value,
+      ...(isRounds(g.ammo) ? { ammo: g.ammo } : {}),
+      ...(isRounds(g.spareAmmo) ? { spareAmmo: g.spareAmmo } : {}),
+      ...(g.suppressor === 'fitted' || g.suppressor === 'off' ? { suppressor: g.suppressor } : {}),
+    });
+  }
+  return { leftSec: b.leftSec, by: b.by, byName: b.byName, goods };
+}
+
 function validateLoot(raw: unknown): LootWire | null {
   if (!raw || typeof raw !== 'object') return null;
   const i = raw as Record<string, unknown>;
   if (!isValidId(i.id) || !isValidId(i.kind) || !isNonEmptyStr(i.label, 64)) return null;
   if (!isFiniteNum(i.value) || i.value < 0 || i.value > MAX_LOOT_VALUE || !isFiniteNum(i.yaw)) return null;
   if (!isVec(i.pos, 10_000) || !isVec(i.vel, 250)) return null;
+  const bag = i.bag === undefined ? null : validateBag(i.bag);
+  if (i.bag !== undefined && !bag) return null;
   const vec = ({ x, y, z }: Vec3Wire) => ({ x, y, z });
   return {
+    ...(bag ? { bag } : {}),
     id: i.id, kind: i.kind, label: i.label, value: i.value, pos: vec(i.pos), vel: vec(i.vel), yaw: i.yaw,
     ...(isRounds(i.ammo) ? { ammo: i.ammo } : {}),
     ...(isRounds(i.spareAmmo) ? { spareAmmo: i.spareAmmo } : {}),
