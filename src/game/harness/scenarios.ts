@@ -2639,18 +2639,21 @@ const scenarios: Scenario[] = [
       }
       // the casino and the precinct last, so the other doors keep the side they have room on
       const late = (d: (typeof doors)[number]) => Number(/casino|lockup/.test(d.def.buildingId));
+      const street = { ...me.pos };
       [...doors].sort((a, b) => late(a) - late(b)).forEach((door, i) => {
         const { def } = door;
         const from = i % 2 ? -1 : 1; // in from the street at one door, out at the next
+        // the gallery's upper doors open onto a balcony, a roof and an office: less room than a street
+        const gallery = def.buildingId.startsWith('bldg_art_gallery'), away = gallery ? 2 : 3;
         const depth = () => ((me.pos.x - def.x) * def.nx + (me.pos.z - def.z) * def.nz) * from;
         const stand = (out: number) => {
           me.pos = { x: def.x + def.nx * out, y: def.baseY, z: def.z + def.nz * out };
           me.vel = { x: 0, y: 0, z: 0 };
           me.yaw = Math.atan2(-def.nx * from, -def.nz * from);
         };
-        stand(3 * from);
+        stand(away * from);
         h.wait(0.5);
-        expect(Math.abs(depth() - 3) < 0.1, `${def.id} should have room to stand 3 m away, pushed to ${depth().toFixed(1)} m`);
+        expect(Math.abs(depth() - away) < 0.1, `${def.id} should have room to stand ${away} m away, pushed to ${depth().toFixed(1)} m`);
         expect(door.open === 0, `${def.id} should stay shut with nobody walking, open ${door.open}`);
         expect(!(h.observe().prompt ?? '').includes('Open the'), `${def.id} should need no button`);
         let widest = 0;
@@ -2676,6 +2679,7 @@ const scenarios: Scenario[] = [
         h.wait(1.5);
         if (from < 0 && !me.insideBuildingId) expect(Math.abs(door.open) > 0.9, `${def.id} should not close across the camera, open ${door.open}`);
         stand(9); // out in the street: 9 m inside can be the far doorway
+        if (gallery) me.pos = { ...street };
         h.wait(3.2);
         expect(door.open === 0 && door.moving === 0, `${def.id} should settle shut, open ${door.open}`);
       });
