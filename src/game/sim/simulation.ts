@@ -3816,7 +3816,7 @@ export class GameSimulation {
             (hunt ? null : this.policeResponse.pursuitGoal(v, this.getLocalVehicle(), this.career.heat, this.elapsedSec)) ?? this.perception.tracked?.pos, // no PIT while they hunt you in the tunnels
             Math.abs(this.getLocalVehicle()?.speed ?? Math.hypot(local.vel.x, local.vel.z)),
             hunt,
-            (way) => this.policeResponse.wayRound(v, way, this.staticColliders)
+            (way) => this.policeResponse.wayRound(v, way, () => this.besideRoad())
           );
           if (patrol && bot.botState === 'patrol') {
             const home = bot.gang ? this.city.spawns.find(s => s.id === v.id) : undefined;
@@ -4423,6 +4423,11 @@ export class GameSimulation {
     bot.activeSlot = slot;
   }
 
+  /** What stands beside the road for a car to hit: walls, and the lamps and bins still up */
+  private besideRoad(): SolidBox[] {
+    return [...this.staticColliders, ...this.props.solid()];
+  }
+
   /** The cars that stop somebody on foot, the traffic included */
   private solidCars(): CarBody[] {
     return this.traffic ? [...this.vehicles, ...this.traffic.bodies()] : this.vehicles;
@@ -4585,7 +4590,7 @@ export class GameSimulation {
     // roadblocks go down ahead of you on the street, not above you while you drive the tunnels
     const onStreet = car && !isBelowGround(this.city, car.pos) ? car : null;
     const others = [...((this.traffic ?? this.patrolFleet)?.cars ?? []), ...this.friendCruisers.cars, ...[...this.roomSync.peers.values()].flatMap((p) => (p.parked ? [p, p.parked] : [p]))];
-    for (const ev of this.policeResponse.step(this.city, this.career.heat, onStreet, this.vehicles, this.elapsedSec, others, this.staticColliders)) this.sandbox.pushEvent(ev.text, ev.tone);
+    for (const ev of this.policeResponse.step(this.city, this.career.heat, onStreet, this.vehicles, this.elapsedSec, others, () => this.besideRoad())) this.sandbox.pushEvent(ev.text, ev.tone);
     for (const run of this.fleetRuns) this.policeResponse.repaired(run.van.id); // your AI vans carry spares
     if (this.career.heat < HEAT.citywide || this.career.critical || isInOutskirts(this.city, local.pos.z)) return;
     const hour = townHours(this.townClock);

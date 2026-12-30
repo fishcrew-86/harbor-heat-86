@@ -163,7 +163,7 @@ export function driveToLane(city: CityConfig, vehicle: VehicleState, lane: Point
 }
 
 /** Where to drive, and how fast, to get round a police blockade on the way there; null when there is none (policeResponse.ts) */
-export type WayRound = (way: readonly Point[]) => { aim: Point; speed: number } | null;
+export type WayRound = (way: readonly Point[]) => { aim: Point; speed: number; back?: boolean; wide?: boolean } | null;
 
 function followRoadGraphToward(
   city: CityConfig,
@@ -180,7 +180,9 @@ function followRoadGraphToward(
   const route = direct ? [goalPos] : roadRoute(city, vehicle.pos, goalPos, avoidBridgeIds);
   const round = wayRound?.(route);
   if (round) {
-    const cmd = backOff(vehicle, steerToward(vehicle, round.aim, round.speed), traffic);
+    if (round.back) return { ...IDLE_CMD, throttle: vehicle.speed < -5 ? 0 : -1, handbrake: false };
+    const aim = round.wide ? aimPast(vehicle, round.aim, traffic) : round.aim;
+    const cmd = backOff(vehicle, steerToward(vehicle, aim, round.speed), traffic);
     return vehicle.speed > round.speed + 1 ? { ...cmd, throttle: -1 } : cmd;
   }
   if (direct) {
