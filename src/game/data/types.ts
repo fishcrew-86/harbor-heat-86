@@ -602,6 +602,8 @@ export interface AgentState {
   masked: boolean;
   /** Putting the mask on or taking it off right now (sim/maskUp.ts) */
   maskUp?: MaskUpState;
+  /** Holding [E] on something, which takes both hands (#869) */
+  holdingUse?: boolean;
   insideBuildingId: string | null;
   health: number;
   alive: boolean;
