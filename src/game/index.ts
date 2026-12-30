@@ -976,6 +976,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const cabinShows = (car: VehicleRig) => car.root.getWorldPosition(cabinAt).distanceTo(cameraRig.camera.position) < CABIN_RANGE;
   const cabinAt = new THREE.Vector3();
 
+  /** Past every gun's range (gunConfig.ts) */
+  const CREW_RANGE = 250;
+
   const SIREN_NEAR = 70;
   // inside the HUD, whose fonts and colours it uses
   const radioDisplay = new RadioDisplay(container.querySelector<HTMLElement>('.sr-hud') ?? container);
@@ -1088,7 +1091,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       const bulk = held !== null && bulkIds.has(held) && (heldRig ? itemHold(heldRig) : true);
       if (!a.vehicleId && !sim.rideAlong.ride) lightForCabin(rig, false);
       syncAgentRig(rig, poses.agent(a, a.isLocal), cameraRig.hidesLocalBody, bulk, gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
-      if (a.storeCrew && cityScene.inHiddenInterior(a.pos)) rig.root.visible = false; // the store around them is too far off to be drawn
+      // the store around them is too far off to be drawn; within a rifle's reach they stay, as they can still be shot
+      if (a.storeCrew && rig.root.position.distanceTo(cameraRig.camera.position) > CREW_RANGE && cityScene.inHiddenInterior(a.pos)) rig.root.visible = false;
       // Apply visible seated posture when using Inn / tower sit furniture (#713)
       if (a.isLocal && sim.tower.pose?.kind === 'sit' && !a.vehicleId && !cameraRig.hidesLocalBody) {
         rig.body.position.y = -0.38;

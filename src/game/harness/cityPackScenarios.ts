@@ -183,6 +183,7 @@ export const cityPackScenarios: { name: string; run: () => void }[] = [
       const [one] = packs(painted);
       expect(painted.children.length === 1 && one, `expected one mesh, got ${painted.children.length}`);
       expect((one.material as THREE.Material).transparent, 'the joined pictures are no longer see-through');
+      expect(one.renderOrder < 0 && one.renderOrder > -0.5, 'joined paint should be drawn before smoke and glass, and after the light pools on the ground');
       expect(loose.children.length === 2 && !packs(loose).length, 'pictures nobody marked were joined');
     },
   },

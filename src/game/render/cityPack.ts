@@ -251,7 +251,9 @@ export function packCity(root: THREE.Object3D, keep: unknown[], { skip = [], sin
     const look = `${read.key}#${mesh.castShadow}${mesh.receiveShadow}#${mesh.renderOrder}#${near}`;
     const key = `${look}#${cell}`;
     let p = packs.get(key);
-    if (!p) packs.set(key, (p = { material: packMaterial(read.key, m as THREE.MeshStandardMaterial, read.sheet), cast: mesh.castShadow, receive: mesh.receiveShadow, order: mesh.renderOrder, near, key: look, items: [], corners: 0 }));
+    // joined, they sort by the city's middle instead of by where they are: paint goes on just before whatever may hang in front of it
+    const order = m.userData.paintedOn && m.transparent ? mesh.renderOrder - 0.1 : mesh.renderOrder;
+    if (!p) packs.set(key, (p = { material: packMaterial(read.key, m as THREE.MeshStandardMaterial, read.sheet), cast: mesh.castShadow, receive: mesh.receiveShadow, order, near, key: look, items: [], corners: 0 }));
     p.items.push({ mesh, look: read.look, at });
     p.corners += copies * cornersOf(g);
     meshes++;
