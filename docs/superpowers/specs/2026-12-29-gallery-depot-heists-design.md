@@ -1,5 +1,7 @@
 # Art Gallery and Armored Depot Big Scores (#799, first pass)
 
+**Status:** approved by Noah, 2026-12-29. Rules the whole crew shares are in ADR-037 (Big Score heists), ADR-038 (event nights and weather) and ADR-023 (building size); this file holds the detail.
+
 ## Why
 
 #799 asks for every Big Score to read clearly, look detailed, and feel different on repeat runs. The first pass covers the two that no open PR is building: the Tideline Art Gallery, which has no heist, and the Harborline Armored Depot, which has a single drill-and-hold [E] ($18,000).
@@ -79,7 +81,7 @@ Hold [E], masks, the alarm warning, police waves, bags that fill your hands, the
 
 ### The building
 
-A new, much larger gallery on the Tideline waterfront, replacing the 34 × 16 m box. About 70 × 40 m if the ground allows, partly on piers over the harbor (the builder verifies the lot; #242 covers the enlargement).
+A new, much larger gallery on the Tideline waterfront, replacing the 34 × 16 m box. About 68 × 40 m if the ground allows, partly on piers over the harbor (the builder verifies the lot; #242 covers the enlargement).
 
 The look is 1980s contemporary art museum: stacked white volumes set askew, one wing cantilevered over the water, a sawtooth roof of skylights, blocks of hard colour, neon sculpture in an open court. Unmistakable from the parkway and the harbor, day and night.
 
@@ -99,7 +101,7 @@ The look is 1980s contemporary art museum: stacked white volumes set askew, one 
    security room. roof: sawtooth skylights and a hatch.
 ```
 
-- **Levels:** ground, two upper floors and the roof, by grand stair, service stair and elevator.
+- **Levels:** three gallery floors and the roof (Tier 4), by grand stair, service stair and elevator.
 - **Rooms that play differently:** the dark neon room hides you but hides the guards too; the white hall is bright and long-sighted; the atrium is watched from every balcony.
 - **Skylights:** open one and drop to the top balcony. Canvases can be handed up through it.
 - **Shutters:** they close off the atrium from the halls and the halls from the vault. The balconies, the court and the pier are the long ways round.
@@ -117,7 +119,7 @@ The look is 1980s contemporary art museum: stacked white volumes set askew, one 
 
 - Some paintings are forgeries, and which changes each visit. The director's list is certain; a small tell on each frame is learnable. A forgery pays almost nothing, and you find out at the Hideout.
 - The vault holds boxed pieces as ordinary bags, for crews that want a loud job.
-- **Ways to play it:** quiet (study frames unmasked, then cut between rounds), controlled (tie the guards), loud (rip, pry, run).
+- **Ways to play it:** quiet (study frames unmasked, then mask up and cut between rounds), controlled (tie the guards), loud (rip, pry, run).
 - **Ways out:** van bay, front street, pier. A boat at the pier is wanted.
 - **Surprise, some nights:** a late collector lets themselves in. A car door and a voice announce it.
 
@@ -129,7 +131,7 @@ The look is 1980s contemporary art museum: stacked white volumes set askew, one 
 - **Loading:** it holds some duffels already. Carry more in from the vault: more money, heavier driving, and the guards keep walking.
 - **Leaving:** take the keys (spots vary), open the yard gate, drive.
 - **The road:** it pings police about every 10 s until the rear doors are cracked or a jammer is used. Gunfire never opens them. Ping and door rules match #802.
-- **The quiet exit:** with no alarm and no mask, the gate guard waves you through, and pings start only when the depot misses the truck (about 60 s). This departs from #802, where taking a van means Heat 3 at once.
+- **The quiet exit:** with no alarm, pings start only when the depot misses the truck (about 60 s). Open the gate from the booth while its guard is on a round, or tie the guard. A friend who never masked up can drive and is waved through; a Mask only comes off at your own Hideout (ADR-027), so you can't unmask for it. This departs from #802, where taking a van means Heat 3 at once.
 - **Goes wrong:** a hard crash can burst a rear door and drop a duffel you can pick up. A wrecked truck keeps the rest.
 - **Cashing:** drill the doors at a quiet spot and take the duffels home.
 - **Shutters:** they seal the dock and the vault corridor. A shut dock means drilling it before the truck can leave, or walking bags out the side.
@@ -210,18 +212,49 @@ Nights: the same seed gives the same night, each effect applies only on its nigh
 
 ## Order
 
-| PR | What | Waits for |
-|---|---|---|
-| 1 | Cameras (#801) as a shared module, on both buildings | nothing |
-| 2 | The new Gallery building (#242, Gallery only) | nothing; a massing sample is approved first |
-| 3 | Cutting minigame, tried on a test frame | nothing |
-| 4 | Security shutters, pry and drill, on the security doors already on `main` | nothing; the heists ring the alarm |
-| 5 | Gallery heist | 1–4 |
-| 6 | Depot heist and detail pass | #836, 1, 4 |
-| 7 | The truck | 6 |
-| 8 | Fog and storm, town-wide | #845 landing (same atmosphere code) |
+| PR | Issue | What | Waits for |
+|---|---|---|---|
+| 1 | #858 | The new Gallery building | nothing; a massing sample is approved first |
+| 2 | #801 | Cameras as a shared module, on both buildings | nothing |
+| 3 | #859 | Cutting minigame, tried on a test frame | nothing |
+| 4 | #860 | Security shutters, on the security doors already on `main` | nothing; the heists ring the alarm |
+| 5 | #861 | Gallery heist and opening night | #836, 1–4 |
+| 6 | #862 | Depot heist, payroll night and detail pass | #836, 2, 4 |
+| 7 | #863 | The truck | 6 |
+| 8 | #864 | Fog and storm, town-wide | #845 (same atmosphere code) |
 
-None of these closes #799. ADR-023 and the roadmap (which defers #242 past MVP) are updated in PR 2.
+#799 stays open for the other five Big Scores.
+
+## Decision log
+
+**Noah decided**
+
+| Decision | Instead of |
+|---|---|
+| Start with the Gallery and Depot, as full heists | A look-only pass; replayability only; all seven at once |
+| Build on #836's robbery system, with mechanics of their own | #836 as it is; a separate build from `main` |
+| Every heist is unique on shared mechanics, checked against all the research docs | One signature move as a side bonus |
+| The Gallery becomes a much larger, artsy contemporary building with a skylight | Polishing the 34 × 16 m one |
+| A cutting minigame that can lower the loot's quality | A timed hold |
+| Security doors shut when it goes loud, to pry or drill | Police waves as the only loud obstacle |
+| Every location has armed guards, cameras and a full stealth option | Cameras left for later |
+| Runs differ through events and weather | Mid-job twists or a changed target as the main source |
+| Town-wide weather plus events per building | Venue events only; one town-wide roll |
+| Decisions are documented before building starts | |
+
+**Claude proposed, in the design Noah approved; change freely**
+
+- Forgeries, the director's list and the tell; canvas grades and values; the rip.
+- Loading the truck, the 60 s delay, crash spills; the rule that a longer route always stays open past shutters.
+- Which event belongs to which building; events on about one visit in three; each night helps and hurts.
+- One announced surprise per building (a late collector, a truck back early), kept small beside the events.
+- "Every location" means all seven Big Scores, with the Gallery and Depot first.
+- Police roadblocks, pagers, disguises, prep favours and laser grids left out.
+- All numbers, including payouts.
+
+**Corrected while documenting:** the truck's quiet exit first had the driver unmask at the gate, which ADR-027 rules out.
+
+**Unverified:** that the lot fits the new Gallery, that a boat can moor at its pier, and the frame rate with it.
 
 ## Left to the builder
 

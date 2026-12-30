@@ -287,6 +287,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Status:** Proposed
 - **Decision:**
   - **Grand Heist Footprint Scale:** Major heist locations (Casino-Hotel, Art Gallery, Armored-Car Depot, Bank, Jewelry Exchange, Evidence Lockup) and major warehouses are scaled to occupy **50%–75% of their city block**, reserving the remaining 25%–50% for flanking alleys, loading/getaway bays, exterior fire escapes, and street cover (preserving ADR-020's four entries).
+  - **The Art Gallery goes first (#858),** ahead of the MVP: a contemporary landmark of about 68×40 m, partly on piers, with three gallery floors and a walkable roof (Tier 4). The other buildings keep their size until after the MVP (#242).
   - **4-Tier Verticality Ladder (`docs/VERTICALITY_SPEC.md`):**
     - **Tier 1 (`F1 + Roof`):** Quick Stops, small shops, starter bays.
     - **Tier 2 (`F1 → F2 + Roof`):** Mid-size interiors and warehouses (stairs, mezzanines/catwalks, roof hatch).
@@ -513,3 +514,30 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - Start with a provisional limit of 12 displayed decor pieces per Hideout, including displayed trophies. Essentials, work equipment and packed items do not count. Review the limit after profiling furnished homes.
 - **Rationale:** A player can make a place to unwind and show friends what happened in town without taking space from the equipment their hustle depends on. Floor placement keeps the first set compatible with Moving Day.
 - **Considered Options:** A playable arcade cabinet would need its own game. A purely decorative set would leave players unable to sit together or choose music.
+
+---
+
+## ADR-037: Big Score Heists: Identity, Stealth & Security Shutters
+- **Status:** Proposed (#799)
+- **Decision:**
+  - **Each Big Score is its own game on shared parts.** Shared: the alarm warning, guards, police waves, carried bags, a layout picked per visit, saves and co-op. Its own: one feeling, one main action, one way of going wrong. The Art Gallery is about a steady hand (tell real paintings from forgeries and cut them out cleanly); the Armored Depot is about greed (choose how much to load into the truck, then drive it).
+  - **Stealth bar for all seven:** armed guards on rounds, monitored cameras (#801), and a complete run from entry to getaway with no alarm. The Gallery and Depot get it first; the others follow in their own PRs.
+  - **Being seen is not failure.** It starts the alarm warning, and stealth progress carries into the loud job.
+  - **Security shutters** drop only when the alarm rings. A crowbar pries one slowly; a drill is faster, noisy and then busy. A longer way in and out always stays open.
+  - **Loot can lose quality through the player's own hands,** never by chance: a canvas ends pristine, scuffed or slashed. Damaged loot still pays.
+  - **Solo always works.** A second player gets a useful job, never a required one.
+- **Rationale:** Seven heists on one template would play alike. A shared base keeps them learnable and cheap to build; one distinct action each makes them worth retelling. The principles come from `docs/research/`.
+- **Considered Options:** the same vault job in every building (rejected: they play alike); a separate system per heist (rejected: repeats co-op, save and police code); shutters that seal the only way out (rejected: a dead end is frustration, not tension).
+
+---
+
+## ADR-038: Event Nights & Town Weather
+- **Status:** Proposed (#799, #864)
+- **Decision:**
+  - **Events belong to one building,** such as an opening night at the Gallery or payroll night at the Depot. They roll with that visit's layout, on about one visit in three. Ordinary nights stay the normal case.
+  - **Weather is town-wide:** clear, fog or storm, rolled with the town's day and the same for everyone. Clear is usual.
+  - **Every special night helps one way and hurts another.** Fog hides you and the patrols. Thunder covers a noise made during the clap, and lightning lights dark rooms.
+  - **It can be known before committing,** from the radio, posters or a look around unmasked.
+  - Weather changes sight, sound and looks. It doesn't change driving.
+- **Rationale:** Repeat runs stay fresh without hiding information. A night that only punishes would teach players to wait it out.
+- **Considered Options:** events only (rejected: a storm over one building looks wrong); one town-wide roll that every job reacts to (rejected: touches every loop at once); surprises after the job starts as the main variety (rejected: less to plan around).

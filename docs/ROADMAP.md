@@ -20,7 +20,7 @@ To let multiple developers/agents work simultaneously without waiting on each ot
 Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so neither agent builds throwaway architecture:
 
 - [ ] **Lock ADR-013** — Colyseus single persistent Harbor City with crew-code join.
-- [ ] **Defer ADR-030 (Jolt Physics `#405`), ADR-029 (Mistreevous/Yuka AI), and ADR-023 (50–75% building rescaling `#242` / OTIS elevators `#240`)** to post-MVP expansion.
+- [ ] **Defer ADR-030 (Jolt Physics `#405`), ADR-029 (Mistreevous/Yuka AI), and ADR-023 (50–75% building rescaling `#242` / OTIS elevators `#240`)** to post-MVP expansion. The Art Gallery (`#858`) is the exception and goes ahead now.
 - [x] **Co-op rules decided:** parties, knockdown and the heist cut vote (ADR-032).
 
 ---
@@ -74,6 +74,7 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
 - [x] **Standalone `src/game/sim/streetOrders.ts` (+ unit tests):** Burner-Deck NPC order generator + shared curfew payout helper.
 - [ ] **Colyseus `server/` scaffold (`#25`, `#227`):** Crew-code room, persistent disk save loader, 8-bay offline Hideout ownership, and message validators.
 - [ ] **Remote peer & passenger visuals (`#342`, `#238`):** Render remote friends on foot via `crewMeshes.ts` (replacing hardcoded sedan rig in `entityMeshes.ts`) + add passenger seat transforms to cars, vans, boats, and bush plane.
+- [ ] **Big Score pass, Art Gallery and Armored Depot first (`#799`, ADR-037, ADR-038):** can start now: the new Gallery building (`#858`), cameras (`#801`), the canvas-cutting minigame (`#859`) and security shutters (`#860`). After `#836`: the Gallery heist (`#861`), the Depot heist (`#862`), then its truck (`#863`). After `#845`: town weather (`#864`).
 - [ ] **Regression & co-op scenarios (`scenarios.ts`):** Play-Your-Way checks (Freight, Taxi, Fishing, AI Fleet, Dirty → Clean Laundering `#21`) + 2–3 client headless co-op smoke test + launcher/Docker updates.
 
 ---
@@ -115,7 +116,7 @@ Once the MVP Exit Gate is locked, expand each system in this order:
 2. **Engine & World Upgrades:**
    - [ ] **ADR-029:** Swap Mistreevous/Yuka AI behind the Phase 1 `onFootAI.ts` interface.
    - [ ] **ADR-030:** Jolt Physics (`#405`).
-   - [ ] **ADR-023:** 50–75% block Big Score rescaling (`#242`), OTIS elevators (`#240`), playable skyscraper interiors (`#241`).
+   - [ ] **ADR-023:** 50–75% block Big Score rescaling except the Art Gallery (`#242`), OTIS elevators (`#240`), playable skyscraper interiors (`#241`).
 3. **Polish & Toys:**
    - [ ] In-game radio (`#404`), multi-crew gunner/dropper roles (`#17`), friend-in-hideout permissions (`#320`), extra decor/security (`#321`/`#322`), shared crew tablet (`#398`), rooftop stashes (`#23`).
 
