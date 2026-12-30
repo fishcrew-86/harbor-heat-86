@@ -2,7 +2,7 @@ import { HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { getHideoutFuseBoxWorldPos, getHideoutListing, getHideoutPlacementSlots } from '../data/hideoutCatalog';
 import { BATTERY_POWER, RIG_NOISE_RAID_CHANCE, VENT_RANGE } from '../data/powerGear';
 import type { ItemKind, PlacedHideoutItem } from '../data/types';
-import { fuseRows, poweredItems, powerLimit, rigRaidChance, ventBusy } from '../modes/coolerPower';
+import { cutBy, fuseRows, poweredItems, powerLimit, rigRaidChance, ventBusy } from '../modes/coolerPower';
 import { hideoutRaidChance } from '../modes/economy';
 import { offers } from '../sim/storefront';
 import { AgentHarness } from './agentHarness';
@@ -82,6 +82,7 @@ export const hideoutPowerScenarios: { name: string; run: (h: AgentHarness) => vo
       h.screen('flip', 't_a');
       h.screen('up', 't_c');
       expect(states(h) === 't_a:on t_c:no_room t_b:on', `one step up: ${states(h)}`);
+      expect(cutBy(c, 't_c').join() === 'Medium Printer 1', `it says what goes dark: ${cutBy(c, 't_c')}`);
       h.screen('power', 't_c');
       expect(states(h) === 't_c:on t_a:no_room t_b:on', `"Power this" moves it up until it runs: ${states(h)}`);
       expect(fuseRows(c).map((r) => r.label).join() === 'Medium Printer 2,Medium Printer 1,Power Cooler', `names stay put: ${fuseRows(c).map((r) => r.label)}`);

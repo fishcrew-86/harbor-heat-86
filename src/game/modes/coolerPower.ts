@@ -111,3 +111,11 @@ export function powerNow(c: Home, id: string): boolean {
   while (!poweredItems(c).powered.has(id) && raiseBreaker(c, id)) moved = true;
   return moved;
 }
+
+/** The names of what goes dark if `powerNow` runs this rig */
+export function cutBy(c: Home, id: string): string[] {
+  const after = { ...c, placedHideoutItems: [...c.placedHideoutItems] };
+  powerNow(after, id);
+  const { powered } = poweredItems(after);
+  return fuseRows(c).filter((r) => r.state === 'on' && !powered.has(r.id)).map((r) => r.label);
+}

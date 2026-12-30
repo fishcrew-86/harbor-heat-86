@@ -304,7 +304,7 @@ export class ItemScreens {
         break;
       }
       case 'fuse_box':
-        main('close', 'Shut the box');
+        main('close', 'Done');
         break;
       case 'corkboard':
         main('close', 'Step back');
