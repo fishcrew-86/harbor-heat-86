@@ -2184,8 +2184,9 @@ export class GameSimulation {
   private useTower(local: AgentState): boolean {
     const ride = this.elevators.press(local, this.career.heat);
     if (ride) {
-      if ('refused' in ride) this.sandbox.pushEvent(ride.refused, 'alert');
-      else {
+      if ('refused' in ride) {
+        if (ride.refused) this.sandbox.pushEvent(ride.refused, 'alert');
+      } else {
         const call = this.sharedLifts.pressed(ride);
         if (call) this.roomSync.sendElevatorCall(call);
       }

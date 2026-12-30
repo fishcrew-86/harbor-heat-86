@@ -202,6 +202,86 @@ export const sharedElevatorScenarios: { name: string; run: (h: AgentHarness) => 
       expect(near(b.sim.getLocalAgent().pos.y, LOBBY) && near(a.sim.getLocalAgent().pos.y, LOBBY), 'down still works for both');
     }),
   },
+  ...LINKS.map((link) => ({
+    name: `shared elevators (#779): a player in the cab on another floor can't take over a friend's ride, and asks for nothing (${link})`,
+    run: coop(link, (room) => {
+      const a = room.join('a'), b = room.join('b');
+      // the rider and the one upstairs, then the other way round: the owner has no more say than a friend
+      for (const [rider, other] of [[a, b], [b, a]] as const) {
+        inCab(room, rider, 0, 0);
+        inCab(room, other, 1, 0);
+        room.tick(0.5);
+        const calls = () => room.sent.filter((s) => s.msg.type === 'elevator_call' && s.from === room.player(other).name).length;
+        const before = calls();
+        press(room, rider);
+        room.tick(0.6); // the other game has heard of it
+        for (const phase of ['pick', 'closing', 'travel']) {
+          for (let t = 0; t < 3 && lift(a).ride?.phase !== phase; t += TICK_DT) room.tick(TICK_DT);
+          room.tick(0.15);
+          press(room, other);
+          room.tick(0.1);
+          expect(view(a) === `0>1 ${phase}` && view(b) === view(a), `the ride should go on as 0>1 ${phase}, saw ${view(a)} | ${view(b)}`);
+          const said = String(other.observe().prompt ?? '');
+          expect(said.includes('Elevator in use'), `the one upstairs isn't riding, but was told "${said}"`);
+        }
+        expect(calls() === before, `the one upstairs asked for ${calls() - before} rides`);
+        room.tick(2);
+        expect(near(rider.sim.getLocalAgent().pos.y, TOP) && near(other.sim.getLocalAgent().pos.y, TOP), 'the rider arrives, and the other stays up there');
+      }
+      // nor can a call that crossed with the ride on its way
+      inCab(room, a, 0, 0);
+      inCab(room, b, 1, 0);
+      room.tick(0.5);
+      press(room, a);
+      b.sim.roomSync.sendElevatorCall({ id: DEF.id, from: 1, to: 0 });
+      room.tick(0.3);
+      expect(view(a) === '0>1 pick', `the owner should refuse a call from another floor, saw ${view(a)}`);
+      room.tick(4);
+    }),
+  })),
+  {
+    name: "shared elevators (#779): a floor picked too late gives way to the owner's as soon as the doors shut",
+    run: coop('relay', (room) => {
+      const a = room.join('a'), b = room.join('b', { delayMs: 150 });
+      inCab(room, a, 0, -0.4);
+      inCab(room, b, 0, 0.4);
+      room.tick(1);
+      press(room, a);
+      for (let t = 0; t < 3 && !(lift(a).ride?.phase === 'pick' && lift(a).ride!.t > 1.2); t += TICK_DT) room.tick(TICK_DT);
+      press(room, b);
+      expect(view(b) === '0>2 pick', `b's change should show at once, saw ${view(b)}`);
+      let shut = 0;
+      for (let t = 0; t < 4 && lift(b).ride; t += TICK_DT) {
+        room.tick(TICK_DT);
+        const r = lift(b).ride;
+        // one message's time after the owner's doors began to shut
+        if (r && lift(a).ride && lift(a).ride!.phase !== 'pick' && (shut += TICK_DT) > 0.3) expect(r.to === 1, `b's game still shows floor ${r.to} while ${r.phase}`);
+      }
+      expect(shut > 1, 'the ride should have been watched');
+      room.tick(0.5);
+      expect(near(a.sim.getLocalAgent().pos.y, TOP) && near(b.sim.getLocalAgent().pos.y, TOP), 'both ride to the floor the owner had');
+    }),
+  },
+  {
+    name: 'shared elevators (#779): a rider behind the new owner still arrives when the old owner leaves mid-ride',
+    run: coop('relay', (room) => {
+      const a = room.join('a'), b = room.join('b'), c = room.join('c');
+      away(a);
+      inCab(room, b, 0, -0.4);
+      inCab(room, c, 0, 0.4);
+      room.tick(0.5);
+      press(room, c);
+      // so that c first hears b as the owner just after the car set off
+      for (let t = 0; t < 4 && !(lift(c).ride?.phase === 'closing' && lift(c).ride!.t > 0.3); t += TICK_DT) room.tick(TICK_DT);
+      room.leave(a);
+      for (let t = 0; t < 4 && lift(c).ride?.phase !== 'travel'; t += TICK_DT) room.tick(TICK_DT);
+      // b's game has got to the top already
+      b.sim.elevators.arrive(lift(b), b.sim.getLocalAgent(), []);
+      room.tick(2);
+      expect(leaderOf(c) === 'b', `b should own them now, c follows ${leaderOf(c)}`);
+      expect(view(c) === 'idle' && near(c.sim.getLocalAgent().pos.y, TOP), `c should be up with b, but is at y ${c.sim.getLocalAgent().pos.y}, ${view(c)}`);
+    }),
+  },
   {
     name: 'shared elevators (#779): two games about a second apart in age settle on one owner, on a slow line too',
     run: coop('server', (room) => {

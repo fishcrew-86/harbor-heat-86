@@ -19,6 +19,8 @@ const SENSE = 2.6;
 const DOOR_THICK = 0.12;
 export const ELEVATOR_DOOR_WIDTH = 1.6;
 export const LOCKDOWN_TEXT = 'ELEVATOR LOCKDOWN — DOWN ONLY';
+/** Told in the cab on another floor: a shaft runs one ride at a time */
+const BUSY_TEXT = 'Elevator in use';
 
 export interface ElevatorRide {
   from: number;
@@ -44,7 +46,8 @@ export interface ElevatorState {
 }
 
 export type ElevatorEvent = { kind: 'depart' | 'arrive'; id: string; from: number; to: number; pos: Vec3 };
-export type ElevatorPress = { id: string; from: number; to: number } | { refused: string };
+/** `refused`: why nothing was picked, or null when the prompt says it already */
+export type ElevatorPress = { id: string; from: number; to: number } | { refused: string | null };
 
 export type Rider = Pick<AgentState, 'pos' | 'vel' | 'alive' | 'vehicleId'>;
 
@@ -108,6 +111,7 @@ export class Elevators {
     const cab = a.alive && !a.vehicleId ? this.cabOf(a) : null;
     if (!cab) return null;
     const { e, stop } = cab;
+    if (e.ride && e.ride.from !== stop) return BUSY_TEXT;
     if (e.ride && e.ride.phase !== 'pick') return `${e.def.stops[e.ride.to].y > e.def.stops[stop].y ? 'Going up' : 'Going down'} · Floor ${counterText(e, stop)}`;
     const next = this.next(e, stop, heat);
     if (next === undefined) return LOCKDOWN_TEXT;
@@ -122,18 +126,19 @@ export class Elevators {
     const cab = a.alive && !a.vehicleId ? this.cabOf(a) : null;
     if (!cab) return null;
     const { e, stop } = cab;
-    const to = e.ride && e.ride.phase !== 'pick' ? e.ride.to : this.next(e, stop, heat);
+    if (e.ride && (e.ride.from !== stop || e.ride.phase !== 'pick')) return { refused: null };
+    const to = this.next(e, stop, heat);
     if (to === undefined) return { refused: LOCKDOWN_TEXT };
     this.start(e.def.id, stop, to);
     return { id: e.def.id, from: stop, to };
   }
 
-  /** Starts a ride, or changes its floor while the doors are still open. Also what a crewmate's press does here. */
+  /** Starts a ride, or changes its floor from the same cab while the doors are still open. Also what a crewmate's press does here. */
   public start(id: string, from: number, to: number): void {
     const e = this.states.find((s) => s.def.id === id);
-    if (!e || from === to || !e.def.stops[from] || !e.def.stops[to] || (e.ride && e.ride.phase !== 'pick')) return;
+    if (!e || from === to || !e.def.stops[from] || !e.def.stops[to] || (e.ride && (e.ride.from !== from || e.ride.phase !== 'pick'))) return;
     // a new floor for the same ride keeps its number; the owner numbers a new one, a follower waits to be told it
-    const n = e.ride?.from === from ? e.ride.n : this.following ? undefined : ++e.seq;
+    const n = e.ride ? e.ride.n : this.following ? undefined : ++e.seq;
     e.ride = { from, to, phase: 'pick', t: 0, ...(n !== undefined ? { n } : {}) };
   }
 

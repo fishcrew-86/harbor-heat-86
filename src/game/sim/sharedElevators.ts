@@ -112,14 +112,12 @@ export class SharedElevators {
     if (from !== this.leader) {
       const us = this.leader ?? me;
       if (!(wire.age > this.age + SAME_AGE_SEC || (Math.abs(wire.age - this.age) <= SAME_AGE_SEC && from < us)) && !this.stuckWith(me, from)) return;
-      // a new owner counts rides its own way: what this game has under way waits for its word
+      // a new owner counts rides its own way, and its word goes for what this game has under way. Only a press nobody
+      // has confirmed yet still waits for it.
       for (const e of lifts.states) {
         e.seq = 0;
         e.done = 0;
-        if (e.ride) {
-          delete e.ride.n;
-          this.pending.set(e.def.id, { to: e.ride.to, at: this.clock });
-        }
+        if (e.ride) delete e.ride.n;
       }
     }
     this.leader = from;
@@ -178,7 +176,8 @@ export class SharedElevators {
       if (n <= e.done) continue; // one this game has already finished
       const p = this.pending.get(e.def.id);
       const same = local && local.from === from && (local.n === n || local.n === undefined);
-      if (!same || (local.to !== to && !(p && p.to === local.to))) {
+      // this player's floor waits for the owner's answer, but not once the owner's doors are shutting
+      if (!same || (local.to !== to && (phase > 0 || p?.to !== local.to))) {
         e.ride = { from, to, phase: PHASES[phase], t: ms / 1000, n };
         if (phase === 2 && local?.phase !== 'travel') events.push(departs(e));
         this.pending.delete(e.def.id); // the owner's word over this player's
