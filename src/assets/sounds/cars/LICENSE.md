@@ -6,7 +6,7 @@ Don't resell them, pass them on as sound effects, or use them outside this game.
 
 | Clip | Made from (library) |
 |---|---|
-| `car_horn.ogg` | Justsoundeffects, *Renault R4* |
+| `car_horn.ogg` | Pole Position, *Dodge Ram 1500 HEMI SUV 2014* |
 | `car_skid.ogg` | Pole Position, *Skids & Screeches Tarmac* |
 | `car_crash_1.ogg` to `car_crash_3.ogg`, `car_knock.ogg` | Pole Position, *Car Destruction*; Coll Anderson, *Car Destruction* |
 

@@ -8,11 +8,11 @@ src/assets/sounds/cars/LICENSE.md.
 """
 import io, os, subprocess, sys, tempfile
 import numpy as np, soundfile as sf, soxr
-from scipy.signal import butter, sosfilt
+from scipy.signal import butter, sosfilt, sosfiltfilt
 
 GARDEN = 'https://sound.dudeltron14.win/api/audio/'
 RECORDINGS = {
-    'horn': 'b048a63a35d211ab',      # Justsoundeffects - Renault R4: VEHHorn_Renault R4 GTL Horn Signal 01 Interior_JSE_RR4_Mono.wav
+    'horn': '2a87fd5ee887edd3',      # Pole Position - Dodge Ram 1500 HEMI SUV 2014: Dodge_Ram_t11_Var_SFX_Horn_Honk_Various_Exhaust_Right_RE50.wav
     'skid': '82cd37a55a6eec96',      # Pole Position - Skids & Screeches Tarmac: Skids_Tarmac_t3_exterior_skidding_wet_tires_CSS5_handheld.wav
     'chassis': 'c4548dc5477de3ff',   # Pole Position - Car Destruction: Car_Destruction_Chassis_Impact_t36_Ext_Drop_on_Ground_Metal_Crash_Bounce_Various_MKH8060.wav
     'smash': '3d6d58c655c801d9',     # Coll Anderson - Car Destruction: EFX EXT Metal Impact Smash Move 07 B.M.wav
@@ -60,6 +60,18 @@ def loop(x, fade):
     return y
 
 
+def tone_loop(x, seconds, fade=0.08):
+    """A held note as a loop of about `seconds`, cut where its end lines up best with its start: a horn's two notes would tick at any other seam"""
+    x = sosfiltfilt(butter(4, 300, 'highpass', fs=SR, output='sos'), x)  # the engine idling under it
+    x = x / np.sqrt(np.maximum(sosfiltfilt(butter(1, 3, fs=SR, output='sos'), np.pad(x ** 2, SR // 2, mode='reflect'))[SR // 2:-SR // 2], 1e-9))
+    f, near = int(fade * SR), range(int((seconds - 0.05) * SR), int((seconds + 0.05) * SR))
+    n = max(near, key=lambda i: x[:f] @ x[i:i + f] / np.linalg.norm(x[i:i + f]))
+    t = np.linspace(0, 1, f)
+    y = x[:n].copy()
+    y[:f] = x[n:n + f] * (1 - t) + x[:f] * t
+    return y
+
+
 def level(x):
     """Evens out a held sound, so its loop doesn't throb"""
     env = np.sqrt(np.maximum(sosfilt(butter(1, 4, fs=SR, output='sos'), np.pad(x, (SR // 4, 0), mode='reflect') ** 2)[SR // 4:], 1e-9))
@@ -76,5 +88,5 @@ for i, (start, end) in enumerate([(2.95, 4.4), (11.3, 12.9), (23.1, 24.7)], 1):
     ogg(f'car_crash_{i}', mix(hit('chassis', start, end, 0.6), hit('smash', 0.75, 1.9, 0.5, -5), hit('glass', 0, 1.5, 0.6, -12, 0.05)), 0.62)
 ogg('car_knock', mix(hit('chassis', 23.1, 24, 0.5, -3), hit('smash', 0.75, 1.6, 0.4, -6), hit('scrape', 1.7, 2.6, 0.5, -20, 0.1)), 0.97)
 ogg('car_skid', loop(level(cut('skid', 17.6, 20.4)), 0.4), 0.68)
-# the horn held: the steady middle of one honk
-ogg('car_horn', loop(cut('horn', 1.45, 1.95), 0.12), 0.76)
+# the horn held: the steady middle of one long honk
+ogg('car_horn', tone_loop(cut('horn', 18, 24), 2), 0.94)
