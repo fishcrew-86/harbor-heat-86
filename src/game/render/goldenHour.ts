@@ -51,12 +51,15 @@ export function goldenWater(water: THREE.MeshStandardMaterial, time: { value: nu
   vec2 goldenRipple(vec2 p, float dist){
     vec2 s = vec2(0.0);
     float t = goldenTime;
+    // bend the crests, or a few straight wave trains read as a woven pattern
+    p += 0.9 * sin(p.yx * 0.31 + vec2(0.0, 1.7)) + 0.35 * sin(p.yx * 0.83 + vec2(2.1, 0.4) + t * 0.2);
     vec4 w;
-    w = vec4(0.83, 0.55, 0.9, 0.030);  s += w.xy * w.w * cos(dot(p, w.xy) * w.z + t * 0.9);
-    w = vec4(-0.42, 0.91, 1.7, 0.034); s += w.xy * w.w * cos(dot(p, w.xy) * w.z - t * 1.3) / (1.0 + dist * 0.004);
-    w = vec4(0.97, -0.24, 2.9, 0.036); s += w.xy * w.w * cos(dot(p, w.xy) * w.z + t * 1.7 + s.x * 30.0) / (1.0 + dist * 0.012);
-    w = vec4(0.31, 0.95, 5.3, 0.050);  s += w.xy * w.w * cos(dot(p, w.xy) * w.z - t * 2.3 + s.y * 40.0) / (1.0 + dist * 0.025);
-    w = vec4(-0.77, 0.64, 9.1, 0.055); s += w.xy * w.w * cos(dot(p, w.xy) * w.z + t * 3.1 + s.x * 50.0) / (1.0 + dist * 0.05);
+    w = vec4(0.83, 0.55, 0.9, 0.022);  s += w.xy * w.w * cos(dot(p, w.xy) * w.z + t * 0.9);
+    w = vec4(-0.42, 0.91, 1.7, 0.026); s += w.xy * w.w * cos(dot(p, w.xy) * w.z - t * 1.3) / (1.0 + dist * 0.004);
+    w = vec4(0.97, -0.24, 2.9, 0.030); s += w.xy * w.w * cos(dot(p, w.xy) * w.z + t * 1.7) / (1.0 + dist * 0.012);
+    w = vec4(0.12, 0.99, 4.3, 0.032);  s += w.xy * w.w * cos(dot(p, w.xy) * w.z - t * 2.0) / (1.0 + dist * 0.02);
+    w = vec4(0.67, 0.74, 6.1, 0.034);  s += w.xy * w.w * cos(dot(p, w.xy) * w.z - t * 2.4) / (1.0 + dist * 0.03);
+    w = vec4(-0.77, 0.64, 8.3, 0.034); s += w.xy * w.w * cos(dot(p, w.xy) * w.z + t * 2.9) / (1.0 + dist * 0.045);
     return s;
   }`)
       .replace('#include <opaque_fragment>', `
@@ -68,7 +71,7 @@ export function goldenWater(water: THREE.MeshStandardMaterial, time: { value: nu
     vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
     vec3 r = reflect(-toEye, n);
     r.y = abs(r.y);
-    float fres = 0.05 + 0.95 * pow(1.0 - max(dot(n, toEye), 0.0), 3.6);
+    float fres = 0.05 + 0.72 * pow(1.0 - max(dot(n, toEye), 0.0), 3.6);
     // the blaze: waves smear the sun's reflection up and down, hardly sideways
     vec2 az = normalize(r.xz + 1e-5), sunAz = normalize(goldenSunDir.xz + 1e-5);
     float side = max(dot(az, sunAz), 0.0);
@@ -76,7 +79,7 @@ export function goldenWater(water: THREE.MeshStandardMaterial, time: { value: nu
     float blaze = pow(side, 60.0) * exp(-lift * 4.5) + pow(side, 10.0) * exp(-lift * 3.0) * 0.14;
     blaze *= 0.55 + 1.6 * smoothstep(0.01, 0.07, dot(slope, sunAz)); // facets tipped at the sun flash
     vec3 deep = goldenHorizon * 0.035 + goldenZenith * 0.05;
-    vec3 sea = deep + goldenSkyAt(r) * fres * 0.85 + goldenSunCol * blaze * 2.6 + reflectedLight.directSpecular * 0.5;
+    vec3 sea = deep + goldenSkyAt(r) * fres * 0.85 + goldenSunCol * blaze * 2.1 + reflectedLight.directSpecular * 0.2;
     outgoingLight = mix(outgoingLight, sea, golden);
   }
   #include <opaque_fragment>`);
@@ -98,20 +101,25 @@ const PLAIN_STEP = Math.cos(THREE.MathUtils.degToRad(20));
 
 /**
  * The sky that cars, glass and metal reflect. By day it is a plain blue harbor sky; a low sun turns it gold, and the
- * bright spot follows the sun. The baked map is copied into one texture that never changes, because a new
- * `scene.environment` makes three.js look up the program of every material again.
+ * bright spot follows the sun. It is painted as a small panorama and always baked into the same texture: a new
+ * `scene.environment` makes three.js look up the program of every material again, and PMREMGenerator.fromScene
+ * compiles (and throws away) a shader on every call, which stalls the frame.
  */
 export function createHarborEnvironment(renderer: THREE.WebGLRenderer): HarborEnvironment {
-  const envScene = new THREE.Scene();
-  const geo = new THREE.SphereGeometry(10, 24, 12);
+  const sky = new THREE.WebGLRenderTarget(512, 256, { type: THREE.HalfFloatType, depthBuffer: false, colorSpace: THREE.LinearSRGBColorSpace });
+  sky.texture.mapping = THREE.EquirectangularReflectionMapping;
+  sky.texture.wrapS = THREE.RepeatWrapping; // its seam lies due west, where the sun sets
   const mat = new THREE.ShaderMaterial({
-    side: THREE.BackSide,
     uniforms: { ...goldenSky, golden: goldenU, goldenTime: { value: 0 } },
-    vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    depthTest: false,
+    depthWrite: false,
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: `
-      varying vec3 vDir;${SKY_GLSL}
+      varying vec2 vUv;${SKY_GLSL}
       void main(){
-        vec3 d = normalize(vDir);
+        // the direction three.js reads this texel for
+        float turn = (vUv.x - 0.5) * 6.28318531, up = (vUv.y - 0.5) * 3.14159265;
+        vec3 d = vec3(cos(turn) * cos(up), sin(up), sin(turn) * cos(up));
         vec3 zenith = mix(vec3(0.06, 0.22, 0.62), goldenZenith * 0.9, golden);
         vec3 horizon = mix(vec3(0.42, 0.34, 0.26), goldenHorizon * 0.8, golden);
         vec3 ground = vec3(0.035, 0.03, 0.028);
@@ -124,43 +132,34 @@ export function createHarborEnvironment(renderer: THREE.WebGLRenderer): HarborEn
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
-  envScene.add(new THREE.Mesh(geo, mat));
+  const quad = new FullScreenQuad(mat);
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const target = pmrem.fromScene(envScene, 0.04);
-  const copy = new FullScreenQuad(new THREE.ShaderMaterial({
-    uniforms: { map: { value: null as THREE.Texture | null } },
-    depthTest: false,
-    depthWrite: false,
-    blending: THREE.NoBlending,
-    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: 'varying vec2 vUv; uniform sampler2D map; void main(){ gl_FragColor = texture2D(map, vUv); }',
-  }));
-  const bakedSun = goldenSky.goldenSunDir.value.clone();
-  let bakedGolden = goldenU.value;
+  const bakedSun = new THREE.Vector3();
+  let bakedGolden = 0;
+  let target: THREE.WebGLRenderTarget | null = null;
+  const bake = () => {
+    bakedSun.copy(goldenSky.goldenSunDir.value);
+    bakedGolden = goldenU.value;
+    const old = renderer.getRenderTarget();
+    renderer.setRenderTarget(sky);
+    quad.render(renderer);
+    renderer.setRenderTarget(old);
+    target = pmrem.fromEquirectangular(sky.texture, target);
+    return target;
+  };
+  const baked = bake();
   return {
-    texture: target.texture,
+    texture: baked.texture,
     follow: () => {
       const golden = goldenU.value;
       const turned = bakedSun.dot(goldenSky.goldenSunDir.value) < (golden > 0 ? GOLDEN_STEP : PLAIN_STEP);
-      if (!turned && Math.abs(golden - bakedGolden) < 0.08 && (golden > 0) === (bakedGolden > 0)) return;
-      bakedSun.copy(goldenSky.goldenSunDir.value);
-      bakedGolden = golden;
-      const fresh = pmrem.fromScene(envScene, 0.04);
-      const old = renderer.getRenderTarget();
-      (copy.material as THREE.ShaderMaterial).uniforms.map.value = fresh.texture;
-      target.viewport.set(0, 0, target.width, target.height); // the baker leaves it on its last tile
-      target.scissorTest = false;
-      renderer.setRenderTarget(target);
-      copy.render(renderer);
-      renderer.setRenderTarget(old);
-      fresh.dispose();
+      if (turned || Math.abs(golden - bakedGolden) >= 0.08 || (golden > 0) !== (bakedGolden > 0)) bake();
     },
     dispose: () => {
       pmrem.dispose();
-      target.dispose();
-      copy.material.dispose();
-      copy.dispose();
-      geo.dispose();
+      baked.dispose();
+      sky.dispose();
+      quad.dispose();
       mat.dispose();
     },
   };
@@ -208,8 +207,8 @@ export class SunShafts {
             p += stride;
           }
           float open = sum / all;
-          // red: light in the haze, squared for a harder edge. green: the shade between.
-          gl_FragColor = vec4(vec2(open * open, 1.0 - open) * exp(-away * 1.5), 0.0, 1.0);
+          // red: light in the haze, a little steeper than the open share. green: the shade between.
+          gl_FragColor = vec4(vec2(pow(open, 1.6), 1.0 - open) * exp(-away * 1.5), 0.0, 1.0);
         }`,
     });
     this.quad = new FullScreenQuad(this.mat);

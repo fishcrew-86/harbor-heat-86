@@ -471,7 +471,7 @@ export function createSkyDome(): THREE.Mesh {
         // warm scatter around the sun, strongest near the horizon (golden hour / sunset)
         col += sunCol * (pow(sd, 6.0) * 0.35 + pow(sd, 48.0) * 0.6) * sunUp * (0.6 + 0.8 * exp(-t * 4.0));
         // a low sun lights up the haze around it, and a gold band along the horizon
-        col += sunCol * golden * (1.0 - 0.75 * smoothstep(0.2, 0.55, night)) * (pow(sd, 14.0) * 0.25 + pow(sd, 220.0) * 1.4 + pow(sd, 3.0) * exp(-t * 9.0) * 0.45);
+        col += sunCol * golden * (1.0 - smoothstep(0.2, 0.5, night)) * (pow(sd, 14.0) * 0.25 + pow(sd, 220.0) * 1.4 + pow(sd, 3.0) * exp(-t * 9.0) * 0.45);
         // Roll the glow off below the bloom threshold: a sky that crosses it blooms with a visible edge. Only the disc may.
         float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
         col *= mix(1.0, pow(1.0 + pow(lum / 0.84, 4.0), -0.25), golden);
@@ -483,12 +483,12 @@ export function createSkyDome(): THREE.Mesh {
         cloudCol = mix(cloudCol, vec3(0.06, 0.06, 0.12), night * 0.85);
         col = mix(col, cloudCol, cloud * 0.75);
         // the sun disc: big, soft, with retro horizontal cut-outs when it sits low
-        float disc = smoothstep(0.9975, 0.9988, sd);
+        float disc = smoothstep(mix(0.9975, 0.9971, golden), mix(0.9988, 0.9990, golden), sd); // hazier edge when low
         float low = smoothstep(0.25, 0.0, sunDir.y);
         float bands = step(0.45, fract((d.y - sunDir.y) * 140.0)) + step(0.0, d.y - sunDir.y + 0.004);
         disc *= mix(1.0, clamp(bands, 0.0, 1.0), low) * sunUp * (1.0 - cloud * 0.6);
         // golden: past the bloom threshold, so it glows but keeps its yellow and its bands
-        col = mix(col, mix(sunCol * 2.6 + vec3(0.3, 0.15, 0.1), sunCol * 6.0 + vec3(0.9, 1.0, 0.2), golden), disc);
+        col = mix(col, mix(sunCol * 2.6 + vec3(0.3, 0.15, 0.1), sunCol * 4.0 + vec3(0.6, 0.62, 0.1), golden * (1.0 - 0.7 * smoothstep(0.2, 0.5, night))), disc);
         // night: stars + moon
         vec2 sp = vec2(atan(d.z, d.x) * 140.0, d.y * 300.0);
         float star = step(0.994, h21(floor(sp))) * smoothstep(0.5, 0.0, length(fract(sp) - 0.5));
@@ -498,7 +498,7 @@ export function createSkyDome(): THREE.Mesh {
         col += vec3(0.85, 0.9, 1.0) * smoothstep(0.9988, 0.9993, md) * 2.0 * night;
         col += vec3(0.25, 0.3, 0.55) * pow(max(md, 0.0), 60.0) * 0.6 * night;
         // melt into the fog at the horizon line
-        vec3 rim = fogCol + sunCol * pow(sd, 8.0) * sunUp * 0.55 * golden; // the same glow the haze over the city gets
+        vec3 rim = fogCol + sunCol * (pow(sd, 8.0) * sunUp * 0.55 + pow(sd, 2.0) * 0.12 * (1.0 - smoothstep(0.2, 0.5, night))) * golden; // the same glow the haze over the city gets
         col = mix(rim, col, smoothstep(-0.02, 0.06, d.y));
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
@@ -873,7 +873,7 @@ class AtmospherePass extends Pass {
         }
         // four taps, blur away the grain of the quarter-size buffer
         vec2 shaftAt(vec2 uv){
-          vec2 o = 1.0 / vec2(textureSize(tShafts, 0));
+          vec2 o = 1.8 / vec2(textureSize(tShafts, 0));
           return 0.25 * (texture2D(tShafts, uv + o).rg + texture2D(tShafts, uv - o).rg
             + texture2D(tShafts, uv + vec2(o.x, -o.y)).rg + texture2D(tShafts, uv + vec2(-o.x, o.y)).rg);
         }
@@ -885,7 +885,7 @@ class AtmospherePass extends Pass {
           if (d >= 0.999999) {
             // open sky brightens only as far as the bloom threshold; the shade between the beams does the rest
             float room = clamp(1.0 - dot(col, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-            gl_FragColor = vec4(finite(col * (1.0 - 0.5 * beam.y) + shaft * 0.8 * room), 1.0);
+            gl_FragColor = vec4(finite(col * (1.0 - 0.6 * beam.y) + shaft * 0.8 * room), 1.0);
             return;
           }
           vec3 P = worldAt(vUv, d);
@@ -901,8 +901,9 @@ class AtmospherePass extends Pass {
           vec3 f = 1. - exp(-od * mix(vec3(1.0), vec3(0.85, 0.97, 1.2), golden));
           float sunUp = smoothstep(-0.1, 0.08, sunDir.y);
           float scatter = pow(max(dot(rd, normalize(sunDir)), 0.0), 8.0) * sunUp;
-          vec3 fogC = fogCol + sunCol * scatter * 0.55;
-          col = mix(col, fogC, f) + shaft * (0.08 + 0.35 * f.r);
+          float broad = pow(max(dot(rd, normalize(sunDir)), 0.0), 2.0) * golden * (1.0 - smoothstep(0.2, 0.5, night));
+          vec3 fogC = fogCol + sunCol * (scatter * 0.55 + broad * 0.12);
+          col = mix(col, fogC, f) + shaft * (0.02 + 0.35 * f.r);
           gl_FragColor = vec4(finite(col), 1.0);
         }`,
     });
@@ -1022,7 +1023,7 @@ export function createPostFx(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
         renderer.autoClear = autoClear;
         return;
       }
-      bloom.strength = 0.20 + 0.42 * nightU.value;
+      bloom.strength = 0.20 + 0.42 * nightU.value + 0.3 * goldenU.value;
       bloom.threshold = 0.98 - 0.10 * nightU.value;
       composer.render();
     },
@@ -1069,8 +1070,8 @@ const KEYS: Key[] = [
   { h: 8,    zenith: 0x4f86d0, horizon: 0xffd2ae, fog: 0xdccbbb, sun: 0xffd6a8, sunI: 2.2,  hemiSky: 0xb0cdf2, hemiGround: 0x6b5a48, hemiI: 0.5,  exposure: 0.88,  night: 0,    fogDensity: 0.55 },
   { h: 12,   zenith: 0x3a7cd6, horizon: 0xc4e2ff, fog: 0xcbdcec, sun: 0xfff4e2, sunI: 3.2,  hemiSky: 0xbcd8ff, hemiGround: 0x7a6a58, hemiI: 0.5, exposure: 0.88,  night: 0,    fogDensity: 0.4 },
   { h: 16,   zenith: 0x4a80cc, horizon: 0xffdcb0, fog: 0xdccab4, sun: 0xffe0b4, sunI: 2.4,  hemiSky: 0xb6cbea, hemiGround: 0x75604a, hemiI: 0.5,  exposure: 0.88,  night: 0,    fogDensity: 0.45 },
-  { h: 18,   zenith: 0x4a68ac, horizon: 0xff9a40, fog: 0xdc8f4c, sun: 0xff983c, sunI: 3.4,  hemiSky: 0xa99cc0, hemiGround: 0x7a5640, hemiI: 0.55, exposure: 1.02, night: 0.12, fogDensity: 0.5 },
-  { h: 19.3, zenith: 0x2a2a6c, horizon: 0xff5f7a, fog: 0x9c5a8c, sun: 0xff5a3a, sunI: 0.8,  hemiSky: 0x7a6ab0, hemiGround: 0x4a3048, hemiI: 0.5,  exposure: 1.04, night: 0.55, fogDensity: 0.65 },
+  { h: 18,   zenith: 0x40489e, horizon: 0xff9244, fog: 0xde9650, sun: 0xff983c, sunI: 3.4,  hemiSky: 0xa99cc0, hemiGround: 0x7a5640, hemiI: 0.55, exposure: 1.02, night: 0.12, fogDensity: 0.5 },
+  { h: 19.3, zenith: 0x2a2a6c, horizon: 0xff5f7a, fog: 0x9c5a8c, sun: 0xff5a3a, sunI: 0.8,  hemiSky: 0x7a6ab0, hemiGround: 0x4a3048, hemiI: 0.64, exposure: 1.04, night: 0.55, fogDensity: 0.65 },
   { h: 20.6, zenith: 0x121845, horizon: 0x6c3a86, fog: 0x3a2a5c, sun: 0x8aa6ff, sunI: 0.35, hemiSky: 0x4a4a8a, hemiGround: 0x201838, hemiI: 0.5,  exposure: 1.0,  night: 0.92, fogDensity: 0.7 },
 ];
 
