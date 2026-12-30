@@ -20,6 +20,8 @@ export interface RayHit {
   agent: AgentState | null;
   vehicle: VehicleState | null;
   civilian?: Pedestrian;
+  /** The friend hit (#720): their peer id */
+  friend?: string;
 }
 
 export interface RayWorld {
@@ -35,6 +37,8 @@ export interface RayWorld {
   civilians?: readonly Pedestrian[];
   /** Never hit this agent (the shooter) */
   ignoreAgentId: string | null;
+  /** Friends on foot, where you see them (#720) */
+  friends?: readonly { id: string; pos: Vec3 }[];
 }
 
 /** Slab test: distance where the ray enters the box, or null. A ray starting inside a box ignores that box. */
@@ -110,9 +114,9 @@ function rayCylinder(o: Vec3, d: Vec3, cx: number, cz: number, y0: number, y1: n
  */
 export function castRay(world: RayWorld, origin: Vec3, dir: Vec3, maxDist: number, minDist = 0): RayHit {
   let best: RayHit = { t: maxDist, point: at(origin, dir, maxDist), kind: 'none', agent: null, vehicle: null };
-  const consider = (t: number | null, kind: RayHit['kind'], agent: AgentState | null, vehicle: VehicleState | null, civilian?: Pedestrian) => {
+  const consider = (t: number | null, kind: RayHit['kind'], agent: AgentState | null, vehicle: VehicleState | null, civilian?: Pedestrian, friend?: string) => {
     if (t === null || t < minDist || t >= best.t || (t === best.t && best.kind !== 'none')) return;
-    best = { t, point: at(origin, dir, t), kind, agent, vehicle, civilian };
+    best = { t, point: at(origin, dir, t), kind, agent, vehicle, civilian, friend };
   };
 
   for (const b of world.colliders) {
@@ -140,6 +144,10 @@ export function castRay(world: RayWorld, origin: Vec3, dir: Vec3, maxDist: numbe
   for (const a of world.agents) {
     if (!a.alive || a.vehicleId || a.id === world.ignoreAgentId) continue;
     consider(rayCylinder(origin, dir, a.pos.x, a.pos.z, a.pos.y, a.pos.y + AGENT_HIT_HEIGHT, AGENT_HIT_RADIUS, best.t), 'agent', a, null);
+  }
+
+  for (const f of world.friends ?? []) {
+    consider(rayCylinder(origin, dir, f.pos.x, f.pos.z, f.pos.y, f.pos.y + AGENT_HIT_HEIGHT, AGENT_HIT_RADIUS, best.t), 'agent', null, null, undefined, f.id);
   }
 
   for (const p of world.civilians ?? []) {

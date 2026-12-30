@@ -151,7 +151,7 @@ export interface ShotWire {
   suppressed: boolean;
   from: Vec3Wire;
   /** The bullet, or every pellet */
-  hits: { to: Vec3Wire; solid: boolean }[];
+  hits: { to: Vec3Wire; solid: boolean; peer?: string }[];
 }
 
 /**
