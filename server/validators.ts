@@ -1,6 +1,6 @@
 import type { OfficerHitWire, OfficerWire } from './types';
 import { CREW_CALLS, CREW_SAY_MAX } from './types';
-import type { CarRamWire, ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
+import type { CarRamWire, ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, TownCarWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -37,6 +37,22 @@ export function isValidId(raw: unknown): raw is string {
 
 const isMapId = (raw: unknown): raw is string => typeof raw === 'string' && MAP_ID_RE.test(raw);
 
+/** More than any vehicle has */
+const MAX_CAR_HEALTH = 1000;
+const isCarHealth = (v: unknown): v is number => isFiniteNum(v) && v >= 0 && v <= MAX_CAR_HEALTH;
+const carHealth = (v: unknown): { health?: number } => (isCarHealth(v) ? { health: v } : {});
+
+/** More than stand around town */
+const MAX_TOWN_CARS = 32;
+function validateTownCars(raw: unknown): TownCarWire[] {
+  const ids = new Set<string>();
+  return Array.isArray(raw) ? raw.slice(0, MAX_TOWN_CARS).flatMap((c) => {
+    if (!isMapId(c?.id) || !isCarHealth(c.health) || ids.has(c.id)) return [];
+    ids.add(c.id);
+    return [{ id: c.id, health: c.health }];
+  }) : [];
+}
+
 const FLAGS = ['masked', 'aiming', 'carryingBulk', 'heldSuppressed', 'keycard', 'labBadge'] as const;
 const MAX_SEATS = 8;
 const MAX_MASK_UP_SEC = 4;
@@ -51,7 +67,7 @@ function validateCruiser(raw: unknown): CruiserWire | null {
   if (!c || !isMapId(c.id) || !isVec(c.pos, 10_000)) return null;
   if (!isFiniteNum(c.yaw) || !isFiniteNum(c.pitch) || !isFiniteNum(c.roll) || !isFiniteNum(c.speed) || Math.abs(c.speed) > 250) return null;
   const { x, y, z } = c.pos;
-  return { id: c.id, pos: { x, y, z }, yaw: c.yaw, pitch: c.pitch, roll: c.roll, speed: c.speed, siren: c.siren === true, ...(c.damaged === true ? { damaged: true } : {}) };
+  return { id: c.id, pos: { x, y, z }, yaw: c.yaw, pitch: c.pitch, roll: c.roll, speed: c.speed, siren: c.siren === true, ...(c.damaged === true ? { damaged: true } : {}), ...carHealth(c.health) };
 }
 
 /** More than the hardest ram (38) or a full shotgun blast at the wheel does */
@@ -93,7 +109,7 @@ function validateParked(raw: unknown): PeerStateWire['parked'] | null {
   if (!isFiniteNum(v.yaw) || !isFiniteNum(v.pitch) || !isFiniteNum(v.roll)) return null;
   const { x, y, z } = v.pos;
   const radio = validateRadio(v.radio);
-  return { archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ram: v.ram === true, ...(v.damaged === true ? { damaged: true } : {}), ...(radio && { radio }) };
+  return { archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ram: v.ram === true, ...(v.damaged === true ? { damaged: true } : {}), ...carHealth(v.health), ...(radio && { radio }) };
 }
 
 function validateRadio(raw: unknown): { setting: string; sec: number } | null {
@@ -137,6 +153,7 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
       ram: car.ram === true,
       steer: car.steer,
       damaged: car.damaged === true,
+      ...carHealth(car.health),
       ...(car.hasCrate === true ? { hasCrate: true } : {}),
     };
   }
@@ -144,6 +161,8 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (pin && isFiniteNum(pin.x) && isFiniteNum(pin.z) && Math.abs(pin.x) <= 10_000 && Math.abs(pin.z) <= 10_000) out.pin = { x: pin.x, z: pin.z };
   const parked = validateParked(p.parked);
   if (parked) out.parked = parked;
+  const townCars = validateTownCars(p.townCars);
+  if (townCars.length) out.townCars = townCars;
   const maskUp = p.maskUp as Record<string, unknown> | null | undefined;
   if (maskUp && typeof maskUp.to === 'boolean' && isFiniteNum(maskUp.sec) && maskUp.sec >= 0 && maskUp.sec <= MAX_MASK_UP_SEC) out.maskUp = { to: maskUp.to, sec: maskUp.sec };
   if (isValidId(p.heist)) out.heist = p.heist;
@@ -252,7 +271,11 @@ function validateShot(raw: unknown): ShotWire | null {
   for (const hit of s.hits) {
     if (!isVec(hit?.to, MAX_SHOT_REACH)) return null;
     const peer = isValidId(hit.peer) ? { peer: hit.peer, ...(hit.car === true ? { car: true } : {}) } : {};
-    hits.push({ to: vec(hit.to), solid: hit.solid === true, ...peer });
+    const traffic = Number.isInteger(hit.traffic) && hit.traffic >= 0 && hit.traffic <= TRAFFIC_MOST[0] ? { traffic: hit.traffic as number } : {};
+    const town = isMapId(hit.town) ? { town: hit.town } : {};
+    // one bullet, one car
+    const whose = [peer, traffic, town].find((w) => Object.keys(w).length) ?? {};
+    hits.push({ to: vec(hit.to), solid: hit.solid === true, ...whose });
   }
   return { gun: s.gun, suppressed: s.suppressed, from: vec(s.from), hits };
 }
@@ -345,7 +368,15 @@ function validateTraffic(raw: unknown): TrafficWire | null {
     if (ids.has(row[0])) return null;
     ids.add(row[0]);
   }
-  return { age: t.age, cars: (t.cars as number[][]).map((row) => [...row]) };
+  if (t.hurt === undefined) return { age: t.age, cars: (t.cars as number[][]).map((row) => [...row]) };
+  if (!Array.isArray(t.hurt) || t.hurt.length > MAX_TRAFFIC) return null;
+  const hurt = new Set<number>();
+  for (const row of t.hurt) {
+    if (!Array.isArray(row) || row.length !== 2 || !row.every((n) => Number.isInteger(n) && n >= 0)) return null;
+    if (!ids.has(row[0]) || hurt.has(row[0]) || row[1] > MAX_CAR_HEALTH * 100) return null;
+    hurt.add(row[0]);
+  }
+  return { age: t.age, cars: (t.cars as number[][]).map((row) => [...row]), hurt: (t.hurt as number[][]).map((row) => [...row]) };
 }
 
 function validateTrafficBump(raw: unknown): TrafficBumpWire | null {

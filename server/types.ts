@@ -25,6 +25,8 @@ export interface CruiserWire {
   siren: boolean;
   /** Hurt enough to smoke, or wrecked */
   damaged?: boolean;
+  /** What is left of it, 0 for a wreck (#750) */
+  health?: number;
 }
 
 /**
@@ -70,8 +72,15 @@ export interface ParkedWire {
   ram: boolean;
   /** Smoking: shot or rammed (#750) */
   damaged?: boolean;
+  health?: number;
   /** Its radio, while it plays on for its owner: the setting and their broadcast clock (#757) */
   radio?: { setting: string; sec: number };
+}
+
+/** A car parked around town that belongs to nobody, and what is left of it (#750) */
+export interface TownCarWire {
+  id: string;
+  health: number;
 }
 
 export interface PeerStateWire {
@@ -101,11 +110,13 @@ export interface PeerStateWire {
   /** The radio in the vehicle they drive: its setting and their broadcast clock */
   radio?: { setting: string; sec: number };
   /** How the vehicle they drive looks */
-  car?: { color: number; accent: number; ram: boolean; steer: number; damaged: boolean; hasCrate?: boolean };
+  car?: { color: number; accent: number; ram: boolean; steer: number; damaged: boolean; health?: number; hasCrate?: boolean };
   /** A spot they marked on the map for the crew */
   pin?: { x: number; z: number };
   /** The vehicle they got out of, and where it stands */
   parked?: ParkedWire;
+  /** The hurt ones among the cars that belong to nobody */
+  townCars?: TownCarWire[];
   /** Putting the Mask on or taking it off, and the seconds since they started */
   maskUp?: { to: boolean; sec: number };
   /** The place they are robbing, and those they finished with the seconds each stays shut */
@@ -153,8 +164,11 @@ export interface ShotWire {
   suppressed: boolean;
   from: Vec3Wire;
   /** The bullet, or every pellet */
-  /** `peer`: the friend hit (#720); `car`: in their car, or the one they left (#750) */
-  hits: { to: Vec3Wire; solid: boolean; peer?: string; car?: boolean }[];
+  /**
+   * `peer`: the friend hit (#720); `car`: in their car, or the one they left (#750). `traffic`: the traffic car hit, and
+   * `town`: the car hit that belongs to nobody. A bullet hits one of these at most.
+   */
+  hits: { to: Vec3Wire; solid: boolean; peer?: string; car?: boolean; traffic?: number; town?: string }[];
 }
 
 /** A friend's car rammed (#750): whose, how fast the two closed (m/s), and where they met */
@@ -200,6 +214,8 @@ export interface CrowdActWire {
 export interface TrafficWire {
   age: number;
   cars: number[][];
+  /** The cars that have been shot (#750): id, and what is left in hundredths */
+  hurt?: number[][];
 }
 
 /** A friend's car ran into a traffic car, in their game: where their car was and how hard it closed (m/s) */

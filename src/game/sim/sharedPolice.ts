@@ -2,7 +2,7 @@ import type { CruiserWire } from '../../../server/types';
 import type { AgentState, VehicleState } from '../data/types';
 import type { PeerStatePacket } from '../net/roomSync';
 import { distXZ } from './math';
-import { SMOKES_BELOW } from './vehiclePhysics';
+import { tellHealth } from './carBullets';
 
 /** The nearest few are plenty to see that a friend is in trouble */
 export const MAX_CRUISERS = 4;
@@ -47,7 +47,7 @@ export class SharedPolice {
       police: near.slice(0, MAX_CRUISERS).map(({ car }) => ({
         id: car.id, pos: { x: round(car.pos.x), y: round(car.pos.y), z: round(car.pos.z) },
         yaw: round(car.yaw), pitch: round(car.pitch), roll: round(car.roll), speed: round(car.speed), siren: car.sirenActive && !car.disabled,
-        ...(car.disabled || car.health < car.maxHealth * SMOKES_BELOW ? { damaged: true } : {}),
+        ...tellHealth(car),
       })),
     };
   }

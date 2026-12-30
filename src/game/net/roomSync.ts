@@ -1,4 +1,4 @@
-import type { CarRamWire, ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, ServerMessage, ShotWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
+import type { CarRamWire, ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, ServerMessage, ShotWire, TownCarWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
@@ -48,6 +48,8 @@ export interface PeerStatePacket extends HeistNews {
   /** A spot they marked on the map for the crew (#398) */
   pin?: { x: number; z: number };
   parked?: ParkedCar;
+  /** The cars parked around town that are hurt in their game (sim/townCars.ts) */
+  townCars?: TownCarWire[];
   /** The player whose vehicle they ride in, and their passenger seat (#238). `pos` is then that vehicle's. */
   riding?: { driverId: string; seat: number };
   /** How the vehicle they drive looks (#238). Older clients omit it and show a plain grey one. */
@@ -86,6 +88,8 @@ export interface PeerCar {
   steer: number;
   /** Badly enough hurt to smoke */
   damaged: boolean;
+  /** What is left of it, 0 for a wreck (#750). Missing for a car without a scratch, and from older games. */
+  health?: number;
   /** True while a plane holds at least one unconsumed smuggling crate (#733) */
   hasCrate?: boolean;
 }

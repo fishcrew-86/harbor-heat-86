@@ -1,18 +1,16 @@
 import type { CarRamWire, ShotWire } from '../../../server/types';
-import { GUNS, SUPPRESSED_DAMAGE } from '../data/gunConfig';
-import type { GunItemKind, VehicleState } from '../data/types';
+import type { VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { PeerStatePacket } from '../net/roomSync';
+import { CAR_BULLETS, friendBullets } from './carBullets';
 import type { FriendPoses } from './friendPoses';
 import { distXZ } from './math';
 import { standIn } from './rideAlong';
 import { damageRammed, damageRammer, RAM_SPEED, ramDamage, vehicleContact } from './vehiclePhysics';
 
-/** Friends' cars shot and rammed (#750). Placeholders until the balance pass. */
+/** Friends' cars shot and rammed (#750). What a bullet costs the car itself is the rule for every car (carBullets.ts). Placeholders until the balance pass. */
 export const FRIEND_CAR_HIT = {
-  /** A bullet costs the car this share of what it costs a person */
-  bulletShare: 0.2,
-  /** And the driver this share */
+  /** A bullet on the car costs its driver this share of what it costs a person on foot */
   driverShare: 0.12,
   /** A ram costs the driver this share of what it costs the car */
   ramDriverShare: 0.25,
@@ -20,8 +18,6 @@ export const FRIEND_CAR_HIT = {
   driverFloor: 10,
   /** One ram a car this often, however long the bumpers touch (s) */
   ramEverySec: 0.8,
-  /** How far from where their game last put them a shot may start, and past the gun's reach it may still land (m) */
-  fromSlack: 4,
   /** How far outside your car a hit may land in your game: they see it a moment late (m) */
   hitSlack: 3,
   /** How much faster than the two cars were going they may say they met (m/s) */
@@ -80,15 +76,9 @@ export class FriendCarDamage {
 
   /** A friend's shot on your car. Counts only bullets fired from where they stand, within the gun's reach, landing on it. */
   shot(shooter: PeerStatePacket | undefined, shot: ShotWire, me: string, car: VehicleState | null, driven: boolean): CarHurt | null {
-    const spec = GUNS[shot.gun as GunItemKind];
-    if (!shooter || !car || !spec || car.disabled) return null;
-    if (distXZ(shot.from, shooter.pos) > FRIEND_CAR_HIT.fromSlack || distXZ(shot.from, car.pos) > spec.range + FRIEND_CAR_HIT.fromSlack) return null;
-    const body = VEHICLE_ARCHETYPES[car.archetype];
-    const struck = shot.hits.slice(0, spec.pellets).filter((h) => h.peer === me && h.car && distXZ(h.to, car.pos) < body.length / 2 + FRIEND_CAR_HIT.hitSlack
-      && h.to.y > car.pos.y - 0.5 && h.to.y < car.pos.y + body.height + 1).length;
-    if (!struck) return null;
-    const per = spec.damage * (shot.suppressed ? SUPPRESSED_DAMAGE : 1);
-    return this.hurt(car, struck * per * FRIEND_CAR_HIT.bulletShare, driven ? struck * per * FRIEND_CAR_HIT.driverShare : 0);
+    if (!car || car.disabled) return null;
+    const damage = friendBullets(shooter, shot, car, (h) => h.peer === me && h.car === true);
+    return damage ? this.hurt(car, damage * CAR_BULLETS.share, driven ? damage * FRIEND_CAR_HIT.driverShare : 0) : null;
   }
 
   /** A friend says they rammed your car, the one you drive or the one you left. Counts only if they are at it in your game, no faster than the two of you were going. */

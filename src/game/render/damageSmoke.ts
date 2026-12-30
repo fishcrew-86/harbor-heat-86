@@ -12,7 +12,7 @@ import { glowsAtNight } from './atmosphere';
  */
 export interface DamageSmoke {
   group: THREE.Group;
-  update: (v: VehicleState, elapsed: number) => void;
+  update: (v: Pick<VehicleState, 'health' | 'maxHealth' | 'disabled' | 'speed'>, elapsed: number) => void;
 }
 
 const PUFFS = 12;

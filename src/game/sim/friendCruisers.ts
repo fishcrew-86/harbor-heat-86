@@ -4,10 +4,11 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createRemotePeerMotion, stepRemotePeerMotion, type RemotePeerMotion } from '../net/remotePeerState';
 import type { PeerStatePacket } from '../net/roomSync';
 import type { RayHit } from './ballistics';
+import { shootCar, toldHealth } from './carBullets';
 import { distXZ } from './math';
 import { standIn } from './rideAlong';
 import { cruisersAfter } from './sharedPolice';
-import { resolveVehicleToVehicleCollisions, SMOKES_BELOW, vehicleContact, type VehicleCollisionEvent } from './vehiclePhysics';
+import { resolveVehicleToVehicleCollisions, vehicleContact, type VehicleCollisionEvent } from './vehiclePhysics';
 
 /** The driver of every stand-in: nobody in this game, so a bullet stops at the car instead of hitting someone here */
 export const FRIEND_COP = 'friend_cop';
@@ -78,11 +79,10 @@ export class FriendCruisers {
     for (const [key, f] of this.followed) {
       stepRemotePeerMotion(f.motion, f.packet, dt, city);
       f.wheelSpin += (f.packet.speed / WHEEL_RADIUS) * dt;
-      const { maxHealth } = VEHICLE_ARCHETYPES.police;
       this.cars.push({
         ...standIn(f.packet, f.motion), id: key, ownerId: f.owner, driverId: FRIEND_COP, label: 'police', locked: true,
         color: 0x16181d, accentColor: 0x1d4ed8, hasRamBumper: true, sirenActive: f.heard.siren, wheelSpin: f.wheelSpin,
-        health: f.heard.damaged ? maxHealth * SMOKES_BELOW * 0.9 : maxHealth,
+        ...toldHealth(f.heard, VEHICLE_ARCHETYPES.police.maxHealth),
       });
     }
   }
@@ -141,7 +141,7 @@ export class FriendCruisers {
 /**
  * A friend's ram or shot on one of your cruisers, applied here where it is yours. A relay passes on anything, so a car
  * that isn't one of yours chasing you, or a hit nowhere near it or the friend, changes nothing. A ram takes the damage
- * off the car and shoves it; a shot hurts the officer at the wheel, as one into your own police car would: that one is
+ * off the car and shoves it; a shot hurts the car, and the officer at the wheel, as one into your own police car would: that one is
  * returned for the game to shoot.
  */
 export function applyCopHit(
@@ -166,6 +166,8 @@ export function applyCopHit(
     return null;
   }
   if (hit.kind !== 'shot') return null;
+  const damage = Math.min(hit.damage, MAX_SHOT);
+  shootCar(car, damage);
   const officer = car.driverId ? agents.find((a) => a.id === car.driverId && a.isPolice && a.alive) : undefined;
-  return officer && hit.damage > 0 ? { officer, damage: Math.min(hit.damage, MAX_SHOT) } : null;
+  return officer && damage > 0 ? { officer, damage } : null;
 }

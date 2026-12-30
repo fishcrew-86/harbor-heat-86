@@ -5,7 +5,8 @@ import type { ParkedCar, PeerStatePacket } from '../net/roomSync';
 import type { RadioNow } from './carRadio';
 import { distXZ } from './math';
 import { standIn } from './rideAlong';
-import { SMOKES_BELOW, vehicleContact } from './vehiclePhysics';
+import { tellHealth } from './carBullets';
+import { vehicleContact } from './vehiclePhysics';
 
 /** Every player's town has its own copy of each parked car: a friend's this close to one of yours is drawn once (m) */
 const SAME_SPOT = 2;
@@ -47,9 +48,8 @@ export class FriendCars {
     const car = vehicles.find((v) => v.id === this.mine);
     if (!car || car.driverId || car.impounded) return undefined;
     const { archetype, pos, yaw, pitch, roll, color, accentColor, hasRamBumper } = car;
-    const damaged = car.disabled || car.health < car.maxHealth * SMOKES_BELOW;
     const radio = radioOf?.(car);
-    return { archetype, pos: { ...pos }, yaw, pitch, roll, color, accent: accentColor, ram: hasRamBumper, ...(damaged ? { damaged } : {}), ...(radio && { radio }) };
+    return { archetype, pos: { ...pos }, yaw, pitch, roll, color, accent: accentColor, ram: hasRamBumper, ...tellHealth(car), ...(radio && { radio }) };
   }
 
   step(peers: Iterable<PeerStatePacket>, own: readonly VehicleState[]): void {
@@ -61,8 +61,8 @@ export class FriendCars {
       const { parked } = peer;
       if (!parked || peer.inVehicle || !Object.hasOwn(VEHICLE_ARCHETYPES, parked.archetype)) continue;
       if (own.some((v) => !v.driverId && distXZ(v.pos, parked.pos) < SAME_SPOT && Math.abs(v.pos.y - parked.pos.y) < SAME_SPOT)) continue;
-      const { archetype, pos, yaw, pitch, roll, color, accent, ram, damaged = false } = parked;
-      const there = { ...peer, archetype, pos, yaw, pitch, roll, speed: 0, inVehicle: true, car: { color, accent, ram, steer: 0, damaged } };
+      const { archetype, pos, yaw, pitch, roll, color, accent, ram, damaged = false, health } = parked;
+      const there = { ...peer, archetype, pos, yaw, pitch, roll, speed: 0, inVehicle: true, car: { color, accent, ram, steer: 0, damaged, health } };
       this.cars.push({
         ...standIn(there, createRemotePeerMotion(there)),
         id: `parked_${peer.peerId}_${archetype}_${color}_${accent}_${ram}`, driverId: null, locked: true,

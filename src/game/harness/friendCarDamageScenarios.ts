@@ -3,6 +3,7 @@ import { HARBOR_CITY } from '../data/harborCity';
 import { GUNS } from '../data/gunConfig';
 import type { GunItemKind, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { CAR_BULLETS } from '../sim/carBullets';
 import { FRIEND_CAR_HIT } from '../sim/friendCarDamage';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { SMOKES_BELOW } from '../sim/vehiclePhysics';
@@ -88,7 +89,7 @@ export const friendCarDamageScenarios: { name: string; run: () => void }[] = [
       const was = car.health;
       fire(room, a);
       expect(a.sim.shotEvents.at(-1)?.hit === 'vehicle', `a should see the bullet hit the car, not ${a.sim.shotEvents.at(-1)?.hit}`);
-      const per = GUNS.sidearm.damage * FRIEND_CAR_HIT.bulletShare;
+      const per = GUNS.sidearm.damage * CAR_BULLETS.share;
       expect(near(car.health, was - per), `b's car should lose ${per}, lost ${was - car.health}`);
       expect(near(me(b).health, 100 - GUNS.sidearm.damage * FRIEND_CAR_HIT.driverShare), `b loses a little, has ${me(b).health} HP`);
       expect(said(b, `${me(a).name} shot your ${car.label}!`), 'b is told who shot their car');
