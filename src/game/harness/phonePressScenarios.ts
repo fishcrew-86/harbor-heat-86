@@ -33,7 +33,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       const nothing = () => {};
       const phone = new BurnerPhone(root, h.sim.city, { onAcceptFreight: nothing, onPayDebt: nothing, onPhoneMap: nothing, onTaxi: nothing, onCancelJob: nothing } as unknown as ConstructorParameters<typeof BurnerPhone>[2], nothing);
       const front = h.sim.city.frontBusinesses[0];
-      h.sim.career.activeRaid = { frontId: front.id, frontName: front.name, x: front.x, z: front.z, timeRemainingSec: 50, active: true };
+      h.sim.career.activeRaid = { frontId: front.id, frontName: front.name, x: front.x, z: front.z, timeRemainingSec: 50, active: true, stage: 'at_safe', working: true }; // the timer runs while police work the safe (#517)
       phone.open(h.sim.getSnapshot());
       const tick = () => { h.sim.career.activeRaid!.timeRemainingSec -= 1; phone.update(h.sim.getSnapshot()); };
       const opened = drawn();
