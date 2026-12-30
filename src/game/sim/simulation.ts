@@ -25,6 +25,7 @@ import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, s
 import { StreetOrderRuns } from './streetOrderRuns';
 import type { StreetOrder } from './streetOrders';
 import { GetawayRuns, isGetawayCar, type GetawayView } from './getaway';
+import { TimeTrials, type TrialView } from './timeTrials';
 import { CabBoard, type CabCall } from './cabBoard';
 import { cabStandPrompt, createTaxiModule, pressCabStand, type TaxiAction, type TaxiShift } from './taxi';
 import { createWelcomeModule } from './welcomeTexts';
@@ -295,6 +296,8 @@ export interface SimSnapshot {
   taxi: TaxiShift | null;
   /** The getaway job you are on (#810) */
   getaway: GetawayView | null;
+  /** The time trial you are in, or how the last one just went (#810) */
+  trial: TrialView | null;
   /** People waiting for a cab */
   cabCalls: readonly CabCall[];
   /** The street order the job card shows (#3) */
@@ -692,6 +695,7 @@ export class GameSimulation {
   public readonly streetOrders = new StreetOrderRuns(this);
   /** Marked cars to move at night (#810) */
   public readonly getaway = new GetawayRuns(this);
+  public readonly trials = new TimeTrials(this);
   /** The parcel of the laptop order, from the Dead-Drop to your home (#672) */
   public readonly storeParcel = new StoreParcel(this);
 
@@ -856,6 +860,7 @@ export class GameSimulation {
     this.registerModule(createFleetAppModule(this));
     this.registerModule(this.streetOrders);
     this.registerModule(this.getaway);
+    this.registerModule(this.trials);
     this.registerModule(createWelcomeModule(this));
     this.registerModule(this.crewChat = new CrewChat(() => this.roomSync, () => this.career.bayIndex, (text, tone) => this.sandbox.pushEvent(text, tone)));
     this.resetWorld();
@@ -5835,6 +5840,11 @@ export class GameSimulation {
   private freightLastIntegrity: Map<string, number> = new Map();
   private lastSpotterPinKey = '';
 
+  /** Plays once, at the player */
+  public queueSfx(id: string): void {
+    this.pendingSfx.push(id);
+  }
+
   /** Drain one-shot SFX ids queued during simulation steps (played by the render loop). */
   public drainSfx(): string[] {
     if (!this.pendingSfx.length) return [];
@@ -6331,6 +6341,7 @@ export class GameSimulation {
       cabCalls: this.cabBoard.list(),
       streetOrder: this.streetOrders.current(),
       getaway: this.getaway.view(),
+      trial: this.trials.view(),
       nextContract: dispatchJobs[0],
       returnLoadIndex: this.returnLoadHere(local)?.offerIndex ?? null,
       nextContractPay: deliveryPay(dispatchJobs[0].payoutClean, townHours(this.townClock)),

@@ -23,6 +23,7 @@ import { FREIGHT_TRUCK_ID, hasNewText, hauls, jobPin, TEXT_SENDER, textStage, te
 import { radioVolume, stepRadioVolume } from '../audio/radioVolume';
 import { FleetApp } from './fleetApp';
 import { getawayDetail, getawayRows } from './getawayCard';
+import { trialRows } from './trialHud';
 import type { HudCallbacks } from './hud';
 import { radioLabel } from './radioDisplay';
 
@@ -172,7 +173,7 @@ export class BurnerPhone {
   private pressing = false;
   private readonly fleet = new FleetApp();
 
-  constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onFleet' | 'onCancelJob' | 'onStreetOrder' | 'onTexts' | 'onGetaway'>, close: () => void) {
+  constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onFleet' | 'onCancelJob' | 'onStreetOrder' | 'onTexts' | 'onGetaway' | 'onTrial'>, close: () => void) {
     this.menu = new PhoneMenu(actions, close);
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-label', 'Burner phone');
@@ -202,6 +203,10 @@ export class BurnerPhone {
       else if (action.startsWith('getaway-accept-')) {
         actions.onGetaway('accept', action.slice(15));
         return close();
+      }
+      else if (action.startsWith('trial-pin-')) {
+        actions.onTrial('pin', action.slice(10));
+        return this.menu.map();
       }
       else if (action === 'getaway-pin') {
         actions.onGetaway('pin');
@@ -352,6 +357,7 @@ export class BurnerPhone {
         <p>Night pay +${CURFEW_BONUS}%${inCurfew(hour) ? ' (included)' : ', 22:00–05:00'}. Damage and delays cut pay.${supplied ? ` Town supply ${supplied} today (included).` : ''}${job ? '<br>Press another run twice to swap.' : ''}</p>
         ${rows}
         ${getaway.note}
+        ${trialRows(c, s.townClock.day)}
         </div>`;
     } else if (app === 'Taxi') {
       body = s.taxi ? cabOnDuty(s.taxi, job, s.localVehicle?.pos ?? s.localAgent.pos) : cabApp(s);

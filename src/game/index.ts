@@ -5,6 +5,8 @@ import { coolerPowered } from './modes/coolerPower';
 import { createDockDressing } from './render/dockDressing';
 import { createDeadDrop } from './render/deadDrop';
 import { StreetOrderMeshes } from './render/streetOrders';
+import { createTrialGates } from './render/trialGates';
+import { createTrialHud } from './render/trialHud';
 import { createFishingHud, createFishingRig } from './render/fishingRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
@@ -299,6 +301,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const streetOrderMeshes = new StreetOrderMeshes(scene, sim.city);
   const fishingRig = createFishingRig(scene, sim.city.waterY);
   const fishingHud = createFishingHud(container);
+  const trialGates = createTrialGates(scene, sim.city);
+  const trialHud = createTrialHud(container);
   let traffic: TrafficMeshes | undefined;
   let trafficReady = false;
   let fleet: TrafficFleet | undefined;
@@ -470,6 +474,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       onProvokeChase: () => sim.provokeBotChase(),
       onSetDebugCamera: (target, angle) => cameraRig.setVerificationView(target, angle),
       onTaxi: action => sim.taxiAction(action),
+      onTrial: (action, id) => { sim.dispatchCommand(sim.localPlayerId, { type: 'trial', payload: { action, id } }); },
       onGetaway: (action, id) => { sim.dispatchCommand(sim.localPlayerId, { type: 'getaway', payload: { action, id } }); },
       onFleet: order => { sim.dispatchCommand(sim.localPlayerId, { type: 'fleet', payload: order }); },
       onStreetOrder: (action, id) => { sim.dispatchCommand(sim.localPlayerId, { type: 'street_order', payload: { action, id } }); },
@@ -1295,6 +1300,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);
     });
 
+    trialGates.sync(snap.trial, cameraRig.camera.position, dt);
+    trialHud.sync(snap.trial, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
     fishingHud.sync(sim.fishing, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
     const insideBuilding = snap.localAgent.insideBuildingId
       ? sim.city.buildings.find((b) => b.id === snap.localAgent.insideBuildingId) ?? null
@@ -1756,6 +1763,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     sim.dispose();
     fishingRig.dispose();
     fishingHud.dispose();
+    trialGates.dispose();
+    trialHud.dispose();
     taxiMeshes.dispose();
     crowd.dispose();
     witnesses.dispose();
