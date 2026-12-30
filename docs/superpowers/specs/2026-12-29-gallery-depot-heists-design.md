@@ -16,6 +16,7 @@
 - Changing the Bank (#597), Casino and Lockup (#836), Gem Exchange or Lab in this pass. The stealth bar applies to them, in later passes on #799.
 - A planning phase, disguises, pagers.
 - Enlarging any building except the Gallery.
+- Weather that changes driving.
 - Varied police roadblocks. #799 asks for them; they sit in police code with open PRs, so they become a follow-up.
 - Economy balance. Payouts below are placeholders.
 
@@ -33,6 +34,7 @@
 - Positions are Site nodes (rule 5). ADR-020's zones and entries hold.
 - New feature logic lives in standalone modules with small hooks into `simulation.ts`.
 - 165 fps on the High preset with the larger Gallery.
+- Rain, lightning and event crowds stay inside the 165 fps bar.
 - All four gates, blind review and screenshots (rules 7 and 8).
 
 ## Approaches
@@ -134,6 +136,31 @@ The look is 1980s contemporary art museum: stacked white volumes set askew, one 
 - **Surprise, some nights:** the second truck comes back early with a fresh guard. A horn announces it.
 - On foot the vault still works on its own. A truck left behind goes back when the building resets; a reload keeps it where it was.
 
+## Tonight: events and weather
+
+Every night that isn't ordinary helps in one way and hurts in another, and can be seen before committing. Ordinary is the normal case.
+
+- **Events** belong to one building, roll with that visit's layout, and come up about one visit in three.
+- **Weather** (clear, mostly; fog; storm) is town-wide and rolls with the town's day.
+- **Learning of it:** the car radio and posters say so, and looking confirms it. The host rolls; co-op shares it.
+
+| Weather | Helps | Hurts |
+|---|---|---|
+| Fog | Guards and cameras see less far, so do they miss you leaving | So do you miss the patrols |
+| Storm | A thunderclap covers a pry, a rip or a shot if you time it | Lightning lights the dark rooms |
+
+| Building | Event | Helps | Hurts |
+|---|---|---|---|
+| Gallery | Opening night | A crowd to blend into | Every painting has eyes on it |
+| Depot | Payroll night | A much fuller truck | An extra guard |
+| Casino | Fight night | The roar hides the drill, in rounds | A packed floor of witnesses |
+| Bank | Parade day | Noise and crowds cover the getaway | Police are already on the street |
+| Lockup | Retirement party | Officers upstairs and distracted | Every officer is in the building |
+| Gem Exchange | Private viewing | The best stones are out of the safe | A buyer brought a bodyguard |
+| Lab | Open day | Unmasked visitors get further in | Staff everywhere |
+
+The Gallery and Depot events ship with their heists. The other five are ideas for later passes, to agree with whoever owns each. Weather is its own PR, and it changes sight, sound and looks only, not driving.
+
 ## The eight principles
 
 | Principle | Gallery | Depot |
@@ -179,7 +206,7 @@ The casino's full clear is $30,000. Money is Dirty Cash, paid at your Hideout, w
 
 ## Testing
 
-Scenarios per building: a complete quiet run, a loud run, every card and chained-entry variant, reload mid-job, two players. Cameras: detect, loop, shoot, operator. Shutters: drop only on alarm, pry, drill, a route always remains. Gallery: each cut grade from a fixed input, progress kept, forgeries match the list. Depot: quiet exit delays pings, load changes value and handling, ping stops, crash spill, wrecked truck.
+Nights: the same seed gives the same night, each effect applies only on its night, co-op agrees, thunder masks only during the clap. Scenarios per building: a complete quiet run, a loud run, every card and chained-entry variant, reload mid-job, two players. Cameras: detect, loop, shoot, operator. Shutters: drop only on alarm, pry, drill, a route always remains. Gallery: each cut grade from a fixed input, progress kept, forgeries match the list. Depot: quiet exit delays pings, load changes value and handling, ping stops, crash spill, wrecked truck.
 
 ## Order
 
@@ -192,6 +219,7 @@ Scenarios per building: a complete quiet run, a loud run, every card and chained
 | 5 | Gallery heist | 1–4 |
 | 6 | Depot heist and detail pass | #836, 1, 4 |
 | 7 | The truck | 6 |
+| 8 | Fog and storm, town-wide | #845 landing (same atmosphere code) |
 
 None of these closes #799. ADR-023 and the roadmap (which defers #242 past MVP) are updated in PR 2.
 
