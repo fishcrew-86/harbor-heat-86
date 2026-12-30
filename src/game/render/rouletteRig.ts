@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { AgentState, CareerEconomyState } from '../data/types';
 import { CASINO_BETS, casinoRoomLeft, isHighRollerDay } from '../modes/casinoGamble';
 import { playGameSfx } from '../audio/sfxPlayer';
-import { ballAt, chipsWin, colourOf, CLOSE_SEC, DROP_SEC, END_SEC, LAND_SEC, PAY_SEC, ROTOR_Y, SPOTS, spotAt, STACKS, TABLE, WHEEL, wins, type Chip, type Friend, type Roulette, type RouletteTable } from '../sim/roulette';
+import { ballAt, chipsWin, chipsWorth, colourOf, CLOSE_SEC, DROP_SEC, END_SEC, LAND_SEC, PAY_SEC, RAIL_Z, ROTOR_Y, SEATS, SPOTS, spotAt, stackX, TABLE, unpackChips, WHEEL, wins, type Chip, type Friend, type Roulette, type RouletteTable, type Spot } from '../sim/roulette';
 import { artParts, type Tint } from './artModels';
 
 /**
@@ -15,12 +15,14 @@ const STEP = TAU / WHEEL.length;
 const FLOOR = 0.06; // the carpet the table stands on
 const FELT = 0.9;
 const ROTOR_SPEED = 0.85;
-const CHIP_H = 0.0095;
+/** Small enough that four players' piles stand side by side on one number */
+const CHIP_SIZE = new THREE.Vector3(0.71, 0.86, 0.71);
+const CHIP_H = 0.0082;
+/** Chips side by side */
+const CHIP_W = 0.056;
 const CHIP_COLOURS = [0x2c62b8, 0xd8861c, 0x6d3a9c];
 const CHIP_TEXT = ['250', '1K', '2.5K'];
-/** The middle of a chip's face: yours, then each friend's */
-const FACES = [0xfff6e2, 0x0a8fd0, 0xf0407c, 0x5fb81f, 0x9a5cf0];
-const MOST_DRAWN = 260;
+const MOST_DRAWN = 900;
 const RED = '#b3261e', BLACK = '#17151a', GREEN = '#1f7a45', CREAM = '#f3e8cf', GOLD = '#e0b04c';
 const SWEEP_SEC = LAND_SEC + 1.1;
 const HOME_SEC = LAND_SEC + 2.9;
@@ -97,7 +99,17 @@ function stackFor(worth: number): number[] {
   return out;
 }
 
-interface Laid { x: number; y: number; z: number }
+interface Laid { x: number; y: number; z: number; frame: number }
+/** Someone at a table: their seat, their chips, and where a chip comes from when they lay it */
+interface Player { who: string; seat: number; chips: readonly Chip[]; from: { x: number; z: number } }
+
+/** Where a player's pile stands on a spot: alone in the middle, or side by side in the order of the seats */
+function pileAt(spot: Spot, seats: readonly number[], seat: number): { x: number; z: number } {
+  if (spot.w > 0.3) return { x: spot.x + (seat - 1.5) * 0.165, z: spot.z };
+  const n = seats.length, i = seats.indexOf(seat), off = CHIP_W / 2;
+  return { x: spot.x + (n < 2 ? 0 : i % 2 ? off : -off), z: spot.z + (n < 3 ? 0 : i < 2 ? -off : off) };
+}
+
 export interface RouletteView {
   career: CareerEconomyState;
   peers: ReadonlyMap<string, Friend>;
@@ -155,7 +167,7 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
     sign.add(back);
     root.add(rotor, ball, marker, print, ...glow, sign);
     scene.add(root);
-    return { t, root, rotor, ball, marker, glow, glowMat, canvas, signMap, signed: '', was: null as { id: string; sec: number } | null, laid: new Map<string, Laid>(), chips: 0 };
+    return { t, root, rotor, ball, marker, glow, glowMat, canvas, signMap, signed: '', was: null as { id: string; sec: number } | null, laid: new Map<string, Laid>(), chips: 0, held: 0 };
   };
 
   // every chip on both tables, by which one it is: its body, and the printed face on top
@@ -163,7 +175,29 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
   const faces: THREE.InstancedMesh[] = [];
   const counts = CASINO_BETS.map(() => 0);
   const shadowMat = own(new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false }));
-  const shadow = new THREE.Mesh(own(new THREE.CircleGeometry(0.04, 20).rotateX(-Math.PI / 2)), shadowMat);
+  const shadow = new THREE.Mesh(own(new THREE.CircleGeometry(0.03, 20).rotateX(-Math.PI / 2)), shadowMat);
+  // your hand while it is empty, and what the chips in it or under it are worth
+  const pointer = new THREE.Mesh(own(new THREE.RingGeometry(0.014, 0.021, 28).rotateX(-Math.PI / 2)), own(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthTest: false })));
+  pointer.renderOrder = 5;
+  const tagCanvas = document.createElement('canvas');
+  tagCanvas.width = 256; tagCanvas.height = 88;
+  const tagMap = own(new THREE.CanvasTexture(tagCanvas));
+  tagMap.colorSpace = THREE.SRGBColorSpace;
+  const tag = new THREE.Sprite(own(new THREE.SpriteMaterial({ map: tagMap, depthTest: false })));
+  tag.scale.set(0.13, 0.13 * 88 / 256, 1);
+  tag.renderOrder = 6;
+  let tagged = -1;
+  const showTag = (worth: number, x: number, y: number, z: number, root: THREE.Group) => {
+    tag.visible = true;
+    tag.position.set(x, y, z).add(root.position);
+    if (worth === tagged) return;
+    tagged = worth;
+    const g = tagCanvas.getContext('2d')!;
+    g.clearRect(0, 0, 256, 88);
+    g.fillStyle = 'rgba(20, 14, 18, 0.86)'; g.beginPath(); g.roundRect(2, 2, 252, 84, 22); g.fill();
+    g.fillStyle = CREAM; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `bold 58px ${FONT}`; g.fillText(`$${worth.toLocaleString('en-US')}`, 128, 47, 232);
+    tagMap.needsUpdate = true;
+  };
   const start = () => {
     const disc = own(new THREE.CircleGeometry(0.0285, 24).rotateX(-Math.PI / 2));
     CASINO_BETS.forEach((_, c) => {
@@ -176,63 +210,67 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
       faces.push(new THREE.InstancedMesh(disc, printed(print), MOST_DRAWN));
     });
     for (const m of [...bodies.flat(), ...faces]) { m.frustumCulled = false; m.count = 0; own(m); scene.add(m); }
-    scene.add(shadow);
+    scene.add(shadow, pointer, tag);
     const ringMat = printed(numberRing()), printMat = printed(layoutPrint(), true);
     shown = roulette.tables.map((t) => build(t, ringMat, printMat));
   };
 
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), tone = new THREE.Color();
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), tone = new THREE.Color();
   const chipAt = (table: THREE.Group, c: number, x: number, y: number, z: number, turn: number, face: number) => {
     const i = counts[c];
     if (i >= MOST_DRAWN) return;
     counts[c]++;
-    m4.compose(p.set(x, y, z).add(table.position), q.setFromAxisAngle(up, turn), one);
+    m4.compose(p.set(x, y, z).add(table.position), q.setFromAxisAngle(up, turn), CHIP_SIZE);
     for (const b of bodies[c]) b.setMatrixAt(i, m4);
-    m4.setPosition(p.x, p.y + 0.0105, p.z);
+    m4.setPosition(p.x, p.y + 0.0105 * CHIP_SIZE.y, p.z);
     faces[c].setMatrixAt(i, m4);
     faces[c].setColorAt(i, tone.setHex(face));
   };
 
   const pos = new THREE.Vector3(), look = new THREE.Vector3(), from = new THREE.Vector3(), aim = new THREE.Vector3();
-  let lean = 0, toWheel = 0, seated = false;
+  let lean = 0, toWheel = 0, seated = false, frame = 0;
 
-  /** One player's chips on a table: laid on their spots, then swept away or paid */
-  const drawBets = (s: NonNullable<typeof shown>[number], who: string, chips: readonly Chip[], face: number, home: { x: number; z: number }, high: Map<string, number>, dt: number) => {
-    const spin = s.t.spin;
+  /** One player's chips on a table: laid in piles of their own, then swept away or paid. Returns how high each pile is. */
+  const drawBets = (s: NonNullable<typeof shown>[number], { who, seat, chips, from }: Player, sharing: ReadonlyMap<string, number[]>, high: Map<string, number>, dt: number) => {
+    const { spin } = s.t;
     const sec = spin?.sec ?? 0;
-    const settle = 1 - Math.exp(-dt * 11);
-    chips.forEach(([spotId, c], i) => {
+    const { railX, colour } = SEATS[seat];
+    const k = (1 - Math.exp(-dt * 11)) * (spin && sec > SWEEP_SEC ? 0.6 : 1);
+    const count = new Map<string, number>();
+    for (const [spotId, c] of chips) {
       const spot = SPOTS.find((x) => x.id === spotId)!;
-      const n = high.get(spotId) ?? 0;
-      high.set(spotId, n + 1);
-      const won = spin && wins(spotId, spin.pocket);
-      const wide = spot.w > 0.3;
-      // ten to a stack, then the next stack beside it
-      const beside = (Math.floor(n / 10) - (wide ? 1 : 0)) * 0.08 * (wide ? 1 : 0.35);
-      let to: Laid = { x: spot.x + beside + jitter(i + n) * 0.006, y: FELT + 0.004 + (n % 10) * CHIP_H, z: spot.z + 0.012 - (n % 10) * 0.007 };
-      if (spin && !won && sec > SWEEP_SEC) to = { x: 0.5 + jitter(i) * 0.3, y: FELT + 0.02, z: -0.47 };
-      if (won && sec > HOME_SEC) to = { x: home.x, y: FELT + 0.004 + (i % 10) * CHIP_H, z: home.z };
-      const key = `${who}|${i}`;
+      const n = count.get(spotId) ?? 0;
+      count.set(spotId, n + 1);
+      // a colour has room for three stacks of ten each, a number for one of twenty; the tag says what a taller one is worth
+      const wide = spot.w > 0.3, tall = wide ? 10 : 20;
+      if (n >= (wide ? 30 : 20)) continue;
+      const level = n % tall, won = spin && wins(spotId, spin.pocket);
+      const pile = pileAt(spot, sharing.get(spotId)!, seat);
+      high.set(spotId, Math.max(high.get(spotId) ?? 0, level + 1));
+      const beside = wide ? [0, 1, -1][Math.floor(n / tall)] * CHIP_W * 0.96 : 0;
+      let x = pile.x + beside + jitter(n * 3 + seat) * 0.003, y = FELT + 0.004 + level * CHIP_H, z = pile.z - level * 0.0012;
+      if (spin && !won && sec > SWEEP_SEC) { x = 0.5 + jitter(n) * 0.3; y = FELT + 0.02; z = -0.47; }
+      if (won && sec > HOME_SEC) { x = railX; z = 0.62; }
+      const key = `${who}|${spotId}|${n}`;
       let at = s.laid.get(key);
-      if (!at) s.laid.set(key, (at = { x: home.x, y: FELT + 0.09, z: home.z }));
-      const k = spin && sec > SWEEP_SEC ? settle * 0.6 : settle;
-      at.x += (to.x - at.x) * k; at.y += (to.y - at.y) * k; at.z += (to.z - at.z) * k;
-      if (!won && sec > SWEEP_SEC + 0.8) return;
-      chipAt(s.root, c, at.x, at.y, at.z, jitter(i * 7 + n) * 3, face);
-    });
-    // the dealer pays each winning spot beside the bet, then it all comes home
+      if (!at) s.laid.set(key, (at = { x: from.x, y: FELT + 0.06 + level * CHIP_H, z: from.z, frame }));
+      at.frame = frame;
+      at.x += (x - at.x) * k; at.y += (y - at.y) * k; at.z += (z - at.z) * k;
+      if (!won && sec > SWEEP_SEC + 0.8) continue;
+      chipAt(s.root, c, at.x, at.y, at.z, jitter(n * 7 + seat) * 3, colour);
+    }
+    // the dealer pushes what they won across to their seat, then it all comes home
     if (!spin || sec < PAY_SEC) return;
-    const pays = stackFor(chipsWin(chips, spin.pocket) - chips.reduce((sum, [id, c]) => sum + (wins(id, spin.pocket) ? CASINO_BETS[c] : 0), 0));
-    const lucky = chips.find(([id]) => wins(id, spin.pocket));
-    if (!lucky) return;
-    const spot = SPOTS.find((x) => x.id === lucky[0])!;
+    const total = chipsWin(chips, spin.pocket), won = total - chips.reduce((sum, [id, c]) => sum + (wins(id, spin.pocket) ? CASINO_BETS[c] : 0), 0);
+    if (!won) return;
+    const pays = stackFor(won), columns = Math.ceil(pays.length / 10);
     const out = ease((sec - PAY_SEC) / 0.6), back = ease((sec - HOME_SEC) / 0.7);
+    const z = -0.47 + (0.41 + 0.47) * out + 0.21 * back;
     pays.forEach((c, i) => {
-      const column = Math.floor(i / 10);
-      const bx = spot.x + 0.085 + column * 0.08, bz = spot.z + 0.01;
-      const x = 0.5 + (bx - 0.5) * out, z = -0.47 + (bz + 0.47) * out;
-      chipAt(s.root, c, x + (home.x + 0.09 + column * 0.08 - x) * back, FELT + 0.004 + (i % 10) * CHIP_H, z + (home.z - z) * back, jitter(i) * 3, face);
+      const x = railX + (Math.floor(i / 10) - (columns - 1) / 2) * CHIP_W;
+      chipAt(s.root, c, 0.5 + (x - 0.5) * out, FELT + 0.004 + (i % 10) * CHIP_H, z, jitter(i) * 3, colour);
     });
+    if (who === 'me' && roulette.seat && out > 0.6) showTag(total, railX, FELT + 0.15, z, s.root);
   };
 
   const sync = ({ career, peers, me, simSec, camera, dt }: RouletteView): { pos: THREE.Vector3; look: THREE.Vector3 } | null => {
@@ -240,7 +278,8 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
     if (!shown && close) start();
     if (!shown) return null;
     counts.fill(0);
-    shadow.visible = false;
+    frame++;
+    shadow.visible = pointer.visible = tag.visible = false;
     const { seat, bets } = roulette;
     shown.forEach((s, index) => {
       s.root.visible = close;
@@ -275,7 +314,7 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
       });
       s.glowMat.opacity = won ? 0.75 + 0.25 * Math.sin((spin!.sec - LAND_SEC) * 7) : 0.55;
 
-      const left = casinoRoomLeft(career) - (bets && !bets.taken ? bets.chips.reduce((n, [, c]) => n + CASINO_BETS[c], 0) : 0);
+      const left = casinoRoomLeft(career) - (bets && !bets.taken ? chipsWorth(bets.chips) : 0);
       const signed = `${left}|${isHighRollerDay(career)}`;
       if (signed !== s.signed) {
         s.signed = signed;
@@ -283,44 +322,47 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
         s.signMap.needsUpdate = true;
       }
 
-      // everyone's chips share the spots, so they stack on each other
-      const high = new Map<string, number>();
-      const mine = bets?.table === index ? bets.chips : [];
-      let onTable = mine.length;
-      const winning = landed && spin ? chipsWin(mine, spin.pocket) > 0 : false;
-      drawBets(s, 'me', mine, FACES[0], here ? { x: seat!.x, z: Math.max(0.4, seat!.z) } : { x: 0.55, z: 0.5 }, high, dt);
-      let f = 0;
-      for (const [id, friend] of peers) {
-        f++;
-        const r = friend.roulette;
+      const players: Player[] = [];
+      const mine = bets?.table === index ? bets : null;
+      if (mine) players.push({ who: 'me', seat: mine.seat, chips: mine.chips, from: here ? seat! : { x: SEATS[mine.seat].railX, z: RAIL_Z } });
+      const rails: [number, readonly number[]][] = here ? [[seat!.seat, roulette.rail(career)]] : [];
+      for (const [id, { roulette: r }] of peers) {
         if (r?.table !== index) continue;
-        onTable += r.chips.length;
-        drawBets(s, id, r.chips, FACES[1 + ((f - 1) % (FACES.length - 1))], { x: -0.1 + f * 0.22, z: 0.52 }, high, dt);
+        players.push({ who: id, seat: r.seat, chips: unpackChips(r.chips), from: { x: SEATS[r.seat].railX, z: RAIL_Z } });
+        if (r.rail) rails.push([r.seat, r.rail]);
       }
-      for (const key of s.laid.keys()) {
-        const [who, i] = key.split('|');
-        const has = who === 'me' ? mine : peers.get(who)?.roulette?.table === index ? peers.get(who)!.roulette!.chips : [];
-        if (Number(i) >= has.length) s.laid.delete(key);
+      // who has chips on each spot, in the order of the seats, so every game puts the piles in the same places
+      const sharing = new Map<string, number[]>();
+      for (const { seat: k, chips } of [...players].sort((a, b) => a.seat - b.seat)) {
+        for (const id of new Set(chips.map(([id]) => id))) sharing.set(id, [...(sharing.get(id) ?? []), k]);
       }
-      if (won) {
-        const pile = high.get(won.id) ?? 0;
-        s.marker.position.set(won.x + 0.036, FELT + 0.004 + Math.min(10, pile) * CHIP_H + 0.1 * (1 - ease((spin!.sec - LAND_SEC - 0.5) / 0.3)), won.z + 0.04);
-      }
+      const high = new Map<string, number>();
+      for (const player of players) drawBets(s, player, sharing, high, dt);
+      for (const [key, at] of s.laid) if (at.frame !== frame) s.laid.delete(key);
+      const onTable = players.reduce((n, { chips }) => n + chips.length, 0);
+      const winning = Boolean(mine && landed && chipsWin(mine.chips, spin!.pocket));
+      if (won) s.marker.position.set(won.x + 0.036, FELT + 0.004 + (high.get(won.id) ?? 0) * CHIP_H + 0.1 * (1 - ease((spin!.sec - LAND_SEC - 0.5) / 0.3)), won.z + 0.04);
 
-      if (here && seat) {
-        // your own stacks are as tall as what you may still bet, so a spent limit or an empty wallet is an empty rail
-        const purse = Math.min(left, career.dirtyCash - (bets && !bets.taken ? bets.chips.reduce((n, [, c]) => n + CASINO_BETS[c], 0) : 0));
-        STACKS.forEach((stack, c) => {
-          const n = Math.max(0, Math.min(10, Math.floor(purse / stack.worth)));
-          const raise = seat.chip === c ? 0.012 : 0;
-          for (let i = 0; i < n; i++) chipAt(s.root, c, stack.x + jitter(i + c) * 0.003, FELT + 0.004 + raise + i * CHIP_H, stack.z + jitter(i * 5 + c) * 0.003, jitter(i * 3 + c) * 3, FACES[0]);
+      // everyone's own stacks. Yours are as tall as what you may still bet, so a spent limit or an empty wallet is an empty rail.
+      const open = roulette.open(index), stack = here && open ? roulette.stackUnder() : -1;
+      for (const [k, rail] of rails) {
+        const own = here && k === seat!.seat;
+        rail.forEach((n, c) => {
+          for (let i = 0; i < n; i++) chipAt(s.root, c, stackX(k, c) + jitter(i + c) * 0.003, FELT + 0.004 + (own && stack === c ? 0.012 : 0) + i * CHIP_H, RAIL_Z + jitter(i * 5 + c) * 0.003, jitter(i * 3 + c) * 3, SEATS[k].colour);
         });
-        if (roulette.open(index) && purse >= CASINO_BETS[seat.chip]) {
-          chipAt(s.root, seat.chip, seat.x, FELT + 0.075 + Math.sin(simSec * 3) * 0.003, seat.z, 0, FACES[0]);
-          shadow.visible = true;
-          shadow.position.set(seat.x, FELT + 0.009, seat.z + 0.012).add(s.root.position);
-        }
       }
+      if (here && seat && (open || seat.hand.length)) {
+        const { hand } = seat, lift = FELT + 0.05 + Math.sin(simSec * 3) * 0.003;
+        hand.slice(0, 20).forEach((c, i) => chipAt(s.root, c, seat.x, lift + i * CHIP_H, seat.z, jitter(i * 3) * 3, SEATS[seat.seat].colour));
+        shadow.visible = hand.length > 0;
+        shadow.position.set(seat.x, FELT + 0.009, seat.z + 0.01).add(s.root.position);
+        pointer.visible = !hand.length;
+        pointer.position.set(seat.x, FELT + 0.012, seat.z).add(s.root.position);
+        const over = under && mine ? mine.chips.filter(([id]) => id === under.id) : [];
+        if (hand.length) showTag(hand.reduce((n, c) => n + CASINO_BETS[c], 0), seat.x, lift + Math.min(20, hand.length) * CHIP_H + 0.045, seat.z, s.root);
+        else if (over.length) showTag(chipsWorth(over), under!.x, FELT + 0.06 + (high.get(under!.id) ?? 0) * CHIP_H, under!.z, s.root);
+      }
+      const held = here ? seat!.hand.length : 0;
 
       const was = s.was;
       const passed = (at: number) => Boolean(spin && was?.id === spin.id && was.sec < at && spin.sec >= at);
@@ -329,9 +371,12 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
         if (passed(DROP_SEC)) playGameSfx('roulette_drop', loud);
         if (passed(SWEEP_SEC) && onTable) playGameSfx('chip_rake', loud * 0.8);
         if (passed(PAY_SEC) && winning) playGameSfx('chip_stack', loud);
-        if (!landed && onTable !== s.chips) playGameSfx('chip_lay', loud);
+        // a whole stack rattles, a single chip clicks
+        const moved = Math.max(Math.abs(held - s.held), landed ? 0 : Math.abs(onTable - s.chips));
+        if (moved) playGameSfx(moved > 2 ? 'chip_stack' : 'chip_lay', loud * (moved > 2 ? 0.7 : 1));
       }
       s.chips = onTable;
+      s.held = held;
       s.was = spin && { id: spin.id, sec: spin.sec };
     });
     CASINO_BETS.forEach((_, c) => {
@@ -346,8 +391,9 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
     const watching = sec !== undefined && sec > CLOSE_SEC - 0.5 && sec < LAND_SEC + 0.8;
     toWheel = Math.max(0, Math.min(1, toWheel + (watching ? dt : -dt) / 0.8));
     const w = ease(toWheel), k = ease(lean);
-    pos.set(0.36 + (-0.62 - 0.36) * w, 1.98 + (1.66 - 1.98) * w, 0.98 + (0.6 - 0.98) * w);
-    look.set(0.3 + (-0.8 - 0.3) * w, 0.9, 0.06 + (-0.12 - 0.06) * w);
+    const side = 0.36 + (SEATS[seat.seat].railX - 0.36) * 0.3; // a little towards your own stool, with the whole table in view
+    pos.set(side + (-0.62 - side) * w, 1.98 + (1.66 - 1.98) * w, 0.98 + (0.6 - 0.98) * w);
+    look.set(side - 0.06 + (-0.74 - side) * w, 0.9, 0.06 + (-0.12 - 0.06) * w);
     pos.add(shown[seat.table].root.position); look.add(shown[seat.table].root.position);
     pos.lerpVectors(from, pos, k); look.lerpVectors(aim, look, k);
     return { pos, look };
@@ -357,7 +403,7 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
     sync,
     dispose: () => {
       for (const s of shown ?? []) scene.remove(s.root);
-      for (const m of [...bodies.flat(), ...faces, shadow]) scene.remove(m);
+      for (const m of [...bodies.flat(), ...faces, shadow, pointer, tag]) scene.remove(m);
       for (const x of owned) x.dispose();
       shown = null;
     },

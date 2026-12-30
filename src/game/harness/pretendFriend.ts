@@ -1,5 +1,6 @@
 import type { GameSimulation } from '../sim/simulation';
 import { isCall } from '../sim/crewChat';
+import { SEATS } from '../sim/roulette';
 
 /**
  * A pretend friend for captures (#760): stands `ahead` metres in front of the player, in their Hideout Bay's colour, and
@@ -14,8 +15,7 @@ export function pretendFriend(sim: GameSimulation, { say, ping, bay = 2, ahead =
   sim.roomSync.peers.set(peerId, {
     peerId, name: `Runner-01 (Bay ${bay})`, archetype: 'sedan', bayIndex: bay, inVehicle: false, pos: at(ahead, side), yaw: me.yaw + Math.PI,
     pitch: 0, roll: 0, speed: 0, heldItemLabel: null, heat: 0, ts: Date.now() + 600_000,
-    // at your roulette table: "red:1,17:0" is a $1,000 chip on red and a $250 one on 17 (#868)
-    ...(chips && sim.roulette.seat && { roulette: { table: sim.roulette.seat.table, chips: chips.split(',').map((c): [string, number] => [c.split(':')[0], Number(c.split(':')[1] ?? 0)]) }, yaw: me.yaw }),
+    ...atRoulette(sim, peerId, chips),
   });
   const done: string[] = [];
   if (say) {
@@ -27,4 +27,16 @@ export function pretendFriend(sim: GameSimulation, { say, ping, bay = 2, ahead =
     done.push(`ping:${ping}`);
   }
   return done;
+}
+
+/** On the next free stool at your roulette table (#868): "red:1:4,17:0" is four $1,000 chips on red and a $250 one on 17 */
+function atRoulette(sim: GameSimulation, peerId: string, chips?: string) {
+  const mine = sim.roulette.seat;
+  if (!chips || !mine) return {};
+  const theirs = [...sim.roomSync.peers.values()].filter((p) => p.peerId !== peerId && p.roulette?.table === mine.table).map((p) => p.roulette!.seat);
+  const seat = SEATS.findIndex((_, i) => i !== mine.seat && !theirs.includes(i));
+  if (seat < 0) return {};
+  const { yaw, ...pos } = sim.roulette.seatAt(mine.table, seat);
+  const laid = chips.split(',').map((c) => c.split(':')).map(([spot, chip = 0, count = 1]): [string, number, number] => [spot, Number(chip), Number(count)]);
+  return { roulette: { table: mine.table, seat, rail: [10, 8, 3], chips: laid }, pos, yaw };
 }

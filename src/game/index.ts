@@ -27,6 +27,7 @@ import {
   createAgentRig,
   poseAsPassenger,
   poseAtHelm,
+  poseOnStool,
   createItemRig,
   createVehicleRig,
   dressGuard,
@@ -978,7 +979,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         if (p.archetype === 'boat') poseAtHelm(vis.agentRig, vis.vehicleRig, who, 0);
         else if (cabinShows(vis.vehicleRig)) sitInCar(vis.agentRig, vis.vehicleRig, p.archetype, 'driver', who.masked);
       } else if (p.riding) seat(vis.agentRig, who, p.riding);
-      else lightForCabin(vis.agentRig, false);
+      else {
+        lightForCabin(vis.agentRig, false);
+        if (p.roulette?.rail) poseOnStool(vis.agentRig, p.pos.y + 0.06);
+      }
     }
     if (sim.rideAlong.ride && !cameraRig.hidesLocalBody) seat(agentRigs.get(snap.localAgent.id), snap.localAgent, sim.rideAlong.ride);
   };

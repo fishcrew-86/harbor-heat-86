@@ -4148,7 +4148,7 @@ export class GameSimulation {
         heat: this.career.heat,
         masked: local.masked,
         maskUp: local.maskUp && { ...local.maskUp },
-        roulette: this.roulette.news(),
+        roulette: this.roulette.news(this.career),
         aiming: Boolean(!lv && input?.aim && shown && isGun(shown.kind)),
         carryingBulk: Boolean(!lv && activeItem && activeItem.category === 'bulk'),
         heldKind: (!lv && shown?.kind) || undefined,

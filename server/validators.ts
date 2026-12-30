@@ -119,21 +119,24 @@ function validateEcho(raw: unknown): PeerStateWire['echo'] | null {
   return out;
 }
 
-const ROULETTE = { tables: 2, chips: 40, kinds: 3, sec: 13 };
+const ROULETTE = { tables: 2, seats: 4, chips: 100, stack: 10, kinds: 3, sec: 13 };
 const POCKET = /^(00|[0-9]|[12][0-9]|3[0-6])$/;
 function validateRoulette(raw: unknown): RouletteWire | null {
   const r = raw as Record<string, unknown> | null | undefined;
   const below = (v: unknown, n: number): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < n;
-  if (!r || !below(r.table, ROULETTE.tables) || !Array.isArray(r.chips) || r.chips.length > ROULETTE.chips) return null;
-  const chips: [string, number][] = [];
+  if (!r || !below(r.table, ROULETTE.tables) || !below(r.seat, ROULETTE.seats) || !Array.isArray(r.chips) || r.chips.length > ROULETTE.chips) return null;
+  const chips: RouletteWire['chips'] = [];
+  let count = 0;
   for (const c of r.chips) {
-    if (!Array.isArray(c) || typeof c[0] !== 'string' || !(c[0] === 'red' || c[0] === 'black' || POCKET.test(c[0])) || !below(c[1], ROULETTE.kinds)) return null;
-    chips.push([c[0], c[1]]);
+    if (!Array.isArray(c) || typeof c[0] !== 'string' || !(c[0] === 'red' || c[0] === 'black' || POCKET.test(c[0])) || !below(c[1], ROULETTE.kinds)
+      || !below(c[2], ROULETTE.chips + 1) || c[2] < 1 || (count += c[2]) > ROULETTE.chips) return null;
+    chips.push([c[0], c[1], c[2]]);
   }
   const s = r.spin as Record<string, unknown> | null | undefined;
   const spin = s && isValidId(s.id) && typeof s.pocket === 'string' && POCKET.test(s.pocket) && isFiniteNum(s.sec) && s.sec >= 0 && s.sec <= ROULETTE.sec
     ? { id: s.id, pocket: s.pocket, sec: s.sec } : null;
-  return { table: r.table, chips, ...(spin ? { spin } : {}) };
+  const rail = Array.isArray(r.rail) && r.rail.length === ROULETTE.kinds && r.rail.every((n) => below(n, ROULETTE.stack + 1)) ? (r.rail as number[]) : null;
+  return { table: r.table, seat: r.seat, ...(rail ? { rail } : {}), chips, ...(spin ? { spin } : {}) };
 }
 
 /** The fields a game may leave out. A bad one is dropped on its own: it only costs a detail, never the player's position. */

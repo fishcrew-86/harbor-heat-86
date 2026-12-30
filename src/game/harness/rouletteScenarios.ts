@@ -2,7 +2,7 @@ import type { PlayerInput } from '../data/types';
 import { createInitialCareerState, migrateCareerSave } from '../modes/economy';
 import { CASINO_BETS, CASINO_DAILY_CAP, CASINO_GAMES, casinoCap, casinoReturn, casinoRoomLeft, HIGH_ROLLER_CAP, isHighRollerDay, takeCasinoBets } from '../modes/casinoGamble';
 import { createEmptyPlayerInput } from '../sim/botAI';
-import { ballAt, chipsWin, CLOSE_SEC, colourOf, END_SEC, LAND_SEC, PAY_SEC, SPOTS, spotAt, STACKS, WHEEL, type Chip } from '../sim/roulette';
+import { ballAt, chipsWin, CLOSE_SEC, colourOf, END_SEC, LAND_SEC, packChips, PAY_SEC, RAIL_Z, SEATS, SPOTS, spotAt, stackX, WHEEL, type Chip, type Friend } from '../sim/roulette';
 import { validateClientMessage } from '../../../server/validators';
 import { TICK_DT, type AgentHarness } from './agentHarness';
 import { coop } from './coopRoom';
@@ -22,13 +22,18 @@ function sit(h: AgentHarness, table = 0): void {
   step(h, { interact: true });
   expect(h.sim.roulette.seat?.table === table, `[E] at the table should lean over it: ${h.sim.getSnapshot().contextPrompt}`);
 }
-/** Moves the hand there with the mouse and clicks */
-function click(h: AgentHarness, x: number, z: number): void {
+/** Moves the hand there with the mouse and clicks. A right click is let go again. */
+function click(h: AgentHarness, x: number, z: number, right = false): void {
   for (let i = 0; i < 8; i++) { const s = h.sim.roulette.seat!; step(h, { lookDeltaX: (x - s.x) / 0.0011, lookDeltaY: (z - s.z) / 0.0011 }); }
-  step(h, { fireSidearm: true });
+  step(h, right ? { aim: true } : { fireSidearm: true });
+  step(h);
 }
-const lay = (h: AgentHarness, id: string) => { const s = SPOTS.find((x) => x.id === id)!; click(h, s.x, s.z); };
-const pick = (h: AgentHarness, chip: number) => click(h, STACKS[chip].x, STACKS[chip].z);
+const on = (h: AgentHarness, id: string, right = false) => { const s = SPOTS.find((x) => x.id === id)!; click(h, s.x, s.z, right); };
+const stack = (h: AgentHarness, chip: number, right = false) => click(h, stackX(h.sim.roulette.seat!.seat, chip), RAIL_Z, right);
+/** One chip from a stack on to a spot */
+const lay = (h: AgentHarness, id: string, chip = 0) => { stack(h, chip, true); on(h, id); };
+const hand = (h: AgentHarness): string => h.sim.roulette.seat!.hand.join('');
+const bets = (h: AgentHarness): string => JSON.stringify(packChips(h.sim.roulette.bets?.chips ?? []));
 const lands = (h: AgentHarness, pocket: string) => { h.sim.roulette.roll = () => (WHEEL.indexOf(pocket as (typeof WHEEL)[number]) + 0.5) / WHEEL.length; };
 function purse(h: AgentHarness, dirty: number, clean = 0): void {
   const c = h.sim.career;
@@ -87,17 +92,19 @@ export const rouletteScenarios: { name: string; run: (h: AgentHarness) => void |
       purse(h, 5000);
       sit(h);
       const at = { ...h.sim.getLocalAgent().pos }, yaw = h.sim.getLocalAgent().yaw;
-      pick(h, 1); lay(h, 'red');
-      pick(h, 0); lay(h, '7'); lay(h, '8');
-      step(h, { aim: true }); step(h); // right click takes the last one back
-      expect(JSON.stringify(h.sim.roulette.bets?.chips) === '[["red",1],["7",0]]', `chips: ${JSON.stringify(h.sim.roulette.bets?.chips)}`);
+      lay(h, 'red', 1);
+      lay(h, '7'); lay(h, '8');
+      on(h, '8', true); // an empty hand takes a chip back off the spot
+      expect(hand(h) === '0' && bets(h) === '[["red",1,1],["7",0,1]]', `chips: ${bets(h)}, in hand: ${hand(h)}`);
+      stack(h, 0); // and puts it back on its stack
+      expect(hand(h) === '', 'the chip went back');
       expect(dirty(h) === 5000, 'chips are yours until the betting closes');
       lands(h, '7');
       step(h, { interact: true });
       h.wait(CLOSE_SEC + 0.1);
       expect(dirty(h) === 3750 && clean(h) === 0, 'the house takes the bets when the ball is about to drop');
       lay(h, 'black');
-      expect(h.sim.roulette.bets?.chips.length === 2, 'no more bets');
+      expect(h.sim.roulette.bets?.chips.length === 2 && hand(h) === '', 'no more bets');
       h.wait(LAND_SEC - CLOSE_SEC);
       expect(clean(h) === 0, 'nothing gives the result away before the dealer pays');
       h.wait(PAY_SEC - LAND_SEC);
@@ -108,6 +115,35 @@ export const rouletteScenarios: { name: string; run: (h: AgentHarness) => void |
       expect(Math.hypot(a.pos.x - at.x, a.pos.z - at.z) < 0.05 && a.yaw === yaw, 'the mouse moves the hand, not the player');
       step(h, { interact: true });
       expect(!h.sim.roulette.seat, '[E] with no chips down steps away');
+    },
+  },
+  {
+    name: 'roulette (#868): pick up a whole stack, put it all down with a left click or one chip with a right click',
+    run: (h) => {
+      Object.assign(h.sim.career, dayThatIs(false));
+      purse(h, 9000);
+      sit(h);
+      const { roulette, career } = h.sim;
+      expect(roulette.rail(career).join() === '10,9,3', `stacks as tall as $9,000 allows: ${roulette.rail(career)}`);
+      stack(h, 1);
+      expect(hand(h) === '1'.repeat(9) && roulette.rail(career).join() === '0,0,0', `the whole $1,000 stack is in your hand: ${hand(h)}, ${roulette.rail(career)}`);
+      on(h, 'red', true); on(h, 'red', true); on(h, '17', true);
+      expect(bets(h) === '[["red",1,2],["17",1,1]]' && hand(h).length === 6, `one at a time: ${bets(h)}`);
+      on(h, 'black');
+      expect(bets(h) === '[["red",1,2],["17",1,1],["black",1,6]]' && hand(h) === '', `then the rest at once: ${bets(h)}`);
+      on(h, 'black');
+      expect(hand(h).length === 6 && bets(h) === '[["red",1,2],["17",1,1]]', 'an empty hand picks the pile back up');
+      stack(h, 2);
+      expect(hand(h) === '22', `another stack swaps: ${hand(h)}`);
+      step(h, { selectSlot: 2 });
+      expect(hand(h) === '', 'number keys work the stacks too, and the same stack puts them back');
+      stack(h, 0, true); stack(h, 0, true);
+      expect(hand(h) === '00', 'a right click takes one chip off a stack');
+      // true odds on any chip: $2,500 on a number is 35 to 1
+      purse(h, 2500); roulette.bets = null; roulette.seat!.hand = [];
+      lay(h, '17', 2); lands(h, '17'); step(h, { interact: true });
+      h.wait(PAY_SEC + 0.2);
+      expect(clean(h) === 2500 * 36 && dirty(h) === 0, `$2,500 on 17 pays $87,500 and the bet back, not $${clean(h)}`);
     },
   },
   {
@@ -157,10 +193,10 @@ export const rouletteScenarios: { name: string; run: (h: AgentHarness) => void |
       // chips on the felt count before they are taken
       Object.assign(h.sim.career, dayThatIs(false));
       purse(h, 100_000);
-      sit(h); pick(h, 2);
-      for (let i = 0; i < 6; i++) lay(h, 'red');
+      sit(h);
+      for (let i = 0; i < 6; i++) lay(h, 'red', 2);
       expect(h.sim.roulette.bets?.chips.length === CASINO_DAILY_CAP / 2500, `${h.sim.roulette.bets?.chips.length} chips of $2,500 fit under the limit`);
-      purse(h, 600); h.sim.roulette.bets = null; pick(h, 0);
+      purse(h, 600); h.sim.roulette.bets = null;
       for (let i = 0; i < 4; i++) lay(h, 'red');
       expect((h.sim.roulette.bets as { chips: Chip[] } | null)?.chips.length === 2, 'nobody bets cash they do not have');
     },
@@ -174,7 +210,9 @@ export const rouletteScenarios: { name: string; run: (h: AgentHarness) => void |
       lay(a, 'red'); lay(b, 'black');
       room.tick(0.5);
       const seen = [...b.sim.roomSync.peers.values()][0]?.roulette;
-      expect(seen?.table === 0 && JSON.stringify(seen.chips) === '[["red",0]]', `Noor should see Alex's chip: ${JSON.stringify(seen)}`);
+      expect(a.sim.roulette.seat!.seat !== b.sim.roulette.seat!.seat && Math.abs(a.sim.getLocalAgent().pos.x - b.sim.getLocalAgent().pos.x) > 0.5, 'each on a stool of their own');
+      expect(seen?.seat === a.sim.roulette.seat!.seat && seen.rail?.join() === '10,4,1', `and what is left in front of them: ${JSON.stringify(seen)}`);
+      expect(seen?.table === 0 && JSON.stringify(seen.chips) === '[["red",0,1]]', `Noor should see Alex's chip: ${JSON.stringify(seen)}`);
       lands(a, '5'); lands(b, '6');
       step(a, { interact: true });
       room.tick(1);
@@ -192,17 +230,47 @@ export const rouletteScenarios: { name: string; run: (h: AgentHarness) => void |
       step(a, { interact: true }); step(b, { interact: true });
       room.tick(1);
       expect(ball(a)?.id === ball(b)?.id, 'two throws at once become one');
+      // both on red: each is paid for their own chips only
+      const [wasA, wasB] = [clean(a), clean(b)], red = colourOf(ball(a)!.pocket) === 'red' ? 500 : 0;
+      room.tick(END_SEC);
+      expect(clean(a) - wasA === red && clean(b) - wasB === red, `one spot, two bets: ${clean(a) - wasA} and ${clean(b) - wasB}, not ${red}`);
+      earned(a, red - 250); earned(b, red - 250);
     }),
   })),
+  {
+    name: 'roulette (#868): four stools to a table, one player each, and the lower id keeps a stool two sat down on',
+    run: (h) => {
+      Object.assign(h.sim.career, dayThatIs(false));
+      purse(h, 5000);
+      const { roulette } = h.sim, me = h.sim.getLocalAgent();
+      const friend = (peerId: string, seat: number): Friend => ({ peerId, inVehicle: false, roulette: { table: 0, seat, chips: [['red', 0, 1]] } });
+      const tick = (friends: Friend[], input: Partial<PlayerInput> = {}) => roulette.step(me, 'm', h.sim.career, { ...createEmptyPlayerInput(), ...input }, TICK_DT, () => {}, friends);
+      sit(h);
+      const first = roulette.seat!.seat;
+      expect(Math.abs(me.pos.x - roulette.tables[0].x - SEATS[first].x) < 1e-6, 'you sit on the stool');
+      lay(h, 'red');
+      tick([friend('z', first)]);
+      expect(roulette.seat!.seat === first, 'a higher id moves, not you');
+      tick([friend('a', first)]);
+      expect(roulette.seat!.seat !== first && roulette.bets?.seat === roulette.seat!.seat && roulette.bets.chips.length === 1, 'a lower id keeps the stool, and your chips move along with you');
+      tick([], { throttle: 1 });
+      const full = SEATS.map((_, i) => friend(`f${i}`, i));
+      tick(full); tick(full, { interact: true });
+      expect(!roulette.seat && roulette.prompt(me) === 'Every seat is taken', `no room for a fifth: ${roulette.prompt(me)}`);
+      tick(full.slice(0, 3), { interact: true });
+      expect((roulette.seat as { seat: number } | null)?.seat === 3, 'the one free stool is yours');
+    },
+  },
   {
     name: 'roulette (#868): the crew server drops a table it cannot make sense of and keeps the player',
     run: () => {
       const state = (roulette: unknown) => validateClientMessage({ type: 'state', payload: { name: 'A', archetype: 'sedan', bayIndex: 1, inVehicle: false, pos: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, roll: 0, speed: 0, heldItemLabel: null, heat: 0, peerId: 'p1', roulette } });
       const kept = (r: unknown) => { const m = state(r) as { ok: boolean; msg?: { payload: { roulette?: unknown } } }; expect(m.ok, `the player should be kept: ${JSON.stringify(m)}`); return m.msg!.payload.roulette; };
-      const good = { table: 1, chips: [['red', 2], ['00', 0], ['36', 1]], spin: { id: 'p:1', pocket: '17', sec: 3 } };
+      const good = { table: 1, seat: 3, rail: [10, 0, 2], chips: [['red', 2, 60], ['00', 0, 39], ['36', 1, 1]], spin: { id: 'p:1', pocket: '17', sec: 3 } };
       expect(JSON.stringify(kept(good)) === JSON.stringify(good), `a real table passes: ${JSON.stringify(kept(good))}`);
-      for (const bad of [{ table: 2, chips: [] }, { table: 0, chips: [['37', 0]] }, { table: 0, chips: [['red', 3]] }, { table: 0, chips: Array(41).fill(['red', 0]) }, 'red']) expect(kept(bad) === undefined, `should be dropped: ${JSON.stringify(bad).slice(0, 60)}`);
-      expect(!(kept({ table: 0, chips: [], spin: { id: 'x', pocket: '99', sec: 1 } }) as { spin?: unknown }).spin, 'so is a pocket no wheel has');
+      for (const bad of [{ table: 2, seat: 0, chips: [] }, { table: 0, seat: 4, chips: [] }, { table: 0, chips: [] }, ...[[['37', 0, 1]], [['red', 3, 1]], [['red', 0, 0]], [['red', 0, 1.5]], [['red', 0, 60], ['black', 0, 41]]].map((chips) => ({ table: 0, seat: 0, chips })), 'red']) expect(kept(bad) === undefined, `should be dropped: ${JSON.stringify(bad).slice(0, 60)}`);
+      expect(!(kept({ table: 0, seat: 0, chips: [], spin: { id: 'x', pocket: '99', sec: 1 } }) as { spin?: unknown }).spin, 'so is a pocket no wheel has');
+      expect(!(kept({ table: 0, seat: 0, chips: [], rail: [99, 0, 0] }) as { rail?: unknown }).rail, 'and a stack taller than any');
     },
   },
 ];

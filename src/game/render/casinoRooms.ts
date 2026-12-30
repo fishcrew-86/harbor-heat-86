@@ -3,6 +3,7 @@ import { HARBOR_CITY } from '../data/harborCity';
 import { hasArt, type Tint } from './artModels';
 import { createRoomArt, hangCeiling, hangPrint, lineWall, mapFurniture, shade, tileFloor, type RoomArt, type WallStyle } from './landmarkArt';
 import { stillPerson } from './stillPeople';
+import { SEATS } from '../sim/roulette';
 
 /**
  * The Pierlight Casino's rooms (#660): panelled walls, carpets, ceilings, lamps, and the machines, tables and furniture
@@ -259,7 +260,7 @@ const WHITES = [0xf1ede2, 0xf2ede3, 0xf0ece1, 0xf3eee4, 0xefece0, 0xf4efe5];
 
 function tables(room: RoomArt, at: Props): void {
   const felt = { felt: 0x1f7049, felt_dark: 0x175638 };
-  const stool = (x: number, z: number) => room.art('stool_chrome', x, 0.06, z, 0, 1, { seat: 0x8a1a3a, seat_lo: 0x5f1228 });
+  const stool = (x: number, z: number, seat = 0x8a1a3a) => room.art('stool_chrome', x, 0.06, z, 0, 1, { seat, seat_lo: shade(seat, 0.7) });
   let hired = 0;
   const dealer = (x: number, z: number, yaw: number) => stillPerson(room, x, 0.06, z, yaw, HOUSE, WHITES[hired++ % WHITES.length]);
   for (const id of ['blackjack_1_-3.5', 'blackjack_1_3.5', 'blackjack_6_-3.5']) {
@@ -276,6 +277,7 @@ function tables(room: RoomArt, at: Props): void {
     const t = at(id);
     t.art('table_roulette', { dy: 0.06, fit: [2.8, 0.95, 1.4], tint: felt });
     dealer(t.x + 0.5, t.z - 1.05, 0);
+    for (const { x, z, colour } of SEATS) stool(t.x + x, t.z + z, colour);
   }
   for (const s of [-1, 1]) {
     const t = at(`poker_${s * 1.8}`);

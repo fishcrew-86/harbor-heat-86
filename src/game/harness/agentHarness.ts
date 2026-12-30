@@ -313,12 +313,12 @@ export class AgentHarness {
     }) };
   }
 
-  /** The roulette table you lean over (#868): the spot under your hand, your chips and the ball */
+  /** The roulette table you sit at (#868): the spot under your hand, the chips in it, your bets and the ball */
   private describeRoulette() {
     const { seat, bets, tables } = this.sim.roulette;
     if (!seat) return null;
     const { spin } = tables[seat.table];
-    return { over: spotAt(seat.x, seat.z)?.id ?? null, chip: CASINO_BETS[seat.chip], bets: bets?.chips.map(([spot, c]) => `${spot} $${CASINO_BETS[c]}`) ?? [], ballSec: spin && round1(spin.sec), landed: spin && spin.sec >= LAND_SEC ? spin.pocket : null };
+    return { over: spotAt(seat.x, seat.z)?.id ?? null, seat: seat.seat, hand: seat.hand.map((c) => CASINO_BETS[c]), bets: bets?.chips.map(([spot, c]) => `${spot} $${CASINO_BETS[c]}`) ?? [], ballSec: spin && round1(spin.sec), landed: spin && spin.sec >= LAND_SEC ? spin.pocket : null };
   }
 
   /** Hold continuous input (driving / walking) for a duration */

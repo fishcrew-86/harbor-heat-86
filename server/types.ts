@@ -125,10 +125,15 @@ export interface PeerStateWire {
   ts?: number;
 }
 
-/** Chips are [spot, which chip]; a spin is its id, the pocket the ball ends in and the seconds since it was thrown (#868) */
+/**
+ * Roulette (#868). `rail`: how many chips stand in each of their stacks, sent while they sit there. Chips are [spot, which
+ * chip, how many]; a spin is its id, the pocket the ball ends in and the seconds since it was thrown.
+ */
 export interface RouletteWire {
   table: number;
-  chips: [string, number][];
+  seat: number;
+  rail?: number[];
+  chips: [string, number, number][];
   spin?: { id: string; pocket: string; sec: number };
 }
 
