@@ -266,7 +266,7 @@ function validateShot(raw: unknown): ShotWire | null {
   const hits: ShotWire['hits'] = [];
   for (const hit of s.hits) {
     if (!isVec(hit?.to, MAX_SHOT_REACH)) return null;
-    hits.push({ to: vec(hit.to), solid: hit.solid === true });
+    hits.push({ to: vec(hit.to), solid: hit.solid === true, ...(isValidId(hit.peer) ? { peer: hit.peer } : {}) });
   }
   return { gun: s.gun, suppressed: s.suppressed, from: vec(s.from), hits };
 }
