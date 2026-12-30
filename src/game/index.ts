@@ -6,6 +6,7 @@ import { createDockDressing } from './render/dockDressing';
 import { createDeadDrop } from './render/deadDrop';
 import { StreetOrderMeshes } from './render/streetOrders';
 import { createFishingHud, createFishingRig } from './render/fishingRig';
+import { createRouletteRig } from './render/rouletteRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
 import { WitnessMarkers } from './render/witnessMarkers';
@@ -297,6 +298,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const streetOrderMeshes = new StreetOrderMeshes(scene, sim.city);
   const fishingRig = createFishingRig(scene, sim.city.waterY);
   const fishingHud = createFishingHud(container);
+  const rouletteRig = createRouletteRig(scene, sim.roulette);
   let traffic: TrafficMeshes | undefined;
   let trafficReady = false;
   let fleet: TrafficFleet | undefined;
@@ -1339,11 +1341,12 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   let lastRenderSimSec = sim.elapsedSec;
   // The on-foot camera keeps the pinned job objective (e.g. a pallet pickup) in view beside the player.
   const camFocus = new THREE.Vector3();
-  const updateCameraFocus = () => {
+  const updateCameraFocus = (dt: number) => {
     const wp = sim.career.pinnedWaypoint;
     cameraRig.focusPoint = wp ? camFocus.set(wp.x, 0, wp.z) : null;
     cameraRig.waterPoint = fishingRig.watch;
     cameraRig.showingCatch = fishingRig.showing;
+    cameraRig.closeUp = rouletteRig.sync({ career: sim.career, peers: sim.roomSync.peers, me: sim.getLocalAgent(), simSec: sim.elapsedSec, camera: cameraRig.camera, dt });
   };
   // Cull against the final camera for this frame, including debug camera jumps.
   const updateTrafficMeshes = () => {
@@ -1356,7 +1359,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     syncSceneMeshes();
     const camSteps = Math.max(1, Math.min(180, Math.round((sim.elapsedSec - lastRenderSimSec) * 60)));
     lastRenderSimSec = sim.elapsedSec;
-    updateCameraFocus();
+    updateCameraFocus(camSteps / 60);
     for (let i = 1; i < camSteps; i++) cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle() ?? rideView(), sim.vehicles[0], 1 / 60);
     cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle() ?? rideView(), sim.vehicles[0], 1 / 60);
     updateTrafficMeshes();
@@ -1616,14 +1619,14 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     poses.alpha = held() || noInterp ? 1 : accumulator / FIXED_DT;
     syncSceneMeshes(frameDt, steps > 0 || held());
     const tSync = prof ? performance.now() : 0;
-    updateCameraFocus();
+    updateCameraFocus(frameDt);
     // Mouse movement since the last 60 Hz sim step is previewed on the camera right away, so looking around
     // stays smooth on high-refresh screens (the sim applies the same delta on its next step).
     const me = poses.agent(sim.getLocalAgent(), true);
     const simVeh = sim.getLocalVehicle();
     const localVeh = simVeh ? poses.vehicle(simVeh) : rideView();
     const viewAgent =
-      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
+      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && !sim.roulette.seat && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
         ? { ...me, yaw: me.yaw - mouseLookX * LOOK_SENS_X, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, me.pitch - mouseLookY * LOOK_SENS_Y)) }
         : me;
     cameraRig.knockedDown = sim.knockdown.down;
@@ -1680,7 +1683,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   applyQuality(activeQuality, false);
   syncSceneMeshes(0);
-  updateCameraFocus();
+  updateCameraFocus(0);
   cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle(), sim.vehicles[0], 1 / 60);
   updateLighting();
   cityScene.updateInteriors(cameraRig.camera.position, QUALITY_PRESETS[activeQuality].interiorCullDistance);
@@ -1746,6 +1749,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     sim.dispose();
     fishingRig.dispose();
     fishingHud.dispose();
+    rouletteRig.dispose();
     taxiMeshes.dispose();
     crowd.dispose();
     witnesses.dispose();

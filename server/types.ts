@@ -108,6 +108,8 @@ export interface PeerStateWire {
   parked?: ParkedWire;
   /** Putting the Mask on or taking it off, and the seconds since they started */
   maskUp?: { to: boolean; sec: number };
+  /** The roulette table they are at, their chips on it, and the ball if it is rolling */
+  roulette?: RouletteWire;
   /** The place they are robbing, and those they finished with the seconds each stays shut */
   heist?: string;
   heistHits?: Record<string, number>;
@@ -121,6 +123,13 @@ export interface PeerStateWire {
   sent?: number;
   echo?: Record<string, [number, number]>;
   ts?: number;
+}
+
+/** Chips are [spot, which chip]; a spin is its id, the pocket the ball ends in and the seconds since it was thrown (#868) */
+export interface RouletteWire {
+  table: number;
+  chips: [string, number][];
+  spin?: { id: string; pocket: string; sec: number };
 }
 
 /** One thing a player placed in their Hideout */

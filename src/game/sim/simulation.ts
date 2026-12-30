@@ -21,6 +21,7 @@ import { fleetBay, fleetDriver, freeSlot } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
 import { dropOverSide, floatingInReach } from './afloat';
 import { Fishing } from './fishing';
+import { Roulette } from './roulette';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { StreetOrderRuns } from './streetOrderRuns';
 import type { StreetOrder } from './streetOrders';
@@ -441,6 +442,7 @@ const FRIEND_FIRE = {
 
 export class GameSimulation {
   public readonly fishing: Fishing;
+  public readonly roulette: Roulette;
   public readonly city: CityConfig;
   public elevators: Elevators;
   public readonly tower = new TowerStations(() => this.solidColliders);
@@ -740,6 +742,7 @@ export class GameSimulation {
       },
     } : { ...city, placements: { ...city.placements } };
     this.fishing = new Fishing(this.city);
+    this.roulette = new Roulette(this.city);
     this.fishing.roll = () => this.rng.next();
     const cachedColliders = getCityColliders(this.city);
     this.staticColliders = cachedColliders.staticColliders;
@@ -3552,7 +3555,7 @@ export class GameSimulation {
       );
     }
     if (handsOnMask(local)) local.reload = undefined;
-    if (!local.masked && !local.maskUp && (input.aim || input.fireSidearm) && this.armedOnFoot(local)
+    if (!local.masked && !local.maskUp && !this.roulette.seat && (input.aim || input.fireSidearm) && this.armedOnFoot(local)
         && !this.placementPreview?.active && this.elapsedSec - this.maskHintSec > 6) {
       this.maskHintSec = this.elapsedSec;
       this.sandbox.pushEvent('Hold [X] to put on your mask and draw a weapon.', 'info');
@@ -3589,6 +3592,9 @@ export class GameSimulation {
       if (input.recover) this.towWreckedPlane();
       const flying = local.vehicleId ? this.vehicles.find((v) => v.id === local.vehicleId && VEHICLE_ARCHETYPES[v.archetype].air) : undefined;
       const onScreen = this.screens.open !== null;
+      const friendDown = !this.roulette.seat && this.downedFriend(local) !== null;
+      const atRoulette = this.roulette.step(local, this.roomSync.peerId, this.career, onScreen || friendDown ? this.roulette.steer(input) : input, dt, this.sandbox.pushEvent, this.roomSync.peers.values());
+      if (atRoulette) input = this.roulette.steer(input);
       const fishing = this.fishing.step(local, this.career, townHours(this.townClock), dt, onScreen ? { ...input, interact: false } : input, this.sandbox.pushEvent, nearbyFishingBuddies(this.roomSync.peers, local.pos));
       if (fishing) input = this.fishing.steer(local, input);
       if (input.drop && flying) {
@@ -4142,6 +4148,7 @@ export class GameSimulation {
         heat: this.career.heat,
         masked: local.masked,
         maskUp: local.maskUp && { ...local.maskUp },
+        roulette: this.roulette.news(),
         aiming: Boolean(!lv && input?.aim && shown && isGun(shown.kind)),
         carryingBulk: Boolean(!lv && activeItem && activeItem.category === 'bulk'),
         heldKind: (!lv && shown?.kind) || undefined,
@@ -6076,7 +6083,9 @@ export class GameSimulation {
     }
 
     const helping = this.helpUp.prompt(this.downedFriend(local));
-    if (helping) return helping;
+    if (helping && !this.roulette.seat) return helping;
+    const roulette = this.roulette.prompt(local);
+    if (roulette !== null) return roulette;
     const fishing = this.fishing.prompt(local, this.career, nearbyFishingBuddies(this.roomSync.peers, local.pos));
     if (fishing) return fishing;
     const till = this.stickUps.prompt(this.gunmen(local), this.tills, Boolean(this.nearestLoose(local)), { hasLockpick: local.utilityBelt.lockpick, hasCrowbar: local.utilityBelt.crowbar });

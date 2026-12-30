@@ -6,7 +6,6 @@ import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import type { ItemKind, PrinterStatus, UtilityToolId } from '../data/types';
 import { DEBT_DAILY_GROWTH, IMPOUND_FEE, debtTomorrow, equippedTools, hiddenCashCap, isIllicit } from '../modes/economy';
 import { FRONT_DAILY_LAUNDER_CAP, launderTimeLeft } from '../modes/frontSafe';
-import { CASINO_BETS, CASINO_DAILY_CAP, CASINO_GAMES, casinoBlocked, casinoOddsText, casinoRoomLeft } from '../modes/casinoGamble';
 import type { ScreenView } from '../sim/itemScreens';
 import { corkNotes } from '../sim/corkboard';
 import { paidAtHideout } from '../sim/lootAdvice';
@@ -195,7 +194,6 @@ export class ItemScreenUI {
       case 'bank': return this.teller(s, v);
       case 'fence': return this.fence(s, v);
       case 'bait_shop': return baitShopScreen(s, v);
-      case 'casino': return this.casino(s, v);
       case 'precinct': return this.impound(s, v);
       case 'loan_shark': return this.loanShark(s, v);
       case 'keypad': return this.keypad(s, v);
@@ -583,19 +581,6 @@ export class ItemScreenUI {
           || '<div class="is-empty">"Got something for me?"<small>The Fence buys Tech Crates and Sample Cases. Click items on the right to sell one, or sell all below.</small></div>'}</div>
       <div class="is-scale"><i></i><div><strong>${usd(total)}</strong><span>offer, in Clean Cash</span></div></div>${mainBtn(v)}${cashChips(s)}</div>`;
     return `<div class="is-split">${left}${this.playerTray(s, v)}</div>`;
-  }
-
-  private casino(s: SimSnapshot, v: ScreenView): string {
-    const buttons = CASINO_BETS.map((bet) => {
-      const off = casinoBlocked(s.career, bet) !== null;
-      return btn('bet', `Bet ${usd(bet)} Dirty`, { key: String(bet), cls: off ? '' : 'is-on', off });
-    }).join('');
-    return `<div class="is-split-left" style="width:100%">
-      <div class="is-mat"><div class="is-plate">PIERLIGHT CASINO — DIRTY CASH TABLE</div>
-        <div class="is-empty">"Dirty Cash goes in. Clean winnings come out."<small>Bet Dirty Cash on ${CASINO_GAMES.table.name} (${casinoOddsText(CASINO_GAMES.table)}).</small><small>Today's limit: ${usd(casinoRoomLeft(s.career))} of ${usd(CASINO_DAILY_CAP)} left</small></div>
-        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:12px 0">${buttons}</div>
-      </div>
-      ${mainBtn(v)}${cashChips(s)}</div>`;
   }
 
   private trunk(s: SimSnapshot, v: ScreenView): string {

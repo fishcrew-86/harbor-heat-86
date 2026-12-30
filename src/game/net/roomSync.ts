@@ -2,7 +2,7 @@ import type { ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWir
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
-import type { OfficerHitWire, OfficerWire, PropWire } from '../../../server/types';
+import type { OfficerHitWire, OfficerWire, PropWire, RouletteWire } from '../../../server/types';
 import { PROPS_A_MESSAGE } from '../../../server/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { RadioSetting } from '../data/radioStations';
@@ -34,6 +34,8 @@ export interface PeerStatePacket extends HeistNews {
   masked?: boolean;
   /** Putting the mask on or taking it off (#545) */
   maskUp?: MaskUpState;
+  /** The roulette table they are at (sim/roulette.ts) */
+  roulette?: RouletteWire;
   aiming?: boolean;
   carryingBulk?: boolean;
   /** What to draw in their hands (#581). Missing for empty hands, a gun under a coat and older games. */

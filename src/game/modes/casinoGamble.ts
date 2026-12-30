@@ -2,43 +2,55 @@ import type { CareerEconomyState } from '../data/types';
 import { saveCareerToStorage } from './economy';
 
 /**
- * Casino dirty-cash gambling / laundering (#729, #868, ADR-015).
- * Players wager Dirty Cash at the Pierlight Casino and are paid their winnings in Clean Cash. Every game has the
- * odds of the real one: the house wins over time, by a real casino's edge. That is kinder than a Front, so the casino
- * only takes so much Dirty Cash a day.
+ * Casino money (#729, #868, ADR-015). Players bet Dirty Cash at the Pierlight Casino's tables and are paid their
+ * winnings in Clean Cash. Every game has the odds of the real one: the house wins over time, by a real casino's edge.
+ * That is kinder than a Front, so the casino only takes so much Dirty Cash a day, and more on High Roller days.
  */
 
+/** What each chip is worth */
 export const CASINO_BETS = [250, 1000, 2500] as const;
 
-/** Dirty Cash the whole casino takes from you per work day: as much as one Front (placeholder until the balance pass) */
+/** Dirty Cash the whole casino takes from you per work day (placeholders until the balance pass) */
 export const CASINO_DAILY_CAP = 10_000;
+export const HIGH_ROLLER_CAP = 25_000;
+
+type Today = Pick<CareerEconomyState, 'week' | 'day' | 'casinoBets'>;
+
+/** Two of the five work days, different ones from week to week */
+export function highRollerDays(week: number): [number, number] {
+  const first = 1 + ((week * 3) % 5);
+  const second = 1 + ((first + (week % 4)) % 5);
+  return first < second ? [first, second] : [second, first];
+}
+export const isHighRollerDay = ({ week, day }: Pick<Today, 'week' | 'day'>): boolean => highRollerDays(week).includes(day);
+export const casinoCap = (today: Pick<Today, 'week' | 'day'>): number => (isHighRollerDay(today) ? HIGH_ROLLER_CAP : CASINO_DAILY_CAP);
 
 /** What the casino will still take today */
-export function casinoRoomLeft({ week, day, casinoBets: b }: Pick<CareerEconomyState, 'week' | 'day' | 'casinoBets'>): number {
-  return Math.max(0, CASINO_DAILY_CAP - (b && b.week === week && b.day === day ? b.dirty : 0));
+export function casinoRoomLeft(today: Today): number {
+  const { week, day, casinoBets: b } = today;
+  return Math.max(0, casinoCap(today) - (b && b.week === week && b.day === day ? b.dirty : 0));
 }
 
-/** Why this bet can't be placed right now, or null */
-export function casinoBlocked(state: CareerEconomyState, bet: number): string | null {
-  const room = casinoRoomLeft(state);
-  if (!room) return 'Daily limit reached. Come back tomorrow';
-  if (bet > room) return `Only $${room.toLocaleString()} left of today's limit`;
-  return state.dirtyCash < bet ? `Need $${bet.toLocaleString()} Dirty Cash` : null;
+/** Why this much more can't be bet right now, or null. `laid`: chips already on a table and not taken yet. */
+export function casinoBlocked(state: CareerEconomyState, bet: number, laid = 0): string | null {
+  const room = casinoRoomLeft(state) - laid;
+  if (room <= 0) return 'Daily limit reached. Come back tomorrow';
+  if (bet > room) return `Only $${room.toLocaleString('en-US')} left of today's limit`;
+  return state.dirtyCash < laid + bet ? `Need $${bet.toLocaleString('en-US')} more Dirty Cash` : null;
 }
 
-/** One game's odds as the real game has them: `ways` winning outcomes out of `outOf`. The rest go to the house. */
+/** One bet's odds as the real game has them: `ways` winning outcomes out of `outOf`. The rest go to the house. */
 export interface CasinoGame {
-  name: string;
   ways: number;
   outOf: number;
   /** Clean Cash per $1 bet on a win, the bet included */
   winPays: number;
 }
 
-/** Every casino game, so the scenario that keeps the house ahead covers new ones too. */
+/** Every casino bet, so the scenario that keeps the house ahead covers new ones too. A wheel has 38 pockets with 0 and 00. */
 export const CASINO_GAMES = {
-  /** Red or black on an American wheel: 18 of its 38 pockets, as 0 and 00 are neither */
-  table: { name: 'red or black on a double-zero wheel', ways: 18, outOf: 38, winPays: 2 },
+  roulette_colour: { ways: 18, outOf: 38, winPays: 2 },
+  roulette_number: { ways: 1, outOf: 38, winPays: 36 },
 } satisfies Record<string, CasinoGame>;
 
 /** Average Clean Cash back per $1 of Dirty Cash bet. */
@@ -46,53 +58,25 @@ export function casinoReturn(game: CasinoGame): number {
   return (game.ways / game.outOf) * game.winPays;
 }
 
-/** The odds as the player reads them, e.g. "47.4% win 2× Clean". */
-export function casinoOddsText(game: CasinoGame): string {
-  const win = (100 * game.ways) / game.outOf;
-  return `${win.toFixed(1)}% win ${game.winPays}× Clean · ${(100 - win).toFixed(1)}% house wins`;
-}
-
-export interface CasinoGambleResult {
-  ok: boolean;
-  won: boolean;
-  wager: number;
-  payoutClean: number;
-  msg: string;
-}
-
-export function gambleDirtyCash(
-  state: CareerEconomyState,
-  wager: number,
-  roll: () => number = Math.random,
-): CasinoGambleResult {
-  if (!Number.isFinite(wager) || wager <= 0) {
-    return { ok: false, won: false, wager: 0, payoutClean: 0, msg: 'Choose a valid bet amount.' };
-  }
-  const amount = Math.round(wager);
-  const blocked = casinoBlocked(state, amount);
-  if (blocked) {
-    return {
-      ok: false,
-      won: false,
-      wager: amount,
-      payoutClean: 0,
-      msg: `${blocked}.`,
-    };
-  }
-  state.casinoBets = { week: state.week, day: state.day, dirty: CASINO_DAILY_CAP - casinoRoomLeft(state) + amount };
-  state.dirtyCash -= amount;
-  const game = CASINO_GAMES.table;
-  let payoutClean = 0;
-  let won = false;
-  let msg: string;
-  if (roll() < game.ways / game.outOf) {
-    payoutClean = Math.round(amount * game.winPays);
-    won = true;
-    state.cleanCash += payoutClean;
-    msg = `CASINO WIN! Wagered $${amount.toLocaleString()} Dirty — won $${payoutClean.toLocaleString()} Clean Cash.`;
-  } else {
-    msg = `HOUSE WINS — lost $${amount.toLocaleString()} Dirty Cash.`;
-  }
+/**
+ * The house takes the bets, and what they will win is written down at once: closing the game while the ball is still
+ * rolling neither saves a losing bet nor costs a winning one. False when the player can't cover them.
+ */
+export function takeCasinoBets(state: CareerEconomyState, dirty: number, wins: number): boolean {
+  if (dirty <= 0 || dirty > casinoRoomLeft(state) || dirty > state.dirtyCash) return false;
+  state.casinoBets = { week: state.week, day: state.day, dirty: casinoCap(state) - casinoRoomLeft(state) + dirty };
+  state.dirtyCash -= dirty;
+  state.casinoOwes = (state.casinoOwes ?? 0) + wins || undefined;
   saveCareerToStorage(state);
-  return { ok: true, won, wager: amount, payoutClean, msg };
+  return true;
+}
+
+/** Pays out what the casino owes, in Clean Cash */
+export function payCasinoWins(state: CareerEconomyState): number {
+  const wins = state.casinoOwes ?? 0;
+  if (!wins) return 0;
+  state.casinoOwes = undefined;
+  state.cleanCash += wins;
+  saveCareerToStorage(state);
+  return wins;
 }

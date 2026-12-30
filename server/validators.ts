@@ -1,4 +1,4 @@
-import type { OfficerHitWire, OfficerWire } from './types';
+import type { OfficerHitWire, OfficerWire, RouletteWire } from './types';
 import { CREW_CALLS, CREW_SAY_MAX, PROPS_A_MESSAGE } from './types';
 import type { ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, LootWire, PeerStateWire, PlacedWire, PropWire, ShotWire, StoreActWire, StoreWire, TillsWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
 
@@ -119,6 +119,23 @@ function validateEcho(raw: unknown): PeerStateWire['echo'] | null {
   return out;
 }
 
+const ROULETTE = { tables: 2, chips: 40, kinds: 3, sec: 13 };
+const POCKET = /^(00|[0-9]|[12][0-9]|3[0-6])$/;
+function validateRoulette(raw: unknown): RouletteWire | null {
+  const r = raw as Record<string, unknown> | null | undefined;
+  const below = (v: unknown, n: number): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < n;
+  if (!r || !below(r.table, ROULETTE.tables) || !Array.isArray(r.chips) || r.chips.length > ROULETTE.chips) return null;
+  const chips: [string, number][] = [];
+  for (const c of r.chips) {
+    if (!Array.isArray(c) || typeof c[0] !== 'string' || !(c[0] === 'red' || c[0] === 'black' || POCKET.test(c[0])) || !below(c[1], ROULETTE.kinds)) return null;
+    chips.push([c[0], c[1]]);
+  }
+  const s = r.spin as Record<string, unknown> | null | undefined;
+  const spin = s && isValidId(s.id) && typeof s.pocket === 'string' && POCKET.test(s.pocket) && isFiniteNum(s.sec) && s.sec >= 0 && s.sec <= ROULETTE.sec
+    ? { id: s.id, pocket: s.pocket, sec: s.sec } : null;
+  return { table: r.table, chips, ...(spin ? { spin } : {}) };
+}
+
 /** The fields a game may leave out. A bad one is dropped on its own: it only costs a detail, never the player's position. */
 function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   const out: Partial<PeerStateWire> = {};
@@ -148,6 +165,8 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (parked) out.parked = parked;
   const maskUp = p.maskUp as Record<string, unknown> | null | undefined;
   if (maskUp && typeof maskUp.to === 'boolean' && isFiniteNum(maskUp.sec) && maskUp.sec >= 0 && maskUp.sec <= MAX_MASK_UP_SEC) out.maskUp = { to: maskUp.to, sec: maskUp.sec };
+  const roulette = validateRoulette(p.roulette);
+  if (roulette) out.roulette = roulette;
   if (isValidId(p.heist)) out.heist = p.heist;
   if (p.heistHits && typeof p.heistHits === 'object') {
     const hits = Object.entries(p.heistHits).slice(0, MAX_HEIST_HITS).filter(([id, sec]) => isValidId(id) && isFiniteNum(sec) && sec > 0 && sec <= MAX_LOCKDOWN_SEC);

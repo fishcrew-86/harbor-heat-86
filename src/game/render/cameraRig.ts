@@ -144,7 +144,7 @@ export class CameraRig {
 
   private collisionWorld: CameraCollisionWorld | null = null;
   private readonly stuntCamera = new StuntCamera();
-  private frameKind: 'none' | 'chase' | 'stunt' | 'driver' | 'foot' | 'trunk' | 'fps' = 'none';
+  private frameKind: 'none' | 'chase' | 'stunt' | 'driver' | 'foot' | 'trunk' | 'fps' | 'closeUp' = 'none';
   private thinOccluders: readonly ThinOccluder[] = [];
   private thinGone: ((id: string) => boolean) | undefined;
   /** Smoothed sideways lens shift (metres along the lens's right) that keeps a thin pole off the player. */
@@ -217,6 +217,8 @@ export class CameraRig {
   /** Where a fishing line meets the water, or null */
   public waterPoint: THREE.Vector3 | null = null;
   public showingCatch = false;
+  /** Leaning over a table (#868), or null */
+  public closeUp: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
   private catchK = 0;
   private fishK = 0;
   private fishPos = new THREE.Vector3();
@@ -948,6 +950,16 @@ export class CameraRig {
       }
       this.camera.position.copy(pose.pos);
       this.camera.lookAt(pose.lookAt);
+      return;
+    }
+
+    if (this.closeUp) {
+      this.frameKind = 'closeUp';
+      this.hidesLocalBody = true;
+      this.isFirstPersonInterior = false;
+      this.hasShown = false;
+      this.camera.position.copy(this.closeUp.pos);
+      this.camera.lookAt(this.closeUp.look);
       return;
     }
 
