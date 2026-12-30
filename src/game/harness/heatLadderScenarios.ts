@@ -194,7 +194,7 @@ export const heatLadderScenarios: { name: string; run: (h: AgentHarness) => void
         h.sim.career.heat = 0;
         const go = (speed: number) => {
           const r = h.sim.city.roads.find((x) => x.id === 'road_central_blvd_n')!;
-          Object.assign(car, { flats, yaw: 0, yawVel: 0, steerAngle: 0, wheelSpin: 0, pos: { x: r.x + 4, y: flats ? -0.1 : 0, z: r.z }, vel: { x: 0, y: 0, z: speed }, speed });
+          Object.assign(car, { flats, yaw: 0, yawVel: 0, steerAngle: 0, wheelSpin: 0, pos: { x: r.x + 4, y: flats ? -0.08 : 0, z: r.z }, vel: { x: 0, y: 0, z: speed }, speed });
         };
         go(0);
         h.wait(1);
@@ -216,7 +216,7 @@ export const heatLadderScenarios: { name: string; run: (h: AgentHarness) => void
       };
       const good = drive(0), flat = drive(ALL_FLAT), left = drive(0b1010);
       const all = JSON.stringify({ good, flat, left });
-      expect(good.low - flat.low > 0.07, `it should ride on its rims: ${all}`);
+      expect(good.low - flat.low > 0.05, `it should ride on its rims: ${all}`);
       expect(flat.stop > good.stop * 1.2, `it should take longer to stop: ${all}`);
       expect(flat.turned < good.turned * 0.7, `it should turn wider: ${all}`);
       expect(good.off < 0.01 && flat.off > 0.03, `it should not hold a straight line: ${all}`);

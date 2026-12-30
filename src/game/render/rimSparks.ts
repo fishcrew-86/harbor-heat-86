@@ -24,7 +24,7 @@ export class RimSparks {
   private readonly ahead = new THREE.Vector3(0, 0, 1);
 
   constructor() {
-    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.035, 0.035, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, toneMapped: false }), MAX);
+    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.016, 0.016, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, toneMapped: false }), MAX);
     this.mesh.frustumCulled = false;
     this.mesh.setColorAt(0, new THREE.Color());
     this.mesh.count = 0;
@@ -49,7 +49,7 @@ export class RimSparks {
       for (let i = 0; i < 4; i++) {
         if (!isFlat(v, i)) continue;
         const at = wheelSpot(v, i);
-        if ((popped >> i) & 1) for (let n = 0; n < 9; n++) this.throw(at, v, now, true);
+        if ((popped >> i) & 1) for (let n = 0; n < 5; n++) this.throw(at, v, now, true);
         if (v.grounded && roll > 0.25) for (let n = 0; n < each; n++) if (Math.random() < roll) this.throw(at, v, now, false);
       }
     }
@@ -77,8 +77,8 @@ export class RimSparks {
       if (bit.pos.y < 0.03 && bit.vel.y < 0 && bit.pos.y > -0.3) bit.vel.y *= -0.35;
       const speed = bit.vel.length() || 1;
       this.q.setFromUnitVectors(this.ahead, this.size.copy(bit.vel).divideScalar(speed));
-      const w = bit.rubber ? 2.6 : 1 - age * 0.6;
-      this.m.compose(bit.pos, this.q, this.size.set(w, w, bit.rubber ? 0.14 : Math.min(0.5, 0.05 + speed * 0.035) * (1 - age * 0.5)));
+      const w = bit.rubber ? 4 : 1 - age * 0.6;
+      this.m.compose(bit.pos, this.q, this.size.set(w, w, bit.rubber ? 0.11 : Math.min(0.32, 0.03 + speed * 0.022) * (1 - age * 0.6)));
       this.mesh.setMatrixAt(n, this.m);
       this.mesh.setColorAt(n, bit.rubber ? RUBBER : this.hot.copy(HOT).lerp(COOL, age));
       n++;
@@ -90,4 +90,4 @@ export class RimSparks {
   }
   private readonly hot = new THREE.Color();
 }
-const HOT = new THREE.Color(0xfff0b8), COOL = new THREE.Color(0xff6a1a), RUBBER = new THREE.Color(0x15161a);
+const HOT = new THREE.Color(0xffd873), COOL = new THREE.Color(0xff4a0a), RUBBER = new THREE.Color(0x15161a);

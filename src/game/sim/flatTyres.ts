@@ -8,7 +8,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
  */
 export const ALL_FLAT = 0b1111;
 /** How much lower a wheel sits on its rim (m) */
-export const FLAT_DROP = 0.1;
+export const FLAT_DROP = 0.08;
 /** What one new tyre adds to a repair (Clean Cash) */
 export const TYRE_COST = 50;
 
