@@ -15,7 +15,7 @@ const mat = (color: number, roughness = 0.75, metalness = 0.05) => new THREE.Mes
 const TOP = 0.78;
 
 /** Him and his things in his own frame: he looks along +z, over the bench a metre in front of him, at the customer */
-export function crackerAndDen(): { root: THREE.Group; man: AgentRig; bench: THREE.Group; opened: THREE.Group } {
+export function crackerAndDen(): { root: THREE.Group; man: AgentRig; inHand: THREE.Group; bench: THREE.Group; opened: THREE.Group } {
   const root = new THREE.Group();
   const steel = mat(0xc4ccd2, 0.5, 0.2), iron = mat(0x4c525a, 0.6, 0.2), brass = mat(0xd8bc78, 0.5, 0.2), wood = mat(0xb59a78, 0.95), dark = mat(0x6b5a48, 0.95);
   const leather = mat(0x8a7058, 0.8), red = mat(0xc85a4a, 0.5, 0.3);
@@ -35,6 +35,7 @@ export function crackerAndDen(): { root: THREE.Group; man: AgentRig; bench: THRE
     box(bar, m, [0.045, 0.1, 0.02], [0, 0.32, 0.11], [0.35, 0, 0]);
     box(bar, m, [0.05, 0.1, 0.018], [0, -0.38, 0.015], [-0.3, 0, 0]);
     parent.add(bar);
+    return bar;
   };
   const padlock = (parent: THREE.Object3D, x: number, y: number, z: number, m: THREE.Material, open: boolean, turn = 0) => {
     const lock = new THREE.Group();
@@ -65,7 +66,7 @@ export function crackerAndDen(): { root: THREE.Group; man: AgentRig; bench: THRE
   const elbow = (arm: THREE.Group) => arm.userData.elbow as THREE.Group;
   man.rightArm.rotation.x = -0.55; elbow(man.rightArm).rotation.x = -1.05;
   man.leftArm.rotation.x = -0.7; elbow(man.leftArm).rotation.x = -0.55;
-  crowbar(man.rightArm.userData.wrist as THREE.Group, [0, 0, 0.02], [1.35, 0, 0.25]);
+  const inHand = crowbar(man.rightArm.userData.wrist as THREE.Group, [0, 0, 0.02], [1.35, 0, 0.25]);
   man.root.position.x = 0.4; // beside the customer's shoulder, not behind it
   root.add(man.root);
 
@@ -112,7 +113,7 @@ export function crackerAndDen(): { root: THREE.Group; man: AgentRig; bench: THRE
   }
   box(board, dark, [0.035, 0.42, 0.035], [1.15, -0.05, 0.05]); box(board, iron, [0.2, 0.08, 0.07], [1.15, 0.18, 0.06]); // a hammer
   for (let i = 0; i < 4; i++) padlock(board, 0.62 - i * 0.02 - (i % 2) * 0.16, 0.18 - Math.floor(i / 2) * 0.3, 0.05, i % 2 ? steel : brass, i > 1);
-  return { root, man, bench, opened: crate };
+  return { root, man, inHand, bench, opened: crate };
 }
 
 export function dressCrackerDen(city: CityConfig): THREE.Group {

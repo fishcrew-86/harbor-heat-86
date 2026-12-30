@@ -64,36 +64,69 @@ export function facePicture(suit: number, tie: number): string {
   });
 }
 
+/** A safe he has been at, its door ajar, the dial to the front */
+function crackedSafe(): THREE.Group {
+  const safe = new THREE.Group(), door = new THREE.Group();
+  const paint = (color: number, metalness = 0.2) => new THREE.MeshStandardMaterial({ color, metalness, roughness: 0.5, flatShading: true });
+  const steel = paint(0x7d8f99), dark = paint(0x14161c), brass = paint(0xe0b04a, 0.4), pale = paint(0xe8e2d0, 0);
+  const add = (to: THREE.Object3D, g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
+    const mesh = new THREE.Mesh(g, m);
+    mesh.position.set(x, y, z);
+    to.add(mesh);
+    return mesh;
+  };
+  for (const y of [0.03, 0.59]) add(safe, new THREE.BoxGeometry(0.62, 0.06, 0.5), steel, 0, y, 0);
+  for (const x of [-0.28, 0.28]) add(safe, new THREE.BoxGeometry(0.06, 0.6, 0.5), steel, x, 0.31, 0);
+  add(safe, new THREE.BoxGeometry(0.6, 0.6, 0.03), dark, 0, 0.31, -0.23);
+  // hinged on the right, and swung towards you
+  door.position.set(0.3, 0.31, 0.25);
+  door.rotation.y = 0.42;
+  add(door, new THREE.BoxGeometry(0.58, 0.58, 0.07), steel, -0.29, 0, 0.035);
+  add(door, new THREE.CylinderGeometry(0.13, 0.13, 0.03, 20), pale, -0.29, 0.1, 0.085).rotation.x = Math.PI / 2;
+  add(door, new THREE.CylinderGeometry(0.07, 0.085, 0.05, 12), brass, -0.29, 0.1, 0.11).rotation.x = Math.PI / 2;
+  for (let i = 0; i < 12; i++) add(door, new THREE.BoxGeometry(0.01, 0.025, 0.01), dark, -0.29 + Math.sin(i * Math.PI / 6) * 0.11, 0.1 + Math.cos(i * Math.PI / 6) * 0.11, 0.1).rotation.z = -i * Math.PI / 6;
+  for (let i = 0; i < 3; i++) add(door, new THREE.BoxGeometry(0.26, 0.022, 0.022), brass, -0.29, -0.15, 0.11).rotation.z = i * Math.PI / 3;
+  safe.add(door);
+  safe.position.set(0.88, 0, -0.05);
+  safe.rotation.y = -0.3;
+  return safe;
+}
+
 /** The Cracker over his bench as the customer sees him, lit like the reel, with the crate you brought in front of him (#15) */
 export function crackerPicture(crate?: LockedCrateKind): string {
   return picture(`cracker ${crate}`, async () => {
-    const { root, man, bench, opened } = crackerAndDen();
+    const { root, man, inHand, bench, opened } = crackerAndDen();
     const top = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.12, 0.95), new THREE.MeshStandardMaterial({ color: 0x4a3527, roughness: 0.9 }));
     top.position.y = -0.06;
     const wall = new THREE.Mesh(new THREE.PlaneGeometry(9, 5), new THREE.MeshStandardMaterial({ color: 0x3a3147, roughness: 1 }));
     wall.position.set(0, 1.5, -1.2);
     bench.add(top);
     root.add(wall);
-    man.root.position.x = 0.3;
-    chalkMark(root, 0.95, [1.8, 1.72, -1.19], [0, 0, 0]);
+    man.root.position.x = -0.04;
+    inHand.visible = false; // from this close it reads as a broom handle
+    bench.add(crackedSafe());
+    chalkMark(root, 0.95, [1.85, 1.75, -1.19], [0, 0, 0]);
     man.head.rotation.x = crate ? 0.3 : 0.05;
-    opened.position.x = -1.2;
+    opened.position.x = -1.05;
+    opened.visible = !crate;
     if (crate) {
       const { root: rig, halo } = createLockedCrateRig(crate);
       halo?.removeFromParent();
-      rig.position.set(-0.35, 0.14, 0.12);
+      rig.position.set(-0.68, 0.14, 0.12);
       rig.rotation.y = -0.62; // its lock and his mark both to the front
       bench.add(rig);
     }
-    const lamp = new THREE.SpotLight(0xffb866, 30, 0, 0.42, 0.8), pink = new THREE.PointLight(0xff2e88, 11), cyan = new THREE.PointLight(0x22e4ff, 8);
+    const lamp = new THREE.SpotLight(0xffb866, 30, 0, 0.42, 0.8), pink = new THREE.PointLight(0xff2e88, 7), cyan = new THREE.PointLight(0x22e4ff, 5);
     lamp.position.set(0.5, 3.4, 2.4);
     lamp.target.position.set(0.1, 1.1, 0.5);
     pink.position.set(-1.5, 1.9, 0.1);
     cyan.position.set(1.5, 1.9, 0.1);
+    const front = new THREE.PointLight(0xffc890, 5);
+    front.position.set(0.7, 1.7, 2.9);
     root.add(lamp.target);
     const camera = new THREE.PerspectiveCamera(21);
     camera.position.set(0, 1.7, 4.3);
     camera.lookAt(0, 1.33, 0);
-    return { model: root, camera, size: [1240, 520], lights: [lamp, pink, cyan, new THREE.HemisphereLight(0x8a7bb0, 0x2a1838, 0.9)] };
+    return { model: root, camera, size: [1240, 520], lights: [lamp, front, pink, cyan, new THREE.HemisphereLight(0x8a7bb0, 0x2a1838, 0.9)] };
   });
 }
