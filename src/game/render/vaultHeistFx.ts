@@ -152,13 +152,17 @@ export class VaultHeistFx {
       lock2.position.set(0, 0.02, id === 'casino' ? z1 + 0.03 : z0 - 0.03);
       if (id !== 'casino') lock2.rotation.y = Math.PI;
       this.grille.add(lock2);
-      // a board on the grille's near edge, so the raised lid is not taken for an open hatch
-      const face = id === 'casino' ? 1 : -1, warn = board(1.5, 0.42, 256);
-      warn.write('CHAINED TONIGHT', '#fff6e0', '#7a2018');
-      warn.mesh.position.set(0, 0.82, (id === 'casino' ? z1 : z0) + face * 0.05);
-      warn.mesh.rotation.y = id === 'casino' ? 0 : Math.PI;
-      const edge = id === 'casino' ? z1 : z0;
-      this.grille.add(warn.mesh, mesh(join([block(DARK, 1.56, 0.48, 0.05, 0, 0.82, edge), ...[-0.6, 0.6].map((x0) => block(DARK, 0.06, 0.7, 0.05, x0, 0.4, edge))])));
+      // a board you see as you come up, so the raised lid is not taken for an open hatch
+      const warn = id === 'casino' ? board(1.5, 0.42, 256) : board(2.2, 0.62, 256);
+      warn.write('CHAINED TONIGHT', id === 'casino' ? '#fff6e0' : '#c9bfa6', id === 'casino' ? '#7a2018' : '#5c1812');
+      if (id === 'casino') {
+        warn.mesh.position.set(0, 0.82, z1 + 0.05);
+        this.grille.add(mesh(join([block(DARK, 1.56, 0.48, 0.05, 0, 0.82, z1), ...[-0.6, 0.6].map((x0) => block(DARK, 0.06, 0.7, 0.05, x0, 0.4, z1))])));
+      } else {
+        warn.mesh.position.set(0, 1.29, -1.78); // on the back of the ROOF HATCH sign, which stands in front of this edge
+        warn.mesh.rotation.y = Math.PI;
+      }
+      this.grille.add(warn.mesh);
       const note = board(1.1, 0.34, 256);
       note.write('CHAINED TONIGHT', '#fff6e0', '#7a2018');
       note.mesh.position.set(0, 1.86, 0.02);
