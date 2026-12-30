@@ -137,11 +137,10 @@ export const rouletteScenarios: { name: string; run: (h: AgentHarness) => void |
   {
     name: 'roulette (#868): the casino takes so much a day, more on two High Roller days a week, and starts over each day',
     run: (h) => {
-      for (let week = 0; week < 60; week++) {
-        const high = [1, 2, 3, 4, 5].filter((day) => isHighRollerDay({ week, day }));
-        expect(high.length === 2, `week ${week} has ${high.length} High Roller days`);
-      }
-      expect(new Set(Array.from({ length: 8 }, (_, w) => [1, 2, 3, 4, 5].filter((day) => isHighRollerDay({ week: w, day })).join())).size > 3, 'they should not be the same days every week');
+      const sevens = Array.from({ length: 60 }, (_, w) => Array.from({ length: 7 }, (_, d) => w * 7 + d)
+        .map((n) => isHighRollerDay({ week: 1 + Math.floor(n / 5), day: 1 + (n % 5) })));
+      sevens.forEach((days, w) => expect(days.filter(Boolean).length === 2, `seven-day week ${w + 1} has ${days.filter(Boolean).length} High Roller days`));
+      expect(new Set(sevens.map((days) => days.join())).size > 3, 'they should not be the same days every week');
       const c = createInitialCareerState();
       Object.assign(c, dayThatIs(true));
       expect(casinoCap(c) === HIGH_ROLLER_CAP && HIGH_ROLLER_CAP > CASINO_DAILY_CAP, 'a High Roller day takes more');

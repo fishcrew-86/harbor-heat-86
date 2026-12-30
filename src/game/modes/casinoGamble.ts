@@ -1,4 +1,5 @@
 import type { CareerEconomyState } from '../data/types';
+import { careerDay } from '../sim/secretStash';
 import { saveCareerToStorage } from './economy';
 
 /**
@@ -16,13 +17,15 @@ export const HIGH_ROLLER_CAP = 25_000;
 
 type Today = Pick<CareerEconomyState, 'week' | 'day' | 'casinoBets'>;
 
-/** Two of the five work days, different ones from week to week */
-export function highRollerDays(week: number): [number, number] {
-  const first = 1 + ((week * 3) % 5);
-  const second = 1 + ((first + (week % 4)) % 5);
-  return first < second ? [first, second] : [second, first];
+/**
+ * Two days in every seven, on different ones from week to week. Days are counted straight through from the start of the
+ * career, because the work week that rent and the audit go by has only five.
+ */
+export function isHighRollerDay(today: Pick<Today, 'week' | 'day'>): boolean {
+  const n = careerDay(today) - 1, week = Math.floor(n / 7);
+  const first = (week * 3 + 2) % 7, second = (first + 2 + (week % 4)) % 7;
+  return n % 7 === first || n % 7 === second;
 }
-export const isHighRollerDay = ({ week, day }: Pick<Today, 'week' | 'day'>): boolean => highRollerDays(week).includes(day);
 export const casinoCap = (today: Pick<Today, 'week' | 'day'>): number => (isHighRollerDay(today) ? HIGH_ROLLER_CAP : CASINO_DAILY_CAP);
 
 /** What the casino will still take today */
