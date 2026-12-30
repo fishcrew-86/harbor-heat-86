@@ -325,7 +325,8 @@ export function dressPoliceStation(group: THREE.Group): void {
     const part = at(`hq_cell_bars_${n}`);
     const count = Math.max(2, Math.round(part.w / spacing));
     for (let i = 0; i < count; i++) box(steel, 0.055, part.h, 0.055, part.x + (i - (count - 1) / 2) * (part.w / count), part.h / 2, part.z);
-    for (const y of [0.15, 1.8, 3.55]) box(darkSteel, part.w + 0.1, 0.09, 0.12, part.x, y, part.z);
+    for (const side of [-1, 1]) box(darkSteel, 0.12, part.h, 0.14, part.x + side * (part.w / 2 - 0.06), part.h / 2, part.z); // the mesh ends at a post
+    for (const y of [0.15, 1.8, 3.55]) box(darkSteel, part.w, 0.09, 0.12, part.x, y, part.z);
     return part;
   });
   for (const n of [1, 2, 3]) {

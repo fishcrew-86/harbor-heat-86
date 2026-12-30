@@ -137,7 +137,7 @@ export const bustPenaltyScenarios: { name: string; run: (h: AgentHarness) => voi
       const taken = loot();
       h.wait(0.1);
       bust(h);
-      expect(van.impounded && taken.consumed && row().includes('impounded. $'), `the getaway car goes: ${row()}`);
+      expect(van.impounded && taken.consumed && row().includes('impounded. Get it back for $'), `the getaway car goes: ${row()}`);
       leaveCell(h);
 
       // driven while wanted, but far away

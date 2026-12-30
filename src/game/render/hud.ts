@@ -796,7 +796,7 @@ export class GameHUD {
     const walletKey = `${snap.career.cleanCash}|${snap.career.dirtyCash}|${snap.career.bankCash}|${hiddenStash}|${openStash}|${debt}`;
     if (this.walletKey && (this.walletKey !== walletKey || this.cashDisplayHold.clean || this.cashDisplayHold.dirty)) this.walletOpenUntil = now + 4000;
     this.walletKey = walletKey;
-    const expanded = now < this.walletOpenUntil;
+    const expanded = now < this.walletOpenUntil || Boolean(snap.career.custody); // the bond and the freeze are about the Bank
     const rentText = formatRentFooter(snap.career.dailyRent, paused, expanded);
     const foot: string[] = [];
     if (rentText) foot.push(`<span class="${paused ? 'sr-clk-stop' : ''}">${rentText}</span>`);

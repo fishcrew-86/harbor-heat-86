@@ -15,6 +15,8 @@ import { walledOff } from './walls';
  * you. The goods lie in a duffel near the spot for a few minutes, for you or a friend to take back. What comes next, the cell and
  * the bond, is in custody.ts.
  */
+/** The card stays this long, and for as long as you sit in the cell */
+export const BUST_CARD_SEC = 12;
 export const DUFFEL_SEC = 300;
 /** More goods than this don't fit one duffel; the rest is lost */
 export const DUFFEL_GOODS = 24;

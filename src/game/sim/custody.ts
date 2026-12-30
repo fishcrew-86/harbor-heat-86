@@ -2,7 +2,8 @@ import { GARBAGE_BINS, type GarbageBinDef } from '../data/garbageRoute';
 import { CELL_HALF, cellDoorId } from '../data/policeStation';
 import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, CareerEconomyState, PlayerInput, Vec3, VehicleState } from '../data/types';
-import { cleanFunds, saveCareerToStorage } from '../modes/economy';
+import { bankFrozen, cleanFunds, saveCareerToStorage } from '../modes/economy';
+import { BUST_CARD_SEC } from './bustPenalty';
 import { pressDoor } from './doors';
 import { allCollectableLitter, type CollectableLitter } from './garbageHustle';
 import { distXZ, getContainingInteriorBuilding } from './math';
@@ -18,6 +19,7 @@ export const BOND_MIN = 500;
 export const SERVICE_LITTER = 12;
 export const SERVICE_PIN = 'COMMUNITY SERVICE';
 const PICK_SEC = 1.2;
+const CARD_AFTER_SEC = 2;
 const PICK_REACH = 2.6;
 const BIN_REACH = 3.4;
 /** Litter shown on the map at once */
@@ -46,7 +48,7 @@ export function payBond(c: CareerEconomyState, bond: number): string | null {
 
 /** For the screen and the map */
 export type CustodyView =
-  | { stage: 'cell'; bond: number; funds: number; canPay: boolean }
+  | { stage: 'cell'; bond: number; wallet: number; bank: number; funds: number; canPay: boolean }
   | { stage: 'service'; picked: number; needed: number; bin: { name: string; away: number } | null; targets: { x: number; z: number }[] };
 
 export class CustodyDesk {
@@ -133,6 +135,8 @@ export class CustodyDesk {
     const outside = resolveCityPlacementVec3(sim.city, 'impound_counter');
     const cab = sim.quickCab.call({ city: sim.city, colliders: sim.staticColliders, vehicles: sim.vehicles }, outside, caughtAt);
     this.openForTheFree(local);
+    // you have had time to read the card: it makes way for the open door
+    if (sim.bust) sim.bust.atSec = Math.min(sim.bust.atSec, sim.elapsedSec - BUST_CARD_SEC + CARD_AFTER_SEC);
     saveCareerToStorage(sim.career);
     sim.sandbox.pushEvent(`${text}.${cab ? ' A cab waits outside.' : ''}`, tone);
   }
@@ -294,7 +298,7 @@ export class CustodyDesk {
   view(local: AgentState): CustodyView | null {
     const { career } = this.sim;
     const { cell, service } = career.custody ?? {};
-    if (cell) return { stage: 'cell', bond: cell.bond, funds: cleanFunds(career), canPay: cleanFunds(career) >= cell.bond };
+    if (cell) return { stage: 'cell', bond: cell.bond, wallet: career.cleanCash, bank: bankFrozen(career) ? 0 : career.bankCash, funds: cleanFunds(career), canPay: cleanFunds(career) >= cell.bond };
     if (!service) return null;
     const { def, away } = this.bin(local.pos);
     return {

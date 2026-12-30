@@ -103,9 +103,10 @@ export class BustHud {
     }
     this.choice.hidden = !visible || custody?.stage !== 'cell' || Boolean(snap.screen);
     if (custody?.stage === 'cell') {
+      const have = `you have ${usd(custody.wallet)} on you and ${usd(custody.bank)} in the Bank`;
       const html = `<h3>HOW DO YOU WANT OUT?</h3><div>
         <section class="bh-opt${custody.canPay ? '' : ' bh-off'}"><strong>${custody.canPay ? '<kbd>E</kbd>' : ''}Pay bond ${usd(custody.bond)}</strong>${custody.canPay
-          ? `Walk out now. You have ${usd(custody.funds)} Clean Cash.` : `<i>You only have ${usd(custody.funds)} Clean Cash.</i>`}</section>
+          ? `Walk out now: ${have}.` : `<i>Not enough: ${have}.</i>`}</section>
         <section class="bh-opt"><strong><kbd>G</kbd>Community service</strong>Bin a bag of ${SERVICE_LITTER} pieces of litter. Your vehicle keys and Bank are frozen until it's done.</section></div>`;
       if (html !== this.choiceHtml) this.choice.innerHTML = this.choiceHtml = html;
     }

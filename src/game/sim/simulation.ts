@@ -36,7 +36,7 @@ import { inFenceBackRoom } from '../data/fenceShop';
 import { LAB_ID, LAB_VAULT_DOOR } from '../data/synchemLab';
 import { HEIST_LOCKDOWN_SEC, SharedHeists } from './sharedHeists';
 import { SharedLoot } from './sharedLoot';
-import { bustLine, canRecover, clockText, DUFFEL_GOODS, DUFFEL_PIN, DUFFEL_SEC, duffelSpot, goodsText, packDuffel, stepDuffels, toolToSeize, unpackDuffel, type BustReport } from './bustPenalty';
+import { BUST_CARD_SEC, bustLine, canRecover, clockText, DUFFEL_GOODS, DUFFEL_PIN, DUFFEL_SEC, duffelSpot, goodsText, packDuffel, stepDuffels, toolToSeize, unpackDuffel, type BustReport } from './bustPenalty';
 import { QuickCab, type WaitingCab } from './quickCab';
 import { bondFor, CustodyDesk, type CustodyView } from './custody';
 import { SharedTraffic } from './sharedTraffic';
@@ -342,7 +342,6 @@ const GUN_SAVE_SEC = 2;
 const SEARCH_M = 24;
 const TOWN_BERTHS = 'Marsh Point Boathouses';
 const KEYS_HELD = 'The police have your keys until your community service is done';
-const BUST_CARD_SEC = 12;
 /** A Hideout Raid (#45) searches the ground and parked cars this close to your hideout */
 const HIDEOUT_RAID_RADIUS = 24;
 /** Metres between parking bays in the precinct impound lot (#44); the lot strip holds about four cars */
@@ -5403,7 +5402,7 @@ export class GameSimulation {
       searchTrunk(v);
       this.parkInImpoundLot(v);
       if (!this.career.impoundedVehicleIds.includes(v.id)) this.career.impoundedVehicleIds.push(v.id);
-      car.push(`${v.label}: impounded. $${IMPOUND_FEE.toLocaleString()} ${IMPOUND_WHERE}.`);
+      car.push(`${v.label}: impounded. Get it back for $${IMPOUND_FEE.toLocaleString()} at the window outside this precinct.`);
     }
     this.career.crimeCarIds = [];
     local.vehicleId = null; // a passenger is taken out of the friend's car (#238)
