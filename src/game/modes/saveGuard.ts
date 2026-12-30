@@ -1,5 +1,6 @@
 import { FISH } from '../data/fishConfig';
 import { FREIGHT_JOBS } from '../data/economyConfig';
+import { FLEET_ROUTES } from '../data/fleetConfig';
 import { GUNS } from '../data/gunConfig';
 import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { DEAD_DROP_NAMES, DEAD_DROPS } from '../data/placements';
@@ -117,8 +118,9 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     frontSafes: table(shape({ dirty: amount, loadSec: amount, paid: amount })),
     storedRoadCars: table((v, car) => owned(cargo, isKnown, `cargo:${car}`)(v, car)),
     vehicleCondition: table(shape({ health: between(0, 1e5), hasRamBumper: flag })),
-    fleetContracts: list(shape({ assignment: oneOf({ east: 1, pier: 1, park: 1 }), deliveries: amount, earnings: amount, expenses: amount })),
+    fleetContracts: list(shape({ assignment: oneOf({ ...FLEET_ROUTES, park: 1 }), slot: (v) => (v === undefined ? null : whole(1, 5)(v, '') ?? null), deliveries: amount, earnings: amount, expenses: amount })),
     labVisit: shape({ day: amount, taken: list(text), badge: flag }),
+    taxiStanding: whole(0, 5),
     welcome: shape({ opened: flag, read: amount }),
     scoopedLitter: shape({ week: amount, day: amount, ids: list(text) }),
     emptiedBins: shape({ week: amount, day: amount, ids: list(text) }),
@@ -138,7 +140,7 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     roadKey: maybe(text),
     racks: list(shape({ kind: text, outputReady: (v) => (v === undefined ? 0 : between(0, 10)(v, '') ?? 0) })),
   };
-  for (const key of ['ownedFrontIds', 'ownedHideoutIds', 'impoundedVehicleIds', 'blockedBridgeIds', 'paidSecretIds', 'foundShortcutIds', 'takenSecretCrateIds']) fields[key] = list(text);
+  for (const key of ['ownedFrontIds', 'ownedHideoutIds', 'impoundedVehicleIds', 'blockedBridgeIds', 'paidSecretIds', 'foundShortcutIds', 'takenSecretCrateIds', 'phoneApps']) fields[key] = list(text);
 
   // furniture whose spot got lost is still yours: it goes back to the inventory
   const spotless: Plain[] = (Array.isArray(raw.placedHideoutItems) ? raw.placedHideoutItems : []).filter((x) =>
@@ -186,7 +188,7 @@ const SESSION = shape({
   policeStop: maybe(shape({ carId: maybe(text), anchor: maybe(vec), pullOverSec: amount, progress: amount, rate: amount })),
   heist: maybe(shape({ nodeId: text, label: text, progress: between(0, 1), durationSec: between(0.1, 1e4), jammed: (v) => (typeof v === 'boolean' ? v : undefined) })),
   chopCooldown: amount,
-  taxi: maybe(shape({ carId: text, pickup: text, destination: text, rider: oneOf({ Commuter: 1, Rowdy: 1, Wanted: 1 }), hails: amount, patience: amount, budget: amount, damage: amount, roughness: amount })),
+  taxi: maybe(shape({ carId: text, pickup: text, destination: text, rider: oneOf({ Commuter: 1, Rowdy: 1, Rush: 1, VIP: 1, Wanted: 1 }), name: maybe(text), mode: maybe(oneOf({ comfort: 1, urgent: 1, vip: 1 })), hails: amount, patience: between(-60, 1e4), budget: amount, damage: amount, roughness: amount })),
 });
 
 /** Whether a session (savedSession.ts) can be resumed as it is. One that needs mending can't be trusted: it may hold things twice. */

@@ -76,7 +76,7 @@ import { createElevatorMeshes } from './render/elevatorMeshes';
 import { GlassFx } from './render/glassFx';
 import { StoreHeistFx } from './render/storeHeistFx';
 import { createInteriorLightPool } from './render/interiorLightPool';
-import { createHarborEnvironment, createPostFx, createSkyDome, createTimeOfDayLighting } from './render/atmosphere';
+import { createHarborEnvironment, createPostFx, createSkyDome, createTimeOfDayLighting, drawCityFirst } from './render/atmosphere';
 import {
   QUALITY_PRESETS,
   getWebGLRendererString,
@@ -151,6 +151,14 @@ declare global {
       getQuality: () => QualityPresetId;
       /** Smoothness probe: per-frame timing and rendered motion since the last call (oldest first), then cleared */
       takeFrameStats: () => FrameStat[];
+      /** Read-only per-subsystem draw-call and triangle breakdown of the current visible scene */
+      getRenderBreakdown: () => {
+        rendererCalls: number;
+        rendererTriangles: number;
+        geometries: number;
+        textures: number;
+        groups: { group: string; draws: number; instances: number; triangles: number; shadowDraws: number; shadowTriangles: number }[];
+      };
       /** Resolves once the initial parallel shader warmup has completed */
       whenShadersReady?: () => Promise<void>;
     };
@@ -210,7 +218,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     .then((data) => {
       const crossings = pedestrianCrossings(sim.city);
       sim.population = createPopulation(data, crossings);
-      const count = trafficCount(params, 0);
+      const count = trafficCount(params);
       if (count && !disposed) {
         fleet = new TrafficFleet(data.lanes, crossings, count);
         traffic = new TrafficMeshes(count, loadVehicleModel, trafficCabin);
@@ -265,12 +273,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   let traffic: TrafficMeshes | undefined;
   let trafficReady = false;
   let fleet: TrafficFleet | undefined;
-  // The base URL also supports local co-op through BroadcastChannel. Detach
-  // the solo fleet from physics, rendering and audio while another tab is here.
+  // In a shared town one game runs the traffic and the others show it (#764): every game has a fleet
   const syncTraffic = () => {
-    if (!traffic || !fleet) return;
-    sim.traffic = trafficCount(params, sim.roomSync.peers.size) ? fleet : undefined;
-    if (!sim.traffic) traffic.root.visible = false;
+    if (traffic && fleet) sim.traffic = fleet;
   };
   let trafficAudio: ReturnType<typeof createTrafficAudio>;
   let engineAudio: ReturnType<typeof createEngineAudio>;
@@ -357,6 +362,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     ]);
     if (params.get('debug') === '1') console.info('[staticBatcher]', stats, '[cityPack]', packStats, '[freeze]', freezeStats);
   }
+  drawCityFirst(cityScene.root);
   const nearDetail = createNearDetail(cityScene.root);
   // after the static batches (its doors move), before the light pool (which takes its lights)
   const lifts = createElevatorMeshes(sim.elevators.states);
@@ -405,7 +411,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   scene.add(friendTags);
   scene.add(crowd.root);
   const taxiMeshes = new TaxiMeshes();
-  scene.add(taxiMeshes.traveler.root);
+  scene.add(taxiMeshes.traveler.root, taxiMeshes.vip.root);
 
   // 4. Camera Rig & Diegetic HUD
   const cameraRig = new CameraRig((container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight));
@@ -432,6 +438,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       onProvokeChase: () => sim.provokeBotChase(),
       onSetDebugCamera: (target, angle) => cameraRig.setVerificationView(target, angle),
       onTaxi: action => sim.taxiAction(action),
+      onFleet: order => { sim.dispatchCommand(sim.localPlayerId, { type: 'fleet', payload: order }); },
       onStreetOrder: (action, id) => { sim.dispatchCommand(sim.localPlayerId, { type: 'street_order', payload: { action, id } }); },
       onPhoneMap: (point) => {
         if (point) sim.setPinnedWaypoint(point);
@@ -978,7 +985,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     for (const id of sim.drainSfx()) playGameSfx(id, 0.75);
     witnesses.visible = overlaysVisible;
     if (witnesses.visible) witnesses.update(sim.perception, snap.pedestrians, snap.agents, cameraRig.camera.position);
-    if (traffic && sim.traffic) traffic.root.visible = snap.isHost && trafficReady;
+    if (traffic && sim.traffic) traffic.root.visible = trafficReady;
 
     // Sync vehicles
     const drawnVehicles = [...snap.vehicles, ...sim.friendCars.cars];
@@ -1152,10 +1159,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         scene.add(vis.root);
         peerMeshes.set(peer.peerId, vis);
       } else {
-        updateRemotePeerVisual(vis, peer, dt, sim.elapsedSec);
+        updateRemotePeerVisual(vis, peer, dt, sim.elapsedSec, sim.city);
       }
     }
-    friendPolice.update(snap.peers, dt, sim.elapsedSec);
+    friendPolice.update(snap.peers, dt, sim.elapsedSec, sim.city);
     seatCrews(snap);
     gunFx.playFriendShots(sim.elapsedSec, cameraRig.camera, (id) => peerMeshes.get(id)?.hands.held ?? null);
 
@@ -1173,7 +1180,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const curHour = townHours(sim.townClock);
     const watchLight = curfewLight(curHour);
     const nightAmt = curHour >= 21 || curHour < 5 ? 1 : curHour >= 18 ? (curHour - 18) / 3 : curHour < 7 ? 1 - (curHour - 5) / 2 : 0;
-    coastGuard.update(sim.elapsedSec, inCurfew(curHour), nightAmt, sim.patrolClock);
+    coastGuard.update(sim.elapsedSec, inCurfew(curHour), nightAmt, sim.patrolClock, cameraRig.camera.position);
     for (const [bridgeId, handle] of cityScene.bridgeHandles) {
       handle.watchMat.emissiveIntensity = watchLight * 0.65;
       const blocked = snap.career.blockedBridgeIds.includes(bridgeId);
@@ -1306,6 +1313,74 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   window.__HARBOR_HEAT_DEBUG__ = {
     takeFrameStats: () => frameStats.splice(0, frameStats.length),
+    getRenderBreakdown: () => {
+      const cam = cameraRig.camera;
+      cam.updateMatrixWorld();
+      const projView = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      const frustum = new THREE.Frustum().setFromProjectionMatrix(projView);
+      const worldSphere = new THREE.Sphere();
+      const buckets = new Map<string, { group: string; draws: number; instances: number; triangles: number; shadowDraws: number; shadowTriangles: number }>();
+      const labelOf = (o: THREE.Object3D): string => {
+        let cur: THREE.Object3D | null = o;
+        while (cur && cur !== scene) {
+          if (cur.name && cur.name !== 'near-block') return cur.name;
+          cur = cur.parent;
+        }
+        const m = o as THREE.Mesh;
+        const mat = Array.isArray(m.material) ? 'multi' : (m.material?.name || m.material?.type || 'nomat');
+        const g = m.geometry?.type || 'nogeo';
+        const isInst = (m as unknown as THREE.InstancedMesh).isInstancedMesh ? 'inst' : 'mesh';
+        return `${isInst}:${g}:${mat}`;
+      };
+      const triCount = (g: THREE.BufferGeometry): number => {
+        const idx = g.index;
+        const count = idx ? idx.count : (g.attributes.position?.count ?? 0);
+        return Math.floor(count / 3);
+      };
+      const visit = (o: THREE.Object3D): void => {
+        if (!o.visible) return;
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh && mesh.geometry) {
+          const inst = (mesh as unknown as THREE.InstancedMesh).isInstancedMesh ? (mesh as unknown as THREE.InstancedMesh) : null;
+          const copies = inst ? inst.count : 1;
+          if (copies > 0) {
+            let inView = true;
+            if (mesh.frustumCulled && !inst) {
+              if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+              if (mesh.geometry.boundingSphere) {
+                worldSphere.copy(mesh.geometry.boundingSphere).applyMatrix4(mesh.matrixWorld);
+                inView = frustum.intersectsSphere(worldSphere);
+              }
+            }
+            const tris = triCount(mesh.geometry) * copies;
+            const key = labelOf(mesh);
+            let b = buckets.get(key);
+            if (!b) buckets.set(key, (b = { group: key, draws: 0, instances: 0, triangles: 0, shadowDraws: 0, shadowTriangles: 0 }));
+            if (inView) {
+              b.draws += 1;
+              b.instances += copies;
+              b.triangles += tris;
+            }
+            if (mesh.castShadow) {
+              b.shadowDraws += 1;
+              b.shadowTriangles += tris;
+            }
+          }
+        }
+        for (const c of o.children) visit(c);
+      };
+      visit(scene);
+      const groups = [...buckets.values()]
+        .filter((g) => g.draws > 0 || g.shadowDraws > 0)
+        .sort((a, b) => b.draws - a.draws || b.triangles - a.triangles);
+      return {
+        rendererCalls: renderer.info.render.calls,
+        rendererTriangles: renderer.info.render.triangles,
+        geometries: renderer.info.memory.geometries,
+        textures: renderer.info.memory.textures,
+        groups,
+      };
+    },
     setVerificationView: (target, angle = 'approach') => {
       cameraRig.setVerificationView(target, angle);
       renderOnce();
@@ -1467,7 +1542,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       engineAudio ??= createEngineAudio();
       engineAudio?.update(crewEngines(), { position: camera.position, rightX: axes[0], rightZ: axes[2] }, cameraRig.playMode === 'driver');
     } else silenceEngines();
-    if (sim.traffic && sim.roomSync.isHost && !held() && !document.hidden) {
+    if (sim.traffic && !held() && !document.hidden) {
       trafficAudio ??= createTrafficAudio();
       trafficAudio?.update(sim.traffic.cars, { position: camera.position, rightX: axes[0], rightZ: axes[2], through: throughEarth });
     } else silenceTraffic();

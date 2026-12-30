@@ -11,7 +11,7 @@ import { cancelSmuggleRun } from './smuggleHazards';
 import { isSoundSession, takeKnownGoods } from '../modes/saveGuard';
 import { AGENT_RADIUS, bodyFits, liftAshore, nearestDryGround, PITCH_LIMIT } from './agentPhysics';
 import { pressDoor } from './doors';
-import { createItem } from './itemSystem';
+import { createItem, fillTrashBag } from './itemSystem';
 import { clamp, footprintsOverlap, getContainingInteriorBuilding, querySupportSurface, resolveHorizontalCollisions } from './math';
 import type { Perception } from './perception';
 import type { GameSimulation, PoliceStop } from './simulation';
@@ -256,6 +256,7 @@ function restoreItems(sim: GameSimulation, session: Session, cars: Map<string, V
     if (s.secretStashId && career.takenSecretCrateIds?.includes(s.secretStashId)) continue;
     const item = createItem(s.kind, vec(s.pos));
     byOldId.set(s.id, Object.assign(item, { ...s, id: item.id, pos: item.pos, vel: vec(s.vel), value: num(s.value), holderId: null, inVehicleTrunkId: null }));
+    fillTrashBag(item, item.trashCount); // a bag saved when five pieces filled it says so on its label
   }
   // set down in the Hideout: login made these from its own copy of the career
   const placed = sim.items.filter((item) => {
@@ -308,7 +309,7 @@ function restoreFare(sim: GameSimulation, session: Session, cars: Map<string, Ve
   const destination = taxi && stand(taxi.destination);
   if (!car || !pickup || !destination || sim.getLocalAgent().vehicleId !== car.id) return false;
   // the cab comes back at a standstill: that is not hard braking
-  sim.taxi = { ...taxi, pickup, destination, carId: car.id, lastHealth: car.health, lastSpeed: 0 };
+  sim.taxi = { ...taxi, pickup, destination, carId: car.id, lastHealth: car.health, lastVel: undefined, push: 0 };
   return true;
 }
 
