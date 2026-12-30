@@ -21,7 +21,7 @@ Take Exchange Link west to Alder Point. Turn north onto Alder Court to reach the
 
 The Ring Street building site (#643, `data/constructionSite.ts`) fills the block between Casting Street and West Harbor Ave. It has two gates on Casting Street, one on West Harbor Ave and one on Midtown Cross. Scaffold stairs by the south gate climb to the three open floors. Keep x -206 to -165, z -77 to -69.4 clear of anything on the ground: the tunnel ramp goes down there, inside the frame, to the east from the `portal` node.
 
-The tunnels (#643, `data/tunnelNetwork.ts`) are one network north of the canal, floor at -7 m: narrow utility tunnels in a loop under Old Town, with an underground bay beside the way in from the building site, and five ways out. The floor is dirt, there are no road signs or lines, and no AI drives there: traffic and patrols stay on the street, and police wait at the ways out. The building site, North Exchange, Container Port and canal drain exits take every road vehicle; the stairs in the alley by the laundromat are for people. Rooms, ramps and holes are listed there and `tunnelDig.ts` works out the floors, walls and ceilings. Placements: `tunnel_portal`, `tunnel_bay`, `tunnel_truck`, `tunnel_quay` and `tunnel_exit_*`. The sprayed arrows on the walls are worked out from the road graph (`data/tunnelSigns.ts`).
+The tunnels (#643, `data/tunnelNetwork.ts`) are one network north of the canal, floor at -7 m: narrow utility tunnels in a loop under Downtown, from Chrome Alley to the blocks north of the canal, with an underground bay beside the way in from the building site, and five ways out. The floor is dirt, there are no road signs or lines, and no AI drives there: traffic and patrols stay on the street, and police wait at the ways out. The building site, North Exchange, Container Port and canal drain exits take every road vehicle; the stairs in the alley by the laundromat are for people. Rooms, ramps and holes are listed there and `tunnelDig.ts` works out the floors, walls and ceilings. Placements: `tunnel_portal`, `tunnel_bay`, `tunnel_truck`, `tunnel_quay` and `tunnel_exit_*`. The sprayed arrows on the walls are worked out from the road graph (`data/tunnelSigns.ts`).
 
 For Tideline Boardwalk, follow Waterfront Boulevard west past Neon Pier. The parking ramp leads across the service bridge to the motor hotel roof. The back-lane ramp descends to the service lane, and the shorter stunt drop leads into the recovery yard.
 
@@ -60,7 +60,7 @@ Define how physics distinguishes terrain support, raised structures and water. R
 
 Connect the city with three lockdown bridges and the secret canal stunt jump. Distribute about 16 quick stops across the districts, including convenience stores, gas stations, ATMs, diners, liquor stores, pawn, video rental and record shops. Quick stops get front and back doors, a counter and back room. Big scores get full interiors with side, rear and roof access and a locked or hidden room. Filler buildings get exterior shells.
 
-Put eight starter flats in one shared complex (see Starter apartments below); today's row of eight garages becomes Hideouts to buy. Provide three to four neighbouring upgrade units at each of the motel annex, marsh boathouse, salvage shed, rooftop loft and three islands. Include gates, chokepoints, cover and rooftop overwatch. Reserve parking for the roaming fence van, room around the freighter berth for patrol boats and searchlights, and airstrip access for future off-map flights. Radar coverage, pop-up hotspots, off-map flight, raid behavior and fence behavior are outside this issue's implementation scope.
+Put eight individual starter garages on one row (the next layout replaces them as the place players start, see Starter apartments below). Provide three to four neighbouring upgrade units at each of the motel annex, marsh boathouse, salvage shed, rooftop loft and three islands. Include gates, chokepoints, cover and rooftop overwatch. Reserve parking for the roaming fence van, room around the freighter berth for patrol boats and searchlights, and airstrip access for future off-map flights. Radar coverage, pop-up hotspots, off-map flight, raid behavior and fence behavior are outside this issue's implementation scope.
 
 Author districts, road graphs, blocks and landmarks by hand. Generate meshes, colliders, Sites and validator input deterministically from parameterized building archetypes and authored lots. Give each elevated network a distinct destination and every jump a drop-down recovery.
 
@@ -68,22 +68,24 @@ Author districts, road graphs, blocks and landmarks by hand. Generate meshes, co
 
 Proposed in ADR-016. Nothing in this section is built yet. The sections above describe the map as it is: 1.6 × 1.2 km with 0.8 km² of land.
 
-Target about 2 km² of land in a world of about 4 × 3 km. Move whole districts and leave their insides alone. North is -z and east is +x. Distances are starting points to tune by driving.
+Target about 2 km² of land in a world of about 4 × 3 km. Move whole districts and leave their insides alone; the Outskirts are the exception, because their homes and garages are laid out again (below). North is -z and east is +x. Distances are starting points to tune by driving. The 2 km² is today's 0.8 km², the desert and mountains (0.55 km²), and about 0.65 km² of farmland, coast and road corridors between the hubs.
 
 | Group | What moves with it | Move |
 | --- | --- | --- |
-| Downtown | North Exchange, Alder Point, Ring Street Works, the tunnels, the three exit bridges and the canal jump | Stays |
+| Downtown | North Exchange, Alder Point, Ring Street Works, Casting Street, the tunnels, the three exit bridges and the canal jump | Stays |
 | Outskirts | Commercial garages, chop shop, freight yard, motel annex, recycling plant, South Marsh and the county airfield | 600 m south |
-| West shore | Tideline Boardwalk, Pierlight Casino, the art gallery, Old Town and the evidence lockup | 700 m west |
+| West shore | Tideline Boardwalk, Pierlight Casino, the art gallery, Old Town west of Casting Street, and the evidence lockup | 700 m west |
 | Port | Container port and armored depot | 600 m east |
 | Islands | Lighthouse Island, Smugglers' Cay and Rocky Island | To about (1250, -700), (1550, 950) and (-1550, -950) |
 
 **New ground.** Both areas join the Outskirts and fit inside the 2 km² of land. Neither is a safe zone: Heat cools only in the Outskirts.
 
-- **Desert**, west of the Outskirts, about 0.25 km²: flat and open, with an oil field and a dirt airstrip that doubles as a dragstrip.
+- **Desert**, west of the Outskirts, about 0.25 km²: flat and open, with an oil field and a new dirt airstrip that doubles as the dirt dragstrip.
 - **Mountains**, south of the Outskirts, about 0.3 km²: peaks of about 90 m, one winding pass, a quarry and iron mine, and a logging camp with a sawmill.
 
-**Harbor.** The container port becomes a working harbor with a ship at the quay, cranes, a customs shed and a truck gate. Containers bring fancy cars, food, steel, lab chemicals and equipment, drugs and guns.
+Left out on purpose: a dirt speedway, a motocross track and a drive-in cinema.
+
+**Harbor.** The container port becomes a working harbor with a ship at the quay, cranes, a customs shed and a truck gate. Containers bring fancy cars, food, steel, lab chemicals and equipment, drugs and guns. Food goes to the food plant and steel to the steel mill. Cars go to the dealership, or to the chop shop if stolen. Lab goods go to Hideout crafting (ADR-007), and drugs and guns to the buyers who already take them.
 
 **Supply sites.** Each is a freight stop. Supplying one pays a bonus and is never required (ADR-002).
 
@@ -91,23 +93,24 @@ Target about 2 km² of land in a world of about 4 × 3 km. Move whole districts 
 | --- | --- | --- | --- |
 | Farm and ranch | Farmland | Fuel | Produce, milk, meat |
 | Cold store and food plant | Port road | Food containers, farm goods | Packed food |
-| Supermarket | Downtown | Packed food | Food delivery jobs while stocked |
+| Supermarket | Downtown | Packed food | Better pay on food deliveries while stocked; the basic jobs are always there |
 | Oil field | Desert | Planks | Crude oil |
 | Refinery and fuel depot | Port | Crude oil | Fuel |
-| Quarry and iron mine | Mountains | Fuel, planks | Stone, ore |
+| Quarry and iron mine | Mountains | Fuel, planks | Stone, sand, ore |
 | Steel mill | Port | Ore, imported steel | Beams for Ring Street Works |
-| Concrete plant | Downtown to Outskirts road | Stone, sand | Concrete for Ring Street Works, sand as the return load |
+| Concrete plant | Downtown to Outskirts road | Stone, sand | Concrete for Ring Street Works |
 | Logging camp and sawmill | Mountains | Fuel | Planks |
 
-**Fronts and targets stay apart.** A building a player can buy as a Front is never a heist or robbery target.
+**Fronts and targets stay apart.** A building a player can buy as a Front is never a heist or robbery target, for players or rival gangs. That includes Quick Stops: a diner sold as a Front is a different building from a diner that can be held up.
 
 **Outskirts character.** Today's settlement sits just across the canal and is a row of commercial garages, so it reads as an industrial edge of Downtown. After the move it should read as the edge of town: one or two storeys, wide gaps, dirt lots and open land in view from every street. The garages move to the freight yard's side, away from the homes.
 
 **Starter apartments.** All eight players start in one small complex in the Outskirts (ADR-018).
 
 - Two storeys round a shared courtyard: four one-room flats on each floor, with outside stairs and a walkway.
-- Each flat is about 6 × 7 m, against 22 × 20 m for today's first garage. It holds a mattress, a table with the laptop, a small safe and room for one small Money Printer.
-- One shared car park with a numbered space per flat. No flat has a garage door, so cars and bulk cargo stay outside.
+- Each flat is about 6 × 7 m, against 22 × 20 m for today's first garage. It is a Tier 1 Hideout like today's garages, with the same starter set (ADR-025), Power Limit (ADR-019) and small hidden safe (ADR-022), in less floor space.
+- One shared car park with two numbered spaces per flat, for the free sedan and box truck. Other vehicles stay on the Key Rack (ADR-028). No flat has a garage door, so cars and bulk cargo stay outside.
+- A player who buys a bigger Hideout moves out (ADR-022), and the empty flat stays reserved for new players.
 - Today's eight garages become Hideouts to buy. A player whose save already lives in one keeps it.
 
 **Links.** Give every hub at least two ways in, so a roadblock never closes one off.
@@ -119,15 +122,15 @@ Target about 2 km² of land in a world of about 4 × 3 km. Move whole districts 
 - The mountains join both the Outskirts and the desert, so the pass is never a dead end.
 - Lighthouse Island keeps a road causeway. The other two islands stay boat and plane only.
 
-**Drive times** at a sedan's top speed (23.5 m/s), measured on today's road graph and again with the moves applied. The straight roads to the Outskirts are not counted, and corners and traffic add time.
+**Drive times** at a sedan's top speed (23.5 m/s), measured on today's road graph and again with the moves applied. "Outskirts home" is today's first starter garage, and the same spot after the move. The straight roads to the Outskirts are not counted, and corners and traffic add time.
 
 | Drive | Today | After |
 | --- | --- | --- |
-| Starter garage to the bank | 12 s | 38 s |
-| Starter garage to the jewelry exchange | 20 s | 46 s |
-| Starter garage to the armored depot | 20 s | 71 s |
-| Starter garage to the casino | 22 s | 78 s |
-| Starter garage to the evidence lockup | 26 s | 82 s |
+| Outskirts home to the bank | 12 s | 38 s |
+| Outskirts home to the jewelry exchange | 20 s | 46 s |
+| Outskirts home to the armored depot | 20 s | 71 s |
+| Outskirts home to the casino | 22 s | 78 s |
+| Outskirts home to the evidence lockup | 26 s | 82 s |
 | Bank to the casino | 18 s | 48 s |
 
 **Before any district moves:**
@@ -138,7 +141,7 @@ Target about 2 km² of land in a world of about 4 × 3 km. Move whole districts 
 - Traffic and pedestrians stay near players, so the same numbers still fill the streets.
 - One offset per district is applied while the map is built. Saves carry parked cars and dropped goods along with their district.
 
-**Order.** One pull request each: map-data zones, bigger-world preparation, Outskirts, west shore, port and harbor, islands, desert and mountains, then the other supply sites and landmarks. After the Outskirts move, the crew playtests the longer getaway before anything else moves. Each move also rechecks cab, freight and smuggling pay, draw calls and frame time.
+**Order.** One pull request each: map-data zones, bigger-world preparation, Outskirts, west shore, port and harbor, islands, desert and mountains, then the other supply sites and landmarks. After the Outskirts move, the crew playtests the longer getaway, and the west shore, port and islands move only if it likes it. The working harbor, desert, mountains and supply sites are built either way. Each move also rechecks cab, freight and smuggling pay, draw calls and frame time.
 
 Give each hub one tall landmark that shows from the next hub. New streets inside hubs stay narrow (10–12 m), and highways can be wider. Consider 4 km² only after this layout has been playtested.
 

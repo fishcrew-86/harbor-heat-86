@@ -31,7 +31,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ## ADR-004: Separate Rival/Allied Crews (Up to 8 Personal Hideouts)
 - **Status:** Locked
-- **Decision:** Each friend in the <8-person community owns their own **personal Garage Bay/Hideout, Clean & Dirty Cash wallet, vehicle/aircraft fleet, and Front Businesses** in the same shared town.
+- **Decision:** Each friend in the <8-person community owns their own **personal Hideout, Clean & Dirty Cash wallet, vehicle/aircraft fleet, and Front Businesses** in the same shared town.
 - **Co-op Dynamics:** Whoever is online (2–3 friends) can freely ally for bank heists, multi-crew flights, or freight convoys, trade specialty goods, or playfully compete for town customers and storefront traffic.
 
 ---
@@ -111,7 +111,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Decision:** Friends play together by opening the game's URL in a browser and entering the **crew code**. There is no download, install or account. One **game server** (Node + Colyseus, the pattern used in *Clutch Up*) serves the built game and the multiplayer from a single address, and it hosts **one persistent Harbor City per server**. There are no rooms to browse, no matchmaking and no game modes: the crew code only keeps strangers out.
   - **Ownership split:**
     - **Each client owns** its own on-foot and vehicle/aircraft physics, plus the camera, HUD and audio, and sends snapshots about 20 times a second.
-    - **The server owns** everything players share, ticking the world half of `GameSimulation` at 60 Hz: police and gang bots, items and crates (pickups and drops arrive as requests the server can refuse), heists, jobs, raids, bridge lockdowns, and every player's Hideout Bay, Clean and Dirty Cash, and owned vehicles. It saves them to disk so the town persists between sessions.
+    - **The server owns** everything players share, ticking the world half of `GameSimulation` at 60 Hz: police and gang bots, items and crates (pickups and drops arrive as requests the server can refuse), heists, jobs, raids, bridge lockdowns, and every player's Hideout, Clean and Dirty Cash, and owned vehicles. It saves them to disk so the town persists between sessions.
   - **Code layout:** the repo becomes `client` / `server` / `shared` packages. The simulation and the message protocol live in `shared`, so the same code runs in the browser, on the server and in the headless harness. The server rejects any message that fails the shared validators.
   - **Join and leave:** a late joiner gets a full world snapshot. A dropped player keeps their slot for a short reconnect window, after which anything they were carrying drops in the world.
   - **Hosting:** a crew member hosts the server (a Docker image is provided). For the MVP, a crew member runs it at home and friends reach it through a Cloudflare tunnel.
@@ -156,11 +156,11 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ## ADR-016: Map Rebuild & Site/Placement
 - **Status:** Proposed
 - **Decision:** Rebuild Harbor City from hand-authored terrain, roads, blocks and landmarks. Expand parameterized building archetypes deterministically into meshes, colliders, Sites and validation data. Bind gameplay features explicitly to named nodes on Sites. Migrate the current map first, preserving feature locations and behavior. Prototype block scale and one complete vertical route together. See [Map Spec](MAP_SPEC.md).
-  - **Size:** grow to about 2 km² of land in a world of about 4 × 3 km by moving whole districts 600–700 m away from Downtown, which stays put. Districts keep their streets, interiors, jumps and Sites.
-  - **New ground:** a desert and a small mountain range beside the Outskirts, inside the same 2 km².
+  - **Size:** grow to about 2 km² of land in a world of about 4 × 3 km by moving whole districts 600–700 m away from Downtown, which stays put. Districts keep their streets, interiors, jumps and Sites, except that the homes and garages in the Outskirts are laid out again (ADR-018).
+  - **New ground:** a desert (with the dirt airstrip that doubles as a dragstrip) and a small mountain range beside the Outskirts, inside the same 2 km².
   - **Harbor and supply sites:** the container port becomes a working harbor, and farms, a quarry, an oil field and plants give freight real places to run between. Supplying them is an optional bonus (ADR-002).
-  - **Fronts and targets are separate buildings:** a building a player can buy as a Front is never a heist or robbery target. Police Front Raids are unaffected.
-  - **Order:** the Outskirts move first. The other moves follow only if a crew playtest likes the longer getaway.
+  - **Fronts and targets are separate buildings:** a building a player can buy as a Front is never a heist or robbery target, for players or rival gangs, so Quick Stops are never for sale. Only the police can raid a Front.
+  - **Order:** the Outskirts move first. The west shore, port and islands move only if a crew playtest likes the longer getaway. The working harbor, desert, mountains and supply sites are built either way.
 - **Rationale:** Explicit placement keeps game systems portable between layouts. Testing streets and elevated routes together lets the player experience determine their scale. Today every Big Score is 26 seconds or less from the starter garages at a sedan's top speed, too short for a chase (#399), and towing and car delivery wait for longer roads (#797). Moving districts adds that distance and keeps the interiors already built.
 - **Considered Options:** 4 km² or more of land now (rejected: five times today's land, thin for 2–3 players online, and it needs whole new districts; look again after the 2 km² map is playtested). Keeping today's size and adding detail only (rejected: getaways stay too short).
 
@@ -175,7 +175,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ## ADR-018: Hideout Areas & Raids
 - **Status:** Proposed
-- **Decision:** Every player starts in a one-room flat in the same small apartment complex in the Outskirts, next door to the other players. Each flat is its owner's own Hideout; the courtyard, stairs and car park are shared. Players leave when they can afford more: today's large commercial garages become a Hideout to buy, alongside the neighbouring units in the upgrade areas. Author gates, chokepoints, cover and rooftop overwatch for defensive play. Implement raid behavior in a later issue.
+- **Decision:** Every player starts in a one-room flat in the same small apartment complex in the Outskirts, next door to the other players. Each flat is its owner's own Hideout; the courtyard, stairs and car park are shared. Players leave when they can afford more: today's large commercial garages become Hideouts to buy, alongside the neighbouring units in the upgrade areas. Author gates, chokepoints, cover and rooftop overwatch for defensive play. Implement raid behavior in a later issue.
 - **Rationale:** Starting small and together makes the first bigger Hideout feel earned, and friends meet each other from the first minute. Friends can also settle next door later while owning their own space. The layouts give each area a distinct set of approaches and defensive positions.
 
 ---
@@ -264,7 +264,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ## ADR-022: Hideout Ownership, Moving Day, Item Placement & Hidden Rooms
 - **Status:** Proposed
 - **Decision:**
-  - **Single-Hideout Ownership & Permanent Reservation:** Each player owns **at most one Hideout at a time**. Purchasing a Hideout permanently reserves it for that player even while offline; other players cannot purchase another player's Hideout or another crew's Starter Bay.
+  - **Single-Hideout Ownership & Permanent Reservation:** Each player owns **at most one Hideout at a time**. Purchasing a Hideout permanently reserves it for that player even while offline; other players cannot purchase another player's Hideout or another player's starter flat.
   - **Visit-to-Purchase:** Players browse and purchase an unowned Hideout by physically visiting its **For Sale Keypad** and pressing `[E]` to see its tier, Power Limit and Hidden Storage; `[E]` again buys it (For Sale properties are pinned on the GPS/map). There is no remote purchase.
   - **Full Sticker Price & "Moving Day" Logistics:** Buying a new Hideout costs its full sticker price (no trade-in discount). **No items are lost or force-refunded:** everything from the previous Hideout (placed items and Hidden Storage contents) is automatically packed into physical **Moving Boxes** (small items) and **Moving Crates** (larger equipment like Money Printers and Power Coolers) for the player to load into a vehicle and haul to the new Hideout.
   - **Placeable Inventory & Placement Mode:**
@@ -295,8 +295,8 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Decision:**
   - **Grand Heist Footprint Scale:** Major heist locations (Casino-Hotel, Art Gallery, Armored-Car Depot, Bank, Jewelry Exchange, Evidence Lockup) and major warehouses are scaled to occupy **50%–75% of their city block**, reserving the remaining 25%–50% for flanking alleys, loading/getaway bays, exterior fire escapes, and street cover (preserving ADR-020's four entries).
   - **4-Tier Verticality Ladder (`docs/VERTICALITY_SPEC.md`):**
-    - **Tier 1 (`F1 + Roof`):** Quick Stops, small shops, starter flats.
-    - **Tier 2 (`F1 → F2 + Roof`):** Mid-size interiors and warehouses (stairs, mezzanines/catwalks, roof hatch).
+    - **Tier 1 (`F1 + Roof`):** Quick Stops, small shops, garage Hideouts.
+    - **Tier 2 (`F1 → F2 + Roof`):** Mid-size interiors, warehouses and the starter apartments (stairs, mezzanines/catwalks, roof hatch).
     - **Tier 3 (`F1 → F2 → F3/Roof`):** Large Big Scores (stairs + **OTIS** elevator + skybridge/roof-jump links).
     - **Tier 4 (`F1 → F2 → F3 → F4/Roof` + Skyscraper `F10` Express):** Mega Big Scores and Downtown Skyscrapers (**OTIS** elevators, grand staircases, elevated skybridges, rooftop helipads/sky-ramps).
   - **Skyscraper Playable Interiors:** Tall downtown skyscrapers feature **3 playable OTIS stops** — **F1 Ground Lobby**, **F10 Panoramic Penthouse / Top Floor** (floor-to-ceiling city overlooks), and **Rooftop / Helipad** — with `F2–F9` skipped via an Express Shaft. Across the city, **only 1–2 skyscrapers offer buyable Penthouse Hideouts**; other skyscrapers serve as High-Stakes Penthouse Heist Targets or Public Overlooks / Helipads / Sky-Ramps.
