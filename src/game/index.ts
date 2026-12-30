@@ -66,6 +66,7 @@ import { cullTunnels } from './render/tunnelMeshes';
 import { Footsteps, localWalker, peerWalker } from './audio/footsteps';
 import { buildCityScene } from './render/sceneBuilder';
 import { BotBodyMeshes } from './render/botBodyMeshes';
+import { LimpRigs } from './render/limpRigs';
 import { removeRig } from './render/disposeRig';
 import { createTillCard } from './render/apexPawnArt';
 import { createChopLift } from './render/chopLiftMesh';
@@ -598,7 +599,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   const vehicleRigs = new Map<string, VehicleRig>();
   const agentRigs = new Map<string, AgentRig>();
+  const friendItemRigs = new Map<string, { rig: ItemRig; item: Parameters<typeof createItemRig>[0] }>();
   const botBodyMeshes = new BotBodyMeshes(scene);
+  const limpRigs = new LimpRigs();
   const itemRigs = new Map<string, ItemRig>();
   const culledWorldItems = new Set<string>();
   const peerMeshes = new Map<string, RemotePeerVisual>();
@@ -1059,9 +1062,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       return rig;
     }, makeAgentRig);
 
-    // Sync agents
+    // Sync agents, and the officers on foot chasing friends (#768), where their games have them
+    const drawnAgents = sim.friendOfficers.people.length ? [...snap.agents, ...sim.friendOfficers.people] : snap.agents;
     activeAgentIds.clear();
-    for (let i = 0; i < snap.agents.length; i++) activeAgentIds.add(snap.agents[i].id);
+    for (let i = 0; i < drawnAgents.length; i++) activeAgentIds.add(drawnAgents[i].id);
     for (const [id, rig] of agentRigs) {
       if (!activeAgentIds.has(id)) {
         removeRig(rig.root);
@@ -1073,7 +1077,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       const it = snap.items[i];
       if (it.category === 'bulk' && it.holderId) bulkIds.add(it.id);
     }
-    for (const a of snap.agents) {
+    for (const a of drawnAgents) {
       let rig = agentRigs.get(a.id);
       if (!rig) {
         if (!a.alive && !a.isLocal) continue; // their body has the rig
@@ -1090,6 +1094,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       const heldRig = held !== null && bulkIds.has(held) ? itemRigs.get(held) : undefined;
       const bulk = held !== null && bulkIds.has(held) && (heldRig ? itemHold(heldRig) : true);
       if (!a.vehicleId && !sim.rideAlong.ride) lightForCabin(rig, false);
+      const limp = a.isLocal && snap.knockdown && !snap.knockdown.rise ? snap.knockdown.ragdoll : null;
+      if (a.isLocal) limpRigs.before(rig, limp);
       syncAgentRig(rig, poses.agent(a, a.isLocal), cameraRig.hidesLocalBody, bulk, gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
       // Apply visible seated posture when using Inn / tower sit furniture (#713)
       if (a.isLocal && sim.tower.pose?.kind === 'sit' && !a.vehicleId && !cameraRig.hidesLocalBody) {
@@ -1101,6 +1107,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         rig.leftArm.rotation.x = -0.6;
         rig.rightArm.rotation.x = -0.6;
       }
+      if (a.isLocal) limpRigs.after(rig, limp, a.pos, poses.alpha, dt || Math.min(0.25, Math.max(0, sim.elapsedSec - lastRenderSimSec)));
       if (a.isLocal) fishingRig.sync(rig, sim.fishing, dt || Math.min(0.25, Math.max(0, sim.elapsedSec - lastRenderSimSec)));
       // In the loading shot, once the load is in, the player steps out of the picture so the hold reads clearly.
       if (a.isLocal && cameraRig.isTrunkShot && !held) rig.root.visible = false;
@@ -1151,6 +1158,27 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       if (rig.syncDispatch && snap.localAgent.insideBuildingId === snap.career.activeHideoutId) rig.syncDispatch(snap.fleetRuns.map(r => `#${r.slot}  ${r.status}`));
       rig.syncKeys?.(snap.career.roadKey);
       rig.syncLocker?.(snap.screen?.id === 'tool_locker' && snap.screen.ref === item.placedHideoutItemId, dt);
+    }
+    // What friends placed in their Hideouts (#721): drawn where they put it, and nothing more
+    const friendKinds = new Map(snap.friendPlaced.map((i) => [i.id, i.kind]));
+    for (const [id, had] of friendItemRigs) {
+      if (friendKinds.get(id) === had.item.kind) continue; // an id can come back as something else, from an older save
+      removeRig(had.rig.root);
+      friendItemRigs.delete(id);
+    }
+    for (const item of snap.friendPlaced) {
+      let had = friendItemRigs.get(item.id);
+      if (!had) {
+        had = { rig: createItemRig(item), item };
+        scene.add(had.rig.root);
+        friendItemRigs.set(item.id, had);
+        syncItemRig(had.rig, item, [item]);
+      } else if (had.item !== item) {
+        had.item = item; // their list changed: it may stand somewhere else now
+        syncItemRig(had.rig, item, [item]);
+      }
+      had.rig.syncLaptop?.(false, dt); // its model stands open until told otherwise
+      had.rig.root.visible = Math.hypot(item.pos.x - camPos.x, item.pos.y - camPos.y, item.pos.z - camPos.z) <= 130;
     }
     gunFx.placeHeldGuns(snap, sim.elapsedSec, itemRigs, agentRigs);
     // Carry / trunk placement, pickup + load cues, payout popup, exhaust and tyre puffs
@@ -1207,7 +1235,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     gunFx.playFriendShots(sim.elapsedSec, cameraRig.camera, (id) => peerMeshes.get(id)?.hands.held ?? null);
 
     friendTags.visible = overlaysVisible;
-    if (overlaysVisible) friendTags.update(snap.peers, (id) => peerMeshes.get(id)?.motion.pos, cameraRig.camera.position);
+    if (overlaysVisible) friendTags.update(snap.peers, (id) => peerMeshes.get(id)?.tagSpot, cameraRig.camera.position);
     // Footsteps (#593): yours, and friends' faded by distance
     const walkers = [localWalker(snap.localAgent, Boolean(sim.rideAlong.ride))];
     for (const p of snap.peers) {
@@ -1574,7 +1602,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
     let steps = 0;
     while (accumulator >= FIXED_DT) {
-      poses.capture([...sim.vehicles, ...sim.friendCruisers.cars], sim.agents);
+      poses.capture([...sim.vehicles, ...sim.friendCruisers.cars], [...sim.agents, ...sim.friendOfficers.people]);
       sim.step(readInput(), FIXED_DT);
       accumulator -= FIXED_DT;
       steps++;
@@ -1591,9 +1619,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const simVeh = sim.getLocalVehicle();
     const localVeh = simVeh ? poses.vehicle(simVeh) : rideView();
     const viewAgent =
-      !localVeh && sim.fishing.line?.phase !== 'fight' && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
+      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
         ? { ...me, yaw: me.yaw - mouseLookX * LOOK_SENS_X, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, me.pitch - mouseLookY * LOOK_SENS_Y)) }
         : me;
+    cameraRig.knockedDown = sim.knockdown.down;
     cameraRig.update(viewAgent, localVeh, sim.vehicles[0] && poses.vehicle(sim.vehicles[0]), frameDt);
     updateTrafficMeshes();
     const tCam = prof ? performance.now() : 0;
