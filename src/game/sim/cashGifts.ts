@@ -3,8 +3,9 @@ import type { EventTone } from '../modes/sandbox';
 import type { CareerEconomyState, CashGiftOut } from '../data/types';
 import type { CashMessage } from '../net/roomSync';
 
-/** What the prompt offers, smallest first */
+/** What the prompt offers, smallest first; after these comes everything you have of that cash */
 export const GIFT_STEPS = [100, 500, 1000, 5000] as const;
+export const GIFT_ALL = GIFT_STEPS.length;
 /** Gifts received that are remembered, in case the server offers one again */
 const SAVED_GOT = 100;
 /** After (re)connecting, the wait before asking about gifts never answered */
@@ -13,6 +14,8 @@ const ASK_AGAIN_SEC = 0.5;
 const UNANSWERED_SEC = 5;
 
 const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
+/** All of it, in whole dollars */
+const everything = (have: number) => Math.min(Math.max(0, Math.floor(have)), MAX_CASH_GIFT);
 const kindOf = (dirty: boolean) => (dirty ? 'Dirty Cash' : 'Clean Cash');
 const WHY: Record<CashRefusal, (name: string) => string> = {
   far: (name) => `${name} wasn't close enough`,
@@ -30,7 +33,7 @@ interface Room {
 export interface CashPrompt {
   friendId: string;
   friendName: string;
-  /** Index into GIFT_STEPS */
+  /** Index into GIFT_STEPS, or GIFT_ALL */
   step: number;
   dirty: boolean;
   /** Shown for a capture, with no friend there: it stays up and gives nothing */
@@ -38,7 +41,7 @@ export interface CashPrompt {
 }
 
 export interface CashPromptView extends CashPrompt {
-  steps: { amount: number; affordable: boolean }[];
+  steps: { amount: number; affordable: boolean; all?: boolean }[];
   clean: number;
   dirtyCash: number;
 }
@@ -97,7 +100,7 @@ export class CashGifts {
   }
 
   pick(step: number): void {
-    if (this.prompt && Number.isInteger(step) && step >= 0 && step < GIFT_STEPS.length) this.prompt.step = step;
+    if (this.prompt && Number.isInteger(step) && step >= 0 && step <= GIFT_ALL) this.prompt.step = step;
   }
 
   /** Clean or Dirty */
@@ -109,23 +112,23 @@ export class CashGifts {
     const p = this.prompt;
     if (!p) return null;
     const c = this.career();
-    const have = p.dirty ? c.dirtyCash : c.cleanCash;
-    return { ...p, steps: GIFT_STEPS.map((amount) => ({ amount, affordable: have >= amount })), clean: c.cleanCash, dirtyCash: c.dirtyCash };
+    const have = p.dirty ? c.dirtyCash : c.cleanCash, all = everything(have);
+    return { ...p, steps: [...GIFT_STEPS.map((amount) => ({ amount, affordable: have >= amount })), { amount: all, affordable: all >= 1, all: true }], clean: c.cleanCash, dirtyCash: c.dirtyCash };
   }
 
   /** Gives what the prompt says, or `amount` when given. True when the cash left your wallet. */
   give(amount?: number): boolean {
     const p = this.prompt;
     if (!p || p.staged) return false;
-    const sum = amount ?? GIFT_STEPS[p.step];
+    const c = this.career();
+    const have = p.dirty ? c.dirtyCash : c.cleanCash;
+    const sum = amount ?? (p.step === GIFT_ALL ? everything(have) : GIFT_STEPS[p.step]);
     const why = this.cantGive(p.friendName) ?? (Number.isInteger(sum) && sum >= 1 && sum <= MAX_CASH_GIFT ? null
-      : `You can give between ${usd(1)} and ${usd(MAX_CASH_GIFT)} at a time.`);
+      : p.step === GIFT_ALL && amount === undefined ? `You have no ${kindOf(p.dirty)} to give.` : 'You can only give whole dollars.');
     if (why) {
       this.say(why, 'info');
       return false;
     }
-    const c = this.career();
-    const have = p.dirty ? c.dirtyCash : c.cleanCash;
     if (have < sum) {
       this.say(`Not enough ${kindOf(p.dirty)} on you: you have ${usd(Math.floor(have))}.`, 'info');
       return false;

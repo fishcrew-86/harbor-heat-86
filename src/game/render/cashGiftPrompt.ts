@@ -67,7 +67,7 @@ function body(v: CashPromptView): string {
   const enough = v.steps[v.step]?.affordable ?? false;
   const kind = v.dirty ? 'Dirty' : 'Clean';
   const chips = v.steps.map((s, i) =>
-    `<button data-act="pick:${i}" class="cg-amt${i === v.step ? ' is-on' : ''}${s.affordable ? '' : ' is-short'}"><kbd>${i + 1}</kbd>${usd(s.amount)}</button>`).join('');
+    `<button data-act="pick:${i}" class="cg-amt${i === v.step ? ' is-on' : ''}${s.affordable ? '' : ' is-short'}"><kbd>${i + 1}</kbd>${s.all ? 'All' : usd(s.amount)}</button>`).join('');
   return `<div class="cg-card${v.dirty ? ' is-dirty' : ''}">
     <div class="cg-head"><span>GIVE CASH TO</span><b>${esc(v.friendName)}</b></div>
     <div class="cg-kind">

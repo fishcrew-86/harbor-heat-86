@@ -212,8 +212,8 @@ export interface LootSave {
   seen: string[];
 }
 
-/** The most one gift of cash can be (#778) */
-export const MAX_CASH_GIFT = 5000;
+/** No limit on a gift of cash (#778) but what a wallet can hold: a save keeps no more than this */
+export const MAX_CASH_GIFT = 1e9;
 /** Why the server didn't pass a gift of cash on: the friend is too far away, not in town, or is the giver */
 export type CashRefusal = 'far' | 'gone' | 'self';
 /** Cash one player gives another (#778). `id` is the giver's, so a gift sent twice is still one gift. */

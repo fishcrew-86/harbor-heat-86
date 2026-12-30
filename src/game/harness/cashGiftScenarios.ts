@@ -1,7 +1,7 @@
 import { validateClientMessage } from '../../../server/validators';
 import { MAX_CASH_GIFT } from '../../../server/types';
 import { HARBOR_CITY } from '../data/harborCity';
-import { GIFT_STEPS } from '../sim/cashGifts';
+import { GIFT_ALL, GIFT_STEPS } from '../sim/cashGifts';
 import { migrateCareerSave } from '../modes/economy';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { SavedSession } from '../sim/savedSession';
@@ -98,6 +98,22 @@ export const cashGiftScenarios: { name: string; run: () => void }[] = [
     expect(said(b, 'a gave you $1,000 Dirty Cash'), `b is told it is dirty: ${b.sim.sandbox.eventLog.map((e) => e.text).join(' | ')}`);
     earned(a, -1000);
     earned(b, 1000);
+  }),
+  scenario('no limit: all you have goes in one gift, in whole dollars, and nothing is no gift', (c, earned) => {
+    const [a, b] = [c.open('a'), c.open('b')];
+    a.sim.career.cleanCash = 80_000.25;
+    a.press('hand_off');
+    a.sim.cashGifts.pick(GIFT_ALL);
+    const all = a.sim.cashGifts.view()!.steps[GIFT_ALL];
+    expect(all.all && all.amount === 80_000 && all.affordable, `the prompt offers ${JSON.stringify(all)}`);
+    a.sim.cashGifts.close();
+    expect(c.give(a, GIFT_ALL, false), 'it should leave the wallet');
+    c.room.tick(1);
+    expect(wallet(a).clean === 0.25 && wallet(b).clean === 82_000, `a ${wallet(a).clean}, b ${wallet(b).clean}`);
+    expect(said(b, 'a gave you $80,000 Clean Cash'), 'b is told');
+    expect(!c.give(a, GIFT_ALL, false) && said(a, 'You have no Clean Cash to give'), 'under a dollar is nothing');
+    earned(a, -2000);
+    earned(b, 80_000);
   }),
   scenario('not enough money, or a bad amount, is refused before anything is sent', (c) => {
     const [a, b] = [c.open('a'), c.open('b')];
