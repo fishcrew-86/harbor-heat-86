@@ -2633,9 +2633,9 @@ const scenarios: Scenario[] = [
       me.vehicleId = null;
       const doors = sim.doors.filter((d) => d.def.kind === 'swing');
       const roles = new Set(['quick_stop', 'front_shop', 'lab']);
-      const open = new Set(['bldg_jewelry_exchange', 'bldg_pierlight_casino', 'bldg_evidence_lockup']);
+      const open = new Set(['bldg_jewelry_exchange', 'bldg_pierlight_casino', 'bldg_evidence_lockup', 'bldg_art_gallery', 'bldg_art_gallery_first', 'bldg_art_gallery_second']);
       for (const b of sim.city.buildings.filter((x) => x.interior)) {
-        expect(doors.some((d) => d.def.buildingId === b.id) === (roles.has(b.interior!.role) || open.has(b.id)), `${b.id}: only shops, public buildings, the lab, the jeweller, the casino and the precinct have swing doors`);
+        expect(doors.some((d) => d.def.buildingId === b.id) === (roles.has(b.interior!.role) || open.has(b.id)), `${b.id}: only shops, public buildings, the lab, the jeweller, the casino, the precinct and the gallery have swing doors`);
       }
       // the casino and the precinct last, so the other doors keep the side they have room on
       const late = (d: (typeof doors)[number]) => Number(/casino|lockup/.test(d.def.buildingId));

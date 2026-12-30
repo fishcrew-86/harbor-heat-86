@@ -339,7 +339,7 @@ export const SHELL_SOLIDS: ShellSolid[] = [
 const piece = (name: string, x: number, z: number, w: number, d: number, y0: number, height: number): ShellSolid => ({ name, x, z, w, d, y0, y1: y0 + height });
 export const GALLERY_FURNITURE: ShellSolid[] = [
   // director's office: sofa, low table, visitors' chairs, credenza, globe, drafting table, safe, plant
-  piece('sofa', -8.65, -5.9, 1, 3, S, 0.85), piece('low_table', -7.35, -5.9, 0.8, 1.5, S, 0.42),
+  piece('sofa', -8.65, -5.9, 1, 3, S, 0.85), piece('low_table', -7.35, -5.9, 0.8, 1.5, S, 0.55),
   piece('visitor_w', -5.95, -4.78, 0.8, 0.8, S, 0.9), piece('visitor_e', -2.85, -4.78, 0.8, 0.8, S, 0.9),
   piece('credenza', -4.4, -8.3, 2.6, 0.6, S, 1.05), piece('globe', 2.05, -3.85, 0.75, 0.75, S, 1.3),
   piece('drafting', 2.05, -5.9, 0.9, 1.6, S, 1.1), piece('safe', 2, -8.05, 1, 0.9, S, 1.4), piece('plant', -8.8, -3.7, 0.6, 0.6, S, 1.6),
