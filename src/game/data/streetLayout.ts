@@ -257,6 +257,8 @@ function buildLayout(city: CityConfig): StreetLayout {
     ...city.frontBusinesses.map((f) => ({ x: f.x, z: f.z, r: 4 })),
     ...city.sites.flatMap(({ nodes }) => (nodes.shop_window ? [{ x: nodes.shop_window.x, z: nodes.shop_window.z, r: 4 }] : [])),
     ...city.spawns.map((s) => ({ x: s.x, z: s.z, r: 4 })),
+    // where a marked car is picked up and left (getawayJobs.ts)
+    ...Object.keys(city.placements).filter((id) => id.startsWith('getaway_')).map((id) => ({ ...resolveCityPlacementVec3(city, id), r: 4 })),
     ...city.heistNodes.map((h) => ({ x: h.x, z: h.z, r: 4 })),
     ...city.secretTriggers.map((t) => ({ x: (t as { x: number }).x, z: (t as { z: number }).z, r: 6 })),
     ...city.garageBays.map((g) => ({ x: g.x, z: g.z, r: 4 })),
