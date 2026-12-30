@@ -1203,6 +1203,47 @@ async function curfew(d: Driver): Promise<string[]> {
   return log;
 }
 
+/** A friend's chasing cruiser (#763), pretend in one game: the player's car drives into it, from behind and from the side */
+async function friendcops(d: Driver): Promise<string[]> {
+  const log: string[] = [];
+  const at = HARBOR_CITY.spawns.find((s) => s.id === 'spawn_player_sedan')!;
+  // out in the street, heading away from the garage bay
+  const sx = at.x;
+  const sz = at.z - 20;
+  await d.hud(false);
+  d.rec(false);
+  await d.placeCar(sx, 0, sz, Math.PI);
+  if (!(await d.run({ cmd: 'observe' })).obs!.vehicle) {
+    await d.run({ cmd: 'cheat', teleport: { x: sx + 2.4, z: sz } });
+    await d.wait(0.4);
+    await d.run({ cmd: 'press', button: 'enter_exit' });
+    await d.wait(0.8);
+    await d.placeCar(sx, 0, sz, Math.PI);
+  }
+  await d.wait(0.5);
+  const cop = (await d.run({ cmd: 'cheat', summon: 'friend_police' })).result;
+  log.push(JSON.stringify(cop));
+  for (const [view, cam] of [['chase', null], ['above', [sx - 9, 8, sz - 4, sx, 0.6, sz - 9]]] as const) {
+    await d.placeCar(sx, 0, sz + 16, Math.PI);
+    await d.freeCam(cam ? [...cam] : null);
+    await d.wait(0.8);
+    d.rec(true);
+    await d.caption(`Friend's cruiser: ${view}`);
+    for (let t = 0; t < 3.6; t += d.slice) {
+      await d.run({ cmd: 'hold', input: { throttle: 1 }, seconds: d.slice });
+      await d.frame();
+    }
+    await d.wait(1);
+    await d.still(`friendcops_${view}`);
+    d.rec(false);
+    const obs = (await d.run({ cmd: 'observe' })).obs!;
+    log.push(`${view}: car ${(sz - obs.player.pos.z).toFixed(2)} m past the start spot (the cruiser stands 10 m past it)`);
+  }
+  await d.freeCam(null);
+  await d.hud(true);
+  return log;
+}
+
 /**
  * Damaged-car smoke (#771): a pickup, a van, a sedan and a box truck, each parked hurt on East Avenue and seen from
  * the chase camera, the side, a friend's eye height at the front corner and from above. Then three sedans side by side,
@@ -1276,7 +1317,7 @@ async function smoke(d: Driver): Promise<string[]> {
   return log;
 }
 
-const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { camera, curfew, smoke, freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews, night_checkpoint: nightCheckpoint,
+const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { friendcops, camera, curfew, smoke, freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews, night_checkpoint: nightCheckpoint,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
   ...Object.fromEntries((['chase', 'side', 'low', 'close', 'overview'] as const).map((v) => [`knockdown-${v}`, (d: Driver) => knockdown(d, v)])),
   fishing: (d) => fishing(d, 'behind', ['bass:20', 'catfish:24', 'butterfly:0.8']), 'fishing-side': (d) => fishing(d, 'side', ['bass:14']), 'fishing-low': (d) => fishing(d, 'low', ['catfish:16']),

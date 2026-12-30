@@ -23,6 +23,22 @@ export interface CruiserWire {
   roll: number;
   speed: number;
   siren: boolean;
+  /** Hurt enough to smoke, or wrecked */
+  damaged?: boolean;
+}
+
+/**
+ * A friend rammed or shot a cruiser that is chasing `owner` (#763), as it happened in the friend's game. Only the owner's
+ * game applies it. `damage`: what the ram took off the car, or what the bullets did to the officer at the wheel;
+ * `dv`: the ram's shove on the car (m/s); `at`: where it struck.
+ */
+export interface CopHitWire {
+  owner: string;
+  car: string;
+  kind: 'ram' | 'shot';
+  damage: number;
+  at: Vec3Wire;
+  dv: Vec3Wire;
 }
 
 export interface ParkedWire {
@@ -83,6 +99,30 @@ export interface PeerStateWire {
   sent?: number;
   echo?: Record<string, [number, number]>;
   ts?: number;
+}
+
+/**
+ * The OTIS elevators as the game that owns them has them (#779). `age`: how long that game has run them (s). Only
+ * elevators with a ride under way, or locked down, are listed: the rest stand idle.
+ */
+export interface ElevatorsWire {
+  age: number;
+  lifts: ElevatorLiftWire[];
+}
+
+export interface ElevatorLiftWire {
+  id: string;
+  /** from, to (stop indexes, lowest first), phase (0 pick, 1 closing, 2 travel), ms into the phase, and the ride's number */
+  ride?: [number, number, number, number, number];
+  /** The stops where someone in the cab is at Heat 3+: down only from there */
+  locked?: number[];
+}
+
+/** A rider picked a floor in their own game, and asks the elevator's owner for it */
+export interface ElevatorCallWire {
+  id: string;
+  from: number;
+  to: number;
 }
 
 /** One shot, for the others to see and hear. `solid`: it struck something, rather than flying off or hitting one of the shooter's own townspeople. */
@@ -190,6 +230,9 @@ export type ClientMessage =
   | { type: 'pause'; on: boolean }
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
+  | { type: 'cop_hit'; hit: CopHitWire }
+  | { type: 'elevators'; lifts: ElevatorsWire }
+  | { type: 'elevator_call'; call: ElevatorCallWire }
   | { type: 'traffic'; traffic: TrafficWire }
   | { type: 'traffic_bump'; bump: TrafficBumpWire }
   | { type: 'radio'; driverId: string; setting: string }
@@ -241,6 +284,9 @@ export type ServerMessage =
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  | { type: 'cop_hit'; peerId: string; hit: CopHitWire }
+  | { type: 'elevators'; peerId: string; lifts: ElevatorsWire }
+  | { type: 'elevator_call'; peerId: string; call: ElevatorCallWire }
   | { type: 'traffic'; peerId: string; traffic: TrafficWire }
   | { type: 'traffic_bump'; peerId: string; bump: TrafficBumpWire }
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
