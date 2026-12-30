@@ -1,5 +1,5 @@
-import { createInitialCareerState, buyFrontBusiness } from '../modes/economy';
-import { CASINO_GAMES, casinoReturn, gambleDirtyCash } from '../modes/casinoGamble';
+import { createInitialCareerState, buyFrontBusiness, migrateCareerSave } from '../modes/economy';
+import { CASINO_BETS, CASINO_DAILY_CAP, CASINO_GAMES, casinoReturn, casinoRoomLeft, gambleDirtyCash } from '../modes/casinoGamble';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import { HARBOR_CITY } from '../data/harborCity';
 import { checkout, offers } from '../sim/storefront';
@@ -60,8 +60,29 @@ export const economyAndShopsScenarios: { name: string; run: (h: AgentHarness) =>
       const { outOf } = CASINO_GAMES.table;
       c.cleanCash = 0;
       c.dirtyCash = 1000 * outOf;
-      for (let i = 0; i < outOf; i++) gambleDirtyCash(c, 1000, () => (i + 0.5) / outOf);
+      for (let i = 0; i < outOf; i++) {
+        c.casinoBets = undefined; // past the daily limit
+        gambleDirtyCash(c, 1000, () => (i + 0.5) / outOf);
+      }
       expect(c.dirtyCash === 0 && c.cleanCash === 36_000, `38 spins at $1,000 should pay back $36,000, not $${c.cleanCash}`);
+    },
+  },
+  {
+    name: 'casino (#868): it only takes so much Dirty Cash a day, win or lose, and starts over the next day',
+    run: () => {
+      const c = createInitialCareerState();
+      c.dirtyCash = 100_000;
+      const big = Math.max(...CASINO_BETS);
+      for (let i = 0; casinoRoomLeft(c) >= big; i++) gambleDirtyCash(c, big, () => i % 2);
+      expect(c.dirtyCash === 100_000 - CASINO_DAILY_CAP, `it should have taken the day's limit, and holds ${100_000 - c.dirtyCash}`);
+      const before = JSON.stringify(c);
+      const over = gambleDirtyCash(c, Math.min(...CASINO_BETS), () => 0);
+      expect(!over.ok && over.msg.includes('Daily limit') && JSON.stringify(c) === before, `past the limit no bet counts: ${over.msg}`);
+      expect(casinoRoomLeft(migrateCareerSave(JSON.parse(before))) === 0, 'a reload does not reset it');
+      c.day = c.day === 5 ? 1 : c.day + 1;
+      expect(casinoRoomLeft(c) === CASINO_DAILY_CAP && gambleDirtyCash(c, big, () => 0).ok, 'the next day it takes bets again');
+      c.week++;
+      expect(casinoRoomLeft(c) === CASINO_DAILY_CAP, 'the same weekday a week later is a new day');
     },
   },
   {

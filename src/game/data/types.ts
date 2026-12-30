@@ -781,6 +781,8 @@ export interface CareerEconomyState {
   order?: StoreOrder;
   laptopGranted?: boolean;
   maskOn?: boolean;
+  /** Dirty Cash bet at the casino on this work day, against its daily limit (#868) */
+  casinoBets?: { week: number; day: number; dirty: number };
   /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
   paidSecretIds?: string[];
   /** Secret ways found so far, which the map may show: tunnel ways in and bends, and the canal jump (#803) */

@@ -15,7 +15,7 @@ import { fleetDesk } from './fleetApp';
 import { cashInCarriedItems } from './itemSystem';
 import { boxPen, feedPen, packPen, penById, penMain, penNote, pensInReach, penView, sellRats, type RanchResult, type RatPenView } from './ratRanch';
 import { repairCost, type GameSimulation, type PrinterCard } from './simulation';
-import { CASINO_BETS, gambleDirtyCash } from '../modes/casinoGamble';
+import { CASINO_BETS, casinoBlocked, gambleDirtyCash } from '../modes/casinoGamble';
 
 /**
  * Item screens (#542): every usable thing in the world opens its own screen with [E]. [E] again does the screen's
@@ -362,7 +362,7 @@ export class ItemScreens {
         break;
       case 'casino': {
         const defaultBet = CASINO_BETS[0];
-        main('bet', `Bet ${usd(defaultBet)} Dirty`, c.dirtyCash < defaultBet && `Need ${usd(defaultBet)} Dirty Cash`, String(defaultBet));
+        main('bet', `Bet ${usd(defaultBet)} Dirty`, casinoBlocked(c, defaultBet) ?? false, String(defaultBet));
         break;
       }
       case 'precinct': {

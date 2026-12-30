@@ -4,10 +4,27 @@ import { saveCareerToStorage } from './economy';
 /**
  * Casino dirty-cash gambling / laundering (#729, #868, ADR-015).
  * Players wager Dirty Cash at the Pierlight Casino and are paid their winnings in Clean Cash. Every game has the
- * odds of the real one: the house wins over time, by a real casino's edge.
+ * odds of the real one: the house wins over time, by a real casino's edge. That is kinder than a Front, so the casino
+ * only takes so much Dirty Cash a day.
  */
 
 export const CASINO_BETS = [250, 1000, 2500] as const;
+
+/** Dirty Cash the whole casino takes from you per work day: as much as one Front (placeholder until the balance pass) */
+export const CASINO_DAILY_CAP = 10_000;
+
+/** What the casino will still take today */
+export function casinoRoomLeft({ week, day, casinoBets: b }: Pick<CareerEconomyState, 'week' | 'day' | 'casinoBets'>): number {
+  return Math.max(0, CASINO_DAILY_CAP - (b && b.week === week && b.day === day ? b.dirty : 0));
+}
+
+/** Why this bet can't be placed right now, or null */
+export function casinoBlocked(state: CareerEconomyState, bet: number): string | null {
+  const room = casinoRoomLeft(state);
+  if (!room) return 'Daily limit reached. Come back tomorrow';
+  if (bet > room) return `Only $${room.toLocaleString()} left of today's limit`;
+  return state.dirtyCash < bet ? `Need $${bet.toLocaleString()} Dirty Cash` : null;
+}
 
 /** One game's odds as the real game has them: `ways` winning outcomes out of `outOf`. The rest go to the house. */
 export interface CasinoGame {
@@ -52,15 +69,17 @@ export function gambleDirtyCash(
     return { ok: false, won: false, wager: 0, payoutClean: 0, msg: 'Choose a valid bet amount.' };
   }
   const amount = Math.round(wager);
-  if (state.dirtyCash < amount) {
+  const blocked = casinoBlocked(state, amount);
+  if (blocked) {
     return {
       ok: false,
       won: false,
       wager: amount,
       payoutClean: 0,
-      msg: `Need $${amount.toLocaleString()} Dirty Cash to play this hand.`,
+      msg: `${blocked}.`,
     };
   }
+  state.casinoBets = { week: state.week, day: state.day, dirty: CASINO_DAILY_CAP - casinoRoomLeft(state) + amount };
   state.dirtyCash -= amount;
   const game = CASINO_GAMES.table;
   let payoutClean = 0;

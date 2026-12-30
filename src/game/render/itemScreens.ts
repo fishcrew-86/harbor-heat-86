@@ -6,7 +6,7 @@ import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import type { ItemKind, PrinterStatus, UtilityToolId } from '../data/types';
 import { DEBT_DAILY_GROWTH, IMPOUND_FEE, debtTomorrow, equippedTools, hiddenCashCap, isIllicit } from '../modes/economy';
 import { FRONT_DAILY_LAUNDER_CAP, launderTimeLeft } from '../modes/frontSafe';
-import { CASINO_BETS, CASINO_GAMES, casinoOddsText } from '../modes/casinoGamble';
+import { CASINO_BETS, CASINO_DAILY_CAP, CASINO_GAMES, casinoBlocked, casinoOddsText, casinoRoomLeft } from '../modes/casinoGamble';
 import type { ScreenView } from '../sim/itemScreens';
 import { corkNotes } from '../sim/corkboard';
 import { paidAtHideout } from '../sim/lootAdvice';
@@ -586,13 +586,13 @@ export class ItemScreenUI {
   }
 
   private casino(s: SimSnapshot, v: ScreenView): string {
-    const dirty = s.career.dirtyCash;
-    const buttons = CASINO_BETS.map((bet) =>
-      btn('bet', `Bet ${usd(bet)} Dirty`, { key: String(bet), cls: dirty >= bet ? 'is-on' : '', off: dirty < bet }),
-    ).join('');
+    const buttons = CASINO_BETS.map((bet) => {
+      const off = casinoBlocked(s.career, bet) !== null;
+      return btn('bet', `Bet ${usd(bet)} Dirty`, { key: String(bet), cls: off ? '' : 'is-on', off });
+    }).join('');
     return `<div class="is-split-left" style="width:100%">
       <div class="is-mat"><div class="is-plate">PIERLIGHT CASINO — DIRTY CASH TABLE</div>
-        <div class="is-empty">"Dirty Cash goes in. Clean winnings come out."<small>Bet Dirty Cash on ${CASINO_GAMES.table.name} (${casinoOddsText(CASINO_GAMES.table)}).</small></div>
+        <div class="is-empty">"Dirty Cash goes in. Clean winnings come out."<small>Bet Dirty Cash on ${CASINO_GAMES.table.name} (${casinoOddsText(CASINO_GAMES.table)}).</small><small>Today's limit: ${usd(casinoRoomLeft(s.career))} of ${usd(CASINO_DAILY_CAP)} left</small></div>
         <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:12px 0">${buttons}</div>
       </div>
       ${mainBtn(v)}${cashChips(s)}</div>`;
