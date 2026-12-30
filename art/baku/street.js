@@ -32,16 +32,21 @@ const ico = (() => {
   const t = (1 + Math.sqrt(5)) / 2;
   const v = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]].map((p) => p.map((c) => c / Math.hypot(1, t)));
   const f = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
-  const v2 = [...v], mid = new Map(), f2 = [];
-  const m = (a, b) => { const k = [a, b].sort((p, q) => p - q).join(); if (!mid.has(k)) { const p = v[a].map((c, i) => c + v[b][i]); const l = Math.hypot(...p); mid.set(k, v2.push(p.map((c) => c / l)) - 1); } return mid.get(k); };
-  for (const [a, b, c] of f) { const [x, y, z] = [m(a, b), m(b, c), m(c, a)]; f2.push([a, x, z], [b, y, x], [c, z, y], [x, y, z]); }
-  return [{ v, f }, { v: v2, f: f2 }];
+  /** The same ball with every face cut in four */
+  const finer = ({ v, f }) => {
+    const v2 = [...v], mid = new Map(), f2 = [];
+    const m = (a, b) => { const k = [a, b].sort((p, q) => p - q).join(); if (!mid.has(k)) { const p = v[a].map((c, i) => c + v[b][i]); const l = Math.hypot(...p); mid.set(k, v2.push(p.map((c) => c / l)) - 1); } return mid.get(k); };
+    for (const [a, b, c] of f) { const [x, y, z] = [m(a, b), m(b, c), m(c, a)]; f2.push([a, x, z], [b, y, x], [c, z, y], [x, y, z]); }
+    return { v: v2, f: f2 };
+  };
+  const once = finer({ v, f });
+  return [{ v, f }, once, finer(once)];
 })();
-/** balls: [x, y, z, radius x, radius y, fine?]. */
+/** balls: [x, y, z, radius x, radius y, how many times its faces are cut in four]. */
 function foliage(group, balls, slots = ['leaf_lo', 'leaf', 'leaf_hi'], jitter = 0.12, floor = -Infinity) {
   const made = balls.map(([x, y, z, rx, ry = rx, fine = 0]) => {
     const { v, f } = ico[fine], a = rnd() * TAU, c = Math.cos(a), s = Math.sin(a);
-    return { c: [x, y, z], r: [rx, ry, rx], f, v: v.map(([p, q, w]) => { const k = 1 + (rnd() - 0.5) * 2 * jitter; return [x + (p * c - w * s) * rx * k, Math.max(floor, y + q * ry * k), z + (p * s + w * c) * rx * k]; }) };
+    return { c: [x, y, z], r: [rx, ry, rx], f, v: v.map(([p, q, w]) => { const k = 1 + (rnd() - 0.5) * 2 * jitter + (fine > 1 ? 0.07 * (Math.sin(p * 5 + x * 3) + Math.sin(q * 6 + y * 4) * Math.cos(w * 5 + z * 3)) : 0); return [x + (p * c - w * s) * rx * k, Math.max(floor, y + q * ry * k), z + (p * s + w * c) * rx * k]; }) };
   });
   for (const b of made) {
     const by = [[], [], []];
@@ -74,20 +79,21 @@ const blade = (group, mat, x, z, h, lean, a, w) => {
 // a broad street sycamore
 limb('st_tree_sycamore', 'bark', [[0, 0, 0], [0.02, 0.25, 0], [0.05, 1.6, 0.03], [0.02, 3.1, 0]], 0.36, 0.2, 7);
 for (const [a, l, h] of [[0.4, 1.35, 4.5], [2.3, 1.3, 4.3], [3.9, 1.4, 4.6], [5.3, 1.1, 4.9]]) limb('st_tree_sycamore', 'bark_lo', [[0.02, 2.7, 0], [Math.cos(a) * l * 0.55, 3.5, Math.sin(a) * l * 0.55], [Math.cos(a) * l, h, Math.sin(a) * l]], 0.13, 0.06, 4);
-foliage('st_tree_sycamore', [[0.1, 5.3, 0, 1.75, 1.5, 1], [1.45, 4.7, 0.5, 1.15, 0.95, 1], [-1.35, 4.6, 0.75, 1.15, 0.95, 1], [0.1, 4.45, -1.5, 1.15, 0.9, 1], [0.35, 4.3, 1.55, 0.95, 0.75], [-1.3, 5.15, -0.85, 0.95, 0.85], [1.25, 5.6, -0.8, 0.9, 0.85], [-0.55, 6.4, 0.3, 0.95, 0.75], [2.15, 4.25, -0.35, 0.65, 0.5]]);
+foliage('st_tree_sycamore', [[0.1, 5.3, 0, 1.75, 1.5, 2], [1.45, 4.7, 0.5, 1.15, 0.95, 2], [-1.35, 4.6, 0.75, 1.15, 0.95, 2], [0.1, 4.45, -1.5, 1.15, 0.9, 2], [0.35, 4.3, 1.55, 0.95, 0.75, 2], [-1.3, 5.15, -0.85, 0.95, 0.85, 2], [1.25, 5.6, -0.8, 0.9, 0.85, 2], [-0.55, 6.4, 0.3, 0.95, 0.75, 2], [2.15, 4.25, -0.35, 0.65, 0.5, 2]], undefined, 0.05);
 // an upright linden, crown in tiers
 limb('st_tree_linden', 'bark', [[0, 0, 0], [0, 0.2, 0], [0.03, 2, 0], [0, 4.4, 0.02]], 0.31, 0.12, 7);
 for (const [a, h] of [[1, 2.6], [3.1, 2.9], [5.2, 2.7]]) limb('st_tree_linden', 'bark_lo', [[0, h - 0.3, 0], [Math.cos(a) * 0.9, h + 0.75, Math.sin(a) * 0.9]], 0.1, 0.05, 4);
-foliage('st_tree_linden', [[0, 4.5, 0, 1.55, 1.6, 1], [0, 6.05, 0.05, 1.1, 1.25, 1], [1.05, 3.75, 0.35, 0.95, 0.85, 1], [-0.9, 3.7, 0.7, 0.95, 0.85, 1], [-0.1, 3.65, -1.05, 0.95, 0.85], [0.9, 5.1, -0.75, 0.8, 0.8], [-0.95, 5.2, -0.4, 0.8, 0.8], [0.2, 5.1, 1.1, 0.8, 0.8], [0.05, 7.1, 0, 0.55, 0.7]]);
+foliage('st_tree_linden', [[0, 4.5, 0, 1.55, 1.6, 2], [0, 6.05, 0.05, 1.1, 1.25, 2], [1.05, 3.75, 0.35, 0.95, 0.85, 2], [-0.9, 3.7, 0.7, 0.95, 0.85, 2], [-0.1, 3.65, -1.05, 0.95, 0.85, 2], [0.9, 5.1, -0.75, 0.8, 0.8, 2], [-0.95, 5.2, -0.4, 0.8, 0.8, 2], [0.2, 5.1, 1.1, 0.8, 0.8, 2], [0.05, 7.1, 0, 0.55, 0.7, 2]], undefined, 0.05);
 // a wind-bent shore pine: flat pads of needles on a leaning trunk
 limb('st_tree_pine', 'bark', [[0, 0, 0], [0.04, 0.3, 0], [0.32, 1.9, 0.08], [0.2, 3.3, 0], [0.55, 4.7, -0.1], [0.5, 5.7, -0.1]], 0.32, 0.1, 6);
 for (const [y, x, z, h] of [[2.9, -1.35, 0.35, 3.75], [3.4, 1.75, 0.3, 4.2], [3.9, 0.1, -1.4, 4.7], [4.1, -0.7, 0.9, 5]]) limb('st_tree_pine', 'bark_lo', [[0.25, y, 0], [x * 0.6 + 0.1, (y + h) / 2 - 0.05, z * 0.6], [x, h, z]], 0.1, 0.05, 4);
-foliage('st_tree_pine', [[0.65, 6.05, -0.1, 1.55, 0.62, 1], [-1.35, 4.05, 0.4, 1.15, 0.48, 1], [1.95, 4.5, 0.35, 1.2, 0.5, 1], [0.1, 5, -1.5, 1.15, 0.48, 1], [-0.75, 5.3, 1, 1.05, 0.45, 1], [1.35, 5.45, 1, 0.8, 0.38], [0.3, 6.55, 0.1, 0.8, 0.4]], undefined, 0.16);
+foliage('st_tree_pine', [[0.65, 6.05, -0.1, 1.55, 0.62, 2], [-1.35, 4.05, 0.4, 1.15, 0.48, 2], [1.95, 4.5, 0.35, 1.2, 0.5, 2], [0.1, 5, -1.5, 1.15, 0.48, 2], [-0.75, 5.3, 1, 1.05, 0.45, 2], [1.35, 5.45, 1, 0.8, 0.38, 2], [0.3, 6.55, 0.1, 0.8, 0.4, 2]], undefined, 0.07);
 // a small ornamental cherry for planting beds
 limb('st_tree_small', 'bark', [[0, 0, 0], [0.03, 0.5, 0], [-0.03, 1.25, 0.02]], 0.1, 0.07, 6);
 for (const a of [0.6, 2.7, 4.7]) limb('st_tree_small', 'bark_lo', [[-0.02, 1.1, 0], [Math.cos(a) * 0.45, 1.8, Math.sin(a) * 0.45]], 0.055, 0.03, 4);
-foliage('st_tree_small', [[0, 2.35, 0, 0.8, 0.68, 1], [0.6, 1.95, 0.2, 0.5, 0.42], [-0.55, 2, 0.3, 0.5, 0.42], [0, 1.95, -0.6, 0.5, 0.42], [0.25, 2.85, 0.1, 0.45, 0.35]]);
+foliage('st_tree_small', [[0, 2.35, 0, 0.8, 0.68, 2], [0.6, 1.95, 0.2, 0.5, 0.42, 2], [-0.55, 2, 0.3, 0.5, 0.42, 2], [0, 1.95, -0.6, 0.5, 0.42, 2], [0.25, 2.85, 0.1, 0.45, 0.35, 2]], undefined, 0.05);
 
+seed = 1503270421; // where the bushes' own shapes start: changing a tree leaves them as they are
 // bushes, hedges, bed planting
 /** A leafy shrub: a dark core covered in overlapping leaves that lie along it like shingles, tips lifted, paler on top */
 function shrub(g, balls, leaves) {

@@ -50,14 +50,16 @@ function aboard(h: AgentHarness, archetype: VehicleArchetypeId = 'coupe') {
 
 export const organRunScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
-    name: 'organ run (#396): rides in a small car, pays Dirty Cash in full when cold and whole, and is no honest work',
+    name: 'organ run (#396): rides in a small car, pays Clean Cash in full when cold and whole, and is no honest work',
     run: (h) => {
-      const { c, cooler, deliver } = aboard(h);
+      const { c, s, cooler, deliver } = aboard(h);
       const { dirtyCash, cleanCash } = c;
       c.exposure = 3;
       deliver();
       expect(!c.activeFreightJob && cooler.consumed, 'it should be delivered');
-      expect(c.dirtyCash === dirtyCash + offer.payoutClean && c.cleanCash === cleanCash, `paid ${c.dirtyCash - dirtyCash} dirty, ${c.cleanCash - cleanCash} clean`);
+      expect(c.cleanCash === cleanCash + offer.payoutClean && c.dirtyCash === dirtyCash, `paid ${c.dirtyCash - dirtyCash} dirty, ${c.cleanCash - cleanCash} clean`);
+      const told = s.sandbox.eventLog.find((e) => e.text.startsWith('ORGAN COOLER DELIVERED'))?.text;
+      expect(told?.includes('Clean Cash'), `the message names the money you got: ${told}`);
       expect(c.exposure === 3 && c.freightCompleted === offer.unlock + 1, 'it counts as a run but never makes you look honest');
     },
   },
@@ -68,12 +70,12 @@ export const organRunScenarios: { name: string; run: (h: AgentHarness) => void }
       expect(at(0) === 1 && at(offer.deadline) === 1, 'cold until the deadline');
       expect(at(offer.deadline * 1.5) < 0.7 && at(offer.deadline * 1.5) > 0.5 && at(offer.deadline * 9) === 0.25, `${at(offer.deadline * 1.5)}`);
       const { c, job, cooler, deliver } = aboard(h);
-      const before = c.dirtyCash;
+      const before = c.cleanCash;
       job.transitSec = offer.deadline * 5;
       job.traveled = offer.routeMeters * 3; // a detour costs nothing by itself
       cooler.freightIntegrity = 80;
       deliver();
-      expect(c.dirtyCash - before === Math.round(offer.payoutClean * 0.25 * 0.8), `paid ${c.dirtyCash - before}`);
+      expect(c.cleanCash - before === Math.round(offer.payoutClean * 0.25 * 0.8), `paid ${c.cleanCash - before}`);
     },
   },
   {
@@ -87,9 +89,9 @@ export const organRunScenarios: { name: string; run: (h: AgentHarness) => void }
       h.wait(0.1);
       const left = coolerPayLeft(job, s.items);
       expect(cooler.freightIntegrity! < 100 && Math.abs(left - cooler.freightIntegrity! / 100) < 0.001, `the card shows ${left} of the pay for a cooler ${cooler.freightIntegrity}% intact`);
-      const before = c.dirtyCash;
+      const before = c.cleanCash;
       deliver();
-      expect(c.dirtyCash - before === Math.round(offer.payoutClean * left), `paid ${c.dirtyCash - before}`);
+      expect(c.cleanCash - before === Math.round(offer.payoutClean * left), `paid ${c.cleanCash - before}`);
     },
   },
   {

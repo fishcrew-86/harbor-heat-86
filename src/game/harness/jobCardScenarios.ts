@@ -34,6 +34,9 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       const { drop } = site(c.activeSmuggleRun!.dropSiteId).nodes;
       sim.setPinnedWaypoint({ label: c.activeSmuggleRun!.dropName, x: drop.x, z: drop.z });
       expect(onRun(), 'pinning the run brings its card back');
+      const strip = sim.city.roads.find((r) => r.id === 'public_airstrip')!;
+      sim.setPinnedWaypoint({ label: 'AIRSTRIP ESCROW: $4,800', x: strip.x, z: strip.z });
+      expect(onRun(), 'AIRSTRIP ESCROW pin also brings the smuggling card back');
 
       // flying: the arrow turns to the island with the card, and back to the load once the run is over
       const plane = sim.vehicles.find((v) => v.archetype === 'plane')!;

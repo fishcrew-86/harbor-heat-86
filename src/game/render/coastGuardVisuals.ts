@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CityConfig } from '../data/types';
 import { createPatrolClock, patrolEase, patrolPose, patrolRoute, PATROL_SITE_IDS, stepPatrolClock, type PatrolRoute } from '../sim/coastGuardPatrol';
+import { stepDistanceFlag } from './farCar';
 import { glowsAtNight, radialTexture } from './atmosphere';
 import coastGuardBoatUrl from '../../assets/models/coastGuardBoat.glb?url';
 
@@ -16,7 +17,15 @@ interface PatrolInstance {
   wakeMat: THREE.MeshBasicMaterial;
   redBeaconMat: THREE.MeshStandardMaterial | null;
   blueBeaconMat: THREE.MeshStandardMaterial | null;
+  shadowMeshes: THREE.Mesh[];
+  castsShadow: boolean;
+  farCulled: boolean;
 }
+
+const PATROL_SHADOW_FAR = 115;
+const PATROL_SHADOW_NEAR = 105;
+const PATROL_HIDE_FAR = 460;
+const PATROL_SHOW_NEAR = 430;
 
 const loader = new GLTFLoader();
 let boatTemplatePromise: Promise<THREE.Group | null> | null = null;
@@ -160,7 +169,7 @@ function makeBeamShaderMaterial(): THREE.ShaderMaterial {
  */
 export function createCoastGuardVisuals(city: CityConfig): {
   group: THREE.Group;
-  update(elapsedSec: number, inCurfew: boolean, nightFactor: number): void;
+  update(elapsedSec: number, inCurfew: boolean, nightFactor: number, sharedClock?: ReturnType<typeof createPatrolClock>, cameraPos?: THREE.Vector3): void;
 } {
   const group = new THREE.Group();
   group.name = 'coast_guard_patrol_boats';
@@ -205,7 +214,7 @@ export function createCoastGuardVisuals(city: CityConfig): {
     // Soft Fresnel-feathered volumetric cone matching the streetlamp cones on the island
     const beamLen = 92;
     const coneRadius = 3.6;
-    const beamGeo = new THREE.CylinderGeometry(0.32, coneRadius, beamLen, 32, 16, true);
+    const beamGeo = new THREE.CylinderGeometry(0.32, coneRadius, beamLen, 16, 4, true);
     beamGeo.translate(0, -beamLen * 0.5, 0);
     beamGeo.rotateX(-Math.PI / 2);
     const beamMat = makeBeamShaderMaterial();
@@ -240,6 +249,9 @@ export function createCoastGuardVisuals(city: CityConfig): {
       wakeMat,
       redBeaconMat: null,
       blueBeaconMat: null,
+      shadowMeshes: [],
+      castsShadow: true,
+      farCulled: false,
     };
     patrols.push(entry);
 
@@ -247,6 +259,11 @@ export function createCoastGuardVisuals(city: CityConfig): {
       if (!template) return;
       const model = template.clone(true);
       const mats = treatBoatMaterials(model);
+      const shadowMeshes: THREE.Mesh[] = [];
+      model.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.castShadow) shadowMeshes.push(obj);
+      });
+      entry.shadowMeshes = shadowMeshes;
       entry.redBeaconMat = mats.redBeaconMat;
       entry.blueBeaconMat = mats.blueBeaconMat;
       boatTilt.add(model);
@@ -254,11 +271,18 @@ export function createCoastGuardVisuals(city: CityConfig): {
   }
 
   const targetVec = new THREE.Vector3();
-  const clock = createPatrolClock();
+  const localClock = createPatrolClock();
   let lastSec = 0;
-  const update = (elapsedSec: number, inCurfew: boolean, nightFactor: number) => {
+  const update = (
+    elapsedSec: number,
+    inCurfew: boolean,
+    nightFactor: number,
+    sharedClock?: ReturnType<typeof createPatrolClock>,
+    cameraPos?: THREE.Vector3,
+  ) => {
     const clampedNight = Math.max(0, Math.min(1, nightFactor));
-    stepPatrolClock(clock, elapsedSec - lastSec, inCurfew);
+    const clock = sharedClock ?? localClock;
+    if (!sharedClock) stepPatrolClock(clock, elapsedSec - lastSec, inCurfew);
     lastSec = elapsedSec;
     const ease = (day: number, curfew: number) => patrolEase(clock, day, curfew);
 
@@ -267,6 +291,22 @@ export function createCoastGuardVisuals(city: CityConfig): {
       const { boatX: bx, boatZ: bz, velX: vx, velZ: vz, lightX: tx, lightZ: tz, lightScale } = patrolPose(p.route, clock);
       p.hullRoot.position.set(bx, waterY + Math.sin(elapsedSec * 1.6 + phase) * 0.08, bz);
       p.hullRoot.rotation.y = Math.atan2(vx, vz);
+
+      if (cameraPos) {
+        const camDist = Math.hypot(bx - cameraPos.x, bz - cameraPos.z);
+        const nextHidden = !stepDistanceFlag(camDist, !p.farCulled, PATROL_SHOW_NEAR, PATROL_HIDE_FAR);
+        if (nextHidden !== p.farCulled) {
+          p.farCulled = nextHidden;
+          p.hullRoot.visible = !nextHidden;
+          p.spotDisc.visible = !nextHidden;
+        }
+        const nextShadow = !nextHidden && stepDistanceFlag(camDist, p.castsShadow, PATROL_SHADOW_NEAR, PATROL_SHADOW_FAR);
+        if (nextShadow !== p.castsShadow) {
+          p.castsShadow = nextShadow;
+          for (const sm of p.shadowMeshes) sm.castShadow = nextShadow;
+        }
+        if (nextHidden) continue;
+      }
 
       // Gentle pitch & roll wave bob
       p.boatTilt.rotation.z = Math.sin(elapsedSec * 1.9 + phase) * 0.032;

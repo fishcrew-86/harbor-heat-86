@@ -160,11 +160,11 @@ export class JoinScreen {
     this.root.remove();
   }
 
-  fail(): void {
+  fail(message = 'The game could not start. Reload the page, or try another browser.'): void {
     this.root.classList.remove('fs-asking', 'fs-moving');
     this.root.classList.add('fs-failed');
     this.button.disabled = true;
-    this.status.textContent = 'The game could not start. Reload the page, or try another browser.';
+    this.status.textContent = message;
   }
 
   private go(): void {

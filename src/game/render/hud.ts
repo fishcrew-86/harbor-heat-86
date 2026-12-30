@@ -1,19 +1,22 @@
 import './gpsMinimap.css';
+import { getawayCard } from './getawayCard';
+import type { GetawayAction } from '../sim/getaway';
 import { CONTROL_GROUPS, type ControlRow } from '../data/controls';
 import { ControlTooltipTracker, type ControlTipId } from './controlTooltips';
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
+import { formatSupplyHud, freightRate, suppliedOrderPay } from '../sim/townSupply';
 import { civilianCarName, isTrafficTheft } from '../sim/carTheft';
 import { coolerPayLeft } from '../sim/freight';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { saleValue } from '../sim/fishing';
 import { offers, type Offer } from '../sim/storefront';
-import { hirePrice, FLEET_ROUTES } from '../data/fleetConfig';
-import type { FleetContract } from '../data/types';
+import type { FleetOrder } from '../sim/fleetApp';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
-import { type TaxiAction } from '../sim/taxi';
+import { cabRate, type TaxiAction } from '../sim/taxi';
+import { cabCard } from './cabCard';
 import type { StreetOrderAction } from '../sim/streetOrderRuns';
 import { parcelIsPinned, parcelStep } from '../sim/storeParcel';
-import { streetOrderQuote } from '../sim/streetOrders';
+import { streetOrderJobKicker, streetOrderQuote } from '../sim/streetOrders';
 import { launderTimeLeft } from '../modes/frontSafe';
 import { crewMarkers } from './crewMarkers';
 import { clearOfPanels } from './edgeArrow';
@@ -35,7 +38,7 @@ import { computeCargoLoadRatio, computePlaneCargoFactors } from '../sim/cargoWei
 import { cardShowsSmuggleRun } from '../sim/jobCard';
 import { STALL_SPEED } from '../sim/planePhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, stashInTheOpen } from '../modes/economy';
+import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, hideoutRaidChance, stashInTheOpen } from '../modes/economy';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
 import { guidePoint, hasNewText, TRUCK_PIN } from '../sim/welcomeTexts';
@@ -55,7 +58,10 @@ export interface HudCallbacks {
   onProvokeChase: () => void;
   onSetDebugCamera: (target: DebugTargetId | null, angle: DebugAngleId) => void;
   onTaxi: (action: TaxiAction) => void;
+  /** The Fleet app (#648) */
+  onFleet: (order: FleetOrder) => void;
   onStreetOrder: (action: StreetOrderAction, id: string) => void;
+  onGetaway: (action: GetawayAction, id?: string) => void;
   /** False when the contract wasn't taken yet */
   onAcceptFreight: (index?: number) => boolean;
   onCancelJob: (kind: 'freight' | 'smuggle') => void;
@@ -170,6 +176,7 @@ const BELT_ICONS: Record<UtilityToolId, { name: string; path: string }> = {
   jammer: { name: 'JAM', path: 'M2 6 H10 V11 H2 Z M5.4 1 H6.6 V6 H5.4 Z M3.5 2.5 Q6 0.3 8.5 2.5 L8 3 Q6 1.4 4 3 Z' },
   drill: { name: 'DRILL', path: 'M1 3 H7 V7 H1 Z M3 7 H5 L5.6 11 H2.4 Z M7 4.2 H9 V5.8 H7 Z M9 4.6 H11.5 V5.4 H9 Z' },
   cutters: { name: 'CUT', path: 'M2 1 L6 5 L10 1 L10.6 2 L7 6.2 L9.6 11 L8 11.4 L6 7.4 L4 11.4 L2.4 11 L5 6.2 L1.4 2 Z' },
+  crowbar: { name: 'CROW', path: 'M2 10 L8 4 Q9.5 2.5 11 4 L9.8 5.2 Q9.2 4.6 8.5 5.2 L3.2 10.5 Z M2 10 L1.2 11.2 L2.8 11 L3.2 10.5 Z' },
 };
 
 /**
@@ -233,6 +240,7 @@ export class GameHUD {
   private printerCardEl = document.createElement('div');
   /** Seconds until the Gem Exchange's bell (#558), and the flash and arrow of being shot */
   private storeAlarmEl = document.createElement('div');
+  private lockpickEl = document.createElement('div');
   private hurtEl = document.createElement('div');
   private hurts: number | undefined;
   private keyHints: HTMLDivElement;
@@ -342,6 +350,9 @@ export class GameHUD {
     this.storeAlarmEl.className = 'sr-store-alarm';
     this.hurtEl.className = 'sr-hurt';
     this.root.append(this.hurtEl, this.storeAlarmEl);
+    this.lockpickEl.className = 'sr-lockpick';
+    this.lockpickEl.style.display = 'none';
+    this.root.appendChild(this.lockpickEl);
 
     // Bottom-Left: 3 Physical Hand Slots + Utility Belt
     this.bottomLeft = document.createElement('div');
@@ -539,7 +550,7 @@ export class GameHUD {
       this.toggleHelp(false);
       this.callbacks.onScreen('close', '');
     }
-    this.phoneModal.style.display = this.phoneOpen ? 'block' : 'none';
+    this.phoneModal.style.display = this.phoneOpen ? 'flex' : 'none';
     if (this.phoneOpen && this.latestSnap) this.phone.open(this.latestSnap);
   }
 
@@ -593,7 +604,11 @@ export class GameHUD {
     if (now < this.coolingNoteUntil) alerts.push('<span class="sr-tag-mint">SAFE ZONE · HEAT COOLS</span>');
     if (snap.career.restedSec > 0) alerts.push(`<span class="sr-tag-neutral">RESTED ${Math.ceil(snap.career.restedSec)}s</span>`);
     if (snap.localAgent.masked) alerts.push('<span class="sr-tag-red">MASKED</span>');
-    if (snap.career.bustedTimer > 0.2) alerts.push(`<span class="sr-tag-red">BUSTED ${Math.round((snap.career.bustedTimer / 3.5) * 100)}%</span>`);
+    // Prominent arrest warning banner (#711)
+    if (snap.career.bustedTimer > 0.2) {
+      const pct = Math.min(100, Math.round((snap.career.bustedTimer / 3.5) * 100));
+      alerts.push(`<span class="sr-tag-red sr-arrest-banner">GETTING ARRESTED — BREAK FREE! ${pct}% <span class="sr-arrest-bar"><i style="width:${pct}%"></i></span></span>`);
+    }
     const stop = snap.policeStop;
     if (stop) {
       const label = stop.carId ? 'VEHICLE SEARCH' : 'POLICE SEARCH';
@@ -612,6 +627,7 @@ export class GameHUD {
     let objMain = '';
     let objSub = '';
     let objTone = 'idle';
+    let getawayAlert = false;
     // A new player's first card (#563)
     if (hasNewText(snap.career)) {
       objKicker = 'NEW TEXT';
@@ -622,27 +638,46 @@ export class GameHUD {
     const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
     const street = snap.streetOrder;
     const parcel = parcelIsPinned(snap.career) ? parcelStep(snap) : null;
-    if (street) {
-      objKicker = `ORDER · ${launderTimeLeft(street.remainingSec)}`;
+    const { getaway } = snap;
+    if (getaway) {
+      ({ kicker: objKicker, main: objMain, sub: objSub, alert: getawayAlert } = getawayCard(getaway));
+      objTone = getawayAlert ? 'alert' : 'job';
+    } else if (street) {
+      objKicker = streetOrderJobKicker(street);
       objMain = !street.pickedUp ? `Collect at the <b>${esc(street.supplierLabel)} dead-drop</b>`
         : `${street.handoff === 'meet' ? `Meet ${esc(street.buyerName)} at` : `Leave ${esc(street.buyerName)}'s package at`} <b>${esc(street.dropLabel)}</b>`;
-      objSub = `${esc(street.itemLabel)} <span class="sr-obj-pay">$${streetOrderQuote(street, hour).toLocaleString()} DIRTY</span>`;
+      objSub = `${esc(street.itemLabel)} <span class="sr-obj-pay">$${suppliedOrderPay(streetOrderQuote(street, hour), snap.career).toLocaleString()} CLEAN</span>`;
       objTone = 'job';
     } else if (run && cardShowsSmuggleRun(this.city, snap.career, airborne)) {
-      // a smuggling run by air (#256)
-      objKicker = 'SMUGGLING RUN';
-      objMain = airborne ? `<kbd class="sr-kbd-big">G</kbd> drops a crate over the <b>${esc(run.dropName)}</b>` : `Fly the crates to the <b>${esc(run.dropName)}</b>`;
-      objSub = `${airborne ? '<strong style="color:#fde68a;font-size:1.05em">Under 90 m &amp; 150 km/h</strong> · ' : ''}${run.delivered}/${run.crates} delivered <span class="sr-obj-pay">$${deliveryPay(run.payPerCrate, hour).toLocaleString()} DIRTY / CRATE</span>`;
-      if (snap.smuggleCratesGone) {
-        objMain = 'Crates lost: get new ones at a <b>hangar office</b>';
-        objSub = `${run.delivered}/${run.crates} delivered to the ${esc(run.dropName)}`;
+      // a smuggling run by air (#256, #6 hazards)
+      const hz = snap.smuggleHazard;
+      const doneDrops = run.delivered >= run.crates;
+      objKicker = hz?.radarLocked
+        ? `RADAR LOCK · ${hz.radarGraceLeft.toFixed(1)}s`
+        : doneDrops && hz?.airstripHot && heat > 0
+          ? 'AIRSTRIP HOT'
+          : 'SMUGGLING RUN';
+      if (doneDrops) {
+        objMain = hz?.airstripHot && heat > 0
+          ? 'Shake your Heat, then land at the <b>County Airstrip</b>'
+          : 'Return to the <b>County Airstrip</b> to collect escrow';
+        objSub = `All ${run.crates} delivered · <span class="sr-obj-pay">ESCROW $${(hz?.escrowCleanCash ?? 0).toLocaleString()} CLEAN</span>`;
+      } else {
+        objMain = airborne ? `<kbd class="sr-kbd-big">G</kbd> drops a crate over the <b>${esc(run.dropName)}</b>` : `Fly the crates to the <b>${esc(run.dropName)}</b>`;
+        const escrowTxt = hz && hz.escrowCleanCash > 0 ? ` · ESCROW $${hz.escrowCleanCash.toLocaleString()}` : '';
+        const radarTxt = hz?.radarLocked ? `<strong style="color:#f87171">DIVE &lt;${hz.ceilingM}m!</strong> · ` : '';
+        objSub = `${radarTxt}${airborne && !hz?.radarLocked ? '<strong style="color:#fde68a;font-size:1.05em">Under 90 m &amp; 150 km/h</strong> · ' : ''}${run.delivered}/${run.crates} delivered${escrowTxt} <span class="sr-obj-pay">$${deliveryPay(run.payPerCrate, hour).toLocaleString()} CLEAN / CRATE</span>`;
       }
-      objTone = 'job';
+      if (snap.smuggleCratesGone && !doneDrops) {
+        objMain = 'Crates lost: re-buy at a <b>hangar office</b>';
+        objSub = `${run.delivered}/${run.crates} delivered to the ${esc(run.dropName)} · $1,000 Clean / crate`;
+      }
+      objTone = hz?.radarLocked || (doneDrops && hz?.airstripHot && heat > 0) ? 'alert' : 'job';
     } else if (fj) {
       const stop = fj.pickedUp ? fj.dropoffNodeId : fj.pickupNodeId;
       const target = this.city.freightNodes.find(n => n.id === stop)?.name ?? wp?.label ?? '';
       const verb = fj.kind === 'taxi' ? (fj.pickedUp ? 'Drop off' : 'Pick up fare') : fj.pickedUp ? 'Deliver' : 'Pick up';
-      objKicker = snap.taxi ? `TAXI · ${Math.ceil(snap.taxi.patience)}s` : 'FREIGHT';
+      objKicker = 'FREIGHT';
       if (fj.kind === 'pallet') {
         const offer = FREIGHT_JOBS[fj.offerIndex ?? 0];
         const remaining = Math.ceil(offer.deadline - (fj.transitSec ?? 0));
@@ -656,7 +691,12 @@ export class GameHUD {
       }
       const coldShare = coolerPayLeft(fj, snap.items); // watch the pay melt away, by warmth and knocks
       objMain = `${verb} · <b>${esc(target || 'destination')}</b>`;
-      objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean * coldShare, hour) : fj.payoutClean).toLocaleString()}${fj.kind === 'pallet' && FREIGHT_JOBS[fj.offerIndex ?? 0].illegal ? ' DIRTY' : ''}</span>${coldShare < 1 ? ` <s>$${deliveryPay(fj.payoutClean, hour).toLocaleString()}</s>` : ''}`;
+      objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean * coldShare * freightRate(fj, snap.career.townSupply, snap.career.day), hour) : fj.payoutClean).toLocaleString()}</span>${fj.returnLoadBonus ? ' return +15%' : ''}${coldShare < 1 ? ` <s>$${deliveryPay(fj.payoutClean, hour).toLocaleString()}</s>` : ''}`;
+      if (snap.taxi) {
+        const card = cabCard(snap.taxi, fj, cabRate(snap));
+        objKicker = card.kicker;
+        objSub = card.sub;
+      }
       if (!fj.pickedUp && fj.kind === 'pallet' && wp?.label === TRUCK_PIN) {
         objKicker = 'FIRST, A TRUCK';
         objMain = goal?.exit ? 'Way out: <b>the garage door</b>' : `Get in the <b>${esc(TRUCK_PIN)}</b>`;
@@ -694,13 +734,14 @@ export class GameHUD {
         <div class="sr-obj-head"><span class="sr-obj-kicker">${objKicker}</span>${navHtml}</div>
         <div class="sr-obj-main">${objMain}</div>
         ${objSub ? `<div class="sr-obj-sub">${objSub}</div>` : ''}
-        ${run && fj ? `<div class="sr-obj-sub">Also open: ${objKicker !== 'SMUGGLING RUN' ? 'Smuggling run' : fj.kind === 'taxi' ? 'Night cab' : 'Freight'} · see Journal on <kbd>P</kbd></div>` : ''}
+        ${run && fj ? `<div class="sr-obj-sub">Also open: ${objKicker !== 'SMUGGLING RUN' ? 'Smuggling run' : fj.kind === 'taxi' ? 'Cab fare' : 'Freight'} · see Journal on <kbd>P</kbd></div>` : ''}
         ${raid ? `<div class="sr-obj-raid">RAID · ${esc(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : ''}
       `);
     }
     // A changed objective flashes the card itself instead of repeating it in the feed
     const objSig = fj?.kind === 'pallet' && objTone === 'job'
       ? `${fj.id}|${fj.pickedUp}|${objMain}`
+      : getaway ? `getaway|${getaway.stage}|${getaway.seen}`
       : street ? `${street.id}|${objMain}`
       : `${objKicker}|${objMain}`;
     if (objSig !== this.objSig) {
@@ -773,8 +814,18 @@ export class GameHUD {
     if (snap.peerCount > 1) foot.push(`<span>${snap.peerCount} CREW</span>`);
 
     const exposure = snap.career.exposure;
+    const raidPct = Math.round(hideoutRaidChance(snap.career) * 100);
+    const supplyJob = street
+      ? { kind: 'street' as const }
+      : fj?.kind === 'taxi'
+        ? { kind: 'taxi' as const }
+        : fj?.kind === 'pallet'
+          ? { kind: 'freight' as const, illegal: Boolean(FREIGHT_JOBS[fj.offerIndex ?? 0]?.illegal) }
+          : null;
+    const supplyHud = formatSupplyHud(snap.career.townSupply, snap.career.day, supplyJob);
     const extraRows = [
-      exposure > 0 ? `<div class="sr-meta-row ${exposure >= 6 ? 'sr-meta-hot' : ''}"><span>EXPOSURE</span><b>${exposure}/${EXPOSURE_MAX}</b></div>` : '',
+      supplyHud ? `<div class="sr-meta-row" title="${esc(supplyHud.title)}"><span>${esc(supplyHud.label)}</span><b>${esc(supplyHud.value)}</b></div>` : '',
+      exposure > 0 || heat >= 5 ? `<div class="sr-meta-row ${exposure >= 6 || raidPct >= 30 ? 'sr-meta-hot' : ''}"><span>EXPOSURE</span><b>${exposure}/${EXPOSURE_MAX} · ${raidPct}%</b></div>` : '',
       inCurfew(hour) ? `<div class="sr-meta-row sr-meta-curfew"><span>CURFEW</span><b>+${CURFEW_BONUS}% CARGO</b></div>` : '',
       snap.career.hideoutRaidAtSec !== null ? `<div class="sr-meta-row sr-meta-hot"><span>RAID TODAY</span><b>HIDE IT</b></div>` : '',
       openStash > 0 ? `<div class="sr-meta-row"><span>STASH OPEN</span><b>$${openStash.toLocaleString()}</b></div>` : '',
@@ -864,14 +915,17 @@ export class GameHUD {
       const gearLabel = v.gear === -1 ? 'R' : String(v.gear);
       const hpPct = Math.round((v.health / v.maxHealth) * 100);
       const stalling = spec.air && !v.disabled && !v.grounded && v.speed < STALL_SPEED * computePlaneCargoFactors(computeCargoLoadRatio(v)).stallSpeedScale + 3; // a load stalls sooner
+      const hz = snap.smuggleHazard;
+      const radarBadge = spec.air && hz?.radarLocked ? `<span class="sr-tag-red">RADAR ${hz.radarGraceLeft.toFixed(1)}s</span>` : '';
       this.bottomRight.style.display = 'block';
       this.bottomRight.className = 'sr-panel sr-bottom-right';
       setHtml(this.bottomRight, `
-        <div class="sr-veh-head"><span>${esc(isTrafficTheft(v) ? civilianCarName(v.archetype) : spec.name)}</span>${stalling ? '<span class="sr-tag-red sr-stall">STALL</span>' : `<span class="sr-veh-cap">${spec.air ? 'CARGO' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span>`}</div>
+        <div class="sr-veh-head"><span>${esc(isTrafficTheft(v) ? civilianCarName(v.archetype) : spec.name)}</span>${radarBadge || (stalling ? '<span class="sr-tag-red sr-stall">STALL</span>' : `<span class="sr-veh-cap">${spec.air ? 'CARGO' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span>`)}</div>
         <div class="sr-speed-row"><span class="sr-speed">${kmh}</span><span class="sr-unit">km/h</span>${v.disabled ? '' : spec.air
           ? `<span class="sr-air-stats">ALT ${Math.max(0, Math.round(v.pos.y))}m · PWR ${Math.round((v.power ?? 0) * 100)}%</span>`
           : `<span class="sr-gear">G${gearLabel}</span>`}${v.hasRamBumper ? '<span class="sr-tag-gold">RAM</span>' : ''}${v.disabled ? '<span class="sr-tag-red">DISABLED</span>' : ''}</div>
         <div class="sr-bar-row"><span>ARMOR</span><div class="sr-bar"><div class="sr-bar-fill sr-fill-green" style="width:${hpPct}%"></div></div></div>
+        ${snap.radioSting ? `<div class="sr-radio-sting" style="margin-top:4px;font:700 10px/1.2 var(--hh-ui);color:#fde68a">ON AIR · ${esc(snap.radioSting)}</div>` : ''}
       `);
     } else {
       const hp = Math.round(snap.localAgent.health);
@@ -883,6 +937,28 @@ export class GameHUD {
           <div class="sr-bar-row"><span>HP ${hp}%</span><div class="sr-bar"><div class="sr-bar-fill ${hp <= 35 ? 'sr-fill-red' : 'sr-fill-green'}" style="width:${Math.max(0, Math.min(100, hp))}%"></div></div></div>
         `);
       }
+    }
+
+    // 3-tumbler car lockpick minigame overlay (#723)
+    const lp = snap.carLockpick;
+    if (lp) {
+      this.lockpickEl.style.display = 'flex';
+      const pips = Array.from({ length: lp.totalTumblers }, (_, i) =>
+        `<span class="sr-lp-pip ${i < lp.tumbler ? 'is-done' : ''}"></span>`).join('');
+      const leftPct = Math.max(0, (lp.targetCenter - lp.targetHalf) * 100).toFixed(1);
+      const widthPct = Math.min(100, lp.targetHalf * 200).toFixed(1);
+      const cursorPct = Math.max(0, Math.min(100, lp.cursor * 100)).toFixed(1);
+      setHtml(this.lockpickEl, `
+        <div class="sr-lp-title">LOCKPICKING ${esc(lp.vehicleLabel.toUpperCase())}</div>
+        <div class="sr-lp-pips">${pips}<span class="sr-lp-count">${lp.tumbler}/${lp.totalTumblers}</span></div>
+        <div class="sr-lp-track">
+          <div class="sr-lp-sweet" style="left:${leftPct}%;width:${widthPct}%"></div>
+          <div class="sr-lp-pin" style="left:${cursorPct}%"></div>
+        </div>
+        <div class="sr-lp-help"><kbd>SPACE</kbd>/<kbd>E</kbd> Strike Pin · <kbd>G</kbd> Smash Window (30s Alarm)</div>
+      `);
+    } else {
+      this.lockpickEl.style.display = 'none';
     }
 
     // Live-refresh modals whenever state changes
@@ -1151,7 +1227,9 @@ export class GameHUD {
       .sr-fund-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; margin-top: 3px; font: 600 10px/1.2 var(--hh-ui); letter-spacing: 0.04em; color: var(--hh-dim); white-space: nowrap; }
       .sr-clk-stop { color: var(--hh-mint); font-weight: 700; }
       .sr-debt { color: var(--hh-red); font-weight: 700; }
-      .sr-meta-row { display: flex; justify-content: space-between; margin-top: 3px; padding-top: 3px; border-top: 1px solid rgba(255,255,255,0.09); font: 700 10px/1.15 var(--hh-ui); letter-spacing: 0.05em; color: #ffca80; }
+      .sr-meta-row { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; margin-top: 3px; padding-top: 3px; border-top: 1px solid rgba(255,255,255,0.09); font: 700 10px/1.15 var(--hh-ui); letter-spacing: 0.05em; color: #ffca80; }
+      .sr-meta-row span { white-space: nowrap; }
+      .sr-meta-row b { text-align: right; }
       .sr-meta-curfew { color: #b4dcff; }
       .sr-meta-hot { color: #ff7b8a; }
 
@@ -1188,10 +1266,17 @@ export class GameHUD {
       .sr-unit { font: 600 10px/1 var(--hh-ui); color: var(--hh-dim); }
       .sr-gear { margin-left: auto; font: 700 12px/1 var(--hh-ui); color: var(--hh-cyan); }
       .sr-air-stats { margin-left: auto; font: 600 10px/1 var(--hh-ui); color: var(--hh-cyan); }
-      .sr-bar-row { display: flex; align-items: center; gap: 7px; font: 700 10px/1 var(--hh-ui); letter-spacing: 0.04em; color: var(--hh-ink); }
+      .sr-cab-meter { display: inline-block; width: 44px; height: 8px; margin: 0 5px; border-radius: 3px; background: rgba(255,255,255,0.2); overflow: hidden; vertical-align: middle; }
+      .sr-cab-meter i { display: block; height: 100%; background: var(--hh-mint); }
+      .sr-cab-meter i.low { background: var(--hh-red); }
+      .sr-bar-row { display: flex; align-items: center; gap: 8px; font: 800 12px/1 var(--hh-ui); letter-spacing: 0.04em; color: var(--hh-ink); }
       .sr-bar-row span { white-space: nowrap; }
-      .sr-bar { position: relative; flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.14); overflow: hidden; }
+      .sr-bar { position: relative; flex: 1; height: 10px; border-radius: 3px; background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.18); overflow: hidden; }
       .sr-bar-fill { height: 100%; border-radius: 2px; transition: width 0.08s; }
+      .sr-hp-only { min-width: 178px; padding: 7px 11px; }
+      .sr-arrest-banner { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; font: 800 12px/1 var(--hh-label); letter-spacing: 0.07em; background: rgba(185, 22, 22, 0.96); border: 2px solid #ffd166; box-shadow: 0 3px 12px rgba(0,0,0,0.45); }
+      .sr-arrest-bar { display: inline-block; width: 72px; height: 8px; background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.45); overflow: hidden; }
+      .sr-arrest-bar i { display: block; height: 100%; background: #ffd166; }
       .sr-fill-green { background: var(--hh-mint); }
       .sr-fill-red { background: var(--hh-red); }
 
@@ -1245,6 +1330,16 @@ export class GameHUD {
       .sr-btn-sm { padding: 4px 7px; font-size: 11px; }
       .sr-btn-gold { background: #ffd23f; color: #1c1030; }
       .sr-store-alarm { position: absolute; top: 116px; left: 50%; transform: translateX(-50%); display: none; align-items: baseline; gap: 12px; background: #8f1712; border-left: 5px solid #ffd166; color: #fff3dd; padding: 5px 16px; font: 800 15px/1 var(--hh-label); letter-spacing: 0.08em; box-shadow: 4px 4px 0 rgba(5,2,10,0.55); }
+      .sr-lockpick { position: absolute; top: 52%; left: 50%; transform: translate(-50%, -50%); display: none; flex-direction: column; align-items: center; gap: 10px; min-width: 310px; padding: 14px 18px; background: rgba(17, 10, 31, 0.96); border: 1px solid #05020a; border-top: 4px solid var(--hh-gold); box-shadow: 6px 6px 0 rgba(5,2,10,0.65); z-index: 6; pointer-events: none; }
+      .sr-lp-title { font: 800 13px/1 var(--hh-label); letter-spacing: 0.08em; color: var(--hh-gold); }
+      .sr-lp-pips { display: flex; align-items: center; gap: 6px; }
+      .sr-lp-pip { width: 14px; height: 14px; border: 2px solid rgba(255,255,255,0.35); background: rgba(255,255,255,0.08); }
+      .sr-lp-pip.is-done { background: #52f0b0; border-color: #52f0b0; }
+      .sr-lp-count { margin-left: 6px; font: 700 12px/1 var(--hh-ui); color: var(--hh-ink); }
+      .sr-lp-track { position: relative; width: 260px; height: 22px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.28); overflow: hidden; }
+      .sr-lp-sweet { position: absolute; top: 0; bottom: 0; background: rgba(82,240,176,0.45); border-left: 2px solid #52f0b0; border-right: 2px solid #52f0b0; }
+      .sr-lp-pin { position: absolute; top: -2px; bottom: -2px; width: 4px; margin-left: -2px; background: #ffd15b; box-shadow: 0 0 8px #ffd15b; }
+      .sr-lp-help { font: 600 11px/1.2 var(--hh-ui); color: var(--hh-dim); }
       .sr-store-alarm b { font-size: 30px; min-width: 1.2em; text-align: center; font-variant-numeric: tabular-nums; }
       .sr-hurt { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 45%, rgba(190,20,16,0.55) 100%); }
       .sr-hurt i { position: absolute; left: calc(50% - 60px); top: calc(50% - 170px); width: 120px; height: 340px; }

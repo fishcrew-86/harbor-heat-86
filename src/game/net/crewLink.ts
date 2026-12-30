@@ -180,10 +180,24 @@ export class CrewLink implements RoomTransport {
         break;
       case 'door':
       case 'radio':
+      case 'coop_drop':
+      case 'coop_payout':
       case 'glass':
       case 'chat_event':
+      case 'crew_say':
+      case 'crew_ping':
       case 'bridge_smashed':
       case 'shot':
+      case 'placed':
+      case 'crowd':
+      case 'crowd_hit':
+      case 'crowd_act':
+      case 'cop_hit':
+      case 'officer_hit':
+      case 'elevators':
+      case 'elevator_call':
+      case 'traffic':
+      case 'traffic_bump':
       case 'till_claim':
       case 'tills':
       case 'store':
@@ -231,12 +245,40 @@ export class CrewLink implements RoomTransport {
         return { type: 'door', doorId: msg.doorId, holdSec: msg.holdSec };
       case 'radio':
         return { type: 'radio', driverId: msg.driverId, setting: msg.setting };
+      case 'coop_drop':
+        return { type: 'coop_drop', driverId: msg.driverId };
+      case 'coop_payout':
+        return { type: 'coop_payout', toPeerId: msg.toPeerId, amount: msg.amount, currency: msg.currency, label: msg.label };
       case 'chat_event':
         return { type: 'chat_event', text: msg.text };
+      case 'crew_say':
+        return { type: 'crew_say', text: msg.text, n: msg.n };
+      case 'crew_ping':
+        return { type: 'crew_ping', call: msg.call, at: msg.at, n: msg.n };
       case 'bridge_smashed':
         return { type: 'bridge_smashed', bridgeId: msg.bridgeId };
       case 'shot':
         return { type: 'shot', shot: msg.shot };
+      case 'placed':
+        return { type: 'placed', items: msg.items };
+      case 'crowd':
+        return { type: 'crowd', crowd: msg.crowd };
+      case 'crowd_hit':
+        return { type: 'crowd_hit', hit: msg.hit };
+      case 'crowd_act':
+        return { type: 'crowd_act', act: msg.act };
+      case 'cop_hit':
+        return { type: 'cop_hit', hit: msg.hit };
+      case 'officer_hit':
+        return { type: 'officer_hit', hit: msg.hit };
+      case 'elevators':
+        return { type: 'elevators', lifts: msg.lifts };
+      case 'elevator_call':
+        return { type: 'elevator_call', call: msg.call };
+      case 'traffic':
+        return { type: 'traffic', traffic: msg.traffic };
+      case 'traffic_bump':
+        return { type: 'traffic_bump', bump: msg.bump };
       case 'till_claim':
         return { type: 'till_claim', shopId: msg.shopId, visit: msg.visit };
       case 'tills':

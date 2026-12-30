@@ -12,7 +12,7 @@ const { box, prism, turned, rod, path, loft, finish } = kit({
   blue: 0x2f5f88, green: 0x4d7a50, teal: 0x2f8a86, orange: 0xd9742c, cork: 0xb98a56, rubber: 0x34322f, rubber_light: 0x484640, coir: 0x9a7648, coir_dark: 0x6d5030,
   metal_steel: 0x9ba19f, metal_dark: 0x565b5c, metal_brass: 0xc9a045, metal_galv: 0xaab0ac, metal_paint: 0xd9d5c6, metal_rust: 0x8a5a40, metal_copper: 0xb0714a,
   gloss_red: 0xc23428, gloss_white: 0xeee9dc, gloss_green: 0x3b6b52, gloss_black: 0x1d1d20, gloss_glaze: 0x4a7f86,
-  glow_warm: 0xffefcf, glow_tube: 0xfffaea, glow_red: 0xff5a48, glow_amber: 0xffc45a, glow_green: 0x7dffb0,
+  glow_warm: 0xffefcf, glow_tube: 0xfffaea, glow_louvre: 0xe2dccb, glow_red: 0xff5a48, glow_amber: 0xffc45a, glow_green: 0x7dffb0,
   glass_clear: 0xcfe0e2,
 });
 const range = (n) => [...Array(n).keys()];
@@ -90,11 +90,11 @@ turned('room_lamp_shade', 'glow_warm', 'y', [0, -0.612, 0], [[0, 0.285], [-0.016
 // an opal globe on a brass stem
 turned('room_lamp_globe', 'metal_brass', 'y', [0, 0, 0], [[0, 0.1], [-0.025, 0.09], [-0.05, 0.025], [-0.34, 0.014], [-0.35, 0.05], [-0.39, 0.085], [-0.41, 0.085]], 12);
 turned('room_lamp_globe', 'glow_warm', 'y', [0, -0.4, 0], [[0, 0.08], [-0.05, 0.15], [-0.14, 0.19], [-0.23, 0.17], [-0.3, 0.1], [-0.325, 0.03]], 12);
-// a ceiling panel with a louvre, set in a tile grid
+// a ceiling panel with a louvre, set in a tile grid. The louvre stands in the tubes' light: grey blades hid the lit panel behind them
 for (const s of [-1, 1]) { box('room_lamp_panel', 'metal_paint', 1.32, 0.055, 0.05, 0, -0.0275, s * 0.315, 0.01); box('room_lamp_panel', 'metal_paint', 0.05, 0.055, 0.6, s * 0.635, -0.0275, 0, 0.01); }
 box('room_lamp_panel', 'glow_tube', 1.24, 0.012, 0.6, 0, -0.014, 0);
-box('room_lamp_panel', 'metal_steel', 1.24, 0.03, 0.014, 0, -0.036, 0);
-for (const i of range(7)) box('room_lamp_panel', 'metal_steel', 0.012, 0.026, 0.6, (i - 3) * 0.175, -0.034, 0);
+box('room_lamp_panel', 'glow_louvre', 1.24, 0.03, 0.014, 0, -0.036, 0);
+for (const i of range(7)) box('room_lamp_panel', 'glow_louvre', 0.012, 0.026, 0.6, (i - 3) * 0.175, -0.034, 0);
 // a twin-tube batten under a folded reflector, on chains
 prism('room_lamp_batten', 'metal_paint', [[-0.19, -0.3], [-0.06, -0.21], [0.06, -0.21], [0.19, -0.3], [0.185, -0.31], [0.05, -0.235], [-0.05, -0.235], [-0.185, -0.31]], -0.78, 0.78);
 box('room_lamp_batten', 'grey', 1.5, 0.05, 0.1, 0, -0.19, 0, 0.012);

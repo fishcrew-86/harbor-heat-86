@@ -28,22 +28,18 @@ export interface SmuggleHazardState {
   radarHeatCooldownLeft: number;
   tailTagged: boolean;
   airstripHot: boolean;
-  escrowDirtyCash: number;
+  escrowCleanCash: number;
   spotlightHeatCooldownLeft: number;
-  /** Damage deposit being held, in the money it was paid with */
-  heldDirty: number;
-  heldClean: number;
+  /** Damage deposit being held in Clean Cash */
+  heldDeposit: number;
 }
 
 export interface DepositResult {
   ok: boolean;
-  dirtySpent: number;
   cleanSpent: number;
-  nextDirty: number;
   nextClean: number;
   /** The part of the payment that is the damage deposit; pass it to createSmuggleHazardState */
-  heldDirty: number;
-  heldClean: number;
+  heldDeposit: number;
   reason?: string;
 }
 
@@ -61,7 +57,7 @@ export interface SpotlightEvalResult {
   exposureTick: boolean;
 }
 
-export function createSmuggleHazardState(activeRun = false, held = { heldDirty: 0, heldClean: 0 }): SmuggleHazardState {
+export function createSmuggleHazardState(activeRun = false, heldDeposit = 0): SmuggleHazardState {
   return {
     activeRun,
     radarLocked: false,
@@ -69,30 +65,24 @@ export function createSmuggleHazardState(activeRun = false, held = { heldDirty: 
     radarHeatCooldownLeft: 0,
     tailTagged: false,
     airstripHot: false,
-    escrowDirtyCash: 0,
+    escrowCleanCash: 0,
     spotlightHeatCooldownLeft: 0,
-    heldDirty: held.heldDirty,
-    heldClean: held.heldClean,
+    heldDeposit,
   };
 }
 
-/** Charges the crate and damage deposits together. Dirty Cash first; Clean Cash covers any shortfall. */
-export function chargeSmuggleDeposit(dirtyCash: number, cleanCash: number): DepositResult {
-  const dirty = Math.max(0, dirtyCash);
+/** Charges the crate and damage deposits together in Clean Cash. */
+export function chargeSmuggleDeposit(cleanCash: number): DepositResult {
   const clean = Math.max(0, cleanCash);
   const total = SMUGGLE_DEPOSIT + DAMAGE_DEPOSIT;
-  if (dirty + clean < total) {
+  if (clean < total) {
     return {
-      ok: false, dirtySpent: 0, cleanSpent: 0, nextDirty: dirty, nextClean: clean, heldDirty: 0, heldClean: 0,
-      reason: `Need $${total.toLocaleString()} up front to take a smuggling run.`,
+      ok: false, cleanSpent: 0, nextClean: clean, heldDeposit: 0,
+      reason: `Need $${total.toLocaleString()} Clean Cash up front for a smuggling run. Earn Clean Cash with freight, night-cab, fishing, or launder Dirty Cash at a Front.`,
     };
   }
-  const dirtySpent = Math.min(dirty, total);
-  const cleanSpent = total - dirtySpent;
-  const heldClean = Math.min(cleanSpent, DAMAGE_DEPOSIT);
   return {
-    ok: true, dirtySpent, cleanSpent, nextDirty: dirty - dirtySpent, nextClean: clean - cleanSpent,
-    heldDirty: DAMAGE_DEPOSIT - heldClean, heldClean,
+    ok: true, cleanSpent: total, nextClean: clean - total, heldDeposit: DAMAGE_DEPOSIT,
   };
 }
 
@@ -193,7 +183,7 @@ export function recordDropEscrow(
 ): { state: SmuggleHazardState; immediate: number; escrow: number } {
   const { immediate, escrow } = splitSmugglePayout(basePay);
   return {
-    state: { ...state, escrowDirtyCash: state.escrowDirtyCash + escrow },
+    state: { ...state, escrowCleanCash: state.escrowCleanCash + escrow },
     immediate,
     escrow,
   };
@@ -206,26 +196,24 @@ export function recordDropEscrow(
 export function settleAirstripTouchdown(
   state: SmuggleHazardState,
   heat: number,
-): { state: SmuggleHazardState; settled: boolean; releasedDirtyCash: number; returnedDirty: number; returnedClean: number } {
-  if (state.airstripHot && heat > 0) return { state, settled: false, releasedDirtyCash: 0, returnedDirty: 0, returnedClean: 0 };
+): { state: SmuggleHazardState; settled: boolean; releasedCleanCash: number; returnedDeposit: number } {
+  if (state.airstripHot && heat > 0) return { state, settled: false, releasedCleanCash: 0, returnedDeposit: 0 };
   return {
     state: createSmuggleHazardState(),
     settled: true,
-    releasedDirtyCash: state.escrowDirtyCash,
-    returnedDirty: state.heldDirty,
-    returnedClean: state.heldClean,
+    releasedCleanCash: state.escrowCleanCash,
+    returnedDeposit: state.heldDeposit,
   };
 }
 
 /** Abandoning a run, or being away two hours or more: the crate deposit and escrow are lost, the damage deposit comes back. */
 export function cancelSmuggleRun(
   state: SmuggleHazardState,
-): { state: SmuggleHazardState; escrowForfeited: number; returnedDirty: number; returnedClean: number } {
+): { state: SmuggleHazardState; escrowForfeited: number; returnedDeposit: number } {
   return {
     state: createSmuggleHazardState(),
-    escrowForfeited: state.escrowDirtyCash,
-    returnedDirty: state.heldDirty,
-    returnedClean: state.heldClean,
+    escrowForfeited: state.escrowCleanCash,
+    returnedDeposit: state.heldDeposit,
   };
 }
 
@@ -233,5 +221,5 @@ export function cancelSmuggleRun(
 export function applySmuggleCrashPenalty(
   state: SmuggleHazardState,
 ): { state: SmuggleHazardState; finePaid: number; escrowForfeited: number } {
-  return { state: createSmuggleHazardState(), finePaid: state.heldDirty + state.heldClean, escrowForfeited: state.escrowDirtyCash };
+  return { state: createSmuggleHazardState(), finePaid: state.heldDeposit, escrowForfeited: state.escrowCleanCash };
 }

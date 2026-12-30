@@ -1,6 +1,7 @@
 import { curfewLight } from '../data/curfew';
 import { lampLevel, TUNNEL_UNIFORMS } from './tunnelLight';
 import * as THREE from 'three';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { lampGlow as lampGlowU, setLamps } from './lampLight';
 import { nearInstances } from './nearDetail';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -9,6 +10,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
+import { TRIM_UNIFORMS } from './farTrim';
 import type { QualityPreset } from './graphicsQuality';
 import type { CityConfig } from '../data/types';
 import { streetLayout } from '../data/streetLayout';
@@ -501,6 +503,10 @@ export function createSkyDome(): THREE.Mesh {
   return m;
 }
 
+/** Faded concrete, brick, sandstone, sea green and glass blue for the far towers; roof tin and stucco for the sheds */
+const FAR_TOWERS = [0xb8b0a8, 0xa98f7c, 0xc9b896, 0x8f9da3, 0xb58877, 0xa3a88f, 0xd0c3b0, 0x8a94a8];
+const FAR_SHEDS = [0x9c8f80, 0xb7a58a, 0x7f8c8d, 0xa87860, 0xc4b79f, 0x6f7f78];
+
 /** Ring of distant skyline blocks beyond the bay, swallowed by haze for depth. */
 export function createDistantSkyline(city: CityConfig): THREE.Group {
   const g = new THREE.Group();
@@ -511,22 +517,98 @@ export function createDistantSkyline(city: CityConfig): THREE.Group {
     for (let i = 0; i < rgb.length; i += 3) c.toArray(rgb, i);
     geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
   };
+  const windowed: THREE.BufferGeometry[] = [], plain: THREE.BufferGeometry[] = [], beacons: THREE.BufferGeometry[] = [];
+  const far = (a: number) => city.northSkyline && Math.sin(a) < -0.22; // the north has its own towers
+  // along the edge of the square world, not on an oval: the far ground starts there, and an oval's corners stand in the sea
+  const reach = (a: number) => 1 / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
   const n = 90;
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + hash(i) * 0.05;
-    if (city.northSkyline && Math.sin(a) < -0.22) continue;
-    const rx = city.worldHalfX + 70 + hash(i + 50) * 110;
-    const rz = city.worldHalfZ + 70 + hash(i + 90) * 110;
+    if (far(a)) continue;
+    const rx = city.worldHalfX + 86 + hash(i + 50) * 110;
+    const rz = city.worldHalfZ + 86 + hash(i + 90) * 110;
     const w = 18 + hash(i + 3) * 26;
     const d = 18 + hash(i + 7) * 26;
     const h = 20 + hash(i + 11) * 80 * (0.4 + 0.6 * hash(i + 17));
-    const geo = new THREE.BoxGeometry(w, h, d);
-    applyWindowUVs(geo, w, h, d);
-    paintGeo(geo, 0xb8b0a8);
-    const m = new THREE.Mesh(geo, sharedMat);
-    m.position.set(Math.cos(a) * rx, h * 0.5 - 4, Math.sin(a) * rz);
-    m.rotation.y = hash(i + 23) * 3;
-    g.add(m);
+    const spot = new THREE.Matrix4().makeRotationY(hash(i + 23) * 3).setPosition(Math.cos(a) * reach(a) * rx, -4, Math.sin(a) * reach(a) * rz);
+    const color = FAR_TOWERS[Math.floor(hash(i + 31) * FAR_TOWERS.length)];
+    const trim = new THREE.Color(color).multiplyScalar(0.72).getHex();
+    const style = Math.floor(hash(i + 37) * 3); // small windows, broad ones, tall ones
+    const put = (list: THREE.BufferGeometry[], geo: THREE.BufferGeometry, x: number, y: number, z: number, hex: number) => {
+      paintGeo(geo, hex);
+      list.push(geo.translate(x, y, z).applyMatrix4(spot));
+    };
+    const block = (bw: number, bh: number, bd: number, y: number, x = 0, z = 0) => {
+      const geo = new THREE.BoxGeometry(bw, bh, bd);
+      applyWindowUVs(geo, bw * (style === 1 ? 0.45 : 1), bh * (style === 2 ? 0.55 : 1), bd * (style === 1 ? 0.45 : 1));
+      put(windowed, geo, x, y + bh / 2, z, color);
+      put(plain, new THREE.BoxGeometry(bw + 0.9, 1.3, bd + 0.9), x, y + bh + 0.5, z, trim); // the parapet
+    };
+    // tall ones step back towards the top, some low ones have a wing
+    let top = h, tw = w, td = d;
+    if (h > 48) {
+      const step = h * (0.5 + hash(i + 41) * 0.2);
+      block(w, step, d, 0);
+      tw = w * 0.72;
+      td = d * 0.72;
+      if (h > 72) {
+        const second = step + (h - step) * 0.66;
+        block(tw, second - step, td, step);
+        tw *= 0.66;
+        td *= 0.66;
+        block(tw, h - second, td, second);
+      } else block(tw, h - step, td, step);
+    } else {
+      block(w, h, d, 0);
+      if (hash(i + 43) > 0.45) block(w * 0.7, h * 0.55, d * 0.8, 0, w * 0.75, d * 0.05);
+    }
+    top += 1.1;
+    // lift house, air units, and a water tank or a mast
+    put(plain, new THREE.BoxGeometry(tw * 0.34, 4, td * 0.3), -tw * 0.18, top + 2, td * 0.12, trim);
+    put(plain, new THREE.BoxGeometry(tw * 0.2, 2, td * 0.2), tw * 0.2, top + 1, -td * 0.22, 0x8b8f92);
+    if (h > 58) {
+      const mast = 9 + hash(i + 47) * 13;
+      put(plain, new THREE.CylinderGeometry(0.22, 0.6, mast, 5), tw * 0.05, top + mast / 2, 0, 0x6d6f73);
+      put(beacons, new THREE.SphereGeometry(0.85, 6, 4), tw * 0.05, top + mast, 0, 0xffffff);
+    } else if (hash(i + 53) > 0.4) {
+      put(plain, new THREE.CylinderGeometry(2.2, 2.2, 4.2, 9), tw * 0.22, top + 4.6, td * 0.22, 0x7a5f4a);
+      put(plain, new THREE.ConeGeometry(2.5, 1.6, 9), tw * 0.22, top + 7.5, td * 0.22, 0x5a4a3e);
+      put(plain, new THREE.CylinderGeometry(1.5, 1.8, 2.6, 4), tw * 0.22, top + 1.2, td * 0.22, 0x4f4a45);
+    }
+  }
+  // the shore in front of them: low sheds and clumps of trees, or the towers stand on an empty beach
+  const low = 230;
+  for (let i = 0; i < low; i++) {
+    const a = (i / low) * Math.PI * 2 + hash(i + 200) * 0.02;
+    if (far(a)) continue;
+    const back = 34 + hash(i + 210) * 42;
+    const x = Math.cos(a) * reach(a) * (city.worldHalfX + back), z = Math.sin(a) * reach(a) * (city.worldHalfZ + back);
+    const spot = new THREE.Matrix4().makeRotationY(hash(i + 220) * 0.5 + (Math.abs(Math.cos(a)) > Math.abs(Math.sin(a)) ? Math.PI / 2 : 0)).setPosition(x, -0.4, z);
+    if (hash(i + 230) < 0.42) {
+      for (let k = 0; k < 3; k++) {
+        const r = 2.6 + hash(i * 3 + k + 240) * 2.4;
+        const crown = new THREE.IcosahedronGeometry(r, 0);
+        const tree = mergeVertices(crown.scale(1, 0.85, 1)); // indexed, like the boxes it is merged with
+        paintGeo(tree, [0x55683f, 0x62754a, 0x4a5c3c][k]);
+        plain.push(tree.translate((k - 1) * 5, r * 0.8 + 0.8, hash(i + k + 250) * 5).applyMatrix4(spot));
+      }
+      continue;
+    }
+    const w = 12 + hash(i + 260) * 16, h = 4 + hash(i + 270) * 6, d = 9 + hash(i + 280) * 7;
+    const color = FAR_SHEDS[Math.floor(hash(i + 290) * FAR_SHEDS.length)];
+    const walls = new THREE.BoxGeometry(w, h, d);
+    paintGeo(walls, color);
+    plain.push(walls.translate(0, h / 2, 0).applyMatrix4(spot));
+    const roof = new THREE.CylinderGeometry(0.02, 1, 2.6, 4, 1); // a four-sided cone, stretched into a hipped roof
+    paintGeo(roof, new THREE.Color(color).multiplyScalar(0.6).getHex());
+    plain.push(roof.rotateY(Math.PI / 4).scale(w * 0.74, 1, d * 0.74).translate(0, h + 1.3, 0).applyMatrix4(spot));
+  }
+  const farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
+  const beaconMat = new THREE.MeshStandardMaterial({ color: 0x5a1a16, emissive: 0xff3b2f, vertexColors: true });
+  glowsAtNight(beaconMat, 'emissiveIntensity', 0, 3);
+  for (const [list, mat] of [[windowed, sharedMat], [plain, farMat], [beacons, beaconMat]] as const) {
+    const merged = list.length ? mergeGeometries(list) : null;
+    if (merged) g.add(new THREE.Mesh(merged, mat));
   }
   for (const tower of city.northSkyline ?? []) {
     const geometry = new THREE.BoxGeometry(tower.width, tower.height, tower.depth);
@@ -573,6 +655,14 @@ export function createDistantSkyline(city: CityConfig): THREE.Group {
 
 /* ---------------- street lighting ---------------- */
 
+/** Draws the city's own solid surfaces before everything that moves, so the lamps' light on the ground fits in between */
+export function drawCityFirst(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    const { isMesh, material } = o as THREE.Mesh;
+    if (isMesh && o.renderOrder === 0 && !(Array.isArray(material) ? material : [material]).some((m) => m.transparent)) o.renderOrder = -1;
+  });
+}
+
 export interface StreetLighting {
   group: THREE.Group;
   /** Pose one lamp (by prop id) with this world matrix of its base; `lit` false puts its pool and cone out */
@@ -599,7 +689,7 @@ export function createStreetLighting(city: CityConfig, shape?: (model: string) =
   const heads = new THREE.InstancedMesh(bowls?.geometry ?? new THREE.BoxGeometry(1.1, 0.25, 0.5), headMat, n);
   const poolGeo = new THREE.PlaneGeometry(1, 1);
   poolGeo.rotateX(-Math.PI / 2);
-  const poolMat = new THREE.MeshBasicMaterial({ map: radialTexture(), color: PALETTE.sodium, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: true });
+  const poolMat = new THREE.MeshBasicMaterial({ map: radialTexture(), color: PALETTE.sodium, blending: THREE.AdditiveBlending, depthWrite: false, fog: true });
   glowsAtNight(poolMat, 'opacity', 0, 0.42);
   // the pools lie over the 8 cm sidewalks as well as the road: lift them above the kerb tops and bias the
   // depth test so they never sink under the paving or z-fight at distance
@@ -622,7 +712,9 @@ export function createStreetLighting(city: CityConfig, shape?: (model: string) =
     cones.setColorAt(i, col);
   });
   poles.castShadow = true;
-  pools.renderOrder = 2;
+  // not `transparent`, so it is drawn with the solid things: after the city (drawCityFirst) and before cars and people,
+  // whose tyres and shoes would otherwise be lit over up to the height it floats at
+  pools.renderOrder = -0.5;
   cones.renderOrder = 3;
   cones.frustumCulled = false;
   nightOnlyObjects.push(pools, cones);
@@ -902,6 +994,7 @@ export function createPostFx(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
     const rw = Math.max(1, Math.round(viewW * pr));
     const rh = Math.max(1, Math.round(viewH * pr));
     atmo.setSize(rw, rh);
+    TRIM_UNIFORMS.trimView.value = rh;
     if (bloomScale > 0) {
       bloom.setSize(Math.max(1, Math.round(viewW * bloomScale)), Math.max(1, Math.round(viewH * bloomScale)));
     }
@@ -1043,17 +1136,40 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
 
   const watchBlue = new THREE.Color(0x36329c);
   const lampSky = new THREE.Color(0xffcf9a), lampGround = new THREE.Color(0x6b5138);
+  let lastHour = Number.NaN;
+  let lastCover = Number.NaN;
+  let lastLit = Number.NaN;
+  let lastFx = Number.NaN;
+  let lastFz = Number.NaN;
+  let dirtyQuality = true;
   /** `cover` 0..1: how far under the street the camera is (#643). Down there the tunnel's lamps light people and cars, day and night. */
   const update = (hour: number, focus: THREE.Vector3, cover = 0) => {
     const lit = cover > 0 ? lampLevel(focus.x, focus.z) : 0;
-    const k = sampleHarborLighting(hour);
-    const { a, b, t } = k;
-    sunDirection(hour, dir);
     // snap the shadow frustum to texels so shadows do not shimmer while moving
     const fx = Math.round(focus.x / texel) * texel;
     const fz = Math.round(focus.z / texel) * texel;
-    sun.target.position.set(fx, 0, fz);
-    sun.position.set(fx + dir.x * 200, dir.y * 200, fz + dir.z * 200);
+    const lightChanged =
+      dirtyQuality ||
+      !Number.isFinite(lastHour) ||
+      Math.abs(hour - lastHour) >= 1e-4 ||
+      Math.abs(cover - lastCover) >= 1e-3 ||
+      Math.abs(lit - lastLit) >= 1e-3;
+    const focusMoved = fx !== lastFx || fz !== lastFz;
+    if (!lightChanged && !focusMoved) return;
+    if (focusMoved || lightChanged) {
+      sunDirection(hour, dir);
+      sun.target.position.set(fx, 0, fz);
+      sun.position.set(fx + dir.x * 200, dir.y * 200, fz + dir.z * 200);
+      lastFx = fx;
+      lastFz = fz;
+    }
+    if (!lightChanged) return;
+    dirtyQuality = false;
+    lastHour = hour;
+    lastCover = cover;
+    lastLit = lit;
+    const k = sampleHarborLighting(hour);
+    const { a, b, t } = k;
     sun.color.copy(lerpHex(a.sun, b.sun, t, c));
     sun.intensity = k.sunI * Math.min(1, Math.max(0.15, dir.y * 3));
     hemi.color.copy(lerpHex(a.hemiSky, b.hemiSky, t, c));
@@ -1096,6 +1212,7 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
     skyU.cloudDetail.value = preset.skyCloudDetail;
     fogDensityScale = preset.fogDensityScale;
     isDirect = preset.postFxMode === 'direct';
+    dirtyQuality = true;
     scene.fog = fog;
     shadowD = preset.shadowFrustumHalf;
     shadowMapSize = preset.shadowMapSize;

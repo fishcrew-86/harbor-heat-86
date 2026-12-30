@@ -63,31 +63,31 @@ function textFor(stage: TextStage, c: CareerEconomyState, city: CityConfig, hour
   const cab = job?.kind === 'taxi';
   switch (stage) {
     case 1:
-      return { body: 'Sal here, Bayline Freight. Welcome to Harbor City. I have paid work for you. Press P to pick up your phone.', buttons: [] };
+      return { body: 'Sal here, Bayline Freight. Welcome to Harbor City. I have paid work. Press P to pick up your phone.', buttons: [] };
     case 2: {
       const [first] = FREIGHT_JOBS;
       return {
-        body: `Your first job is called “${first.title.replace('->', '→')}”. It pays $${deliveryPay(first.payoutClean, hour).toLocaleString('en-US')}. Open Jobly, the jobs app, and take it.`,
+        body: `First job: “${first.title.replace('->', '→')}”, $${deliveryPay(first.payoutClean, hour).toLocaleString('en-US')}. Take it in Jobly, the jobs app.`,
         buttons: [{ action: 'open-jobly', label: 'Open Jobly' }],
-        note: `Rather drive a cab? Jobly also sells the cab license, called a medallion, for $${MEDALLION_PRICE}.`,
+        note: `Rather drive a cab? The Taxi app sells the license for $${MEDALLION_PRICE}.`,
       };
     }
     case 3:
       return cab
-        ? { body: `Your rider is at ${place(job?.pickupNodeId)}. Follow the pink marker and stop right next to them.`, buttons: [{ action: 'job-pin', label: 'Show the rider' }] }
+        ? { body: `Your rider is at ${place(job?.pickupNodeId)}. Stop right next to them.`, buttons: [{ action: 'job-pin', label: 'Show the rider' }] }
         : {
-            body: `Borrow our truck for free: follow the arrow. Drive to ${place(job?.pickupNodeId)}, get out, press E at the pallet. I'll text you where it goes. You get $${deliveryPay(job?.payoutClean ?? 0, hour).toLocaleString('en-US')} on delivery.`,
+            body: `Follow the arrow to our truck, it's free. Drive to ${place(job?.pickupNodeId)}, get out and press E at the pallet. $${deliveryPay(job?.payoutClean ?? 0, hour).toLocaleString('en-US')} on delivery.`,
             buttons: [hauling ? { action: 'job-pin', label: 'Show the pickup' } : { action: 'truck', label: 'Show the truck' }],
           };
     case 4:
       return cab
-        ? { body: `Now take them to ${place(job?.dropoffNodeId)} and stop there. A smooth ride gets you a tip.`, buttons: [{ action: 'job-pin', label: 'Show the drop-off' }] }
+        ? { body: `Take them to ${place(job?.dropoffNodeId)}. A smooth ride gets you a tip.`, buttons: [{ action: 'job-pin', label: 'Show the drop-off' }] }
         : {
-            body: `Load it with E at the back doors. Drive to ${place(job?.dropoffNodeId)} and stop on the dock. You get paid on the spot.`,
+            body: `Load it with E at the back doors. Drive to ${place(job?.dropoffNodeId)} and stop on the dock to get paid.`,
             buttons: [{ action: 'job-pin', label: 'Show the drop-off' }],
           };
     default:
-      return { body: 'Good work. The money is in your wallet. Jobly always has more, and there are plenty of other ways to earn in this town. What you do next is up to you.', buttons: [] };
+      return { body: 'Good work, the money is in your wallet. Jobly has more, and this town has plenty of other ways to earn. Up to you.', buttons: [] };
   }
 }
 
