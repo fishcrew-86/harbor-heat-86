@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import type { BuildingDef } from '../data/types';
+import { HARBOR_CITY } from '../data/harborCity';
 import { copyNightGlow, glowsAtNight, nightGlowSignature } from '../render/atmosphere';
 import { packAtlasRects, remapUvToAtlas } from '../render/canvasAtlas';
+import { createDockDressing } from '../render/dockDressing';
+import { stepDistanceFlag } from '../render/farCar';
+import { buildGarbageBinGroups } from '../render/garbageBins';
 import { extractInteriorDetails, updateInteriorVisibility } from '../render/interiorCuller';
 import { buildPropMeshes, type PropMaterialKey } from '../render/propMeshes';
 import { batchStaticMeshes, freezeStaticSubtree } from '../render/staticBatcher';
@@ -308,6 +312,47 @@ export const drawCallPerfScenarios = [
       const readBack = new THREE.Matrix4();
       (hydrants[0] as THREE.InstancedMesh).getMatrixAt(1, readBack);
       expect(readBack.elements[12] === 50 && readBack.elements[13] === 1 && readBack.elements[14] === 60, 'setPose should update the merged instance matrix');
+    },
+  },
+  {
+    name: 'garbage bins: static bodies and lids are instanced and full_bag stays toggleable per bin',
+    run: () => {
+      const { groups, staticGroup } = buildGarbageBinGroups();
+      expect(groups.size > 0, 'garbage bin groups should be created');
+      const instanced = staticGroup.children.filter((c): c is THREE.InstancedMesh => (c as THREE.InstancedMesh).isInstancedMesh);
+      expect(instanced.length >= 2, `expected instanced body/lid meshes, got ${instanced.length}`);
+      expect(instanced.every((m) => m.userData.still === true), 'static bin instanced meshes should carry userData.still');
+      for (const [id, g] of groups) {
+        const bag = g.getObjectByName('full_bag');
+        expect(Boolean(bag), `bin ${id} should keep a toggleable full_bag mesh`);
+        expect(g.children.length === 1, `bin ${id} should only keep dynamic full_bag outside staticGroup`);
+      }
+    },
+  },
+  {
+    name: 'dock dressing: mooring bitt posts and bars are instanced',
+    run: () => {
+      const docks = createDockDressing(HARBOR_CITY);
+      const bittPosts = docks.group.getObjectByName('dock_bitt_posts') as THREE.InstancedMesh | undefined;
+      const bittBars = docks.group.getObjectByName('dock_bitt_bars') as THREE.InstancedMesh | undefined;
+      expect(Boolean(bittPosts?.isInstancedMesh), 'dock_bitt_posts should be an InstancedMesh');
+      expect(Boolean(bittBars?.isInstancedMesh), 'dock_bitt_bars should be an InstancedMesh');
+      expect(bittPosts!.count === bittBars!.count && bittPosts!.count > 0, 'bitt posts and bars counts should match and be > 0');
+    },
+  },
+  {
+    name: 'distance hysteresis: disables shadows and distant objects cleanly without flickering',
+    run: () => {
+      // Shadows: active until 115m, re-enabled at <= 105m
+      expect(stepDistanceFlag(100, true, 105, 115), 'stays on inside near threshold');
+      expect(stepDistanceFlag(110, true, 105, 115), 'stays on inside hysteresis band');
+      expect(!stepDistanceFlag(116, true, 105, 115), 'turns off beyond exit threshold');
+      expect(!stepDistanceFlag(110, false, 105, 115), 'stays off inside hysteresis band');
+      expect(stepDistanceFlag(105, false, 105, 115), 'turns back on at enter threshold');
+      // Coast guard far cull: visible until 460m, restored at <= 430m
+      expect(!stepDistanceFlag(461, true, 430, 460), 'hides beyond 460m');
+      expect(!stepDistanceFlag(445, false, 430, 460), 'stays hidden in 430..460m band');
+      expect(stepDistanceFlag(430, false, 430, 460), 'restores at 430m');
     },
   },
 ];

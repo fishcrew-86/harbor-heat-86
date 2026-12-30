@@ -153,6 +153,14 @@ declare global {
       getQuality: () => QualityPresetId;
       /** Smoothness probe: per-frame timing and rendered motion since the last call (oldest first), then cleared */
       takeFrameStats: () => FrameStat[];
+      /** Read-only per-subsystem draw-call and triangle breakdown of the current visible scene */
+      getRenderBreakdown: () => {
+        rendererCalls: number;
+        rendererTriangles: number;
+        geometries: number;
+        textures: number;
+        groups: { group: string; draws: number; instances: number; triangles: number; shadowDraws: number; shadowTriangles: number }[];
+      };
       /** Resolves once the initial parallel shader warmup has completed */
       whenShadersReady?: () => Promise<void>;
     };
@@ -1186,7 +1194,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const curHour = townHours(sim.townClock);
     const watchLight = curfewLight(curHour);
     const nightAmt = curHour >= 21 || curHour < 5 ? 1 : curHour >= 18 ? (curHour - 18) / 3 : curHour < 7 ? 1 - (curHour - 5) / 2 : 0;
-    coastGuard.update(sim.elapsedSec, inCurfew(curHour), nightAmt, sim.patrolClock);
+    coastGuard.update(sim.elapsedSec, inCurfew(curHour), nightAmt, sim.patrolClock, cameraRig.camera.position);
     for (const [bridgeId, handle] of cityScene.bridgeHandles) {
       handle.watchMat.emissiveIntensity = watchLight * 0.65;
       const blocked = snap.career.blockedBridgeIds.includes(bridgeId);
@@ -1319,6 +1327,74 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   window.__HARBOR_HEAT_DEBUG__ = {
     takeFrameStats: () => frameStats.splice(0, frameStats.length),
+    getRenderBreakdown: () => {
+      const cam = cameraRig.camera;
+      cam.updateMatrixWorld();
+      const projView = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      const frustum = new THREE.Frustum().setFromProjectionMatrix(projView);
+      const worldSphere = new THREE.Sphere();
+      const buckets = new Map<string, { group: string; draws: number; instances: number; triangles: number; shadowDraws: number; shadowTriangles: number }>();
+      const labelOf = (o: THREE.Object3D): string => {
+        let cur: THREE.Object3D | null = o;
+        while (cur && cur !== scene) {
+          if (cur.name && cur.name !== 'near-block') return cur.name;
+          cur = cur.parent;
+        }
+        const m = o as THREE.Mesh;
+        const mat = Array.isArray(m.material) ? 'multi' : (m.material?.name || m.material?.type || 'nomat');
+        const g = m.geometry?.type || 'nogeo';
+        const isInst = (m as unknown as THREE.InstancedMesh).isInstancedMesh ? 'inst' : 'mesh';
+        return `${isInst}:${g}:${mat}`;
+      };
+      const triCount = (g: THREE.BufferGeometry): number => {
+        const idx = g.index;
+        const count = idx ? idx.count : (g.attributes.position?.count ?? 0);
+        return Math.floor(count / 3);
+      };
+      const visit = (o: THREE.Object3D): void => {
+        if (!o.visible) return;
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh && mesh.geometry) {
+          const inst = (mesh as unknown as THREE.InstancedMesh).isInstancedMesh ? (mesh as unknown as THREE.InstancedMesh) : null;
+          const copies = inst ? inst.count : 1;
+          if (copies > 0) {
+            let inView = true;
+            if (mesh.frustumCulled && !inst) {
+              if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+              if (mesh.geometry.boundingSphere) {
+                worldSphere.copy(mesh.geometry.boundingSphere).applyMatrix4(mesh.matrixWorld);
+                inView = frustum.intersectsSphere(worldSphere);
+              }
+            }
+            const tris = triCount(mesh.geometry) * copies;
+            const key = labelOf(mesh);
+            let b = buckets.get(key);
+            if (!b) buckets.set(key, (b = { group: key, draws: 0, instances: 0, triangles: 0, shadowDraws: 0, shadowTriangles: 0 }));
+            if (inView) {
+              b.draws += 1;
+              b.instances += copies;
+              b.triangles += tris;
+            }
+            if (mesh.castShadow) {
+              b.shadowDraws += 1;
+              b.shadowTriangles += tris;
+            }
+          }
+        }
+        for (const c of o.children) visit(c);
+      };
+      visit(scene);
+      const groups = [...buckets.values()]
+        .filter((g) => g.draws > 0 || g.shadowDraws > 0)
+        .sort((a, b) => b.draws - a.draws || b.triangles - a.triangles);
+      return {
+        rendererCalls: renderer.info.render.calls,
+        rendererTriangles: renderer.info.render.triangles,
+        geometries: renderer.info.memory.geometries,
+        textures: renderer.info.memory.textures,
+        groups,
+      };
+    },
     setVerificationView: (target, angle = 'approach') => {
       cameraRig.setVerificationView(target, angle);
       renderOnce();
