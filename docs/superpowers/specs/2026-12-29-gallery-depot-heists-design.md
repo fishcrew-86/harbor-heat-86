@@ -122,7 +122,11 @@ An atrium joins the floors, watched from balconies. Outside, a quay runs along t
 
 ### The rest
 
-- Some paintings are forgeries, and which changes each visit. The director's list is certain; a small tell on each frame is learnable. A forgery pays almost nothing, and you find out at the Hideout.
+- **Forgeries are the player's own eye against the painter's.** Some paintings are fakes, and which ones changes each visit. A forgery differs from the original in the picture itself: a missing boat, a wrong signature, a colour that is off. It pays almost nothing.
+  - **The Art Guide** is bought on the laptop and read there, at the Hideout. It shows the genuine version of every painting the Gallery owns, like the manuals for often-faked goods in *Probably Stolen*. It never says what is hanging tonight.
+  - **In the Gallery nothing marks a fake:** no prompt, glow or tool. You remember the pictures, or a friend at home with the guide open describes them to you.
+  - **The director's list** says how many fakes hang tonight, not which.
+  - **Afterwards** you can hold a stolen canvas against the guide at home, or find out from what it sells for.
 - The vault holds boxed pieces as ordinary bags, for crews that want a loud job.
 - **Ways to play it:** quiet (study frames unmasked, then mask up and cut between rounds), controlled (tie the guards), loud (rip, pry, run).
 - **Ways out:** van bay, front street, and a boat at the quay.
@@ -173,11 +177,11 @@ The Gallery and Depot events ship with their heists. The other five are ideas fo
 | Principle | Gallery | Depot |
 |---|---|---|
 | 1. A feeling per activity | Craft wins over speed | Escape wins over stealth |
-| 2. Planning apart from live control | Read the list and pick a route; then the blade | Choose the load; then drive it |
+| 2. Planning apart from live control | Learn the guide and pick a route; then the blade | Choose the load; then drive it |
 | 3. Co-op in one world | Lookout, taut canvas, skylight hand-up, all optional | Jammer, loader, rear guard, all doable in turn alone |
 | 4. Varied failure, quick recovery | Damage is graded; a slashed canvas still pays | Spilled bags can be recovered; shutters can be pried |
 | 5. Feedback scaled to the result | Whisper, scrape, rip | Ping, scrape and burst door differ |
-| 6. Frustration first | Fakes are avoidable by looking; the blade answers input at once | No unexplained alarm; no dead end |
+| 6. Frustration first | Fakes can always be told from the picture itself; the blade answers input at once | No unexplained alarm; no dead end |
 | 7. A story the players made | The ruined masterpiece; a fake brought home | The bag on the road |
 | 8. Return freely | New forgeries and rounds; no streaks or timers | New truck, keys and load; no gate on other hustles |
 
@@ -185,7 +189,7 @@ The Gallery and Depot events ship with their heists. The other five are ideas fo
 
 | We expect | If instead | It might also be | Then change |
 |---|---|---|---|
-| By the second run, players check a frame before cutting | They cut everything | They did not see the tell | Make the tell readable, then the price |
+| By the second run, players study a painting before cutting | They cut everything | They do not know the guide exists, or the difference is too small to see | Point to the guide, then make the difference clearer, then the price |
 | Cuts get cleaner over three tries | They stay slashed | Input lag, or the line is unreadable | Fix the control before the difficulty |
 | After one rip, they cut next time | They always rip | A guard was coming, so ripping was right | Compare with and without guards |
 | A quiet run is found without being told | Every run goes loud | Cameras are unreadable | Show the cone and the fill sooner |
@@ -213,7 +217,7 @@ The casino's full clear is $30,000. Money is Dirty Cash, paid at your Hideout, w
 
 ## Testing
 
-Nights: the same seed gives the same night, each effect applies only on its night, co-op agrees, thunder masks only during the clap. Scenarios per building: a complete quiet run, a loud run, every card and chained-entry variant, reload mid-job, two players. Cameras: detect, loop, shoot, operator. Shutters: drop only on alarm, pry, drill, a route always remains. Gallery: each cut grade from a fixed input, progress kept, forgeries match the list. Depot: quiet exit delays pings, load changes value and handling, ping stops, crash spill, wrecked truck.
+Nights: the same seed gives the same night, each effect applies only on its night, co-op agrees, thunder masks only during the clap. Scenarios per building: a complete quiet run, a loud run, every card and chained-entry variant, reload mid-job, two players. Cameras: detect, loop, shoot, operator. Shutters: drop only on alarm, pry, drill, a route always remains. Gallery: each cut grade from a fixed input, progress kept, the number of forgeries matches the list, and every forgery differs from the guide. Depot: quiet exit delays pings, load changes value and handling, ping stops, crash spill, wrecked truck.
 
 ## Order
 
@@ -249,11 +253,12 @@ Nights: the same seed gives the same night, each effect applies only on its nigh
 | Every vault has an outer door that slams on an alarm and a barred inner door with a key, drill or thermite | A vault that shuts itself on a timer (#836); a long second drill everywhere |
 | Thermite is fast, loud and used up | Thermite that scorches the loot; drill only |
 | An emergency release inside the vault, so a player alone can get out | Trapped until police open it |
+| Spotting forgeries is player skill, learned from a guide bought on the laptop | A lamp or a list that gives the answer; finding out only at the Hideout |
 | Decisions are documented before building starts | |
 
 **Claude proposed, in the design Noah approved; change freely**
 
-- Forgeries, the director's list and the tell; canvas grades and values; the rip.
+- What differs in a forgery; the director's list giving only the number of fakes; a friend reading the guide at home; canvas grades and values; the rip.
 - Loading the truck, the 60 s delay, crash spills; the rule that a longer route always stays open past shutters.
 - Which event belongs to which building; events on about one visit in three; each night helps and hurts.
 - One announced surprise per building (a late collector, a truck back early), kept small beside the events.

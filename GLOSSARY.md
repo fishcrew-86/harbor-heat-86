@@ -260,6 +260,10 @@ _Avoid_: Panic button, escape hatch
 A painting cut from its frame. Its condition is pristine, scuffed or slashed, which sets what it pays.
 _Avoid_: Art bag, painting loot
 
+**Art Guide**:
+A book bought on the laptop that shows the genuine version of every painting in the Art Gallery.
+_Avoid_: Forgery manual, catalogue
+
 **Forgery**:
 A fake painting that can be told from a real one before it is cut, and pays almost nothing.
 _Avoid_: Decoy, dud
