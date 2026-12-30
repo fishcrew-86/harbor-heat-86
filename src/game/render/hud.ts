@@ -1,4 +1,6 @@
 import './gpsMinimap.css';
+import { getawayCard } from './getawayCard';
+import type { GetawayAction } from '../sim/getaway';
 import { CONTROL_GROUPS, type ControlRow } from '../data/controls';
 import { ControlTooltipTracker, type ControlTipId } from './controlTooltips';
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
@@ -59,6 +61,7 @@ export interface HudCallbacks {
   /** The Fleet app (#648) */
   onFleet: (order: FleetOrder) => void;
   onStreetOrder: (action: StreetOrderAction, id: string) => void;
+  onGetaway: (action: GetawayAction, id?: string) => void;
   /** False when the contract wasn't taken yet */
   onAcceptFreight: (index?: number) => boolean;
   onCancelJob: (kind: 'freight' | 'smuggle') => void;
@@ -624,6 +627,7 @@ export class GameHUD {
     let objMain = '';
     let objSub = '';
     let objTone = 'idle';
+    let getawayAlert = false;
     // A new player's first card (#563)
     if (hasNewText(snap.career)) {
       objKicker = 'NEW TEXT';
@@ -634,7 +638,11 @@ export class GameHUD {
     const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
     const street = snap.streetOrder;
     const parcel = parcelIsPinned(snap.career) ? parcelStep(snap) : null;
-    if (street) {
+    const { getaway } = snap;
+    if (getaway) {
+      ({ kicker: objKicker, main: objMain, sub: objSub, alert: getawayAlert } = getawayCard(getaway));
+      objTone = getawayAlert ? 'alert' : 'job';
+    } else if (street) {
       objKicker = streetOrderJobKicker(street);
       objMain = !street.pickedUp ? `Collect at the <b>${esc(street.supplierLabel)} dead-drop</b>`
         : `${street.handoff === 'meet' ? `Meet ${esc(street.buyerName)} at` : `Leave ${esc(street.buyerName)}'s package at`} <b>${esc(street.dropLabel)}</b>`;
@@ -733,6 +741,7 @@ export class GameHUD {
     // A changed objective flashes the card itself instead of repeating it in the feed
     const objSig = fj?.kind === 'pallet' && objTone === 'job'
       ? `${fj.id}|${fj.pickedUp}|${objMain}`
+      : getaway ? `getaway|${getaway.stage}|${getaway.seen}`
       : street ? `${street.id}|${objMain}`
       : `${objKicker}|${objMain}`;
     if (objSig !== this.objSig) {
