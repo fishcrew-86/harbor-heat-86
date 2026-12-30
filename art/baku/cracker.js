@@ -274,33 +274,46 @@ const planks = (g, n, w, h, d, x, y, z, up = true) => range(n).forEach((i) => { 
   loft(g, 'plank_hi', [0, 0.024].map((o) => [[-0.31, 0.02, -d / 2 - 0.02 - o], [0.31, 0.02, -d / 2 - 0.02 - o], [0.31, 0.43, -d / 2 - 0.09 - o], [-0.31, 0.43, -d / 2 - 0.09 - o]])); for (const x of [-0.2, 0.2]) loft(g, 'batten', [0, 0.02].map((o) => [[x - 0.03, 0.03, -d / 2 - 0.02 + o], [x + 0.03, 0.03, -d / 2 - 0.02 + o], [x + 0.03, 0.42, -d / 2 - 0.088 + o], [x - 0.03, 0.42, -d / 2 - 0.088 + o]]));
 }
 
-/* ================= the crates ================= */
-{ const g = 'ck_crate_dockside', w = 0.7, h = 0.5, d = 0.52; // a padlocked plank crate with a customs seal
-  box(g, 'plank_lo', w - 0.05, h - 0.04, d - 0.05, 0, h / 2, 0);
-  for (const s of [-1, 1]) { planks(g, 4, w - 0.03, h - 0.02, 0.024, 0, h / 2, s * (d / 2 - 0.012)); range(4).forEach((i) => box(g, ['plank_hi', 'plank', 'plank_lo', 'plank'][i], 0.024, (h - 0.02) / 4 - 0.006, d - 0.03, s * (w / 2 - 0.012), 0.01 + (i + 0.5) * (h - 0.02) / 4, 0, 0.004)); }
-  planks(g, 5, w, 0.024, d, 0, h - 0.004, 0, false);
-  for (const y of [0.035, h - 0.045]) for (const s of [-1, 1]) { box(g, 'batten', w + 0.03, 0.06, 0.022, 0, y, s * (d / 2 + 0.006), 0.005); box(g, 'batten', 0.022, 0.06, d + 0.03, s * (w / 2 + 0.006), y, 0, 0.005); }
-  for (const x of [-1, 1]) for (const z of [-1, 1]) { box(g, 'batten', 0.06, h + 0.02, 0.06, x * (w / 2 - 0.008), h / 2 + 0.002, z * (d / 2 - 0.008), 0.006); for (const y of [0.035, h - 0.045]) { box(g, 'metal_iron', 0.075, 0.03, 0.075, x * (w / 2 - 0.008), y, z * (d / 2 - 0.008), 0.004); turned(g, 'metal_steel', 'z', [x * (w / 2 - 0.015), y, z > 0 ? d / 2 + 0.026 : -d / 2 - 0.031], [[0, 0.008], [0.005, 0.006]], 6); } }
-  rod(g, 'plank_hi', [-w / 2 + 0.07, 0.08, d / 2 + 0.004], [w / 2 - 0.32, h - 0.09, d / 2 + 0.004], 0.05, 0.016, [0, 1, 0]); // brace
-  box(g, 'metal_iron', 0.1, 0.16, 0.014, 0, h - 0.1, d / 2 + 0.014, 0.004); padlock(g, 0, h - 0.24, d / 2 + 0.034, 'metal_brass', { k: 1.25 }); box(g, 'glow_amber', 0.012, 0.012, 0.004, 0.032, h - 0.225, d / 2 + 0.057);
-  box(g, 'glow_seal', 0.08, 0.006, d + 0.03, 0.24, h + 0.0105, 0); box(g, 'glow_seal', 0.08, h * 0.5, 0.006, 0.24, h * 0.75, d / 2 + 0.018);
+/* ================= the crates: a hollow base, and a lid that hangs from its back edge (CRATE_MODELS in lockedCrateMesh.ts) ================= */
+/** Four walls and a floor, t thick, lined */
+const tub = (g, m, lining, w, h, d, t, bevel = 0) => {
+  box(g, m, w, t, d, 0, t / 2, 0, bevel); for (const s of [-1, 1]) { box(g, m, w, h, t, 0, h / 2, s * (d - t) / 2, bevel); box(g, m, t, h, d, s * (w - t) / 2, h / 2, 0, bevel); }
+  const i = 0.004; box(g, lining, w - 2 * t, 0.006, d - 2 * t, 0, t + i, 0); for (const s of [-1, 1]) { box(g, lining, w - 2 * t, h - t - 0.02, 0.006, 0, (h + t) / 2 - 0.006, s * (d / 2 - t - i)); box(g, lining, 0.006, h - t - 0.02, d - 2 * t, s * (w / 2 - t - i), (h + t) / 2 - 0.006, 0); }
+};
+/** Straw or foam to lie in */
+const bed = (g, w, d, y) => range(34).forEach((i) => { const a = i * 2.39, r = Math.sqrt(i / 34), x = Math.cos(a) * r * w, z = Math.sin(a) * r * d, b = i * 1.9; rod(g, i % 3 ? 'straw' : 'straw_dark', [x - Math.cos(b) * 0.05, y + (i % 4) * 0.01, z - Math.sin(b) * 0.05], [x + Math.cos(b) * 0.05, y + 0.02 + (i % 5) * 0.01, z + Math.sin(b) * 0.05], 0.013, 0.007); });
+{ const g = 'ck_crate_dockside', L = `${g}_lid`, w = 0.7, h = 0.5, d = 0.52, cut = 0.425; // a padlocked plank crate with a customs seal
+  pivot(L, 0, cut, -d / 2);
+  for (const s of [-1, 1]) { planks(g, 4, w - 0.03, cut - 0.004, 0.024, 0, cut / 2, s * (d / 2 - 0.012)); range(4).forEach((i) => box(g, ['plank_hi', 'plank', 'plank_lo', 'plank'][i], 0.024, cut / 4 - 0.006, d - 0.03, s * (w / 2 - 0.012), (i + 0.5) * cut / 4, 0, 0.004));
+    box(g, 'plank_lo', w - 0.06, cut - 0.03, 0.01, 0, cut / 2, s * (d / 2 - 0.029)); box(g, 'plank_lo', 0.01, cut - 0.03, d - 0.06, s * (w / 2 - 0.029), cut / 2, 0);
+    box(g, 'batten', w + 0.03, 0.06, 0.022, 0, 0.035, s * (d / 2 + 0.006), 0.005); box(g, 'batten', 0.022, 0.06, d + 0.03, s * (w / 2 + 0.006), 0.035, 0, 0.005);
+    box(L, 'batten', w + 0.03, 0.07, 0.03, 0, h - 0.04, s * (d / 2 + 0.002), 0.005); box(L, 'batten', 0.03, 0.07, d + 0.03, s * (w / 2 + 0.002), h - 0.04, 0, 0.005); }
+  box(g, 'plank_lo', w - 0.05, 0.02, d - 0.05, 0, 0.012, 0); bed(g, 0.24, 0.16, 0.24); box(g, 'straw_dark', w - 0.07, 0.2, d - 0.07, 0, 0.13, 0);
+  planks(L, 5, w, 0.024, d, 0, h - 0.004, 0, false); for (const x of [-0.2, 0.2]) box(L, 'batten', 0.07, 0.018, d - 0.07, x, h - 0.026, 0, 0.004);
+  for (const x of [-1, 1]) for (const z of [-1, 1]) { const px = x * (w / 2 - 0.008), pz = z * (d / 2 - 0.008); box(g, 'batten', 0.06, cut - 0.004, 0.06, px, cut / 2, pz, 0.006); box(L, 'batten', 0.06, 0.082, 0.06, px, h - 0.029, pz, 0.006);
+    for (const [q, y] of [[g, 0.035], [L, h - 0.045]]) { box(q, 'metal_iron', 0.075, 0.03, 0.075, px, y, pz, 0.004); turned(q, 'metal_steel', 'z', [x * (w / 2 - 0.015), y, z > 0 ? d / 2 + 0.026 : -d / 2 - 0.031], [[0, 0.008], [0.005, 0.006]], 6); } }
+  rod(g, 'plank_hi', [-w / 2 + 0.07, 0.08, d / 2 + 0.004], [w / 2 - 0.32, cut - 0.03, d / 2 + 0.004], 0.05, 0.016, [0, 1, 0]); // brace
+  box(L, 'metal_iron', 0.1, 0.06, 0.014, 0, h - 0.045, d / 2 + 0.022, 0.004); box(g, 'metal_iron', 0.1, 0.09, 0.014, 0, cut - 0.05, d / 2 + 0.014, 0.004); padlock(g, 0, h - 0.24, d / 2 + 0.034, 'metal_brass', { k: 1.25 }); box(g, 'glow_amber', 0.012, 0.012, 0.004, 0.032, h - 0.225, d / 2 + 0.057);
+  box(L, 'glow_seal', 0.08, 0.006, d + 0.03, 0.24, h + 0.0105, 0); box(L, 'glow_seal', 0.08, 0.072, 0.006, 0.24, h - 0.04, d / 2 + 0.021); box(g, 'glow_seal', 0.08, 0.17, 0.006, 0.24, cut - 0.09, d / 2 + 0.004);
 }
-{ const g = 'ck_crate_syndicate', w = 0.6, h = 0.34, d = 0.42; // a ribbed flight case with cyan seams and a keypad
-  box(g, 'case', w, h * 0.68, d, 0, h * 0.34, 0, 0.018); box(g, 'case_dark', w - 0.02, 0.03, d - 0.02, 0, h * 0.7, 0); box(g, 'case', w, h * 0.27, d, 0, h * 0.865, 0, 0.018);
-  box(g, 'glow_cyan', w + 0.002, 0.012, d + 0.002, 0, h * 0.7, 0);
+{ const g = 'ck_crate_syndicate', L = `${g}_lid`, w = 0.6, h = 0.34, d = 0.42, cut = 0.238; // a ribbed flight case with cyan seams and a keypad
+  pivot(L, 0, cut, -d / 2); tub(g, 'case', 'case_dark', w, cut - 0.008, d, 0.026); box(L, 'case', w, h - cut - 0.006, d, 0, (h + cut) / 2 + 0.003, 0, 0.018); box(L, 'case_dark', w - 0.05, 0.008, d - 0.05, 0, cut + 0.002, 0);
+  for (const s of [-1, 1]) { box(g, 'glow_cyan', w + 0.002, 0.012, 0.02, 0, cut - 0.004, s * (d / 2 - 0.009)); box(g, 'glow_cyan', 0.02, 0.012, d + 0.002, s * (w / 2 - 0.009), cut - 0.004, 0); }
+  range(5).forEach((i) => box(g, i % 2 ? 'dark' : 'dark_hi', 0.1, 0.05, d - 0.06, -0.216 + i * 0.108, 0.05, 0, 0.008)); // foam
   for (const x of [-0.21, -0.14, 0.14, 0.21]) for (const s of [-1, 1]) box(g, 'case_hi', 0.03, h * 0.58, 0.014, x, h * 0.34, s * (d / 2 + 0.003), 0.004);
-  for (const x of [-1, 1]) for (const z of [-1, 1]) for (const y of [0.035, h - 0.035]) box(g, 'metal_steel', 0.07, 0.07, 0.07, x * (w / 2 - 0.028), y, z * (d / 2 - 0.028), 0.014);
-  for (const x of [-0.19, 0.19]) { box(g, 'metal_steel', 0.05, 0.075, 0.014, x, h * 0.7, d / 2 + 0.008, 0.004); box(g, 'metal_iron', 0.03, 0.03, 0.01, x, h * 0.74, d / 2 + 0.018, 0.003); }
+  for (const x of [-1, 1]) for (const z of [-1, 1]) for (const [q, y] of [[g, 0.035], [L, h - 0.035]]) box(q, 'metal_steel', 0.07, 0.07, 0.07, x * (w / 2 - 0.028), y, z * (d / 2 - 0.028), 0.014);
+  for (const x of [-0.19, 0.19]) { box(L, 'metal_steel', 0.05, 0.035, 0.014, x, cut + 0.022, d / 2 + 0.008, 0.004); box(g, 'metal_steel', 0.05, 0.035, 0.014, x, cut - 0.03, d / 2 + 0.008, 0.004); box(L, 'metal_iron', 0.03, 0.03, 0.01, x, cut + 0.02, d / 2 + 0.018, 0.003); }
   box(g, 'gloss_dark', 0.17, 0.13, 0.022, 0, h * 0.4, d / 2 + 0.008, 0.006); box(g, 'glow_cyan', 0.12, 0.028, 0.004, 0, h * 0.53, d / 2 + 0.02); range(6).forEach((i) => box(g, 'case_hi', 0.03, 0.02, 0.006, -0.042 + (i % 3) * 0.042, h * 0.42 - Math.floor(i / 3) * 0.03, d / 2 + 0.021, 0.002));
   for (const s of [-1, 1]) path(g, 'metal_dark', [[s * (w / 2), h * 0.52, -0.07], [s * (w / 2 + 0.03), h * 0.5, -0.06], [s * (w / 2 + 0.03), h * 0.5, 0.06], [s * (w / 2), h * 0.52, 0.07]], 0.02, 0.02, [0, 1, 0]);
 }
-{ const g = 'ck_crate_vault', w = 0.62, h = 0.42, d = 0.46; // a small safe: gold corners, straps, a dial and a red light
-  box(g, 'vault', w, h * 0.72, d, 0, h * 0.36, 0, 0.014); box(g, 'vault', w, h * 0.25, d, 0, h * 0.875, 0, 0.014); box(g, 'glow_pink', w - 0.006, 0.014, d - 0.006, 0, h * 0.735, 0);
-  for (const x of [-0.19, 0.19]) { box(g, 'vault_hi', 0.055, h + 0.012, d + 0.014, x, h / 2, 0, 0.005); for (const y of [0.06, 0.2, 0.36]) turned(g, 'metal_gold', 'z', [x, y, d / 2 + 0.006], [[0, 0.013], [0.006, 0.01]], 8); }
-  for (const x of [-1, 1]) for (const z of [-1, 1]) for (const y of [0.04, h - 0.04]) { box(g, 'metal_gold', 0.09, 0.09, 0.09, x * (w / 2 - 0.036), y, z * (d / 2 - 0.036), 0.016); }
+{ const g = 'ck_crate_vault', L = `${g}_lid`, w = 0.62, h = 0.42, d = 0.46, cut = 0.309; // a small safe: gold corners, straps, a dial and a red light
+  pivot(L, 0, cut, -d / 2); tub(g, 'vault', 'red_dark', w, cut - 0.007, d, 0.05); box(L, 'vault', w, h - cut - 0.007, d, 0, (h + cut) / 2 + 0.0035, 0, 0.014); box(L, 'metal_gold_dark', w - 0.12, 0.01, d - 0.12, 0, cut + 0.003, 0); box(g, 'red', w - 0.12, 0.06, d - 0.12, 0, 0.08, 0, 0.02); // velvet
+  for (const s of [-1, 1]) { box(g, 'glow_pink', w - 0.006, 0.014, 0.03, 0, cut - 0.004, s * (d / 2 - 0.018)); box(g, 'glow_pink', 0.03, 0.014, d - 0.006, s * (w / 2 - 0.018), cut - 0.004, 0); }
+  for (const x of [-0.19, 0.19]) { for (const s of [-1, 1]) box(g, 'vault_hi', 0.055, cut - 0.012, 0.03, x, cut / 2 - 0.004, s * (d / 2 - 0.008), 0.005); box(L, 'vault_hi', 0.055, h - cut + 0.002, d + 0.014, x, (h + cut) / 2 + 0.007, 0, 0.005); for (const [q, y] of [[g, 0.06], [g, 0.2], [L, 0.36]]) turned(q, 'metal_gold', 'z', [x, y, d / 2 + 0.006], [[0, 0.013], [0.006, 0.01]], 8); }
+  for (const x of [-1, 1]) for (const z of [-1, 1]) for (const [q, y] of [[g, 0.04], [L, h - 0.04]]) box(q, 'metal_gold', 0.09, 0.09, 0.09, x * (w / 2 - 0.036), y, z * (d / 2 - 0.036), 0.016);
   box(g, 'metal_gold_dark', 0.19, 0.19, 0.014, 0, h * 0.4, d / 2 + 0.006, 0.02); turned(g, 'metal_gold', 'z', [0, h * 0.4, d / 2 + 0.012], [[0, 0.078], [0.012, 0.078], [0.014, 0.062], [0.024, 0.06]], 20); turned(g, 'gloss_dark', 'z', [0, h * 0.4, d / 2 + 0.034], [[0, 0.04], [0.02, 0.034], [0.024, 0.026]], 14);
   range(12).forEach((i) => { const a = i / 12 * T; rod(g, 'gloss_dark', [Math.sin(a) * 0.064, h * 0.4 + Math.cos(a) * 0.064, d / 2 + 0.026], [Math.sin(a) * 0.075, h * 0.4 + Math.cos(a) * 0.075, d / 2 + 0.026], 0.004, 0.003); }); box(g, 'pale', 0.005, 0.02, 0.003, 0, h * 0.4 + 0.022, d / 2 + 0.059);
-  box(g, 'glow_red', 0.03, 0.018, 0.006, 0, h * 0.87, d / 2 + 0.002);
+  box(L, 'glow_red', 0.03, 0.018, 0.006, 0, h * 0.87, d / 2 + 0.002);
 }
 const result = await ba.asset.export(await finish(params.out));
 return { bytes: result.bytes, warnings: result.warnings };

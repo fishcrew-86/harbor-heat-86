@@ -3,7 +3,7 @@ import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, ItemEntity, LockedCrateKind, Vec3 } from '../data/types';
 import type { SimContext, SimFeatureModule } from './featureModule';
 import { createItem } from './itemSystem';
-import { isLockedCrate, RARITY_STYLE, REEL_SHOWN_SEC, REEL_SPIN_SEC, rollCrate, CRATE_LOOT, type CrateRoll } from './lockedCrates';
+import { isLockedCrate, PRIZE_OUT_SEC, RARITY_STYLE, REEL_SHOWN_SEC, REEL_SPIN_SEC, rollCrate, CRATE_LOOT, type CrateRoll } from './lockedCrates';
 import type { PeerStatePacket } from '../net/roomSync';
 import { distXZ } from './math';
 import { CRACKER_FEE, CRACKER_ID, crackerSpot } from '../data/cracker';
@@ -76,9 +76,9 @@ export class LockedCratesModule implements SimFeatureModule {
   tick(ctx: SimContext): void {
     const r = this.reveal;
     if (r) {
-      // its name shows once the reel stops, or as soon as it leaves your hands: a friend may pick it up
+      // its name shows once it has floated out of the crate, or as soon as it leaves your hands: a friend may pick it up
       const item = ctx.items.find((i) => i.id === r.lootItemId);
-      if (item?.label === OPENING_LABEL && (item.holderId !== this.sim.getLocalAgent().id || this.sim.elapsedSec >= r.startSec + REEL_SPIN_SEC)) item.label = r.roll.loot.label;
+      if (item?.label === OPENING_LABEL && (item.holderId !== this.sim.getLocalAgent().id || this.sim.elapsedSec >= r.startSec + REEL_SPIN_SEC + PRIZE_OUT_SEC)) item.label = r.roll.loot.label;
     }
     if (r && !r.announced && this.sim.elapsedSec >= r.startSec + REEL_SPIN_SEC) {
       r.announced = true;
@@ -131,7 +131,7 @@ export class LockedCratesModule implements SimFeatureModule {
     crate.holderId = null;
     crate.consumed = true;
     const loot = createItem(roll.loot.kind, me.pos);
-    // the hands panel shows "Opening…" until the reel stops, so it never spoils the reveal
+    // the hands panel shows "Opening…" until the prize has come out, so it never spoils the reveal
     loot.label = OPENING_LABEL;
     loot.value = roll.loot.value;
     if (roll.loot.trash !== undefined) loot.trashCount = roll.loot.trash;

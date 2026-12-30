@@ -12,12 +12,12 @@ import { ownPaint } from './itemMeshes';
 
 const BASE = -0.14;
 
-/** Size, model (art/baku/cracker.js) and the marks on it: how big on the lid and on the ends, and where on the lid */
-interface CrateLook { model: string; size: readonly [number, number, number]; color: number; lid: number; end: number; x: number; z: number }
+/** Model (art/baku/cracker.js; its lid is `<model>_lid`), size, the height it opens at, and the marks on it: how big on the lid and on the ends, and where on the lid */
+interface CrateLook { model: string; size: readonly [number, number, number]; cut: number; color: number; lid: number; end: number; x: number; z: number }
 export const CRATE_MODELS: Readonly<Record<LockedCrateKind, CrateLook>> = {
-  crate_dockside: { model: 'ck_crate_dockside', size: [0.7, 0.5, 0.52], color: 0x8e5e33, lid: 0.44, end: 0.38, x: -0.07, z: 0 },
-  crate_syndicate: { model: 'ck_crate_syndicate', size: [0.6, 0.34, 0.42], color: 0x36414f, lid: 0.34, end: 0.2, x: 0, z: 0 },
-  crate_vault: { model: 'ck_crate_vault', size: [0.62, 0.42, 0.46], color: 0x25262d, lid: 0.3, end: 0.26, x: 0, z: 0 },
+  crate_dockside: { model: 'ck_crate_dockside', size: [0.7, 0.5, 0.52], cut: 0.425, color: 0x8e5e33, lid: 0.44, end: 0.38, x: -0.07, z: 0 },
+  crate_syndicate: { model: 'ck_crate_syndicate', size: [0.6, 0.34, 0.42], cut: 0.238, color: 0x36414f, lid: 0.34, end: 0.2, x: 0, z: 0 },
+  crate_vault: { model: 'ck_crate_vault', size: [0.62, 0.42, 0.46], cut: 0.309, color: 0x25262d, lid: 0.3, end: 0.26, x: 0, z: 0 },
 };
 
 /** The Cracker's mark in chalk, `size` metres across, a hair off the face it is on. The picture is shared by every crate. */
@@ -48,10 +48,10 @@ function chalkMark(root: THREE.Group, size: number, pos: [number, number, number
   plane.name = 'chalk_mark';
   root.add(plane);
 }
-/** On the lid, and on both ends for when it is carried or stacked. The crate stands on the group's y = 0. */
-export function markCrate(root: THREE.Group, kind: LockedCrateKind): void {
-  const { size: [w, h], lid, end, x, z } = CRATE_MODELS[kind];
-  chalkMark(root, lid, [x, h + 0.014, z], [-Math.PI / 2, 0, 0]);
+/** On the lid, and on both ends for when it is carried or stacked. The crate stands on the group's y = 0; `top` is its lid, if that moves by itself. */
+export function markCrate(root: THREE.Group, kind: LockedCrateKind, top = root): void {
+  const { size: [w, h, d], cut, lid, end, x, z } = CRATE_MODELS[kind];
+  chalkMark(top, lid, top === root ? [x, h + 0.014, z] : [x, h + 0.014 - cut, z + d / 2], [-Math.PI / 2, 0, 0]);
   for (const s of [-1, 1]) chalkMark(root, end, [s * (w / 2 + 0.034), h * (kind === 'crate_syndicate' ? 0.34 : 0.5), 0], [0, (s * Math.PI) / 2, 0]);
 }
 
@@ -83,9 +83,11 @@ function halo(color: number): THREE.Mesh {
 
 export const isLockedCrateMesh = (kind: ItemKind): kind is LockedCrateKind => kind in CRATE_MODELS;
 
-export function createLockedCrateRig(kind: LockedCrateKind): { root: THREE.Group; bounds: THREE.Box3; halo: THREE.Object3D } {
-  const root = new THREE.Group(), { model, size: [w, h, d], color } = CRATE_MODELS[kind];
-  const crate = hasArt(model) ? artModel(model) : new THREE.Group();
+export function createLockedCrateRig(kind: LockedCrateKind): { root: THREE.Group; bounds: THREE.Box3; halo: THREE.Object3D; lid: THREE.Object3D } {
+  const root = new THREE.Group(), { model, size: [w, h, d], cut, color } = CRATE_MODELS[kind];
+  const crate = hasArt(model) ? artModel(model) : new THREE.Group(), lid = hasArt(model) ? artModel(`${model}_lid`) : new THREE.Group();
+  lid.position.set(0, cut, -d / 2);
+  crate.add(lid);
   if (hasArt(model)) ownPaint(crate);
   else { // a plain box until the models load
     const box = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: 0.8 }));
@@ -93,8 +95,8 @@ export function createLockedCrateRig(kind: LockedCrateKind): { root: THREE.Group
     crate.add(box);
   }
   crate.position.y = BASE;
-  markCrate(crate, kind);
+  markCrate(crate, kind, lid);
   const glow = halo(HALO_COLOR[kind]);
   root.add(crate, glow);
-  return { root, bounds: new THREE.Box3(new THREE.Vector3(-w / 2, BASE, -d / 2), new THREE.Vector3(w / 2, BASE + h, d / 2)), halo: glow };
+  return { root, bounds: new THREE.Box3(new THREE.Vector3(-w / 2, BASE, -d / 2), new THREE.Vector3(w / 2, BASE + h, d / 2)), halo: glow, lid };
 }

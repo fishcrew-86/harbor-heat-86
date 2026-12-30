@@ -30,14 +30,16 @@ export function dressCrackerDen(city: CityConfig): THREE.Group {
   root.position.set(spot.x, spot.baseY, spot.z);
   root.rotation.y = spot.yaw ?? 0;
   const solid: THREE.BufferGeometry[] = [], glow: THREE.BufferGeometry[] = [];
-  const put = (model: string, x = 0, y = 0, z = 0, turn = 0) => {
-    const at = new THREE.Matrix4().makeRotationY(turn).setPosition(x, y, z);
+  const put = (model: string, x = 0, y = 0, z = 0, turn = 0, up = 0, back = 0) => {
+    const at = new THREE.Matrix4().makeRotationY(turn).setPosition(x, y, z).multiply(new THREE.Matrix4().makeTranslation(0, up, back));
     for (const { geometry, finish } of artParts(model)) (finish === 'glow' ? glow : solid).push(geometry.clone().applyMatrix4(at));
   };
   put('ck_den');
   put('ck_opened', -0.52, BENCH_TOP, 1.02, -0.12);
   for (const [kind, x, y, z, turn] of WAITING) {
-    put(CRATE_MODELS[kind].model, x, y, z, turn);
+    const { model, cut, size } = CRATE_MODELS[kind];
+    put(model, x, y, z, turn);
+    put(`${model}_lid`, x, y, z, turn, cut, -size[2] / 2);
     const marks = new THREE.Group();
     marks.position.set(x, y, z);
     marks.rotation.y = turn;
@@ -55,7 +57,7 @@ export function dressCrackerDen(city: CityConfig): THREE.Group {
 const HIP = [0, 0.93, 0] as const, NECK = [0, 1.47, 0.05] as const, SHOULDER = [0.215, 1.375, 0.03] as const;
 
 /** Him, alive: he breathes, works at the lock in his hands, and looks up at whoever comes near */
-export function createCracker(): { root: THREE.Group; update(nowSec: number, customer: Vec3, cracking: boolean): void } {
+export function createCracker(): { root: THREE.Group; /** `since`: seconds since the crate in front of him came open */ update(nowSec: number, customer: Vec3, cracking: boolean, since: number | null): void } {
   const root = new THREE.Group();
   root.position.copy(AT);
   if (!hasArt('ck_him_body')) {
@@ -73,23 +75,25 @@ export function createCracker(): { root: THREE.Group; update(nowSec: number, cus
   const body = part('body', root, HIP), head = part('head', body, NECK, HIP);
   const left = part('arm_l', body, SHOULDER, HIP), right = part('arm_r', body, [-SHOULDER[0], SHOULDER[1], SHOULDER[2]], HIP);
   const local = new THREE.Vector3();
-  let last = 0, up = 0, yaw = 0;
+  let last = 0, up = 0, yaw = 0, awe = 0;
   return {
     root,
-    update(nowSec, customer, cracking) {
+    update(nowSec, customer, cracking, since) {
       const ease = 1 - Math.exp(-Math.min(0.1, Math.max(0, nowSec - last)) * 5);
       last = nowSec;
       root.worldToLocal(local.set(customer.x, customer.y, customer.z));
-      const near = !cracking && local.z > 0 && Math.hypot(local.x, local.z) < 6;
+      awe += ((since !== null ? 1 : 0) - awe) * ease;
+      const near = !cracking && since === null && local.z > 0 && Math.hypot(local.x, local.z) < 6;
       up += ((near ? 1 : 0) - up) * ease;
       yaw += ((near ? THREE.MathUtils.clamp(Math.atan2(local.x, local.z), -0.75, 0.75) : 0) - yaw) * ease;
       const breath = Math.sin(nowSec * 1.7);
       // he fiddles in bursts, and goes at it while a crate is on the bench
       const busy = cracking ? 1 : Math.max(0, Math.sin(nowSec * 0.9)) * 0.45;
-      body.rotation.set(0.035 + breath * 0.008 + (cracking ? 0.05 : 0), yaw * 0.15, 0);
-      head.rotation.set(0.42 * (1 - up) + breath * 0.01, yaw * 0.85, (1 - up) * -0.06, 'YXZ');
-      left.rotation.set(breath * 0.012, 0, Math.sin(nowSec * 3.1) * 0.012 * busy);
-      right.rotation.set(breath * 0.012 + Math.sin(nowSec * 11) * 0.022 * busy, Math.sin(nowSec * 7.3) * 0.03 * busy, 0);
+      body.rotation.set(0.035 + breath * 0.008 + (cracking ? 0.05 : 0) - awe * 0.15, yaw * 0.15, 0);
+      head.rotation.set(0.42 * (1 - up) * (1 - awe) - awe * 0.02 + breath * 0.01, yaw * 0.85, (1 - up) * (1 - awe) * -0.06, 'YXZ');
+      // back from the light, hands apart
+      left.rotation.set(breath * 0.012 + awe * 0.12, awe * 0.45, Math.sin(nowSec * 3.1) * 0.012 * busy);
+      right.rotation.set(breath * 0.012 + Math.sin(nowSec * 11) * 0.022 * busy + awe * 0.12, Math.sin(nowSec * 7.3) * 0.03 * busy - awe * 0.45, 0);
     },
   };
 }

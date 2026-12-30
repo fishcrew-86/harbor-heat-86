@@ -8,6 +8,7 @@ import {
   expectedCrateValue,
   LOCKED_CRATE_KINDS,
   RARITIES,
+  PRIZE_OUT_SEC,
   REEL_SHOWN_SEC,
   REEL_SPIN_SEC,
   rollCrate,
@@ -181,12 +182,16 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
       h.press('interact');
       expect(!sim.screens.open && sim.career.cleanCash === 5000 - CRACKER_FEE, 'the reel has the screen to itself');
       h.wait(REEL_SPIN_SEC + 0.2);
-      expect(loot.label === reveal.roll.loot.label, `the hands show the prize once the reel stops: ${loot.label}`);
-      expect(h.observe().events.some((e) => e.includes('CHROME!') && e.includes(loot.label)), `the reel's end announces the prize: ${h.observe().events.slice(-3)}`);
+      expect(loot.label === OPENING_LABEL, `the hands stay empty while the prize floats over the bench: ${loot.label}`);
+      const won = reveal.roll.loot.label;
+      expect(h.observe().events.some((e) => e.includes('CHROME!') && e.includes(won)), `the reel's end announces the prize: ${h.observe().events.slice(-3)}`);
+
+      h.wait(PRIZE_OUT_SEC);
+      expect(loot.label === won, `the hands show the prize once it has floated out: ${loot.label}`);
 
       const fence = resolveCityPlacementVec3(sim.city, 'fence');
       h.cheatTeleport(fence.x, fence.z, fence.y);
-      h.wait(3); // the prize stays up a moment longer
+      h.wait(1);
       const before = sim.career.cleanCash;
       h.press('interact'); // opens the Fence's screen (ADR-026)
       h.wait(0.4);
@@ -226,7 +231,7 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
       }
 
       for (const [rarity, kind] of [['scrap', 'garbage_bag'], ['street', 'cash_dirty']] as const) {
-        h.wait(8); // he starts on the next one when the reel is gone
+        h.wait(REEL_SHOWN_SEC + 0.2); // he starts on the next one when the reel is gone
         me.slots = [null, null, null];
         h.cheatGiveItem('crate_vault');
         sim.lockedCrates.forcedSeed = seedFor('crate_vault', rarity);

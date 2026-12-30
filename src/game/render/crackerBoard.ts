@@ -7,12 +7,13 @@ import type { CityConfig, LockedCrateKind, Vec3 } from '../data/types';
 import { CRATE_LOOT, RARITIES, RARITY_STYLE, REEL_CELLS, REEL_FADE_SEC, REEL_MAIN_SHARE, REEL_SHOWN_SEC, REEL_SPIN_SEC, reelEase, type CrateLoot } from '../sim/lockedCrates';
 import type { CrateReveal } from '../sim/lockedCratesModule';
 import { createCracker, WORK_AT } from './crackerDen';
-import { createLockedCrateRig } from './lockedCrateMesh';
+import { createCrateBurst } from './crateBurst';
+import { CRATE_MODELS, createLockedCrateRig } from './lockedCrateMesh';
 
 /**
  * The crate reel (#15), floating over the Cracker's bench where the whole crew can watch. At rest it holds one prize of
  * each rarity and his price. When he opens a crate the cards whip past the marker and ease onto the prize the sim already
- * rolled; it decides nothing. Sim time drives it, so every player sees the same spin.
+ * rolled, and the crate on the bench opens to let it out (crateBurst.ts); it decides nothing. Sim time drives it, so every player sees the same spin.
  */
 
 /** Sizes in the board's own pixels */
@@ -69,15 +70,14 @@ function drawCards(ctx: CanvasRenderingContext2D, pictures?: HTMLCanvasElement):
 }
 
 /** The prizes' models, each drawn once in its place on the sheet */
-async function photograph(): Promise<HTMLCanvasElement> {
-  const { scene: models } = await new GLTFLoader().loadAsync(prizesUrl);
+function photograph(models: THREE.Object3D): HTMLCanvasElement {
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
   renderer.setSize(CARD_W * COLS, CARD_H * ROWS, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.setScissorTest(true);
   const high = CARD_H - 70, camera = new THREE.PerspectiveCamera(22, CARD_W / high, 0.1, 50);
   LOOT.forEach((loot, i) => {
-    const model = models.getObjectByName(loot.id);
+    const model = models.getObjectByName(loot.id)?.clone();
     if (!model) return console.warn(`No model of ${loot.id}`);
     const scene = new THREE.Scene(), sun = new THREE.DirectionalLight(0xfff0d8, 3.4);
     sun.position.set(2, 4, 4);
@@ -223,8 +223,10 @@ export function createCrackerBoard(city: CityConfig): CrackerBoard {
   back.position.z = -0.03;
   board.add(back, cards, face);
   const cracker = createCracker();
-  root.add(board, cracker.root);
-  const crates = new Map<LockedCrateKind, THREE.Object3D>();
+  const burst = createCrateBurst();
+  burst.root.position.set(WORK_AT.x, 0, WORK_AT.z);
+  root.add(board, cracker.root, burst.root);
+  const crates = new Map<LockedCrateKind, ReturnType<typeof createLockedCrateRig>>();
 
   let shown = '', loading = false, seq = -1;
   const say = (bar: Bar) => {
@@ -235,39 +237,40 @@ export function createCrackerBoard(city: CityConfig): CrackerBoard {
     frame.texture.needsUpdate = true;
   };
   const deal = (loot: readonly number[]) => { uniforms.strip.value = Array.from({ length: REEL_CELLS }, (_, i) => loot[i % loot.length]); };
-  /** The crate he works on, on the bench: it rattles until the lock gives */
+  /** The crate he works on, on the bench: it rattles until the lock gives, then its lid flies up */
   const work = (kind: LockedCrateKind | null, t: number) => {
-    for (const [k, rig] of crates) rig.visible = k === kind;
+    for (const [k, rig] of crates) rig.root.visible = k === kind;
     if (!kind) return;
     let rig = crates.get(kind);
     if (!rig) {
-      const made = createLockedCrateRig(kind);
-      made.halo.removeFromParent();
-      rig = made.root;
+      rig = createLockedCrateRig(kind);
+      rig.halo.removeFromParent();
       crates.set(kind, rig);
-      root.add(rig);
+      root.add(rig.root);
     }
-    const shake = t < REEL_SPIN_SEC ? Math.max(0, Math.sin(t * 5)) * 0.03 : 0;
-    rig.position.copy(WORK_AT).y += 0.14;
-    rig.rotation.set(0, -0.15 + Math.sin(t * 47) * shake, Math.sin(t * 39) * shake);
+    const shake = t < REEL_SPIN_SEC ? Math.max(0, Math.sin(t * 5)) * 0.03 : 0, open = Math.max(0, t - REEL_SPIN_SEC - 0.04);
+    rig.lid.rotation.x = -2.25 * (1 - Math.exp(-open * 9) * Math.cos(open * 11));
+    rig.root.position.copy(WORK_AT).y += 0.14 + Math.max(0, 0.05 * Math.sin(open * 16)) * Math.exp(-open * 7);
+    rig.root.rotation.set(0, -0.15 + Math.sin(t * 47) * shake, Math.sin(t * 39) * shake);
   };
 
   return {
     root,
     update(reveal, nowSec, eye, ready) {
       root.visible = Math.hypot(eye.x - spot.x, eye.y - spot.baseY, eye.z - spot.z) < NEAR;
-      if (!root.visible) return;
+      if (!root.visible) return burst.update(null, 'scrap', '', 0);
       if (!loading) {
         loading = true;
         drawCards(sheet.ctx);
-        void photograph().then((pictures) => {
-          drawCards(sheet.ctx, pictures);
+        void new GLTFLoader().loadAsync(prizesUrl).then(({ scene }) => {
+          drawCards(sheet.ctx, photograph(scene));
           sheet.texture.needsUpdate = true;
-        }).catch((err) => console.warn('No pictures of the prizes', err)); // the cards keep their prices
+          burst.prizes(scene);
+        }).catch((err) => console.warn('No models of the prizes', err)); // the cards keep their prices
       }
       board.position.y = HEIGHT + Math.sin(nowSec * 1.1) * 0.015;
       const t = reveal ? nowSec - reveal.startSec : Infinity;
-      cracker.update(nowSec, eye, t >= 0 && t < REEL_SPIN_SEC);
+      cracker.update(nowSec, eye, t >= 0 && t < REEL_SPIN_SEC, t >= REEL_SPIN_SEC && t < REEL_SHOWN_SEC - REEL_FADE_SEC ? t - REEL_SPIN_SEC : null);
       if (!reveal || t < 0 || t >= REEL_SHOWN_SEC - REEL_FADE_SEC) {
         if (seq !== 0) deal(RESTING);
         seq = 0;
@@ -275,6 +278,7 @@ export function createCrackerBoard(city: CityConfig): CrackerBoard {
         uniforms.blur.value = uniforms.flash.value = 0;
         uniforms.won.value = -1;
         work(null, 0);
+        burst.update(null, 'scrap', '', 0);
         return say({ say: 'fee', ready });
       }
       const { roll } = reveal;
@@ -294,6 +298,7 @@ export function createCrackerBoard(city: CityConfig): CrackerBoard {
       uniforms.dim.value = done ? 1 - 0.65 * Math.min(1, since / 0.3) : 1;
       uniforms.pop.value = !done ? 1 : since < 0.16 ? 1 + 0.14 * (since / 0.16) : since < 0.45 ? 1.14 - 0.07 * easeInOut((since - 0.16) / 0.29) : 1.07;
       work(roll.tier, t);
+      burst.update(done ? since : null, roll.rarity, roll.loot.id, WORK_AT.y + CRATE_MODELS[roll.tier].cut);
       say(done ? { say: 'won', loot: roll.loot } : { say: 'working' });
     },
   };

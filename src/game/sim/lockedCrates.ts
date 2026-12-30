@@ -77,10 +77,12 @@ export const CRATE_LOOT: Record<CrateRarity, readonly CrateLoot[]> = {
 export const REEL_CELLS = 44;
 export const REEL_STOP = 36;
 export const REEL_SPIN_SEC = 5;
-/** After the reel stops: the flash and a hold on the prize, then a fade. The reel is on screen for all of it. */
-export const REEL_HOLD_SEC = 2.4;
+/** After the reel stops: the crate opens, the prize floats out and drifts to whoever paid, then a fade. The reel is up for all of it. */
+export const REEL_HOLD_SEC = 4;
 export const REEL_FADE_SEC = 0.4;
 export const REEL_SHOWN_SEC = REEL_SPIN_SEC + REEL_HOLD_SEC + REEL_FADE_SEC;
+/** When the prize is in your hands, from the moment the reel stops */
+export const PRIZE_OUT_SEC = 3.6;
 /** Share of the spin spent on the main run; the rest is a small overshoot easing back onto the prize. */
 export const REEL_MAIN_SHARE = 0.84;
 
