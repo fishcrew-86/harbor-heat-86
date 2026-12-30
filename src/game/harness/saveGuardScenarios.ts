@@ -152,7 +152,7 @@ export const saveGuardScenarios: { name: string; run: (h: AgentHarness) => void 
     run: () => withSavedCareer(() => {
       let h = open(1);
       const { city } = h.sim;
-      const fields = Object.keys(createInitialCareerState()).concat('moving', 'order', 'welcome', 'townClock', 'activeSmuggleRun', 'paidSecretIds', 'takenSecretCrateIds', 'kept', 'cashGifts');
+      const fields = Object.keys(createInitialCareerState()).concat('moving', 'order', 'welcome', 'townClock', 'activeSmuggleRun', 'paidSecretIds', 'foundShortcutIds', 'takenSecretCrateIds', 'kept', 'cashGifts');
       const worth = (c: CareerEconomyState) => c.cleanCash + c.bankCash + c.dirtyCash + c.hideoutDirtyCash + c.safeDirtyCash;
       const good = JSON.stringify({ ...h.sim.career, bankCash: 1000 });
       const before = worth(JSON.parse(good));

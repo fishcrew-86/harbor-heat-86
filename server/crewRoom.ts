@@ -6,6 +6,7 @@ import {
   type StoreWire,
   type ServerMessage,
 } from './types';
+import { compareStores } from './storeRank';
 import { emptyLoot, TownLoot } from './townLoot';
 import { emptyCash, TownCash } from './cashGifts';
 import { TownTime } from './townTime';
@@ -211,6 +212,8 @@ export class CrewRoom {
         break;
       }
       case 'shot':
+      case 'traffic':
+      case 'traffic_bump':
       case 'till_claim':
       case 'tills': // not only the host's: a newcomer may have just become host, and this tells them what was robbed
       case 'bridge_smashed': {
@@ -261,7 +264,7 @@ export class CrewRoom {
       case 'store': {
         // with friends in the room, neither an older state nor a newcomer's own robbery replaces the one in progress
         const kept = this.robbery;
-        if (kept && this.sessions.size > 1 && (msg.state.epoch !== kept.epoch || msg.state.rev <= kept.rev)) break;
+        if (kept && this.sessions.size > 1 && compareStores(msg.state, kept) <= 0) break;
         this.robbery = msg.state;
         this.broadcast({ ...msg, peerId: session.playerId }, client.sessionId);
         break;
@@ -354,6 +357,8 @@ export class CrewRoom {
     if (!session) return;
     this.advanceTime();
     this.sessions.delete(client.sessionId);
+    // whoever is left plays on without telling the server, so this word gets old
+    if (this.robbery && this.sessions.size < 2) this.robbery = { ...this.robbery, shared: false };
     const rec = this.saveState.players[session.playerId];
     if (rec) rec.lastSeenMs = this.now();
     // Bay ownership and hideoutReservations deliberately stay persisted for offline crewmates (#227).
