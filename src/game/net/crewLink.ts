@@ -35,6 +35,7 @@ const isRefusal = (code: string): boolean => (HELLO_ERRORS as readonly string[])
 export class CrewLink implements RoomTransport {
   readonly peerId: string;
   readonly bayIndex: number;
+  readonly crewCode: string;
   onMessage: ((msg: RoomSyncMessage) => void) | null = null;
   /** The same browser joined in another tab, or the server won't have us back. It never reconnects after this. */
   onEnd: ((message: string) => void) | null = null;
@@ -85,6 +86,7 @@ export class CrewLink implements RoomTransport {
   private constructor(private readonly request: JoinRequest, private socket: WebSocket | null, welcome: Welcome) {
     this.peerId = welcome.playerId;
     this.bayIndex = welcome.bayIndex;
+    this.crewCode = welcome.crewCode;
     this.listen(socket!);
     this.early.push(welcome);
   }
@@ -162,6 +164,7 @@ export class CrewLink implements RoomTransport {
         tell({ type: 'town_time', days: townDays(msg) });
         for (const peer of msg.onlinePeers) tell({ type: 'state', payload: asPacket(peer) });
         tell({ type: 'glass', peerId: 'server', forPeer: this.peerId, ids: msg.brokenGlassIds });
+        tell({ type: 'props', peerId: 'server', forPeer: this.peerId, props: msg.knockedProps ?? [] });
         tell({ type: 'loot', items: msg.loot });
         if (msg.store) tell({ type: 'store', peerId: 'server', forPeer: this.peerId, state: msg.store as unknown as StoreState });
         tell({ type: 'homes', owners: msg.hideoutReservations, names: msg.ownerNames ?? {} });
@@ -182,12 +185,16 @@ export class CrewLink implements RoomTransport {
       case 'radio':
       case 'coop_drop':
       case 'coop_payout':
+      case 'help_up':
       case 'glass':
+      case 'props':
+      case 'props_up':
       case 'chat_event':
       case 'crew_say':
       case 'crew_ping':
       case 'bridge_smashed':
       case 'shot':
+      case 'placed':
       case 'crowd':
       case 'crowd_hit':
       case 'crowd_act':
@@ -243,6 +250,10 @@ export class CrewLink implements RoomTransport {
       }
       case 'glass': // the server tells latecomers what is broken
         return msg.forPeer === undefined ? { type: 'glass', ids: msg.ids } : null;
+      case 'props': // likewise what lies about
+        return msg.forPeer === undefined ? { type: 'props', props: msg.props } : null;
+      case 'props_up':
+        return { type: 'props_up', ids: msg.ids };
       case 'door':
         return { type: 'door', doorId: msg.doorId, holdSec: msg.holdSec };
       case 'radio':
@@ -251,6 +262,8 @@ export class CrewLink implements RoomTransport {
         return { type: 'coop_drop', driverId: msg.driverId };
       case 'coop_payout':
         return { type: 'coop_payout', toPeerId: msg.toPeerId, amount: msg.amount, currency: msg.currency, label: msg.label };
+      case 'help_up':
+        return { type: 'help_up', to: msg.to };
       case 'chat_event':
         return { type: 'chat_event', text: msg.text };
       case 'crew_say':
@@ -261,6 +274,8 @@ export class CrewLink implements RoomTransport {
         return { type: 'bridge_smashed', bridgeId: msg.bridgeId };
       case 'shot':
         return { type: 'shot', shot: msg.shot };
+      case 'placed':
+        return { type: 'placed', items: msg.items };
       case 'crowd':
         return { type: 'crowd', crowd: msg.crowd };
       case 'crowd_hit':

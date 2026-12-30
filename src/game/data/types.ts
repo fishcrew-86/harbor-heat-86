@@ -777,6 +777,8 @@ export interface CashGiftOut {
   toName: string;
   amount: number;
   dirty: boolean;
+  /** The crew code of the town it was asked in: no other server knows of it */
+  town: string;
 }
 
 export interface CareerEconomyState {
@@ -924,9 +926,10 @@ export interface PlayerInput {
   /** [E] is down: a printer is collected from on release and picked up after a hold (#287) */
   interactHeld: boolean;
   drop: boolean;
-  trade: boolean;
-  /** [F]: opens the give-cash prompt beside a friend (#778) */
-  giveCash?: boolean;
+  /** [F] on foot: gives what you hold to someone close, or opens the give-cash prompt beside a friend with an empty hand (#778) */
+  give: boolean;
+  /** [T] while fighting a fish: shows or hides the tension meter */
+  tensionMeter?: boolean;
   toggleMask: boolean;
   /** [X] is still down: the hold runs only while it is */
   maskHeld: boolean;

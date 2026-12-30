@@ -53,7 +53,8 @@ import { GunFx } from './render/gunFx';
 import { isGun } from './data/gunConfig';
 import { FpsGun } from './render/fpsGun';
 import { showsFpsGun } from './render/fpsGunView';
-import { MaskUpFx } from './render/maskUpFx';
+import { HoldRing } from './render/holdRing';
+import { maskHoldView, MaskUpFx } from './render/maskUpFx';
 import { handsOnMask } from './sim/maskUp';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
 import { revsAtSpeed, type RunningEngine } from './audio/engineSound';
@@ -77,7 +78,7 @@ import { createElevatorMeshes } from './render/elevatorMeshes';
 import { GlassFx } from './render/glassFx';
 import { StoreHeistFx } from './render/storeHeistFx';
 import { createInteriorLightPool } from './render/interiorLightPool';
-import { createHarborEnvironment, createPostFx, createSkyDome, createTimeOfDayLighting, drawCityFirst } from './render/atmosphere';
+import { createHarborEnvironment, createPostFx, createSkyDome, createTimeOfDayLighting, drawCityFirst, sampleHarborLighting } from './render/atmosphere';
 import {
   QUALITY_PRESETS,
   getWebGLRendererString,
@@ -284,7 +285,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   renderer.shadowMap.type = QUALITY_PRESETS[activeQuality].shadowMapType === 'basic' ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
   const shadowSync = createShadowSync();
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMappingExposure = sampleHarborLighting(townHours(sim.townClock)).exposure;
   container.appendChild(renderer.domElement);
   // counted per frame (all passes together) by the smoothness probe; reset at the start of each frame
   renderer.info.autoReset = false;
@@ -551,11 +553,13 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     gunFx.sightsUp = fpsGun.onIronSights;
     gunFx.scopedUp = fpsGun.scoped;
   };
-  const maskUpFx = new MaskUpFx(scene, container);
+  const maskUpFx = new MaskUpFx(scene);
+  const holdRing = new HoldRing(container);
   postFx.addEffect(maskUpFx.dark, maskUpFx.darkOverlay);
   const updateMaskUp = () => {
     const me = poses.agent(sim.getLocalAgent(), true);
-    maskUpFx.update(me.maskUp, cameraRig.camera, cameraRig.isFirstPersonInterior && !me.vehicleId && !cameraRig.carryingBulk, sim.career.bayIndex, overlaysVisible);
+    maskUpFx.update(me.maskUp, cameraRig.camera, cameraRig.isFirstPersonInterior && !me.vehicleId && !cameraRig.carryingBulk, sim.career.bayIndex);
+    holdRing.update(overlaysVisible ? maskHoldView(me.maskUp) ?? sim.helpUp.view() : null);
   };
   const placementPreviewMesh = new PlacementPreviewRenderer(scene);
   let overlaysVisible = true;
@@ -608,6 +612,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   const vehicleRigs = new Map<string, VehicleRig>();
   const agentRigs = new Map<string, AgentRig>();
+  const friendItemRigs = new Map<string, { rig: ItemRig; item: Parameters<typeof createItemRig>[0] }>();
   const botBodyMeshes = new BotBodyMeshes(scene);
   const limpRigs = new LimpRigs();
   const itemRigs = new Map<string, ItemRig>();
@@ -894,8 +899,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       inp.interact = edgePress.has('KeyE');
       inp.interactHeld = keys.has('KeyE');
       inp.drop = edgePress.has('KeyG');
-      inp.trade = edgePress.has('KeyT');
-      inp.giveCash = !sim.getLocalAgent().vehicleId && edgePress.has('KeyF');
+      inp.give = !sim.getLocalAgent().vehicleId && edgePress.has('KeyF');
+      inp.tensionMeter = edgePress.has('KeyT');
       inp.toggleMask = edgePress.has('KeyX');
       inp.maskHeld = keys.has('KeyX');
       const onFoot = !sim.getLocalAgent().vehicleId;
@@ -1175,6 +1180,27 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       rig.syncKeys?.(snap.career.roadKey);
       rig.syncLocker?.(snap.screen?.id === 'tool_locker' && snap.screen.ref === item.placedHideoutItemId, dt);
     }
+    // What friends placed in their Hideouts (#721): drawn where they put it, and nothing more
+    const friendKinds = new Map(snap.friendPlaced.map((i) => [i.id, i.kind]));
+    for (const [id, had] of friendItemRigs) {
+      if (friendKinds.get(id) === had.item.kind) continue; // an id can come back as something else, from an older save
+      removeRig(had.rig.root);
+      friendItemRigs.delete(id);
+    }
+    for (const item of snap.friendPlaced) {
+      let had = friendItemRigs.get(item.id);
+      if (!had) {
+        had = { rig: createItemRig(item), item };
+        scene.add(had.rig.root);
+        friendItemRigs.set(item.id, had);
+        syncItemRig(had.rig, item, [item]);
+      } else if (had.item !== item) {
+        had.item = item; // their list changed: it may stand somewhere else now
+        syncItemRig(had.rig, item, [item]);
+      }
+      had.rig.syncLaptop?.(false, dt); // its model stands open until told otherwise
+      had.rig.root.visible = Math.hypot(item.pos.x - camPos.x, item.pos.y - camPos.y, item.pos.z - camPos.z) <= 130;
+    }
     gunFx.placeHeldGuns(snap, sim.elapsedSec, itemRigs, agentRigs);
     // Carry / trunk placement, pickup + load cues, payout popup, exhaust and tyre puffs
     // Cargo, carried loads and effects are placed from the same interpolated poses the rigs are drawn with,
@@ -1306,6 +1332,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     hud.cashDisplayHold = feedbackFx.pendingCash(sim.elapsedSec);
     hud.deliveryBeat = feedbackFx.deliveryBeat(sim.elapsedSec);
     hud.update(snap);
+    // behind a menu or the map its keys would still give
+    if ((menuOpen() || gps.open) && !sim.cashGifts.prompt?.staged) sim.cashGifts.close();
     cashPrompt.update(sim.cashGifts.view());
     crewHud.update(dt, sim.crewChat.lines, sim.crewChat.pings, cameraRig.camera, snap.localVehicle?.pos ?? snap.localAgent.pos, overlaysVisible && !gps.open);
     textToast.update(snap, sim.elapsedSec, hud.phoneOpen);
@@ -1480,7 +1508,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       feedbackFx.setVisible(visible);
       overlaysVisible = visible;
       gunFx.setVisible(visible);
-      maskUpFx.setVisible(visible);
+      if (!visible) holdRing.update(null);
       if (!visible) gps.toggleOverlay(false);
       renderOnce();
     },

@@ -7,7 +7,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 export type CashPromptAction = { kind: 'pick'; step: number } | { kind: 'dirty'; dirty: boolean } | { kind: 'give' } | { kind: 'close' };
 
 /**
- * The small prompt [F] opens beside a friend with empty hands (#778): pick an amount and Clean or Dirty, then [F] gives.
+ * The small prompt [F] opens beside a friend with an empty hand (#778): pick an amount and Clean or Dirty, then [F] gives.
  * Keys only, so the mouse stays with the game; the sim owns what it says (sim/cashGifts.ts).
  */
 export class CashGiftPromptUI {

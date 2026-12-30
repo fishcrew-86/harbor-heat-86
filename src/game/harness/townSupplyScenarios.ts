@@ -1,4 +1,5 @@
 import type { FreightJobState } from '../data/types';
+import { deliveryPay } from '../data/curfew';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { advanceWorkDay, createInitialCareerState } from '../modes/economy';
 import { giveItemToAgent, loadOrUnloadVehicleTrunk } from '../sim/itemSystem';
@@ -6,15 +7,47 @@ import {
   activeHubs,
   findReturnLoadOffer,
   formatSupplyHud,
+  freightRate,
+  jobPaidToday,
   recordFishSupply,
   recordFreightSupply,
   RETURN_LOAD_BONUS,
+  suppliedOrderPay,
   supplyMultiplier,
 } from '../sim/townSupply';
+import { townHours } from '../sim/simClock';
 import type { AgentHarness } from './agentHarness';
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
+}
+
+/** Takes a freight run, drives it there in a van and settles it. Returns what it paid. */
+function deliver(h: AgentHarness, offerIndex: number, archetype: 'van' | 'truck' = 'van'): number {
+  const s = h.sim, me = s.getLocalAgent();
+  if (!s.career.activeFreightJob) h.menu(`freight:${offerIndex}`);
+  const job = s.career.activeFreightJob!;
+  expect(job.offerIndex === offerIndex, `took run ${job.offerIndex}, wanted ${offerIndex}`);
+  const seat = s.vehicles.find((v) => v.id === me.vehicleId);
+  if (seat && seat.archetype !== archetype) seat.driverId = me.vehicleId = null;
+  const vanId = me.vehicleId ?? h.cheatGiveVehicle(archetype);
+  const van = s.vehicles.find((v) => v.id === vanId)!;
+  for (const it of s.items.filter((i) => i.freightJobId === job.id && !i.consumed)) {
+    it.inVehicleTrunkId = van.id;
+    van.trunkSlots.push(it.id);
+  }
+  me.vehicleId = van.id;
+  van.driverId = me.id;
+  const at = (id: string) => s.city.freightNodes.find((n) => n.id === id)!;
+  const from = at(job.pickupNodeId), to = at(job.dropoffNodeId);
+  h.cheatTeleport(from.x, from.z, from.baseY);
+  h.wait(0.1);
+  expect(job.pickedUp, 'the load should be aboard');
+  const before = s.career.cleanCash;
+  h.cheatTeleport(to.x, to.z, to.baseY);
+  h.wait(0.15);
+  expect(!s.career.activeFreightJob, 'the run should settle at the drop-off');
+  return s.career.cleanCash - before;
 }
 
 export const townSupplyScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
@@ -77,8 +110,7 @@ export const townSupplyScenarios: { name: string; run: (h: AgentHarness) => void
       const street = formatSupplyHud(east, 1, { kind: 'street' })!;
       expect(street.label === 'STREET SUPPLY' && street.value === '+15%', `East Depot street boost should be +15%, got ${street.value}`);
 
-      const freight = formatSupplyHud(east, 1, { kind: 'freight', illegal: false })!;
-      expect(freight.label === 'FREIGHT SUPPLY' && freight.value === '+0%', `East Depot freight boost should be +0%, got ${freight.value}`);
+      expect(formatSupplyHud(east, 1, { kind: 'freight', illegal: false }) === null, 'East Depot lifts no freight pay, so no row');
 
       const yardAndFish = recordFishSupply(recordFreightSupply(east, 'freight_outskirts_yard', 1).next, 250, 1).next;
       const multiIdle = formatSupplyHud(yardAndFish, 1, null)!;
@@ -87,8 +119,7 @@ export const townSupplyScenarios: { name: string; run: (h: AgentHarness) => void
       const legalFreight = formatSupplyHud(yardAndFish, 1, { kind: 'freight', illegal: false })!;
       expect(legalFreight.value === '+15%', `Yard + Fish legal freight should be +15%, got ${legalFreight.value}`);
 
-      const illegalFreight = formatSupplyHud(yardAndFish, 1, { kind: 'freight', illegal: true })!;
-      expect(illegalFreight.value === '+0%', `illegal freight must show +0%, got ${illegalFreight.value}`);
+      expect(formatSupplyHud(yardAndFish, 1, { kind: 'freight', illegal: true }) === null, 'illegal freight gets no boost, so no row');
 
       expect(formatSupplyHud(yardAndFish, 2, null) === null, 'HUD readout clears on new day');
     },
@@ -161,6 +192,63 @@ export const townSupplyScenarios: { name: string; run: (h: AgentHarness) => void
       advanceWorkDay(c, h.sim.city, () => {}, () => 0.99);
       const expected = Math.round(front.dailyCleanRevenue * 1.1);
       expect(c.bankCash === expected, `expected boosted front revenue $${expected}, got $${c.bankCash}`);
+    },
+  },
+  {
+    name: 'town supply (#732): the return load can be taken from the driver\'s seat, is one your vehicle can haul, and pays the 15% it shows',
+    run: (h) => {
+      const s = h.sim, c = s.career;
+      deliver(h, 0); // East to Pier, in a van
+      const back = s.getSnapshot().returnLoadIndex;
+      expect(back !== null && s.getLocalAgent().vehicleId, 'a return load should be on offer at the wheel');
+      const offer = FREIGHT_JOBS[back];
+      expect(offer.cargo !== 'heavy', 'a van should not be offered the steel that needs a truck');
+      h.menu(`freight:${back}`); // Jobly's button
+      const job = c.activeFreightJob as FreightJobState | null;
+      expect(job?.returnLoadBonus === RETURN_LOAD_BONUS, 'the run taken at the bay should carry the bonus');
+      const shown = deliveryPay(jobPaidToday(c)!.payoutClean, townHours(s.townClock));
+      expect(Math.abs(shown - deliveryPay(offer.payoutClean * 1.15, townHours(s.townClock))) <= 1, `should show 15% more, shows $${shown}`);
+      const paid = deliver(h, back);
+      expect(Math.abs(paid - shown) <= 1, `paid $${paid}, showed $${shown}`);
+    },
+  },
+  {
+    name: 'town supply (#732): a truck gets the truck run back, and leaving the bay or waiting too long just ends the offer',
+    run: (h) => {
+      const s = h.sim, c = s.career;
+      deliver(h, 0, 'truck');
+      expect(FREIGHT_JOBS[s.getSnapshot().returnLoadIndex!].cargo === 'heavy', 'a truck at the Pier can take the steel');
+      const drop = s.city.freightNodes.find((n) => n.id === 'freight_dock_bay')!;
+      const yard = s.city.freightNodes.find((n) => n.id === 'freight_outskirts_yard')!;
+      h.cheatTeleport(yard.x, yard.z, yard.baseY);
+      expect(s.getSnapshot().returnLoadIndex === null, 'no offer away from the bay');
+      h.menu('freight:2');
+      expect(!c.activeFreightJob?.returnLoadBonus, 'the same run taken elsewhere pays its normal price');
+      s.cancelJob('freight');
+      h.cheatTeleport(drop.x, drop.z, drop.baseY);
+      expect(s.getSnapshot().returnLoadIndex === null, 'one offer per delivery');
+      const cash = c.cleanCash;
+      deliver(h, 0);
+      expect(c.cleanCash > cash && s.getSnapshot().returnLoadIndex !== null, 'the next delivery offers another');
+      s.elapsedSec += 61;
+      expect(s.getSnapshot().returnLoadIndex === null && c.cleanCash > cash, 'the offer lapses, and costs nothing');
+    },
+  },
+  {
+    name: 'town supply (#732): the pay you are shown has today\'s boost in it, and nothing stacks or outlives the day',
+    run: () => {
+      const c = createInitialCareerState(1);
+      expect(suppliedOrderPay(500, c) === 500 && freightRate({ offerIndex: 0 }, c.townSupply, c.day) === 1, 'no boost, no change');
+      for (let i = 0; i < 5; i++) c.townSupply = recordFreightSupply(c.townSupply, 'freight_dock_bay', c.day).next;
+      expect(suppliedOrderPay(500, c) === 580, `five loads to one pier are one boost: ${suppliedOrderPay(500, c)}`);
+      c.activeFreightJob = { id: 't', kind: 'taxi', title: '', pickupNodeId: '', dropoffNodeId: '', pickedUp: false, payoutClean: 1000 };
+      expect(jobPaidToday(c)!.payoutClean === 1150 && c.activeFreightJob.payoutClean === 1000, 'a fare shows the boost, and keeps its own price');
+      for (let i = 0; i < 5; i++) c.townSupply = recordFreightSupply(c.townSupply, 'freight_outskirts_yard', c.day).next;
+      expect(Math.abs(freightRate({ offerIndex: 0, returnLoadBonus: RETURN_LOAD_BONUS }, c.townSupply, c.day) - 1.15 * 1.1) < 1e-9, 'return load and Yard supply');
+      const organ = FREIGHT_JOBS.findIndex((o) => o.illegal);
+      expect(freightRate({ offerIndex: organ, returnLoadBonus: RETURN_LOAD_BONUS }, c.townSupply, c.day) === 1, 'illegal runs get neither');
+      c.day++;
+      expect(suppliedOrderPay(500, c) === 500 && jobPaidToday(c)!.payoutClean === 1000, 'gone the next day');
     },
   },
 ];

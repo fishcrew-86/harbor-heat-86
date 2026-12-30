@@ -125,7 +125,7 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     labVisit: shape({ day: amount, taken: list(text), badge: flag }),
     taxiStanding: whole(0, 5),
     welcome: shape({ opened: flag, read: amount }),
-    cashGifts: shape({ out: list(shape({ id: text, to: text, toName: text, amount: whole(1, MAX_CASH_GIFT), dirty: flag })), got: list(text) }),
+    cashGifts: shape({ out: list(shape({ id: text, to: text, toName: text, amount: whole(1, MAX_CASH_GIFT), dirty: flag, town: text })), got: list(text) }),
     scoopedLitter: shape({ week: amount, day: amount, ids: list(text) }),
     emptiedBins: shape({ week: amount, day: amount, ids: list(text) }),
     // the first jobs had no kind, and called their pay something else

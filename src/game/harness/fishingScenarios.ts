@@ -1,6 +1,7 @@
 import { FISH, fightFish, fishPrice, type CaughtFish, type FishId } from '../data/fishConfig';
 import { migrateCareerSave } from '../modes/economy';
 import { FishFight, ROAM_M, TELL_SEC, WRAP_CLEAR_M, type FightInput, type FishMove } from '../sim/fishFight';
+import { createEmptyPlayerInput } from '../sim/botAI';
 import { saleValue } from '../sim/fishing';
 import type { AgentHarness } from './agentHarness';
 
@@ -171,6 +172,10 @@ export const fishingScenarios: { name: string; run: (h: AgentHarness) => void }[
       h.press('interact');
       expect(!fishing.line, '[E] puts it away');
       hook(h, 'mullet', 2);
+      h.press('give');
+      expect(!fishing.showTension, '[F] is for giving things, not for the rod');
+      h.sim.step({ ...createEmptyPlayerInput(), tensionMeter: true }, DT);
+      expect(fishing.showTension, '[T] shows the tension meter');
       reelIn(h);
       expect(!lineOf(h)!.record && career.fishRecords.mullet === 3, 'a smaller one is no record');
       h.wait(9);

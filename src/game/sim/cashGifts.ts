@@ -27,6 +27,8 @@ interface Room {
   readonly peerId: string;
   /** Null when there is no crew server */
   readonly lootLine: 'open' | 'lost' | null;
+  /** The crew code of the town we are in; null when there is no crew server */
+  readonly crewCode: string | null;
   sendCash(msg: CashMessage): void;
 }
 
@@ -47,7 +49,7 @@ export interface CashPromptView extends CashPrompt {
 }
 
 /**
- * Handing a friend cash (#778). [F] beside a friend with empty hands opens a small prompt; giving takes the cash out of
+ * Handing a friend cash (#778). [F] beside a friend with an empty hand opens a small prompt; giving takes the cash out of
  * the wallet at once and asks the crew server, which passes it on or sends it back. Clean stays Clean, Dirty stays
  * Dirty. Both sides keep what is in flight in the career save, and each gift has one id, so a message heard twice, a
  * reload or a lost connection never pays a gift twice or loses it.
@@ -75,12 +77,12 @@ export class CashGifts {
     return (this.career().cashGifts ??= { out: [], got: [] });
   }
 
-  /** The prompt [F] shows beside a friend whose hands you could fill */
+  /** What [F] does beside a friend with an empty hand */
   hint(friendName: string): string {
     return `[F] Give cash to ${friendName}`;
   }
 
-  /** [F] beside a friend, with nothing in your hands */
+  /** [F] beside a friend, with nothing in the hand you use */
   open(friend: { peerId: string; name: string }): void {
     const why = this.cantGive(friend.name);
     if (why) return this.say(why, 'info');
@@ -135,7 +137,7 @@ export class CashGifts {
     }
     if (p.dirty) c.dirtyCash -= sum;
     else c.cleanCash -= sum;
-    const gift: CashGiftOut = { id: `${this.room.peerId}-${this.visit}-${++this.count}`, to: p.friendId, toName: p.friendName, amount: sum, dirty: p.dirty };
+    const gift: CashGiftOut = { id: `${this.room.peerId}-${this.visit}-${++this.count}`, to: p.friendId, toName: p.friendName, amount: sum, dirty: p.dirty, town: this.room.crewCode! };
     this.book.out.push(gift);
     this.prompt = null;
     this.save();
@@ -158,11 +160,16 @@ export class CashGifts {
     const line = this.room.lootLine;
     if (line !== 'open') this.askAgainIn = null;
     else if (this.line !== 'open') this.askAgainIn = ASK_AGAIN_SEC;
-    else if (this.askAgainIn === null && this.book.out.length) this.askAgainIn = UNANSWERED_SEC;
+    else if (this.askAgainIn === null && this.unanswered.length) this.askAgainIn = UNANSWERED_SEC;
     this.line = line;
     if (this.askAgainIn === null || (this.askAgainIn -= dt) > 0) return;
     this.askAgainIn = null;
-    for (const gift of this.book.out) this.outbox.push(ask(gift));
+    for (const gift of this.unanswered) this.outbox.push(ask(gift));
+  }
+
+  /** Asked in this town. Another town's server never heard of a gift and would send back cash the friend may already have. */
+  private get unanswered(): CashGiftOut[] {
+    return this.book.out.filter((g) => g.town === this.room.crewCode);
   }
 
   hear(msg: CashMessage): void {

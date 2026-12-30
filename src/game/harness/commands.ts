@@ -20,7 +20,7 @@ export type HarnessCommand =
   | { cmd: 'screen'; action: string; key?: string }
   | { cmd: 'reset'; seed?: number }
   | { cmd: 'friend'; say?: string; ping?: string; bay?: number; ahead?: number; pingAhead?: number; side?: number }
-  | { cmd: 'cheat'; teleport?: { x: number; z: number; y?: number; yaw?: number }; clean?: number; dirty?: number; debt?: number; heat?: number; exposure?: number; raidAtSec?: number; giveItem?: ItemKind; giveTool?: UtilityToolId; giveVehicle?: VehicleArchetypeId; placePreview?: ItemKind; placeCivilian?: { x: number; z: number }; rollCar?: number; station?: string; cashPrompt?: string; summon?: 'police' | 'gang' | 'friend_police'; fish?: string; carHealth?: number; car?: string };
+  | { cmd: 'cheat'; teleport?: { x: number; z: number; y?: number; yaw?: number }; clean?: number; dirty?: number; debt?: number; heat?: number; exposure?: number; raidAtSec?: number; giveItem?: ItemKind; giveTool?: UtilityToolId; giveVehicle?: VehicleArchetypeId; placePreview?: ItemKind; placeCivilian?: { x: number; z: number }; rollCar?: number; downedFriend?: string; station?: string; cashPrompt?: string; summon?: 'police' | 'gang' | 'friend_police'; fish?: string; carHealth?: number; car?: string };
 
 export interface CommandResponse {
   ok: boolean;
@@ -36,7 +36,7 @@ export const HELP = {
     observe: '{cmd:"observe", radius?:45} — what you see: player, vehicle, wallet, heat, job, prompt, new events, nearby vehicles/items/agents/places',
     pois: '{cmd:"pois"} — every named place you can goto (interiors, heists, freight/chop/recycling/taxi, fronts, secret stashes, bridges, bays)',
     goto: '{cmd:"goto", target, timeoutSec?:90, radius?, fast?:false, walkInside?:true} — autopilot along roads. target = POI id | alias (hideout, fence, bank, lab, laundromat, chop_shop, recycling) | job | waypoint | vehicle/item id | "x,z"',
-    press: '{cmd:"press", button} — one-tick button: interact(E) hold_interact(hold E) enter_exit drop(G) hand_off(T) give_cash(F) toggle_mask(X) fire suppressor(Q) jump(Space) recover(R; on foot: reload) lock(K) radio_prev(,) radio_next(.) shift_up shift_down slot_1..3',
+    press: '{cmd:"press", button} — one-tick button: interact(E) hold_interact(hold E) enter_exit drop(G) give(F: what you hold, or cash with an empty hand) toggle_mask(X) fire suppressor(Q) jump(Space) recover(R; on foot: reload) lock(K) radio_prev(,) radio_next(.) shift_up shift_down slot_1..3',
     hold: '{cmd:"hold", input:{throttle?,steer?,strafe?,handbrake?,sprint?,aim?,fire?,interact?,turnDeg?}, seconds} — raw driving/walking. steer>0 turns RIGHT in a vehicle; turnDeg>0 turns right on foot',
     wait: '{cmd:"wait", seconds} — let time pass (heists progress while you stay close, heat cools in Outskirts)',
     menu: '{cmd:"menu", action} — phone buttons: accept_freight freight:<0-5> getaway:<job id> getaway:cancel text:accept text:decline (the street order waiting under Texts; then goto waypoint)',
@@ -47,7 +47,7 @@ export const HELP = {
   },
   tips: [
     'Bearings are compass degrees: 0 = North (toward the city core, -Z), 90 = East. dir = ahead/left/right/behind relative to you.',
-    'The prompt field shows what [E]/[F]/[T] would do right now.',
+    'The prompt field shows what [E]/[F] would do right now.',
     'Outskirts (south of the canal) is safe: heat cools there and police cannot bust you.',
     'Heat >= 3 barricades 2 of 3 exit bridges; goto routes around blockedBridges automatically.',
   ],
@@ -123,6 +123,7 @@ export function runCommand(h: AgentHarness, c: HarnessCommand): CommandResponse 
           done.push(`tool:${c.giveTool}`);
         }
         if (c.summon) done.push(`summon:${(c.summon === 'friend_police' ? h.cheatFriendPolice() : h.cheatSummonCrew(c.summon)) ?? 'none'}`);
+        if (c.downedFriend) done.push(`downedFriend:${h.cheatDownedFriend(c.downedFriend)}`);
         if (c.rollCar !== undefined) done.push(`rollCar:${h.cheatRollCarAt(Number(c.rollCar)) ?? 'no car'}`);
         if (c.placeCivilian) done.push(`civilian:${h.cheatPlaceCivilian(Number(c.placeCivilian.x), Number(c.placeCivilian.z))}`);
         if (c.placePreview) {
@@ -243,6 +244,7 @@ export function parseWords(words: string[]): HarnessCommand {
         giveVehicle: typeof flags.vehicle === 'string' ? (flags.vehicle as VehicleArchetypeId) : undefined,
         placeCivilian: civ ? { x: civ[0], z: civ[1] } : undefined,
         rollCar: num(flags.roll_car),
+        downedFriend: typeof flags.downed_friend === 'string' ? flags.downed_friend : undefined,
         fish: typeof flags.fish === 'string' ? flags.fish : undefined,
         carHealth: num(flags.car_health),
         car: typeof flags.car === 'string' ? flags.car : undefined,
