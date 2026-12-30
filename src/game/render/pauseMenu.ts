@@ -1,6 +1,7 @@
 import './firstSession.css';
 import { CONTROL_GROUPS, type ControlGroupId } from '../data/controls';
 import { keycaps } from './keycaps';
+import { keyPressed, listenForPresses, menuClosed, menuOpened, pageTurned } from './menuFeel';
 
 /** One line on the Settings page. Add a row here to add a setting: the menu reads and writes it live. */
 export type SettingRow = { section: string; label: string; note?: string } & (
@@ -37,9 +38,12 @@ export class PauseMenu {
     this.root.setAttribute('role', 'dialog');
     this.root.setAttribute('aria-label', 'Game menu');
     container.appendChild(this.root);
+    listenForPresses(this.root);
     this.root.addEventListener('click', (e) => {
       const button = (e.target as Element).closest('button');
-      if (button) this.press(button);
+      if (!button) return;
+      if (e.detail === 0) keyPressed(button); // Enter or Space: the mouse already sounded on its way down
+      this.press(button);
     });
     this.root.addEventListener('input', (e) => {
       const input = e.target as HTMLInputElement;
@@ -55,15 +59,22 @@ export class PauseMenu {
   }
 
   open(page: Page = 'home'): void {
-    if (!this.isOpen) this.openedAt = performance.now();
+    const opening = !this.isOpen;
+    if (opening) this.openedAt = performance.now();
     this.group = this.host.using();
     this.root.hidden = false;
+    this.page = page;
     this.go(page);
+    if (!opening) return;
+    menuOpened();
+    // on the way in only: the menu redraws itself for every setting
+    this.root.firstElementChild?.classList.add('fs-panel-in');
   }
 
   close(): void {
     if (!this.isOpen) return;
     this.root.hidden = true;
+    menuClosed();
     this.host.onResume();
   }
 
@@ -108,8 +119,10 @@ export class PauseMenu {
   }
 
   private go(page: Page): void {
+    const turned = page !== this.page;
     this.page = page;
     this.draw();
+    if (turned) pageTurned(this.root.querySelector('.bp-content'), page !== 'home');
     const first = page === 'controls' ? '[aria-pressed=true]' : '.bp-content button, .bp-content input';
     this.root.querySelector<HTMLElement>(first)?.focus();
   }

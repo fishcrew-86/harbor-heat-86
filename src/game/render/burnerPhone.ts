@@ -18,6 +18,7 @@ import { LATE_GRACE_SEC, packageCost, streetOrderQuote, streetOrderTimeText, typ
 import { FREIGHT_TRUCK_ID, hasNewText, hauls, jobPin, TEXT_SENDER, textStage, textThread, TRUCK_PIN } from '../sim/welcomeTexts';
 import { radioVolume, stepRadioVolume } from '../audio/radioVolume';
 import type { HudCallbacks } from './hud';
+import { carryPress, keyPressed, pageTurned } from './menuFeel';
 import { radioLabel } from './radioDisplay';
 
 const apps = {
@@ -33,6 +34,8 @@ const apps = {
 type App = keyof typeof apps;
 type Point = { label: string; x: number; z: number };
 type Actions = Pick<HudCallbacks, 'onAcceptFreight' | 'onPhoneMap'>;
+/** Dirty Cash is gold everywhere (ADR-026), and debt is bad news */
+const WALLET_COLOR: Record<string, string> = { 'Dirty Cash': 'bp-dirty', 'Hideout Stash': 'bp-dirty', 'Hidden Safe': 'bp-dirty', 'Being laundered': 'bp-dirty', 'Loan Shark Debt': 'bp-owed' };
 const money = (n: number) => '$' + n.toLocaleString('en-US');
 const text = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
@@ -154,6 +157,7 @@ export class BurnerPhone {
   private selected = 0;
   private previous = '';
   private homeFocus = 'Jobly';
+  private shownApp?: App;
   private pressing = false;
 
   constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onCancelJob' | 'onStreetOrder' | 'onTexts'>, close: () => void) {
@@ -219,6 +223,7 @@ export class BurnerPhone {
   open(s: SimSnapshot) {
     this.menu.app = hasNewText(s.career) ? 'Texts' : undefined;
     this.homeFocus = s.career.streetOrders?.offers.some(o => o.status === 'pending') ? 'Texts' : 'Jobly';
+    this.shownApp = this.menu.app; // opening the phone has its own way in
     this.update(s, true);
   }
 
@@ -228,11 +233,17 @@ export class BurnerPhone {
 
   key(code: string, repeat: boolean) {
     if (code === 'Escape' || code === 'Backspace') {
-      if (!repeat) this.buttons().at(-1)?.click();
+      if (!repeat) {
+        const back = this.buttons().at(-1);
+        if (this.menu.app) keyPressed(back);
+        back?.click();
+      }
     } else if (code === 'Enter' || code === 'NumpadEnter' || code === 'Space') {
       if (!repeat) {
         const buttons = this.buttons();
-        (buttons.find(b => b === document.activeElement) ?? buttons[0]).click();
+        const button = buttons.find(b => b === document.activeElement) ?? buttons[0];
+        keyPressed(button);
+        button.click();
       }
     } else if (code.startsWith('Arrow')) {
       const buttons = this.buttons();
@@ -310,7 +321,7 @@ export class BurnerPhone {
     } else if (app === 'Wallet') {
       body = [['Clean Cash', c.cleanCash], ['Bank', c.bankCash], ['Dirty Cash', c.dirtyCash], ['Hideout Stash', c.hideoutDirtyCash], ['Hidden Safe', c.safeDirtyCash],
         ...(cashInFrontSafes(c) > 0 ? [['Being laundered', cashInFrontSafes(c)]] : []),
-        ['Loan Shark Debt', c.loanSharkDebt]].map(([label, n]) => `<div class="bp-row">${label}<b>${money(Number(n))}</b></div>`).join('')
+        ['Loan Shark Debt', c.loanSharkDebt]].map(([label, n]) => `<div class="bp-row">${label}<b class="${n ? WALLET_COLOR[label] ?? '' : 'bp-none'}">${money(Number(n))}</b></div>`).join('')
         + (c.loanSharkDebt ? `<p>Debt grows ${Math.round(DEBT_DAILY_GROWTH * 100)}% a day. Pay the loan shark in person, at the back of ${text(loanSharkShop(this.city))}.</p><button data-action="shark">Show on map</button>` : '<p>Debt paid in full.</p>');
     } else if (app === 'Heat') {
       const raidPct = Math.round(hideoutRaidChance(c) * 100);
@@ -352,8 +363,6 @@ export class BurnerPhone {
         <div><small>${entry.tip ? 'TEXT / NO NUMBER' : `ACTIVE / ${entry.title}`}</small><h2>${text(entry.detail)}</h2>${entry.point ? '<button data-action="pin">Show on map</button>' : ''}${entry.cancel ? `<button data-action="${entry.cancel.startsWith('street-') ? entry.cancel.replace('street-', 'street-cancel-') : 'cancel-' + entry.cancel}">Cancel this job${entry.cost ? ` · pay ${money(entry.cost)}` : ''}</button>` : ''}</div></div>`
         : '<h2>No active work</h2><p>Open Jobly to take a contract, or Taxi to pick up a rider.</p>';
     }
-    this.root.classList.toggle('bp-guide', app === 'Heat' || app === 'Taxi');
-    this.root.classList.toggle('bp-wide', app === 'Journal');
     this.root.style.setProperty('--accent', accent);
     this.root.innerHTML = `<div class="bp-brand">HARBOR <b>86</b><i></i> VHF</div>
       <div class="bp-lcd"><div class="bp-status">${townWeekday(s.townClock).weekday} <span>${clock}</span> ▂▄▆</div>
@@ -365,5 +374,10 @@ export class BurnerPhone {
     (buttons.find(b => b.dataset.action === target) ?? buttons.find(b => !b.classList.contains('bp-quiet')) ?? buttons[0]).focus({ preventScroll: true });
     if (reset && app === 'Heat') this.root.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
     if (!reset) this.root.querySelector('.bp-content')!.scrollTop = scroll;
+    carryPress(this.root);
+    if (app !== this.shownApp) {
+      this.shownApp = app;
+      pageTurned(this.root.querySelector('.bp-content'), !!app);
+    }
   }
 }

@@ -100,6 +100,8 @@ import { reloadAndTake, type BayTab } from './net/bayTabs';
 import type { CrewLink } from './net/crewLink';
 import { JoinScreen } from './render/joinScreen';
 import { PauseMenu, type SettingRow } from './render/pauseMenu';
+import { applyInterfaceScale, INTERFACE_SIZES } from './render/interfaceScale';
+import { setMenuFeel } from './render/menuFeel';
 import { TextToast } from './render/textToast';
 import { GameSimulation } from './sim/simulation';
 import { createCameraCollisionWorld } from './render/cameraCollision';
@@ -522,22 +524,34 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   let started = !join;
   const alone = () => sim.roomSync.peers.size === 0;
   const settings = loadSettings();
-  const change = (edit: () => void) => {
-    edit();
+  const resizeInterface = () => {
+    applyInterfaceScale(settings.interfaceSize);
+    hud.fitMenus();
+  };
+  const applySettings = () => {
     setMasterVolume(settings.muted ? 0 : settings.volume);
     cameraRig.shakeIntensity = settings.screenShake;
+    setMenuFeel({ sounds: settings.menuSounds, motion: settings.menuMotion, play: playGameSfx });
+    resizeInterface();
+  };
+  const change = (edit: () => void) => {
+    edit();
+    applySettings();
     saveSettings(settings);
   };
-  setMasterVolume(settings.muted ? 0 : settings.volume);
-  cameraRig.shakeIntensity = settings.screenShake;
+  applySettings();
   const percent = (v: number) => `${Math.round(v * 100)}%`;
   const onOff = [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }];
   const settingRows: SettingRow[] = [
     { section: 'Sound', label: 'Sound', kind: 'choice', options: onOff, get: () => (settings.muted ? 'off' : 'on'), set: (v) => change(() => { settings.muted = v === 'off'; }) },
     { section: 'Sound', label: 'Volume', kind: 'range', min: 0, max: 1, step: 0.05, show: percent, get: () => settings.volume, set: (v) => change(() => { settings.volume = v; }) },
+    { section: 'Sound', label: 'Menu sounds', kind: 'choice', options: onOff, get: () => (settings.menuSounds ? 'on' : 'off'), set: (v) => change(() => { settings.menuSounds = v === 'on'; }) },
     { section: 'Mouse', label: 'Speed', kind: 'range', min: -1, max: 1, step: 0.1, show: (v) => percent(MOUSE_SPEED.max ** v), get: () => Math.log(settings.mouseSpeed) / Math.log(MOUSE_SPEED.max), set: (v) => change(() => { settings.mouseSpeed = MOUSE_SPEED.max ** v; }) },
     { section: 'Mouse', label: 'Invert mouse up/down', note: 'Also flips the nose when you fly with the mouse', kind: 'choice', options: onOff, get: () => (settings.invertY ? 'on' : 'off'), set: (v) => change(() => { settings.invertY = v === 'on'; }) },
     { section: 'Camera', label: 'Screen shake', kind: 'range', min: 0, max: 1, step: 0.1, show: percent, get: () => settings.screenShake, set: (v) => change(() => { settings.screenShake = v; }) },
+    // steps, not a slider: the slider would change size under the mouse that drags it
+    { section: 'Picture', label: 'Text and menus', kind: 'choice', options: INTERFACE_SIZES, get: () => String(settings.interfaceSize), set: (v) => change(() => { settings.interfaceSize = Number(v); }) },
+    { section: 'Picture', label: 'Menu motion', note: 'Off: menus fade in and nothing slides or bounces', kind: 'choice', options: onOff, get: () => (settings.menuMotion ? 'on' : 'off'), set: (v) => change(() => { settings.menuMotion = v === 'on'; }) },
     { section: 'Picture', label: 'Full screen', kind: 'choice', options: onOff, get: () => (document.fullscreenElement ? 'on' : 'off'), set: (v) => { if ((v === 'on') !== Boolean(document.fullscreenElement)) toggleFullscreen(); } },
   ];
   const pauseMenu = new PauseMenu(container, {
@@ -799,6 +813,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     renderer.setSize(w, h);
     postFx.setSize(w, h);
     cameraRig.setAspect(w / h);
+    resizeInterface();
   };
   window.addEventListener('resize', onResize);
 
