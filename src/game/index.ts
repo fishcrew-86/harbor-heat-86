@@ -428,7 +428,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   scene.add(labFx.root);
   const heistFx = new StoreHeistFx(sim.robbery.store, sim.doors, playGameSfx);
   scene.add(heistFx.root);
-  const vaultFx = createVaultHeistFx(sim.vaults.all, sim.doors, playGameSfx);
+  const vaultFx = createVaultHeistFx(sim.vaults, sim.doors, playGameSfx, container);
   scene.add(vaultFx.root);
   const scopeRim = document.createElement('div');
   scopeRim.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;background:radial-gradient(circle at center,transparent 0 41vmin,#050505 43vmin)';
@@ -558,7 +558,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const updateMaskUp = () => {
     const me = poses.agent(sim.getLocalAgent(), true);
     maskUpFx.update(me.maskUp, cameraRig.camera, cameraRig.isFirstPersonInterior && !me.vehicleId && !cameraRig.carryingBulk, sim.career.bayIndex);
-    holdRing.update(overlaysVisible ? maskHoldView(me.maskUp) ?? sim.helpUp.view() : null);
+    holdRing.update(!overlaysVisible ? null : maskHoldView(me.maskUp) ?? (menuOpen() ? null : sim.holdView()));
   };
   const placementPreviewMesh = new PlacementPreviewRenderer(scene);
   let overlaysVisible = true;

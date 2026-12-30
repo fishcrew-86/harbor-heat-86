@@ -20,6 +20,8 @@ export interface CrewMember {
   name?: string;
   /** A guard in police uniform */
   cop?: true;
+  /** Carries a vault's key: dressed to be told from the others */
+  keys?: true;
   pos: Vec3;
   yaw: number;
   speed: number;
@@ -98,7 +100,7 @@ export function crewBody(n: CrewMember): AgentState {
   const police = n.role === 'officer' || n.cop;
   return {
     id: n.id, name: n.name ?? (n.role === 'guard' ? 'Security Guard' : 'Police Officer'), isLocal: false, isBot: true, isPolice: n.role === 'officer', isFleetDriver: false, gang: null,
-    suitColor: police ? 0x2b4a80 : 0xb9c4cc, tieColor: police ? 0x35568f : 0xd5dce0,
+    suitColor: n.keys ? (police ? 0x1d2f52 : 0x2f3438) : police ? 0x2b4a80 : 0xb9c4cc, tieColor: n.keys ? 0xd6a24a : police ? 0x35568f : 0xd5dce0,
     botHostileToLocal: true, pos: { ...n.pos }, vel: { x: 0, y: 0, z: 0 }, yaw: n.yaw, pitch: 0, vehicleId: null, slots: [null, null, null], activeSlot: 0,
     utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false, cutters: false, crowbar: false },
     masked: false, insideBuildingId: null, health: n.health, alive: true, shootCooldown: 0, walkPhase: 0, storeCrew: police ? 'officer' : 'guard',

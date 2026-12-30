@@ -186,15 +186,12 @@ export const EVIDENCE_GAPS = [{ place: 2, row: 1 }, { place: 4, row: 2 }, { plac
 export const EVIDENCE_PLACE = (i: number) => -14.3 + i * 0.72;
 /** What the evidence heist needs to know the place of (data/vaultHeist.ts): `walk_*` is where guards and officers walk */
 const heistNodes: Record<string, SiteNode> = {
-  card_desk: node(2.2, 4.9, Math.PI, 1.215),
-  card_records: node(-12.55, 4.68, Math.PI, 0.87),
-  card_security: node(-11.6, -3.4, Math.PI, UPPER + 0.82),
   alarm_security: node(-14.4, -1.17, Math.PI, UPPER + 1.5),
   alarm_back: node(-2.55, -12.62, 0, 1.5),
   chain_side: node(-16, SIDE_DOOR_Z, -Math.PI / 2),
   chain_back: node(0, -13, Math.PI),
   chain_roof: node(-11, -7, Math.PI, H),
-  vault_lock: node(-5.8, -7.8, Math.PI / 2),
+  gate_lock: node(-5.8, -7.8, Math.PI / 2),
   /** Where the desk officer walks a visitor to */
   shown_out: node(0, 9, Math.PI),
   ...Object.fromEntries([-11.6, -2.2].flatMap((lz, i) => EVIDENCE_GAPS.map(({ place, row }, k) =>
@@ -246,7 +243,7 @@ const site: Site = {
   },
 };
 
-/** The evidence cage's sliding gate: shut until a robbery opens it, and never shut on anyone inside */
+/** The evidence cage's bar door: always locked, and never shut on anyone inside */
 const cageGate: SecurityDoorDef = {
   id: 'lck_cage_gate', buildingId: ID, label: 'evidence cage', ...at(-6, -7.8), baseY: 0, nx: 1, nz: 0, width: 2.4, height: 3, vault: true, drawnBy: 'vaultHeistFx',
 };

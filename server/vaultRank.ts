@@ -9,10 +9,10 @@ interface Ranked {
   /** Friends have been in this one together for a while */
   shared?: unknown;
   taken?: unknown;
-  card?: unknown;
+  key?: unknown;
 }
 
-const far = ({ shared, taken, card }: Ranked) => [Number(Boolean(shared)), Array.isArray(taken) ? taken.filter(Boolean).length : 0, Number(Boolean(card))];
+const far = ({ shared, taken, key }: Ranked) => [Number(Boolean(shared)), Array.isArray(taken) ? taken.filter(Boolean).length : 0, Number(Boolean(key))];
 
 /**
  * More than 0 when `a` stands over `b`, 0 when they are the same word. Within one visit of one robbery the newer counts.

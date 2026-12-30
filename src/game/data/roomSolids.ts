@@ -36,7 +36,10 @@ const ROOMS: Record<string, Solid[]> = {
   ],
   bldg_fence: at('chair', [[2.6, 4.7], [6.5, 3.4]], 0.6, 0.6, 1.1),
   bldg_pierlight_casino: [
-    ['day_gate', -15.3, 2.7, 0.4, 2, 2.4],
+    // the bars round the vault's entrance: either side of the bar door, and back to the wall
+    ['vault_bars_w', -15.92, 3.5, 1.44, 0.1, 3],
+    ['vault_bars_e', -12.63, 3.5, 1.16, 0.1, 3],
+    ['vault_bars_side', -12.05, 2.36, 0.1, 2.28, 3],
     ['cash_pallet', -9.8, 3.4, 1.3, 0.6, 1.15],
     ['safe', -11, -10.2, 0.8, 0.8, 0.9],
     ...at('dealer', [[1, -4.55], [1, 2.45], [6, -4.55], [6.3, 2.3], [11.5, 2.85], [11.5, -2.85]], 0.6, 0.3, 1.85),

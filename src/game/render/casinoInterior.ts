@@ -1,3 +1,4 @@
+import { GATE_X, GATE_Z, VAULT_BARS } from '../data/casino';
 import * as THREE from 'three';
 import { eraGrade, glowsAtNight } from './atmosphere';
 import { fitOutCasino } from './casinoRooms';
@@ -440,31 +441,25 @@ export function dressCasino(group: THREE.Group): void {
   for (const x of [-15.65, -13.35]) box(steel, 0.3, 3.2, 0.6, x, 1.6, 1);
   box(steel, 2.6, 0.35, 0.6, -14.5, 3.2, 1);
   for (let i = 0; i < 8; i++) box(hazard[i % 2], 0.22, 0.42, 0.16, -15.65, 0.21 + i * 0.42, 0.7);
-  placard('VAULT', 'AUTHORIZED PERSONNEL ONLY', 2.6, -10.5, 3.2, 0.74, Math.PI, '#20282a');
-  // from inside: the opening's thick steel reveal and sill, and the barred day gate swung back against the wall,
-  // so the doorway never reads as empty (#182)
+  placard('VAULT', 'OPEN 8 AM TO 10 PM', 2.6, -10.5, 3.2, 0.74, Math.PI, '#20282a');
+  // from inside: the opening's thick steel reveal and sill (#182)
   for (const x of [-15.45, -13.55]) box(std(0x4a5256, 0.4, 0.6), 0.1, 3.0, 0.9, x, 1.5, 1.35);
   box(std(0x4a5256, 0.4, 0.6), 2.0, 0.1, 0.9, -14.5, 3.0, 1.35);
   box(std(0x4a5256, 0.4, 0.6), 2.0, 0.05, 0.9, -14.5, 0.1, 1.35);
   for (let i = 0; i < 6; i++) box(hazard[i % 2], 0.33, 0.06, 0.12, -15.33 + i * 0.33, 0.13, 1.84);
-  const dayGate = new THREE.Group();
-  dayGate.position.set(-15.4, 0, 1.85);
-  dayGate.rotation.y = -1.45;
-  for (let i = 0; i < 8; i++) {
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.58, 0.05), steel);
-    bar.position.set(0.1 + i * 0.25, 1.49, 0);
-    dayGate.add(bar);
-  }
-  for (const y of [0.22, 1.49, 2.76]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.08, 0.08), steel);
-    rail.position.set(0.95, y, 0);
-    dayGate.add(rail);
-  }
-  const gateLock = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.3, 0.14), brass);
-  gateLock.position.set(1.8, 1.3, 0);
-  dayGate.add(gateLock);
-  group.add(dayGate);
-  placard('DAY GATE', 'CLOSE AND LOCK AT ALL TIMES', 2.2, -12, 2.9, 1.24, 0, '#20282a');
+  // the vault's entrance is barred off behind the blast door: fixed bars either side of the bar door (vaultHeistFx.ts)
+  // and back to the wall, up to the ceiling
+  const bars = (x0: number, z0: number, x1: number, z1: number) => {
+    const long = Math.hypot(x1 - x0, z1 - z0), n = Math.max(2, Math.round(long / 0.148)), alongX = x0 !== x1;
+    for (let i = 0; i <= n; i++) box(steel, 0.045, 3, 0.045, x0 + (x1 - x0) * i / n, 1.5, z0 + (z1 - z0) * i / n);
+    for (const y of [0.08, 1.2, 2.98]) box(std(0x3b4448, 0.5, 0.5), alongX ? long : 0.07, 0.1, alongX ? 0.07 : long, (x0 + x1) / 2, y, (z0 + z1) / 2);
+  };
+  const { x0, x1, width } = VAULT_BARS;
+  bars(x0, GATE_Z, GATE_X - width / 2, GATE_Z);
+  bars(GATE_X + width / 2, GATE_Z, x1, GATE_Z);
+  bars(x1, 1.23, x1, GATE_Z);
+  for (const x of [GATE_X - width / 2, GATE_X + width / 2, x1]) box(std(0x3b4448, 0.5, 0.5), 0.1, UPPER_Y - 0.24, 0.1, x, (UPPER_Y - 0.24) / 2, GATE_Z);
+  box(std(0x3b4448, 0.5, 0.5), x1 - x0, 0.14, 0.12, (x0 + x1) / 2, 3.1, GATE_Z);
   box(walnut, 1.3, 0.14, 1.1, -9.8, 0.07, 3.4);
   for (let i = 0; i < 4; i++) box(std(0xcfc4a6, 0.9), 0.5, 0.5, 0.45, -10.1 + (i % 2) * 0.6, 0.4 + Math.floor(i / 2) * 0.5, 3.4);
   for (const z of [3.8, 8.2]) light(0xf4f8ff, 10, 13, -12, 2.7, z);

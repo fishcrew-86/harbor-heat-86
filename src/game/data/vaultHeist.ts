@@ -11,15 +11,19 @@ export const VAULT_IDS: readonly VaultId[] = ['casino', 'lockup'];
 
 export const VAULT = {
   /** The quiet jobs */
-  cardSec: 1, liftSec: 1.5, openSec: 2, cutSec: 3, handCutSec: 8, chainSec: 3,
+  liftSec: 1.5, openSec: 2, cutSec: 3, handCutSec: 8, chainSec: 3,
   /** The loud ones */
-  fitSec: 1.5, drillSec: 50, fixSec: 3,
-  lightSec: 1.5, heavySec: 3,
-  /** How far off a guard hears the drill, and how near they must be to see it, or the open vault, for what it is */
-  drillHeard: 14, drillSeen: 5.5, openSeen: 4,
+  fitSec: 1.5, fixSec: 3,
+  lightSec: 1.5, heavySec: 3, looseSec: 0.8,
+  /** How near a guard must be to see a drill, or an open bar door, for what it is */
+  drillSeen: 5.5, openSeen: 4,
   warningSec: 12, jammerSec: 30,
-  /** Once the bell has rung and the vault stands open, its time lock shuts it after this long */
-  timeLockSec: 75,
+  /** Caught inside: pulling the emergency release, and how long its motor then takes */
+  pullReleaseSec: 1, releaseSec: 20,
+  /** Officers at the slammed door open it themselves this long after the slam, and arrest whoever the flashbang found */
+  policeOpenSec: 45, flashSec: 1.6,
+  /** A crime reported this near slams the door too. With no robbery behind it, the guards open it again later. */
+  calledRange: 45, calmSec: 120,
   /** Officers in each wave after the bell */
   officersSec: 18, nextOfficersSec: 35, waves: [2, 3, 4],
   pullSec: 4, seizeSec: 2,
@@ -28,6 +32,13 @@ export const VAULT = {
   /** Carrying a heavy bag, next to 0.78 for any other load that fills your hands */
   heavyPace: 0.68,
 } as const;
+
+/**
+ * The two doors every vault has (ADR-037), and what drilling each takes. `heard`: how far off a guard hears it.
+ * Thermite, the third way through the bar door, is still to come: it needs an act of its own next to `fitGate`.
+ */
+export type DoorId = 'outer' | 'gate';
+export const DRILL: Record<DoorId, { sec: number; heard: number }> = { outer: { sec: 50, heard: 14 }, gate: { sec: 75, heard: 9 } };
 
 export type WayIn = 'side' | 'back' | 'roof';
 export const WAYS_IN: readonly WayIn[] = ['side', 'back', 'roof'];
@@ -47,11 +58,14 @@ export interface VaultDef {
   /** The room with the money, as in "the vault" */
   room: string;
   guard: string;
+  /** What the guard with the bar door's key is called: only on duty some days */
+  keyGuard: string;
   /** Guards in police uniform */
   cops?: true;
-  doorId: string;
-  /** Where the keycard can lie, next to a guard's belt */
-  cards: { node: string; where: string }[];
+  /** The barred door, always locked */
+  gateId: string;
+  /** The vault door in front of it: when it stands open, and the room behind it, in metres from the building's centre */
+  outer?: { doorId: string; opens: number; shuts: number; room: { minX: number; maxX: number; minZ: number; maxZ: number } };
   alarms: { node: string; where: string }[];
   chains: Record<WayIn, { doorId: string | null; name: string }>;
   walks: string[];
@@ -73,12 +87,12 @@ const rounds = (a: string[], b: string[]): [string[], string[]][] => a.flatMap((
 
 export const VAULTS: Record<VaultId, VaultDef> = {
   casino: {
-    id: 'casino', buildingId: 'bldg_pierlight_casino', name: 'Pierlight Casino', room: 'vault', guard: 'Casino Guard', doorId: 'cas_vault_door',
-    cards: [{ node: 'card_cage', where: 'cashier cage' }, { node: 'card_security', where: 'security room upstairs' }, { node: 'card_suite', where: 'hotel suite upstairs' }],
+    id: 'casino', buildingId: 'bldg_pierlight_casino', name: 'Pierlight Casino', room: 'vault', guard: 'Casino Guard', keyGuard: 'Vault Guard', gateId: 'cas_vault_gate',
+    outer: { doorId: 'cas_vault_door', opens: 8, shuts: 22, room: { minX: -16.7, maxX: -6.2, minZ: 1, maxZ: 11 } },
     alarms: [{ node: 'alarm_security', where: 'security room upstairs' }, { node: 'alarm_back', where: 'deliveries room by the back door' }],
     chains: { side: { doorId: 'bldg_pierlight_casino_door_south', name: 'side door' }, back: { doorId: 'bldg_pierlight_casino_door_north', name: 'service door' }, roof: { doorId: null, name: 'roof hatch' } },
     walks: [
-      'street front lobby aisle_e aisle_m aisle_w floor_nw cage_door cage_n cage_s count_door count_e count vault_front vault_in vault_m vault_s',
+      'street front lobby aisle_e aisle_m aisle_w floor_nw cage_door cage_n cage_s count_door count_e count vault_front vault_gate vault_in vault_m vault_s',
       'floor_nw floor_n floor_ne desk lobby side_in side_out', 'side_in stair_foot stair_top gallery mezz_w staff_door hub_n hub hub_w',
       'mezz_w mezz_m mezz_e', 'hub hub_s suite_n suite', 'count_e pass deliver service yard_s yard getaway', 'yard gate lane',
     ],
@@ -92,8 +106,7 @@ export const VAULTS: Record<VaultId, VaultDef> = {
     yard: { minX: -22, maxX: 17, minZ: -25, maxZ: -11 },
   },
   lockup: {
-    id: 'lockup', buildingId: 'bldg_evidence_lockup', name: 'Old Town Precinct', room: 'evidence cage', guard: 'Desk Officer', cops: true, doorId: 'lck_cage_gate',
-    cards: [{ node: 'card_desk', where: 'front desk' }, { node: 'card_records', where: 'records office' }, { node: 'card_security', where: 'security room upstairs' }],
+    id: 'lockup', buildingId: 'bldg_evidence_lockup', name: 'Old Town Precinct', room: 'evidence cage', guard: 'Desk Officer', keyGuard: 'Evidence Officer', cops: true, gateId: 'lck_cage_gate',
     alarms: [{ node: 'alarm_security', where: 'security room upstairs' }, { node: 'alarm_back', where: 'squad room by the back door' }],
     chains: { side: { doorId: 'bldg_evidence_lockup_door_west', name: 'alley door' }, back: { doorId: 'bldg_evidence_lockup_door_north', name: 'back door' }, roof: { doorId: null, name: 'roof hatch' } },
     walks: [
@@ -117,12 +130,15 @@ export interface VaultPlaces {
   center: Vec3;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   walk: Walk;
-  cards: Spot[];
   alarms: Spot[];
   chains: Record<WayIn, Spot>;
   shelves: Spot[];
-  /** In front of the vault door, facing whoever wants it open */
+  /** In front of each door's lock, facing whoever wants it open */
+  locks: { outer: Spot | null; gate: Spot };
+  /** The first door you come to */
   lock: Spot;
+  /** The emergency release's handle, on the inside */
+  release: Spot | null;
   shownOut: Spot;
   getaway: Spot;
 }
@@ -146,15 +162,16 @@ export function vaultPlaces(city: CityConfig, def: VaultDef): VaultPlaces | null
     center: { x: shell.x, y: shell.baseY, z: shell.z },
     bounds: { minX: shell.x - shell.width / 2, maxX: shell.x + shell.width / 2, minZ: shell.z - shell.depth / 2, maxZ: shell.z + shell.depth / 2 },
     walk,
-    cards: def.cards.map(({ node }) => at(node)),
     alarms: def.alarms.map(({ node }) => at(node)),
     chains: { side: at('chain_side'), back: at('chain_back'), roof: at('chain_roof') },
     shelves: Array.from({ length: def.shelves }, (_, i) => at(`shelf_${i}`)),
-    lock: at('vault_lock'),
+    locks: { outer: def.outer ? at('vault_lock') : null, gate: at('gate_lock') },
+    lock: at(def.outer ? 'vault_lock' : 'gate_lock'),
+    release: def.outer ? at('vault_release') : null,
     shownOut: at('shown_out'),
     getaway: at('getaway'),
   };
 }
 
 /** The casino's blast door turns on a hinge beside its opening: where that is, and how it lies along the count room's wall */
-export const BLAST_DOOR = { hingeX: 1.35, hingeOut: 0.4, width: 2.4, open: 1.45, shut: Math.PI };
+export const BLAST_DOOR = { hingeX: 1.35, hingeOut: 0.4, width: 2.4, open: 1.45, shut: Math.PI, /** How far, of all the way, once a release or the police have opened it: enough to slip through */ ajar: 0.6 };

@@ -207,7 +207,11 @@ export class Perception {
     return heat;
   }
 
+  /** Told where every crime was that somebody reported */
+  onReport?: (source: Vec3) => void;
+
   private report(source: Vec3, identifies: boolean) {
+    this.onReport?.(source);
     // All witnesses of a single event share the same snapshot of its position.
     const zone = this.reported.get(source) ?? this.findZone(source);
     this.reported.set(source, zone);

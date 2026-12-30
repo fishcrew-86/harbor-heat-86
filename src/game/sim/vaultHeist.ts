@@ -1,5 +1,5 @@
 import { compareVaults } from '../../../server/vaultRank';
-import { VAULT, VAULTS, WAYS_IN, vaultPlaces, type LootDef, type Spot, type VaultDef, type VaultId, type VaultPlaces, type WayIn } from '../data/vaultHeist';
+import { DRILL, VAULT, VAULTS, WAYS_IN, vaultPlaces, type DoorId, type LootDef, type Spot, type VaultDef, type VaultId, type VaultPlaces, type WayIn } from '../data/vaultHeist';
 import type { CityConfig, Vec3 } from '../data/types';
 import { createBigScoreHeist, stepHeistEngine, triggerHeistDetection, type HeistRunState } from './heistEngine';
 import type { HeistJob, HostedHeist } from './robberyBase';
@@ -12,15 +12,18 @@ import { roll, type StoreGrant } from './storeHeist';
  * `VaultAct`, and whoever gets something is told by a numbered grant.
  *
  * The building never changes; `VaultPlan` is what does, picked from a seed for every visit. Nothing ends the robbery early:
- * being seen starts the alarm's countdown, and the card, the drilling and the bags so far all still count.
+ * being seen starts the alarm's countdown, and the key, the drilling and the bags so far all still count.
+ *
+ * Two doors (ADR-037). The casino's outer one stands open in business hours until an alarm slams it; after that, and at
+ * night, it has to be drilled. The bar door is always locked: one guard has its key, on the days they are on duty, and a
+ * drill does without. The precinct's cage has only the bar door. Whoever is inside when the outer door slams pulls the
+ * emergency release, waits for a friend's drill, or is arrested when the police open it.
  */
 export interface VaultPlan {
-  /** Which of the building's card spots, or -1 when a guard has it on their belt */
-  card: number;
-  /** The guard with the card, when one has it */
-  holder: string | null;
+  /** The guard with the bar door's key, on the days they are on duty */
+  keeper: string | null;
   alarm: number;
-  /** The way in that is chained tonight */
+  /** The way in that is chained today */
   chained: WayIn;
   /** Which of the building's rounds the guards are on */
   round: number;
@@ -37,12 +40,14 @@ export interface VaultState {
   visit: number;
   seed: number;
   plan: VaultPlan;
-  /** Somebody in the crew has the keycard */
-  card: boolean;
+  /** The town's day this was set out for: a place nobody has touched is another one the next day */
+  day: number;
+  /** Somebody in the crew has the bar door's key */
+  key: boolean;
   chainOff: boolean;
-  door: { open: boolean; /** Seconds drilled */ drilled: number; /** Where the drill still jams */ jams: number[];
-    /** The time lock's clock, once it is running */ left: number | null; /** The time lock has shut it: the card is no use now */ sealed: boolean };
-  drill: { by: string; jammed: boolean } | null;
+  outer: OuterDoor | null;
+  gate: Bore & { open: boolean };
+  drill: { by: string; on: DoorId; jammed: boolean } | null;
   alarm: { run: HeistRunState; cut: boolean; jammed: boolean; /** Seconds the bell has rung */ rung: number; /** What gave you away */ why: VaultClue };
   /** For each bag, whether it is off its shelf */
   taken: boolean[];
@@ -58,11 +63,28 @@ export interface VaultState {
   shared?: boolean;
 }
 
-export type VaultClue = 'seen' | 'door' | 'drill' | 'noise';
-export type VaultGrant = StoreGrant | { seq: number; to: string; value: number; kind: 'loot' | 'told' | 'out' };
+/** How far a drill has got: seconds drilled, and where it still jams */
+interface Bore { drilled: number; jams: number[] }
+export interface OuterDoor extends Bore {
+  /** `ajar`: a release or the police have opened it enough to slip through */
+  way: 'open' | 'shut' | 'ajar';
+  /** Drilled through: it can't lock any more */
+  broken: boolean;
+  /** Somebody nearby has called the police */
+  called: boolean;
+  /** Seconds since it slammed; null while it hasn't */
+  slam: number | null;
+  /** Seconds since somebody inside pulled the emergency release */
+  release: number | null;
+  /** The police opened it, and threw in a flashbang */
+  raided: boolean;
+}
+
+export type VaultClue = 'seen' | 'door' | 'drill' | 'noise' | 'called';
+export type VaultGrant = StoreGrant | { seq: number; to: string; value: number; kind: 'loot' | 'told' | 'out' | 'flash' };
 
 export type VaultAct =
-  | { do: 'card' | 'lift' | 'open' | 'fit' | 'fix' | 'cut' | 'jam' | 'chain' }
+  | { do: 'lift' | 'open' | 'fitOuter' | 'fitGate' | 'fix' | 'cut' | 'jam' | 'chain' | 'release' | 'called' }
   | { do: 'take'; i: number }
   | { do: 'drop'; i: number; pos: Vec3 }
   | { do: 'bag'; i: number }
@@ -79,38 +101,45 @@ export interface HeistLoot { heist: VaultId; epoch: number; visit: number; loot:
 export interface VaultSave { states: Partial<Record<VaultId, { state: VaultState; drill: boolean }>>; paid: string[] }
 
 const KEEP_GRANTS = 24;
+/** How often the guard with the key is on duty */
+const KEY_DAYS = 0.55;
 const pick = (seed: number, salt: number, n: number) => Math.floor(roll(seed, salt) * n);
 
 export function planFor(def: VaultDef, seed: number, last?: VaultPlan): VaultPlan {
-  // the card is never in the same place twice running, so no two visits in a row are alike
-  const spots = [-1, ...def.cards.map((_, i) => i)].filter((i) => i !== last?.card);
-  const card = spots[pick(seed, 1, spots.length)];
+  // the key guard is never off two days running, so a day's wait always helps
+  const onDuty = last?.keeper === null || roll(seed, 1) < KEY_DAYS;
   const shelves = Array.from({ length: def.shelves }, (_, i) => ({ i, at: roll(seed, 20 + i) })).sort((a, b) => a.at - b.at).slice(0, def.loot.length).map(({ i }) => i);
   return {
-    card, holder: card < 0 ? guardId(def, 1 + pick(seed, 2, 2)) : null,
+    keeper: onDuty ? guardId(def, 1 + pick(seed, 2, 2)) : null,
     alarm: pick(seed, 3, def.alarms.length), chained: WAYS_IN[pick(seed, 4, WAYS_IN.length)], round: pick(seed, 5, def.rounds.length), shelves,
   };
 }
 
 const guardId = (def: VaultDef, n: number) => `${def.id}_guard_${n}`;
 
-export function newVault(def: VaultDef, places: VaultPlaces | null, seed: number, epoch = seed, visit = 0, last?: VaultPlan, rev = 0): VaultState {
+export function newVault(def: VaultDef, places: VaultPlaces | null, seed: number, epoch = seed, visit = 0, last?: VaultPlan, rev = 0, day = 0): VaultState {
   const plan = planFor(def, seed, last);
   return {
-    id: def.id, epoch, rev, visit, seed, plan, card: false, chainOff: false,
-    door: { open: false, drilled: 0, jams: newJams(roll(seed, 6), roll(seed, 7)), left: null, sealed: false },
+    id: def.id, epoch, rev, visit, seed, plan, day, key: false, chainOff: false,
+    outer: def.outer ? shutDoor(seed) : null,
+    gate: { open: false, drilled: 0, jams: newJams(DRILL.gate.sec, roll(seed, 6), roll(seed, 7)) },
     drill: null,
     alarm: { run: createBigScoreHeist({ siteId: def.buildingId, seed, minBags: 1, totalBags: def.loot.length }), cut: false, jammed: false, rung: 0, why: 'seen' },
     taken: def.loot.map(() => false), bags: [], nextBag: 1,
     crew: places ? def.rounds[plan.round].map((round, i) => ({
-      ...member(guardId(def, i + 1), 'guard', places.walk.nodes[round[pick(seed, 8 + i, round.length)]]), name: def.guard, ...(def.cops ? { cop: true as const } : {}),
+      ...member(guardId(def, i + 1), 'guard', places.walk.nodes[round[pick(seed, 8 + i, round.length)]]),
+      ...(plan.keeper === guardId(def, i + 1) ? { name: def.keyGuard, keys: true as const } : { name: def.guard }), ...(def.cops ? { cop: true as const } : {}),
     })) : [],
     closed: 0, empty: 0, grants: [], nextGrant: 1,
   };
 }
 
 /** The drill always jams once, and half the time twice */
-const newJams = (a: number, b: number) => [8 + a * 14, ...(b < 0.5 ? [30 + b * 24] : [])];
+const newJams = (sec: number, a: number, b: number) => [(0.16 + a * 0.28) * sec, ...(b < 0.5 ? [(0.6 + b * 0.48) * sec] : [])];
+const shutDoor = (seed: number): OuterDoor => ({ way: 'shut', broken: false, called: false, slam: null, release: null, raided: false, drilled: 0, jams: newJams(DRILL.outer.sec, roll(seed, 9), roll(seed, 10)) });
+
+/** What the robbery needs to know of the town and the players */
+export interface VaultWorld extends CrewWorld { hour: number; day: number }
 
 export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
   readonly def: VaultDef;
@@ -120,6 +149,9 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
   dirty = false;
   /** Seconds until the drill's noise next carries to the guards */
   private noiseSec = 0;
+  /** Somebody is behind the slammed door (host only) */
+  private trapped = false;
+  private day = 0;
   /** Which stop of their round each guard is on (host only) */
   private readonly stops = new Map<string, number>();
   readonly officers;
@@ -141,10 +173,13 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
   loot(i: number): LootDef { return this.def.loot[i]; }
   shelf(i: number): Spot { return this.places!.shelves[this.state.plan.shelves[i]]; }
 
-  /** A new night: fresh bags, and everything that can move somewhere else */
+  /** Which day it is in town, for a place set out before its first step */
+  today(day: number): void { this.day = day; }
+
+  /** Another day: fresh bags, and everything that can move somewhere else */
   restock(): void {
     const { state: s } = this;
-    this.replace({ ...newVault(this.def, this.places, this.newSeed(), s.epoch, s.visit + 1, s.plan, s.rev), grants: s.grants, nextGrant: s.nextGrant, shared: s.shared });
+    this.replace({ ...newVault(this.def, this.places, this.newSeed(), s.epoch, s.visit + 1, s.plan, s.rev, this.day), grants: s.grants, nextGrant: s.nextGrant, shared: s.shared });
     this.dirty = true;
   }
 
@@ -168,7 +203,13 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
     }
     const [to, other] = newer ? [next, old] : [old, next];
     to.taken = to.taken.map((t, i) => t || other.taken[i]);
-    to.card ||= other.card;
+    to.key ||= other.key;
+    to.gate.open ||= other.gate.open;
+    to.gate.drilled = Math.max(to.gate.drilled, other.gate.drilled);
+    if (to.outer && other.outer) {
+      to.outer.drilled = Math.max(to.outer.drilled, other.outer.drilled);
+      if (other.outer.broken && !to.outer.broken) Object.assign(to.outer, { broken: true, way: 'open' });
+    }
     to.chainOff ||= other.chainOff;
     to.alarm.rung = Math.max(to.alarm.rung, other.alarm.rung);
     to.nextGrant = Math.max(to.nextGrant, other.nextGrant);
@@ -188,12 +229,16 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
   get rang() { return this.state.alarm.rung > 0; }
   /** The chain is on its door right now */
   get chainOn() { return !this.state.chainOff && this.state.closed <= 0; }
-  /** Anything a robber did, so the place has to close and restock. Finding the card is only looking around. */
+  /** Anything a robber did, so the place has to close and restock. Having the key is not one yet. */
   get robbed(): boolean {
     const s = this.state;
-    return s.door.open || s.door.drilled > 0 || s.drill !== null || s.alarm.cut || this.rang || this.stage !== 'quiet' || s.chainOff || s.taken.includes(true)
+    return s.gate.open || s.gate.drilled > 0 || (s.outer?.drilled ?? 0) > 0 || s.drill !== null || s.alarm.cut || this.rang || this.stage !== 'quiet' || s.chainOff || s.taken.includes(true)
       || s.crew.some((n) => n.pose === 'tied' || n.pose === 'down');
   }
+  /** Seconds still to drill */
+  get drillLeft(): number { const { drill } = this.state; return drill ? Math.ceil(DRILL[drill.on].sec - this.state[drill.on]!.drilled) : 0; }
+  /** Seconds until the emergency release has opened the door */
+  get releaseLeft(): number { return Math.ceil(VAULT.releaseSec - (this.state.outer?.release ?? 0)); }
   /** Bags still on their shelves */
   get left(): number { return this.state.taken.filter((t) => !t).length; }
 
@@ -201,6 +246,14 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
     const b = this.bounds;
     return Boolean(b && p.x > b.minX && p.x < b.maxX && p.z > b.minZ && p.z < b.maxZ && p.y > -1 && p.y < 8.8);
   }
+
+  /** In the room behind the outer door */
+  inVault(p: Vec3): boolean {
+    const { outer } = this.def;
+    return Boolean(outer && p.y < 3.5 && this.inArea(p, outer.room));
+  }
+  /** Nobody gets through the outer door */
+  get outerShut(): boolean { return this.state.outer?.way === 'shut'; }
 
   private inArea(p: Vec3, r: { minX: number; maxX: number; minZ: number; maxZ: number }): boolean {
     const c = this.places?.center;
@@ -221,7 +274,7 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
 
   tellOff(id: string, out: boolean): void { this.grant(id, { kind: out ? 'out' : 'told', value: 0 }); }
 
-  grant(to: string, g: { kind: 'seen' | 'loot' | 'told' | 'out'; value: number } | { kind: 'hit'; value: number; from: Vec3 }): void {
+  grant(to: string, g: { kind: 'seen' | 'loot' | 'told' | 'out' | 'flash'; value: number } | { kind: 'hit'; value: number; from: Vec3 }): void {
     const s = this.state;
     s.grants.push({ ...g, seq: s.nextGrant++, to } as VaultGrant);
     if (s.grants.length > KEEP_GRANTS) s.grants.shift();
@@ -252,16 +305,28 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
   jobs(): { key: string; pos: Vec3; sec: number }[] {
     const s = this.state;
     return [
-      ...(s.drill ? [{ key: 'drill', pos: this.places!.lock, sec: VAULT.pullSec }] : []),
-      ...s.bags.map((b) => ({ key: `bag:${b.id}`, pos: b.pos, sec: VAULT.seizeSec })),
+      ...(this.outerShut && this.trapped ? [{ key: 'raid', pos: this.places!.locks.outer!, sec: 3 }] : []),
+      ...(s.drill && !(s.drill.on === 'gate' && this.outerShut) ? [{ key: 'drill', pos: this.places!.locks[s.drill.on]!, sec: VAULT.pullSec }] : []),
+      ...s.bags.filter((b) => !(this.outerShut && this.inVault(b.pos))).map((b) => ({ key: `bag:${b.id}`, pos: b.pos, sec: VAULT.seizeSec })),
     ];
   }
 
   /** What the drill has cut stays cut when they pull it off */
   finish(key: string): void {
     const s = this.state;
-    if (key === 'drill') s.drill = null;
+    if (key === 'raid') this.raid();
+    else if (key === 'drill') s.drill = null;
     else s.bags = s.bags.filter((x) => `bag:${x.id}` !== key);
+  }
+
+  /** Officers who have stood at the slammed door long enough open it, throw in a flashbang and arrest whoever it finds */
+  private raid(): void {
+    const { outer } = this.state;
+    if (!outer || outer.way !== 'shut' || (outer.slam ?? 0) < VAULT.policeOpenSec) return; // still working on it
+    Object.assign(outer, { way: 'ajar', raided: true });
+    if (this.state.drill?.on === 'outer') this.state.drill = null;
+    for (const p of this.players) if (this.inVault(p.pos)) this.grant(p.id, { kind: 'flash', value: 0 });
+    this.dirty = true;
   }
 
   /** Host only: does what a player asked, if it can still be done. True when it was. */
@@ -274,26 +339,33 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
 
   private apply(from: string, act: VaultAct, s: VaultState, places: VaultPlaces): boolean {
     switch (act.do) {
-      case 'card':
-        if (s.card || s.plan.card < 0) return false;
-        return s.card = true;
       case 'lift':
-        if (s.card || !s.plan.holder) return false;
-        return s.card = true;
+        if (s.key || !s.plan.keeper) return false;
+        return s.key = true;
       case 'open':
-        if (!s.card || s.door.open || s.door.sealed || s.drill) return false;
-        return s.door.open = true;
-      case 'fit':
-        if (s.drill || s.door.open) return false;
-        s.drill = { by: from, jammed: false };
+        if (!s.key || s.gate.open || s.drill?.on === 'gate') return false;
+        return s.gate.open = true;
+      case 'fitOuter':
+      case 'fitGate': {
+        const on = act.do === 'fitGate' ? 'gate' : 'outer';
+        if (s.drill || (on === 'gate' ? s.gate.open : !this.outerShut)) return false;
+        s.drill = { by: from, on, jammed: false };
         this.noiseSec = 0;
         return true;
+      }
+      case 'release':
+        if (!s.outer || !this.outerShut || s.outer.release !== null) return false;
+        s.outer.release = 0;
+        return true;
+      case 'called':
+        if (!s.outer || s.outer.called || s.outer.way !== 'open' || s.outer.broken) return false;
+        return s.outer.called = true;
       case 'fix':
         if (!s.drill?.jammed) return false;
         s.drill.jammed = false;
         return true;
       case 'take':
-        if (!s.door.open || s.taken[act.i] !== false) return false;
+        if (!s.gate.open || s.taken[act.i] !== false) return false;
         s.taken[act.i] = true;
         this.grant(from, { kind: 'loot', value: act.i });
         return true;
@@ -335,10 +407,14 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
 
   /** The clocks everyone runs, so the drill's screen and the countdowns stay smooth between messages */
   private tick(dt: number): void {
-    const { door, drill, alarm } = this.state;
-    if (drill && !drill.jammed) door.drilled = Math.min(door.jams[0] ?? VAULT.drillSec, door.drilled + dt);
+    const { outer, drill, alarm } = this.state;
+    if (drill && !drill.jammed) {
+      const bore = this.state[drill.on]!;
+      bore.drilled = Math.min(bore.jams[0] ?? DRILL[drill.on].sec, bore.drilled + dt);
+    }
     if (this.ringing) alarm.rung += dt;
-    if (this.ringing && door.open) door.left = Math.max(0.01, (door.left ?? VAULT.timeLockSec) - dt);
+    if (outer && outer.slam !== null) outer.slam += dt;
+    if (outer && outer.release !== null) outer.release = Math.min(VAULT.releaseSec, outer.release + dt);
     if (this.state.closed > 0) this.state.closed = Math.max(0.01, this.state.closed - dt);
   }
 
@@ -350,9 +426,13 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
   }
 
   /** Host only. Returns true on the tick the bell starts. */
-  step(dt: number, world: CrewWorld): boolean {
+  step(dt: number, world: VaultWorld): boolean {
     if (!this.places) return false;
-    const s = this.state, { door, drill } = s;
+    this.players = world.players;
+    this.day = world.day;
+    // a new day, with nobody about and nothing touched: other guards, other shelves
+    if (this.state.day !== world.day && !this.robbed && this.state.closed <= 0 && !world.players.some((p) => this.nearby(p.pos))) this.restock();
+    const s = this.state, { drill } = s;
     this.tick(dt);
     if (s.closed > 0) {
       if (s.closed <= 0.01) this.restock();
@@ -360,21 +440,20 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
       return false;
     }
     if (drill && !drill.jammed) {
-      if (door.jams.length && door.drilled >= door.jams[0]) {
-        door.jams.shift();
+      const bore = s[drill.on]!;
+      if (bore.jams.length && bore.drilled >= bore.jams[0]) {
+        bore.jams.shift();
         drill.jammed = true;
         this.dirty = true;
-      } else if (door.drilled >= VAULT.drillSec) {
-        door.open = true;
+      } else if (bore.drilled >= DRILL[drill.on].sec) {
+        if (drill.on === 'gate') s.gate.open = true;
+        else Object.assign(s.outer!, { way: 'open', broken: true });
         s.drill = null;
         this.dirty = true;
       }
     }
-    if (door.left !== null && door.left <= 0.01) {
-      s.door = { open: false, drilled: 0, jams: newJams(world.random(), world.random()), left: null, sealed: true };
-      this.dirty = true;
-    }
     this.noticed(dt);
+    if (s.outer) this.stepOuter(s.outer, world);
     const bell = stepHeistEngine(s.alarm.run, dt).openedSearchZone;
     if (bell) {
       s.chainOff = true; // every way out is thrown open
@@ -387,14 +466,43 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
     return bell;
   }
 
+  /** The door that stands open in business hours: an alarm or a call to the police slams it, and then only a drill, the
+   *  release inside or the police open it */
+  private stepOuter(outer: OuterDoor, world: VaultWorld): void {
+    const set = (to: Partial<OuterDoor>) => { Object.assign(outer, to); this.dirty = true; };
+    const inside = world.players.filter((p) => this.inVault(p.pos)), { x, z } = this.places!.locks.outer!;
+    if (outer.way === 'open' && outer.slam === null && !outer.broken && (this.ringing || outer.called)) {
+      // it waits for whoever is in the doorway
+      if (world.players.some((p) => Math.hypot(p.pos.x - x, p.pos.z - z - 0.6) < 1.1)) return;
+      set({ way: 'shut', slam: 0 });
+      // they were called to a robbery: they come in
+      if (!this.ringing && (this.robbed || inside.some((p) => p.masked))) {
+        triggerHeistDetection(this.state.alarm.run, 'loud');
+        this.state.alarm.why = 'called';
+      }
+    } else if (outer.way === 'shut' && outer.release !== null && outer.release >= VAULT.releaseSec) {
+      set({ way: 'ajar' });
+      if (this.state.drill?.on === 'outer') this.state.drill = null;
+    } else if (!this.robbed && !inside.length) {
+      const { opens, shuts } = this.def.outer!, day = world.hour >= opens && world.hour < shuts;
+      if (outer.slam !== null && outer.slam < VAULT.calmSec) return;
+      if (outer.slam !== null) set({ ...shutDoor(this.state.seed) }); // a false alarm
+      if (day !== (outer.way === 'open')) set({ way: day ? 'open' : 'shut' });
+    }
+    this.trapped = this.ringing && outer.way === 'shut' && outer.slam !== null && inside.length > 0;
+  }
+
+  private players: VaultWorld['players'] = [];
+
   /** Guards come to the drill's noise, and know a drill or an open vault for what it is when they are close to it */
   private noticed(dt: number): void {
-    const { drill, door, crew } = this.state, { lock } = this.places!;
-    const running = drill !== null && !drill.jammed;
-    if (!running && !door.open) return;
+    const { drill, gate, crew } = this.state, running = drill !== null && !drill.jammed;
+    if (!running && !gate.open) return;
+    const on = running ? drill.on : 'gate', lock = this.places!.locks[on]!;
+    if (on === 'gate' && this.outerShut) return; // a foot of steel between
     if (running && (this.noiseSec -= dt) <= 0) {
       this.noiseSec = 4;
-      this.crew.hear(lock, VAULT.drillHeard);
+      this.crew.hear(lock, DRILL[on].heard);
     }
     if (this.stage !== 'quiet' || this.state.alarm.cut) return;
     const range = running ? VAULT.drillSeen : VAULT.openSeen;
@@ -406,7 +514,8 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
     s.closed = VAULT.reopenSec;
     s.bags = s.bags.filter((b) => !this.inside(b.pos)); // what you got out to the yard is still yours to fetch
     s.drill = null;
-    s.door = { ...s.door, open: false, left: null };
+    s.gate = { ...s.gate, open: false };
+    if (s.outer) s.outer = { ...s.outer, way: 'shut', slam: null, release: null };
     s.alarm.run.escalation = 'quiet';
     s.crew = s.crew.filter((n) => n.role === 'officer' && !n.pose);
     this.dirty = true;
@@ -421,7 +530,7 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
 
   /** What [E] does for someone standing here: the nearest thing they are looking at */
   jobAt(me: { pos: Vec3; yaw: number; masked: boolean; belt: { drill: boolean; cutters: boolean }; handsFull: boolean }): VaultJob | null {
-    const places = this.places, s = this.state, { plan, door } = s;
+    const places = this.places, s = this.state, { plan, outer, gate } = s;
     if (!places || !this.nearby(me.pos, 40)) return null;
     let best: VaultJob | null = null, bestD = Infinity;
     /** `front`: only from the side it faces, so nothing is reached through its wall */
@@ -436,18 +545,17 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
     const masked = (job: VaultJob): VaultJob => me.masked ? job : { key: 'mask', label: 'Put on your mask [X] to rob this place', sec: 0 };
     for (const n of s.crew) {
       if (n.pose === 'handsUp') offer(n.pos, 1.9, false, () => ({ key: `tie:${n.id}`, label: 'Hold to tie them up', sec: 2, act: { do: 'tie', npc: n.id } }));
-      if (n.id !== plan.holder || s.card || n.pose === 'handsUp') continue;
+      if (n.id !== plan.keeper || s.key || n.pose === 'handsUp') continue;
       // off a belt: from behind while they are on their feet, from anywhere once they are not
       const behind = (me.pos.x - n.pos.x) * Math.sin(n.yaw) + (me.pos.z - n.pos.z) * Math.cos(n.yaw) < 0;
       offer(n.pos, 1.9, false, () => n.pose || (behind && !n.alert)
-        ? { key: 'lift', label: n.pose ? `Hold to take the ${this.def.room} keycard off their belt` : `Hold to lift the ${this.def.room} keycard off their belt`, sec: VAULT.liftSec, act: { do: 'lift' } } : null);
+        ? { key: 'lift', label: n.pose ? 'Hold to take the bar door key off their belt' : 'Hold to lift the bar door key off their belt', sec: VAULT.liftSec, act: { do: 'lift' } } : null);
     }
     for (const b of s.bags) offer(b.pos, 1.8, false, () => {
       const { name } = this.loot(b.loot);
-      return { key: `bag:${b.id}`, label: me.handsFull ? 'Your hands are full' : `Pick up: ${name}`, sec: 0, act: me.handsFull ? undefined : { do: 'bag', i: b.id } };
+      return { key: `bag:${b.id}`, label: me.handsFull ? 'Your hands are full' : `Hold to pick up: ${name}`, sec: me.handsFull ? 0 : VAULT.looseSec, act: me.handsFull ? undefined : { do: 'bag', i: b.id } };
     });
     if (s.closed > 0) return best;
-    if (!s.card && plan.card >= 0) offer(places.cards[plan.card], 1.8, false, () => ({ key: 'card', label: `Hold to take the ${this.def.room} keycard`, sec: VAULT.cardSec, act: { do: 'card' } }));
     offer({ ...places.alarms[plan.alarm], y: places.alarms[plan.alarm].y - 1.5 }, 1.8, true, () => {
       if (s.alarm.cut) return null;
       if (this.ringing) return { key: 'late', label: 'Too late: the alarm has gone out', sec: 0 };
@@ -456,16 +564,23 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
     });
     if (this.chainOn) offer(places.chains[plan.chained], plan.chained === 'roof' ? 2.4 : 2, plan.chained !== 'roof', () => me.belt.cutters
       ? masked({ key: 'chain', label: 'Hold to cut the chain', sec: VAULT.chainSec, act: { do: 'chain' } })
-      : { key: 'nochain', label: `The ${this.def.chains[plan.chained].name} is chained shut tonight: try another way in, or bring Wire Cutters`, sec: 0 });
-    offer(places.lock, 2, true, () => {
-      if (door.open) return null;
-      if (s.drill?.jammed) return masked({ key: 'fix', label: 'Hold to restart the drill', sec: VAULT.fixSec, act: { do: 'fix' } });
-      if (s.drill) return { key: 'drilling', label: `Drilling: ${Math.ceil(VAULT.drillSec - door.drilled)} s left`, sec: 0 };
-      if (s.card && !door.sealed) return masked({ key: 'open', label: `Hold to open the ${this.def.room} with the keycard`, sec: VAULT.openSec, act: { do: 'open' } });
-      if (me.belt.drill) return masked({ key: 'fit', label: `Hold to fix the drill to the ${this.def.room} door`, sec: VAULT.fitSec, act: { do: 'fit' } });
-      return { key: 'locked', label: door.sealed ? 'The time lock has shut it: only a Thermal Vault Drill opens it now' : `Locked ${this.def.room}: find its keycard, or bring a Thermal Vault Drill`, sec: 0 };
-    });
-    if (door.open) s.taken.forEach((gone, i) => {
+      : { key: 'nochain', label: `The ${this.def.chains[plan.chained].name} is chained shut: try another way in, or bring Wire Cutters`, sec: 0 });
+    /** The drill at this door: at work, or the one on your belt */
+    const drill = (on: DoorId, name: string): VaultJob | null => {
+      if (s.drill?.on === on) return s.drill.jammed ? masked({ key: 'fix', label: 'Hold to restart the drill', sec: VAULT.fixSec, act: { do: 'fix' } })
+        : { key: 'drilling', label: `Drilling: ${this.drillLeft} s left`, sec: 0 };
+      if (s.drill || !me.belt.drill) return null;
+      return masked({ key: 'fit', label: `Hold to fix the drill to the ${name}`, sec: VAULT.fitSec, act: { do: on === 'gate' ? 'fitGate' : 'fitOuter' } });
+    };
+    if (outer && places.release && this.outerShut && this.inVault(me.pos)) offer(places.release, 1.9, true, () => outer.release === null
+      ? { key: 'release', label: 'Hold to pull the emergency release', sec: VAULT.pullReleaseSec, act: { do: 'release' } }
+      : { key: 'releasing', label: `The door opens in ${this.releaseLeft} s`, sec: 0 });
+    if (outer && places.locks.outer && this.outerShut) offer(places.locks.outer, 2, true, () => drill('outer', `${this.def.room} door`)
+      ?? { key: 'locked', label: outer.slam !== null ? 'Slammed shut: only a Thermal Vault Drill opens it from here' : `Shut until ${clock12(this.def.outer!.opens)}: come back then, or bring a Thermal Vault Drill`, sec: 0 });
+    if (!gate.open) offer(places.locks.gate, 2, true, () => (s.drill?.on !== 'gate' && s.key
+      ? masked({ key: 'open', label: 'Hold to unlock the bar door', sec: VAULT.openSec, act: { do: 'open' } })
+      : drill('gate', 'bar door') ?? { key: 'locked', label: `Locked bar door: a guard has the key on some days, or bring a Thermal Vault Drill`, sec: 0 }));
+    if (gate.open) s.taken.forEach((gone, i) => {
       if (!gone) offer(this.shelf(i), 1.7, false, () => {
         const { name, value, heavy } = this.loot(i);
         if (me.handsFull) return { key: 'full', label: 'Your hands are full: take that to your car first', sec: 0 };
@@ -476,4 +591,6 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
   }
 }
 
+/** 22 is 10 PM */
+export const clock12 = (hour: number) => `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}`;
 const dist = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z) + Math.abs(a.y - b.y) * 4;

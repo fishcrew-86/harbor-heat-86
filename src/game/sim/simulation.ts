@@ -844,10 +844,12 @@ export class GameSimulation {
       random: () => dice.next(), say: (text, tone) => this.sandbox.pushEvent(text, tone), armed: (a) => this.armedOnFoot(a),
       bell: (at) => this.perception.alarm(at), seen: () => this.addHeat(1, 'You were seen robbing the store'),
       shotDown: (a) => this.triggerBusted(a), shot: (e) => this.pushShotEvent(e), drillInUse: () => this.robbery.drillOut || this.vaults.drillOut,
+      clock: () => ({ hour: townHours(this.townClock), day: this.townClock.day }),
     };
     this.robbery = new StoreRobbery(world);
     const vaultDice = createSimRng(seed);
     this.vaults = new VaultRobberies({ ...world, random: () => vaultDice.next(), seen: () => this.addHeat(1, 'You were seen robbing the place') });
+    this.perception.onReport = (at) => this.vaults.policeCalled(at);
     this.stickUps = new StickUps(this.city, {
       peerId: () => this.roomSync.peerId,
       isHost: () => this.roomSync.isHost,
@@ -1515,6 +1517,12 @@ export class GameSimulation {
   private victimInReach(local: AgentState): Pedestrian | null {
     if ((!this.armedOnFoot(local) && !this.holdingBat(local)) || !local.masked) return null;
     return this.population?.people.find((p) => p.state === 'heldUp' && this.apart(p.pos, local.pos) <= HOLD_UP.reach) ?? null;
+  }
+
+  /** The [E] hold under way, for the ring: a vault heist's job, or a friend you are helping up */
+  public holdView(): { part: number; left: number; label: string } | null {
+    const hold = this.vaults.holding;
+    return hold ? { part: Math.min(1, hold.sec / hold.need), left: hold.need - hold.sec, label: hold.label.toUpperCase() } : this.helpUp.view();
   }
 
   /**
@@ -6365,7 +6373,7 @@ export class GameSimulation {
       currentDistrict: getDistrictAt(this.city, local.pos.x, local.pos.z),
       inOutskirts: isInOutskirts(this.city, local.pos.z),
       contextPrompt: this.computeContextPrompt(local),
-      robProgress: this.robHold ? Math.min(1, this.robHold.sec / HOLD_UP.takeSec) : (this.robbery.progress ?? this.vaults.progress ?? this.stickUps.progress),
+      robProgress: this.robHold ? Math.min(1, this.robHold.sec / HOLD_UP.takeSec) : (this.robbery.progress ?? this.stickUps.progress),
       store: this.robbery.state,
       storeAlarmSec: this.robbery.countdown(local),
       drillOut: this.robbery.drillOut || this.vaults.drillOut,

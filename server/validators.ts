@@ -391,7 +391,7 @@ function validateTills(raw: unknown): TillsWire | null {
 }
 
 const STORE_ACTS = new Set(['smash', 'small', 'tray', 'fit', 'fix', 'safe', 'cut', 'jam', 'drop', 'bag', 'cover', 'tie', 'hurt', 'noise']);
-const VAULT_ACTS = new Set(['card', 'lift', 'open', 'fit', 'fix', 'cut', 'jam', 'chain', 'take', 'drop', 'bag', 'cover', 'tie', 'hurt', 'noise']);
+const VAULT_ACTS = new Set(['lift', 'open', 'fitOuter', 'fitGate', 'fix', 'cut', 'jam', 'chain', 'release', 'called', 'take', 'drop', 'bag', 'cover', 'tie', 'hurt', 'noise']);
 const VAULTS = new Set(['casino', 'lockup']);
 const MAX_STORE_BYTES = 16_000;
 const MAX_LOOT = 50_000;
@@ -421,13 +421,20 @@ function validateStoreAct(raw: unknown, known = STORE_ACTS): StoreActWire | null
   return out;
 }
 
+const DOOR_WAYS = new Set(['open', 'shut', 'ajar']);
+const isBore = (raw: unknown): raw is Record<string, unknown> => {
+  const d = raw as Record<string, unknown> | null;
+  return d !== null && typeof d === 'object' && isFiniteNum(d.drilled) && Array.isArray(d.jams);
+};
+const isDrill = (raw: unknown) => raw === null || ['outer', 'gate'].includes((raw as { on?: string } | undefined)?.on ?? '');
+
 /** The lists every game reads, so a bad state can't crash the friends it is passed on to */
 function isVaultState(raw: unknown): raw is VaultWire {
   const s = raw as Record<string, unknown> | null;
   if (!s || typeof s !== 'object' || typeof s.id !== 'string' || !VAULTS.has(s.id) || !isCount(s.epoch) || !isCount(s.visit) || !isCount(s.rev) || !isFiniteNum(s.closed)) return false;
-  const alarm = s.alarm as Record<string, unknown> | null, door = s.door as Record<string, unknown> | null, plan = s.plan as Record<string, unknown> | null;
+  const alarm = s.alarm as Record<string, unknown> | null, plan = s.plan as Record<string, unknown> | null;
   return Array.isArray(s.taken) && s.taken.length === VAULT_BAGS && Array.isArray(plan?.shelves) && Array.isArray(s.bags) && Array.isArray(s.crew) && Array.isArray(s.grants)
-    && Boolean(alarm?.run) && Array.isArray(door?.jams) && JSON.stringify(s).length <= MAX_STORE_BYTES;
+    && Boolean(alarm?.run) && isBore(s.gate) && (s.outer === null || (isBore(s.outer) && DOOR_WAYS.has(s.outer.way as string))) && isDrill(s.drill) && JSON.stringify(s).length <= MAX_STORE_BYTES;
 }
 
 function isStoreState(raw: unknown): raw is StoreWire {

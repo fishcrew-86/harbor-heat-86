@@ -188,20 +188,22 @@ const node = (lx: number, lz: number, yaw: number, baseY = 0, approach?: SiteNod
   ({ ...at(lx, lz), baseY, yaw, ...(approach ? { approach } : {}) });
 /** The vault racks' gaps, where tonight's bags stand (lz, and which shelf from the floor): both racks alike */
 export const VAULT_GAPS = [{ lz: 5.8, row: 2 }, { lz: 6.5, row: 1 }, { lz: 8.2, row: 2 }];
+/** The bar door behind the blast door, in a run of fixed bars that closes off the vault's entrance (lx VAULT_BARS.x0..x1, lz 1..GATE_Z) */
+export const GATE_X = -14.2, GATE_Z = 3.5;
+export const VAULT_BARS = { x0: -16.64, x1: -12.05, width: 2 };
 /** What the vault heist needs to know the place of (data/vaultHeist.ts): `walk_*` is where guards and officers walk */
 const heistNodes: Record<string, SiteNode> = {
-  // the keycard lies in one of these rooms, or hangs on a guard's belt
-  card_cage: node(-9.3, -6.75, Math.PI / 2, 1.13),
-  card_security: node(-11.8, -2.2, Math.PI, UPPER + 0.82),
-  card_suite: node(-12.6, 7.7, Math.PI, UPPER + 0.62),
   // the alarm panel, on the wall of the security hub or just inside the service door
   alarm_security: node(-10.2, 0.83, Math.PI, UPPER + 1.5),
   alarm_back: node(-16.62, -9.7, Math.PI / 2, 1.5),
-  // the way in that is chained tonight
+  // the way in that is chained today
   chain_side: node(SIDE_DOOR_X, 11, 0),
   chain_back: node(SERVICE_DOOR_X, -11, Math.PI),
   chain_roof: node(-9.75, -8.25, 0, H),
   vault_lock: node(-14.5, 0.35, Math.PI),
+  gate_lock: node(GATE_X, GATE_Z - 0.25, Math.PI),
+  /** The emergency release, on the vault's inside wall next to its door */
+  vault_release: node(-12.85, 1.24, 0),
   /** Where security walks a visitor to */
   shown_out: node(13.4, 0, -Math.PI / 2),
   ...Object.fromEntries([-15.3, -8.7].flatMap((lx, i) => VAULT_GAPS.map(({ lz, row }, k) =>
@@ -210,7 +212,7 @@ const heistNodes: Record<string, SiteNode> = {
     street: [21, 0], front: [16.2, 0], lobby: [14.6, 0], aisle_e: [10, 0], aisle_m: [4, 0], aisle_w: [-1, 0], floor_nw: [-1, -8.8],
     floor_n: [5, -8.9], floor_ne: [11.6, -8.8], desk: [14.6, -7.6], stair_foot: [10.6, 9.2], side_in: [14.6, 8.6], side_out: [14.6, 14],
     cage_door: [-6, -8.8], cage_n: [-7.7, -8.8], cage_s: [-7.7, -3.2], count_door: [-12, -3.2], count_e: [-13.2, -3.4], count: [-14.9, -3.4],
-    vault_front: [-14.7, -0.9], vault_in: [-14.2, 3.4], vault_m: [-12, 5.2], vault_s: [-12, 7.8],
+    vault_front: [-15.1, -1.35], vault_gate: [-14.6, 2.3], vault_in: [-14.2, 4.3], vault_m: [-12, 5.2], vault_s: [-12, 7.8],
     pass: [-12.9, -5.2], deliver: [-13.4, -7.4], service: [-14.5, -10], yard_s: [-14.5, -14], yard: [-14.5, -18], getaway: [-7, -18], gate: [0, -22], lane: [0, -28],
   }).map(([id, [lx, lz]]) => [`walk_${id}`, node(lx, lz, 0)])),
   ...Object.fromEntries(Object.entries({
@@ -228,7 +230,7 @@ const site: Site = {
     getaway: node(-6, -18, Math.PI / 2, 0, { roadNodeId: YARD_ROAD, via: [GATE, IN_GATE] }),
     counter: node(-5.4, -2.5, -Math.PI / 2),
     breach: node(-14.5, 1, Math.PI),
-    vault: node(-12, 5, 0, 0, { roadNodeId: YARD_ROAD, via: [...yardIn, p3(SERVICE_DOOR_X, -8.5), p3(-12.9, -5.2), p3(-15.1, -2.0), p3(SERVICE_DOOR_X, 3)] }),
+    vault: node(-12, 5, 0, 0, { roadNodeId: YARD_ROAD, via: [...yardIn, p3(SERVICE_DOOR_X, -8.5), p3(-12.9, -5.2), p3(-15.1, -2.0), p3(SERVICE_DOOR_X, 3), p3(GATE_X, 4.3)] }),
     security_office: node(-12, -6, -Math.PI / 2, UPPER),
     hotel_suite: node(-11, 6, Math.PI, UPPER),
     mezzanine: node(5, -8.5, Math.PI, UPPER, { roadNodeId: FRONT_ROAD, via: [...frontIn, p3(17, 0), p3(14.8, 0), p3(14.8, STAIR_Z),
@@ -250,9 +252,14 @@ const site: Site = {
   },
 };
 
-/** The blast door between the count room and the vault: shut until a robbery opens it, and never shut on anyone inside */
+/** The blast door between the count room and the vault: open in business hours, until an alarm slams it */
 const vaultDoor: SecurityDoorDef = {
   id: 'cas_vault_door', buildingId: ID, label: 'vault door', ...at(-14.5, 1), baseY: 0, nx: 0, nz: -1, width: 2, height: 3, vault: true, drawnBy: 'vaultHeistFx',
+};
+
+/** The bar door behind it, always locked */
+const vaultGate: SecurityDoorDef = {
+  id: 'cas_vault_gate', buildingId: ID, label: 'bar door', ...at(GATE_X, GATE_Z), baseY: 0, nx: 0, nz: -1, width: VAULT_BARS.width, height: 3, vault: true, drawnBy: 'vaultHeistFx',
 };
 
 export function addCasino(city: CityConfig): CityConfig {
@@ -270,7 +277,7 @@ export function addCasino(city: CityConfig): CityConfig {
       casino_getaway: { siteId: ID, nodeId: 'getaway' },
       casino_roof_entry: { siteId: ID, nodeId: 'roof_entry' },
     },
-    securityDoors: [...(city.securityDoors ?? []), vaultDoor],
+    securityDoors: [...(city.securityDoors ?? []), vaultDoor, vaultGate],
     props: [...city.props, ...props],
     decks: [...city.decks, ...decks],
     ramps: [...city.ramps, ...ramps],

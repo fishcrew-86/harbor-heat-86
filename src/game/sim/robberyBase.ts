@@ -29,6 +29,8 @@ export interface RobberyWorld {
   shot: (e: Omit<ShotEvent, 'seq'>) => void;
   /** Your one drill is already on a door or a safe somewhere */
   drillInUse?: () => boolean;
+  /** The town's hour and day */
+  clock?: () => { hour: number; day: number };
 }
 
 /** Hurt players recover on their own after a while out of the fire */
@@ -61,7 +63,7 @@ export interface HeistJob<A> {
  * (vaultRobbery.ts) add what is in the building.
  */
 export abstract class RobberyBase<S, A extends { do: string }, H extends HostedHeist<S, A>> {
-  protected hold: { key: string; sec: number; need: number } | null = null;
+  protected hold: { key: string; sec: number; need: number; label: string } | null = null;
   protected sinceHurt = Infinity;
   private readonly shots = new Map<string, number>();
   private sendSec = 0;
@@ -98,7 +100,7 @@ export abstract class RobberyBase<S, A extends { do: string }, H extends HostedH
   press(me: AgentState): boolean {
     const job = this.job(me);
     if (!job?.act) return false;
-    if (job.sec) this.hold = { key: job.key, sec: 0, need: job.sec };
+    if (job.sec) this.hold = { key: job.key, sec: 0, need: job.sec, label: job.label.replace(/^Hold to /, '') };
     else {
       this.pressed(me, job.act);
       this.ask(job.act);
@@ -115,6 +117,9 @@ export abstract class RobberyBase<S, A extends { do: string }, H extends HostedH
     if (this.hold) return `${job.label.replace(/^Hold to (\w)/, (_, c: string) => c.toUpperCase())}… keep holding [E]`;
     return job.act ? `[E] ${job.label}` : job.label;
   }
+
+  /** The job [E] is held on, for the ring */
+  get holding(): { sec: number; need: number; label: string } | null { return this.hold; }
 
   /** 0..1 while [E] is held on a job */
   get progress(): number | null { return this.hold && Math.min(1, this.hold.sec / this.hold.need); }
