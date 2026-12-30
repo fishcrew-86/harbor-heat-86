@@ -1,4 +1,4 @@
-import type { ClientMessage, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, LootWire, ParkedWire, ServerMessage, ShotWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
+import type { ClientMessage, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, ServerMessage, ShotWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
@@ -98,6 +98,9 @@ export type RoomSyncMessage =
   | { type: 'crowd'; peerId: string; crowd: CrowdWire }
   | { type: 'crowd_hit'; peerId: string; hit: CrowdHitWire }
   | { type: 'crowd_act'; peerId: string; act: CrowdActWire }
+  /** The OTIS elevators (#779), from whichever game owns them, and a floor a rider picked */
+  | { type: 'elevators'; peerId: string; lifts: ElevatorsWire }
+  | { type: 'elevator_call'; peerId: string; call: ElevatorCallWire }
   /** The town's traffic (#764), from whichever game runs it, and a friend's car running into it */
   | { type: 'traffic'; peerId: string; traffic: TrafficWire }
   | { type: 'traffic_bump'; peerId: string; bump: TrafficBumpWire }
@@ -147,6 +150,8 @@ export interface RoomSyncCallbacks {
   onCrowd?: (peerId: string, crowd: CrowdWire) => void;
   onCrowdHit?: (peerId: string, hit: CrowdHitWire) => void;
   onCrowdAct?: (peerId: string, act: CrowdActWire) => void;
+  onElevators?: (peerId: string, lifts: ElevatorsWire) => void;
+  onElevatorCall?: (peerId: string, call: ElevatorCallWire) => void;
   onTraffic?: (peerId: string, traffic: TrafficWire) => void;
   onTrafficBump?: (peerId: string, bump: TrafficBumpWire) => void;
   /** The robbery as this player knows it, for a newcomer */
@@ -316,6 +321,11 @@ export class RoomSyncAdapter {
       if (msg.type === 'crowd' && msg.crowd) this.callbacks.onCrowd?.(msg.peerId, msg.crowd);
       else if (msg.type === 'crowd_hit' && msg.hit) this.callbacks.onCrowdHit?.(msg.peerId, msg.hit);
       else if (msg.type === 'crowd_act' && msg.act) this.callbacks.onCrowdAct?.(msg.peerId, msg.act);
+    } else if (msg.type === 'elevators' || msg.type === 'elevator_call') {
+      // from a friend this game knows of: their position comes first
+      if (msg.peerId === this.peerId || !this.peers.has(msg.peerId)) return;
+      if (msg.type === 'elevators' && msg.lifts) this.callbacks.onElevators?.(msg.peerId, msg.lifts);
+      else if (msg.type === 'elevator_call' && msg.call) this.callbacks.onElevatorCall?.(msg.peerId, msg.call);
     } else if (msg.type === 'traffic' || msg.type === 'traffic_bump') {
       // from a friend this game knows of: their state comes first
       if (msg.peerId === this.peerId || !this.peers.has(msg.peerId)) return;
@@ -473,6 +483,14 @@ export class RoomSyncAdapter {
 
   public sendCrowdAct(act: CrowdActWire): void {
     this.transmit({ type: 'crowd_act', peerId: this.peerId, act });
+  }
+
+  public sendElevators(lifts: ElevatorsWire): void {
+    this.transmit({ type: 'elevators', peerId: this.peerId, lifts });
+  }
+
+  public sendElevatorCall(call: ElevatorCallWire): void {
+    this.transmit({ type: 'elevator_call', peerId: this.peerId, call });
   }
 
   public sendTraffic(traffic: TrafficWire): void {
