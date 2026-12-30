@@ -1061,9 +1061,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       return rig;
     }, makeAgentRig);
 
-    // Sync agents
+    // Sync agents, and the officers on foot chasing friends (#768), where their games have them
+    const drawnAgents = sim.friendOfficers.people.length ? [...snap.agents, ...sim.friendOfficers.people] : snap.agents;
     activeAgentIds.clear();
-    for (let i = 0; i < snap.agents.length; i++) activeAgentIds.add(snap.agents[i].id);
+    for (let i = 0; i < drawnAgents.length; i++) activeAgentIds.add(drawnAgents[i].id);
     for (const [id, rig] of agentRigs) {
       if (!activeAgentIds.has(id)) {
         removeRig(rig.root);
@@ -1075,7 +1076,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       const it = snap.items[i];
       if (it.category === 'bulk' && it.holderId) bulkIds.add(it.id);
     }
-    for (const a of snap.agents) {
+    for (const a of drawnAgents) {
       let rig = agentRigs.get(a.id);
       if (!rig) {
         if (!a.alive && !a.isLocal) continue; // their body has the rig
@@ -1579,7 +1580,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
     let steps = 0;
     while (accumulator >= FIXED_DT) {
-      poses.capture([...sim.vehicles, ...sim.friendCruisers.cars], sim.agents);
+      poses.capture([...sim.vehicles, ...sim.friendCruisers.cars], [...sim.agents, ...sim.friendOfficers.people]);
       sim.step(readInput(), FIXED_DT);
       accumulator -= FIXED_DT;
       steps++;

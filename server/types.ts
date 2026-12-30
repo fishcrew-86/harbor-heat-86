@@ -41,6 +41,24 @@ export interface CopHitWire {
   dv: Vec3Wire;
 }
 
+/** An officer on foot after a player (#768): where they stand, which way they face, how fast they go, and whether they are down */
+export interface OfficerWire {
+  id: string;
+  pos: Vec3Wire;
+  yaw: number;
+  vx: number;
+  vz: number;
+  down?: boolean;
+}
+
+/** A friend's bullets struck one of the officers on foot after `owner` (#768), as it happened in the friend's game */
+export interface OfficerHitWire {
+  owner: string;
+  officer: string;
+  damage: number;
+  at: Vec3Wire;
+}
+
 export interface ParkedWire {
   archetype: string;
   pos: Vec3Wire;
@@ -91,6 +109,8 @@ export interface PeerStateWire {
   /** The place they are robbing, and those they finished with the seconds each stays shut */
   heist?: string;
   heistHits?: Record<string, number>;
+  /** The officers on foot after them */
+  officers?: OfficerWire[];
   /** The police cars after them */
   police?: CruiserWire[];
   /** Lying limp: each joint from `pos`, in cm */
@@ -263,6 +283,7 @@ export type ClientMessage =
   | { type: 'crowd_hit'; hit: CrowdHitWire }
   | { type: 'crowd_act'; act: CrowdActWire }
   | { type: 'cop_hit'; hit: CopHitWire }
+  | { type: 'officer_hit'; hit: OfficerHitWire }
   | { type: 'elevators'; lifts: ElevatorsWire }
   | { type: 'elevator_call'; call: ElevatorCallWire }
   | { type: 'traffic'; traffic: TrafficWire }
@@ -318,6 +339,7 @@ export type ServerMessage =
   | { type: 'crowd_hit'; peerId: string; hit: CrowdHitWire }
   | { type: 'crowd_act'; peerId: string; act: CrowdActWire }
   | { type: 'cop_hit'; peerId: string; hit: CopHitWire }
+  | { type: 'officer_hit'; peerId: string; hit: OfficerHitWire }
   | { type: 'elevators'; peerId: string; lifts: ElevatorsWire }
   | { type: 'elevator_call'; peerId: string; call: ElevatorCallWire }
   | { type: 'traffic'; peerId: string; traffic: TrafficWire }
