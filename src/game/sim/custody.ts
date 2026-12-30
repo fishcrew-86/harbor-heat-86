@@ -165,7 +165,7 @@ export class CustodyDesk {
     const side = [...sim.roomSync.peers.values()].some((p) => this.inCell(n, p.pos) && Math.hypot(p.pos.x - spot.x, p.pos.z - spot.z) < 0.8) ? 1 : 0;
     const pos = { x: spot.x + side, y: spot.baseY, z: spot.z };
     Object.assign(local, {
-      vehicleId: null, pos, vel: { x: 0, y: 0, z: 0 }, yaw: spot.yaw, pitch: 0, grounded: true, lastGroundY: pos.y, health: 100,
+      vehicleId: null, pos, vel: { x: 0, y: 0, z: 0 }, yaw: spot.yaw, pitch: 0, grounded: true, lastGroundY: pos.y, health: local.health > 0 ? local.health : 100,
       insideBuildingId: getContainingInteriorBuilding(sim.city, pos)?.id ?? null,
     });
   }
