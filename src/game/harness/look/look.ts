@@ -265,10 +265,10 @@ async function main(): Promise<void> {
             if (!visible) throw new Error(`${def.selector} is not visible in the current game state`);
             const box = await loc.boundingBox();
             const text = (await loc.innerText()).replace(/\s+\n/g, '\n').trim();
-            await loc.screenshot({ path: image });
+            await loc.screenshot({ path: image, animations: 'disabled' });
             report.push({ target: t, image, box, text: text.slice(0, 1500), ...(text ? {} : { warning: 'Element is empty in the current game state — set it up with --do first.' }) });
           } else {
-            await page.screenshot({ path: image });
+            await page.screenshot({ path: image, animations: 'disabled' });
             report.push({ target: t, image, viewport: args.size });
           }
         } catch (err) {

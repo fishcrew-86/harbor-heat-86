@@ -16,6 +16,8 @@ import { RAM_BUMPER_COST, type SimSnapshot } from '../sim/simulation';
 import { parcelName, parcelStep, type ParcelAt } from '../sim/storeParcel';
 import { offers, type Offer } from '../sim/storefront';
 import { fitToWindow } from './fitToWindow';
+import { currentInterfaceScale } from './interfaceScale';
+import { carryPress, keyPressed, menuClosed, menuOpened, pageTurned, purseMoved, refused, type Purse } from './menuFeel';
 import { icon } from './itemScreenIcons';
 import { printerEtaText, printerOfferSpecs, ratPenDisplay, ratSellOffers } from './itemScreenDetails';
 import './itemScreens.css';
@@ -67,7 +69,8 @@ const TOOL_ROLE: Record<string, string> = {
 };
 
 const cashChips = ({ career: c }: SimSnapshot) =>
-  `<div class="is-cash"><span class="is-clean">CLEAN <b>${usd(c.cleanCash)}</b></span><span class="is-clean">BANK <b>${usd(c.bankCash)}</b></span><span class="is-dirty">DIRTY <b>${usd(c.dirtyCash)}</b></span></div>`;
+  `<div class="is-cash"><span class="is-clean">CLEAN <b data-cash="clean">${usd(c.cleanCash)}</b></span><span class="is-clean">BANK <b data-cash="bank">${usd(c.bankCash)}</b></span><span class="is-dirty">DIRTY <b data-cash="dirty">${usd(c.dirtyCash)}</b></span></div>`;
+const purseOf = ({ career: c }: SimSnapshot): Purse => ({ clean: c.cleanCash, dirty: c.dirtyCash, bank: c.bankCash });
 
 export class ItemScreenUI {
   private snap?: SimSnapshot;
@@ -78,6 +81,7 @@ export class ItemScreenUI {
   private app: LaptopApp | null = null;
   private tab: ShopTab = 'Tools';
   private pointerDown = false;
+  private purse: Purse = { clean: 0, dirty: 0, bank: 0 };
 
   constructor(private root: HTMLElement, private onAction: (action: string, key: string) => void) {
     root.style.display = 'none';
@@ -85,13 +89,13 @@ export class ItemScreenUI {
     // a redraw between press and release would swallow the click
     root.addEventListener('pointerdown', () => { this.pointerDown = true; });
     window.addEventListener('pointerup', () => { setTimeout(() => { this.pointerDown = false; }); });
-    window.addEventListener('resize', () => { if (this.isOpen) fitToWindow(root); });
+    window.addEventListener('resize', () => { this.fit(); });
     root.onclick = (e) => {
       const el = (e.target as Element).closest('button');
       const action = el?.dataset.action;
       if (!action) return;
       const key = el.dataset.key ?? '';
-      if (action === 'app') this.app = (key as LaptopApp) || null;
+      if (action === 'app') return this.openApp((key as LaptopApp) || null);
       else if (action === 'tab') this.tab = key as ShopTab;
       else return this.onAction(action, key);
       this.pointerDown = false;
@@ -103,11 +107,26 @@ export class ItemScreenUI {
     return this.shown !== '';
   }
 
+  /** Again after the window or the interface size changes */
+  public fit(): void {
+    if (this.isOpen) fitToWindow(this.root, currentInterfaceScale());
+  }
+
+  private openApp(app: LaptopApp | null): void {
+    this.app = app;
+    this.pointerDown = false;
+    this.draw(true);
+    pageTurned(this.root.querySelector('.is-content'), !!app);
+  }
+
   public update(snap: SimSnapshot): void {
     this.snap = snap;
     const id = snap.screen ? `${snap.screen.id}|${snap.screen.ref}` : '';
     if (id !== this.shown) {
       this.shown = id;
+      this.purse = purseOf(snap);
+      if (id) menuOpened();
+      else menuClosed();
       this.seenEvent = snap.hud.eventLog[0]?.id ?? -1;
       this.app = null;
       this.html = '';
@@ -116,7 +135,13 @@ export class ItemScreenUI {
       if (id) this.draw(true);
       else this.root.innerHTML = '';
     } else if (id && !this.pointerDown) this.draw(false);
-    if (id) this.tickClock();
+    if (!id) return;
+    this.tickClock();
+    const purse = purseOf(snap);
+    if (!this.pointerDown) {
+      purseMoved(this.root, this.purse, purse);
+      this.purse = purse;
+    }
   }
 
   /** On its own: a town minute is a quarter second, too often to rebuild the buttons under the mouse */
@@ -133,22 +158,30 @@ export class ItemScreenUI {
     const at = buttons.findIndex((b) => b === document.activeElement);
     if (code === 'Escape' || code === 'Backspace') {
       if (repeat) return true;
-      if (this.app) {
-        this.app = null;
-        this.draw(true);
-      } else this.onAction('close', '');
+      if (this.app) this.openApp(null);
+      else this.onAction('close', '');
     } else if (code === 'KeyE') {
       if (repeat) return true;
-      if (view.main) this.onAction('main', '');
+      if (view.main) {
+        const main = this.root.querySelector<HTMLElement>('.is-main');
+        if (view.main.blocked) refused(main);
+        else keyPressed(main);
+        this.onAction('main', '');
+      }
       // only the laptop is all buttons; elsewhere no main action means [E] has nothing left to do
-      else if (view.id === 'laptop') buttons[at]?.click();
+      else if (view.id === 'laptop') this.press(buttons[at]);
     } else if (code === 'Enter' || code === 'NumpadEnter' || code === 'Space') {
-      if (!repeat) buttons[at]?.click();
+      if (!repeat) this.press(buttons[at]);
     } else if (code.startsWith('Arrow')) {
       const step = code === 'ArrowUp' || code === 'ArrowLeft' ? -1 : 1;
       buttons[Math.max(0, Math.min(at + step, buttons.length - 1))]?.focus();
     } else return false;
     return true;
+  }
+
+  private press(button?: HTMLButtonElement): void {
+    keyPressed(button);
+    button?.click();
   }
 
   private draw(reset: boolean): void {
@@ -167,7 +200,7 @@ export class ItemScreenUI {
     this.root.className = `sr-modal is-screen is-${view.id}${SPLIT_IDS.has(view.id) ? ' is-split-modal' : ''}`;
     this.root.setAttribute('aria-label', view.name);
     this.root.innerHTML = html;
-    fitToWindow(this.root);
+    this.fit();
     this.tickClock();
     const buttons = Array.from(this.root.querySelectorAll<HTMLButtonElement>('button[data-action]:not(:disabled)'));
     const same = buttons.find((b) => b.dataset.action === action && b.dataset.key === key);
@@ -175,6 +208,7 @@ export class ItemScreenUI {
     (activeTab || ((!reset || action === 'tab') && same) || (reset && buttons.find((b) => b.classList.contains('is-main'))) || buttons[0])?.focus({ preventScroll: true });
     const list = this.root.querySelector('.is-scroll');
     if (!reset && list) list.scrollTop = scroll;
+    carryPress(this.root);
   }
 
   private body(s: SimSnapshot, v: ScreenView): string {
@@ -339,7 +373,7 @@ export class ItemScreenUI {
       }
       if (v.id === 'fence') {
         if (SELLABLE.has(it.kind)) {
-          return btn('sell', `<span class="is-tr-num">${idx + 1}</span>${icon('crate', GOLD)}<div class="is-tr-meta"><b>${esc(label)}</b><small class="is-dirty">+${usd(it.value)}</small></div><em class="is-tr-act is-tr-gold">Sell</em>`,
+          return btn('sell', `<span class="is-tr-num">${idx + 1}</span>${icon('crate', GOLD)}<div class="is-tr-meta"><b>${esc(label)}</b><small class="is-clean">+${usd(it.value)}</small></div><em class="is-tr-act is-tr-gold">Sell</em>`,
             { key: it.id, cls: `is-tr-slot is-tr-sell ${isAct ? 'is-tr-active' : ''}` });
         }
         return `<div class="is-tr-slot is-tr-muted"><span class="is-tr-num">${idx + 1}</span>${icon(it.kind, '#8c8fa3')}<div class="is-tr-meta"><b>${esc(label)}</b><small>${paidAtHideout(it.kind) ? 'Paid at your Hideout' : "We don't buy this"}</small></div></div>`;
@@ -564,7 +598,7 @@ export class ItemScreenUI {
         <div class="is-side"><small>PUT IN</small>${putAmounts.map((n) => btn('deposit', usd(n), { key: String(n), off: c.cleanCash < n })).join('')}
           ${btn('deposit', 'All', { key: '', off: !c.cleanCash })}</div>
         <div class="is-lcd"><div class="is-status">WELCOME <span data-clock></span></div>
-          <div class="is-content"><small>IN THE BANK</small><h2>${usd(c.bankCash)}</h2>${row('Clean Cash on you', usd(c.cleanCash))}<p class="is-dim">Bank money is safe from robbers and busts.</p></div></div>
+          <div class="is-content"><small>IN THE BANK</small><h2 data-cash="bank">${usd(c.bankCash)}</h2>${row('Clean Cash on you', usd(c.cleanCash))}<p class="is-dim">Bank money is safe from robbers and busts.</p></div></div>
         <div class="is-side"><small>TAKE OUT</small>${takeAmounts.map((n) => btn('withdraw', usd(n), { key: String(n), off: c.bankCash < n })).join('')}
           ${btn('withdraw', 'All', { key: String(c.bankCash), off: !c.bankCash })}</div></div>
       <div class="is-cashslot"><i></i></div>${mainBtn(v)}</div>`;
@@ -574,9 +608,9 @@ export class ItemScreenUI {
     const goods = v.goods ?? [];
     const total = goods.reduce((n, g) => n + g.value, 0);
     const left = `<div class="is-split-left"><div class="is-lamp"></div><div class="is-mat"><div class="is-plate">THE FENCE</div>
-        ${goods.map((g) => `<div class="is-good">${icon('crate', VIOLET)}<b>${esc(g.label)}</b><strong>${usd(g.value)}</strong></div>`).join('')
+        ${goods.map((g) => `<div class="is-good">${icon('crate', VIOLET)}<b>${esc(g.label)}</b><strong class="is-clean">${usd(g.value)}</strong></div>`).join('')
           || '<div class="is-empty">"Got something for me?"<small>The Fence buys Tech Crates and Sample Cases. Click items on the right to sell one, or sell all below.</small></div>'}</div>
-      <div class="is-scale"><i></i><div><strong>${usd(total)}</strong><span>offer, in Clean Cash</span></div></div>${mainBtn(v)}${cashChips(s)}</div>`;
+      <div class="is-scale"><i></i><div><strong class="is-clean">${usd(total)}</strong><span>offer, in Clean Cash</span></div></div>${mainBtn(v)}${cashChips(s)}</div>`;
     return `<div class="is-split">${left}${this.playerTray(s, v)}</div>`;
   }
 

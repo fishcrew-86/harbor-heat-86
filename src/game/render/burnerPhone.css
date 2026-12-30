@@ -1,7 +1,6 @@
 .sr-modal.sr-phone-modal {
   box-sizing: border-box;
   width: min(398px, 96vw);
-  max-height: 97vh;
   padding: 13px 17px 16px;
   background: linear-gradient(115deg, #484653, #292734 50%, #393749);
   border: 3px solid #17161e;
@@ -12,7 +11,6 @@
   text-align: left;
   z-index: 4;
 }
-.sr-modal.sr-phone-modal.bp-wide { width: min(642px, 96vw); }
 .bp-brand, .bp-status, .bp-title, .bp-row, .bp-return {
   display: flex;
   align-items: center;
@@ -31,7 +29,9 @@
 .bp-status { padding: 8px 14px; font: bold 14px var(--hh-mono); color: #93fae2; }
 .bp-title { background: var(--accent); color: #111825; padding: 6px 14px; font-size: 21px; }
 .bp-title span, .bp-content small { font: bold 13px var(--hh-mono); letter-spacing: 1px; }
-.bp-content { padding: 15px; max-height: calc(97vh - 212px); overflow: auto; scrollbar-color: var(--accent) #152730; }
+/* the same height in every app: the phone is one object, and Back stays under the mouse */
+.sr-phone-modal .bp-content { height: min(520px, calc(97vh / var(--hh-scale, 1) - 212px)); }
+.bp-content { padding: 15px; max-height: calc(97vh / var(--hh-scale, 1) - 212px); overflow: auto; scrollbar-color: var(--accent) #152730; }
 .bp-content small, .bp-content strong, .bp-row b { color: var(--accent); }
 .bp-content h2 { margin: 12px 0; font: bold 22px/1.16 var(--hh-label); }
 .bp-content strong { font: bold 19px var(--hh-mono); }
@@ -47,11 +47,11 @@
   box-shadow: inset 0 1px #626170, 0 3px #11111b; padding: 8px 14px;
 }
 .bp-return kbd { color: #cac5d6; font: 12px var(--hh-mono); }
-.bp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 13px 5px; padding: 5px 0; }
+.bp-grid { display: grid; grid-template-columns: repeat(3, 1fr); align-content: space-evenly; min-height: 100%; gap: 13px 5px; }
 .bp-grid button { background: none; padding: 6px 2px; font-size: 16px; }
 .bp-grid button span {
   display: grid; place-items: center; margin: 0 auto 9px; position: relative;
-  width: clamp(48px, 10vh, 66px); aspect-ratio: 1;
+  width: clamp(50px, 11vh, 74px); aspect-ratio: 1;
   border-radius: 17px; background: var(--ink); box-shadow: 0 4px #0008, inset 0 -4px #0002;
 }
 .bp-grid svg { width: 60%; fill: none; stroke: #142532; stroke-width: 1.85; stroke-linejoin: round; stroke-linecap: round; }
@@ -59,20 +59,19 @@
 .bp-content > button, .bp-tasks button { width: 100%; margin-top: 14px; background: var(--accent); color: #141529; }
 .bp-row, .bp-risk { padding: 9px 5px; border-bottom: 1px solid #8bc8c533; }
 .bp-row b { font-family: var(--hh-mono); }
+.bp-content .bp-dirty { color: #ffd164; }
+.bp-content .bp-owed { color: #ff7989; }
+.bp-content .bp-none { color: #8fa9b1; }
+/* runs, fares and orders pay Clean Cash */
+.bp-content .bp-load:not(:disabled) strong, .bp-content .bp-order strong { color: #66efd0; }
 .bp-risk { display: flex; gap: 10px; font-weight: 500; padding: 6px; }
 .bp-risk b { margin: auto 0; font: bold 17px var(--hh-mono); }
 .bp-risk[aria-current=true] { background: var(--accent); color: #210e23; font-weight: 700; border-radius: 4px; }
 .bp-raid { color: #ff9fa5; margin-bottom: 6px; }
-.bp-tasks { display: grid; grid-template-columns: 34% 1fr; gap: 20px; }
-.bp-tasks > div:first-child { padding-right: 12px; border-right: 1px solid #8bc8c555; }
+.bp-tasks > div:first-child { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid #8bc8c555; }
 .bp-tasks button { margin: 4px 0 7px; }
 .bp-tasks button[aria-current=false] { background: #334950; color: white; }
-@media (max-width: 480px) {
-  .bp-tasks { grid-template-columns: 1fr; gap: 8px; }
-  .bp-tasks > div:first-child { border: none; padding: 0; }
-}
 
-.sr-modal.sr-phone-modal.bp-guide { width: min(442px, 96vw); }
 
 .bp-runs .bp-load {
   display: grid; grid-template-columns: 1fr auto; width: 100%; text-align: left;
@@ -112,6 +111,8 @@
 .bp-content .bp-text { margin: 10px 0 0; padding: 10px 12px; background: #19343d; border-left: 3px solid var(--accent); border-radius: 3px 10px 10px 3px; color: #ebfffa; font: 500 16px/1.35 var(--hh-label); }
 .bp-content .bp-text[data-old] { padding: 6px 12px; border-color: #728992; color: #a8b8bf; font-size: 14px; }
 .bp-content .bp-note { margin: 10px 2px 4px; color: #c3d6d9; font: 500 14px/1.35 var(--hh-label); }
+/* giving a job up is there when you want it, but never looks like the next step */
+.bp-content button[data-action^=cancel-], .bp-content button[data-action^=street-cancel-], .bp-content button[data-action=cab-stop] { background: #334950; color: #ffb3bc; }
 .bp-content .bp-quiet { background: none; color: #a8c4c8; font-size: 14px; padding: 6px; }
 /* A customer's order is a text with buttons, so it wears the same card */
 .bp-order header, .bp-order > div { display: flex; justify-content: space-between; gap: 8px; }
