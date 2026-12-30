@@ -1,5 +1,6 @@
 import { FISH } from '../data/fishConfig';
 import { FREIGHT_JOBS } from '../data/economyConfig';
+import { FLEET_ROUTES } from '../data/fleetConfig';
 import { GUNS } from '../data/gunConfig';
 import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { DEAD_DROP_NAMES, DEAD_DROPS } from '../data/placements';
@@ -119,7 +120,7 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     frontSafes: table(shape({ dirty: amount, loadSec: amount, paid: amount })),
     storedRoadCars: table((v, car) => owned(cargo, isKnown, `cargo:${car}`)(v, car)),
     vehicleCondition: table(shape({ health: between(0, 1e5), hasRamBumper: flag })),
-    fleetContracts: list(shape({ assignment: oneOf({ east: 1, pier: 1, park: 1 }), deliveries: amount, earnings: amount, expenses: amount })),
+    fleetContracts: list(shape({ assignment: oneOf({ ...FLEET_ROUTES, park: 1 }), slot: (v) => (v === undefined ? null : whole(1, 5)(v, '') ?? null), deliveries: amount, earnings: amount, expenses: amount })),
     labVisit: shape({ day: amount, taken: list(text), badge: flag }),
     taxiStanding: whole(0, 5),
     welcome: shape({ opened: flag, read: amount }),
@@ -141,7 +142,7 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     roadKey: maybe(text),
     racks: list(shape({ kind: text, outputReady: (v) => (v === undefined ? 0 : between(0, 10)(v, '') ?? 0) })),
   };
-  for (const key of ['ownedFrontIds', 'ownedHideoutIds', 'impoundedVehicleIds', 'blockedBridgeIds', 'paidSecretIds', 'foundShortcutIds', 'takenSecretCrateIds']) fields[key] = list(text);
+  for (const key of ['ownedFrontIds', 'ownedHideoutIds', 'impoundedVehicleIds', 'blockedBridgeIds', 'paidSecretIds', 'foundShortcutIds', 'takenSecretCrateIds', 'phoneApps']) fields[key] = list(text);
 
   // furniture whose spot got lost is still yours: it goes back to the inventory
   const spotless: Plain[] = (Array.isArray(raw.placedHideoutItems) ? raw.placedHideoutItems : []).filter((x) =>
