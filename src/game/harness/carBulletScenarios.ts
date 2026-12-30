@@ -238,6 +238,7 @@ export const carBulletScenarios: { name: string; run: () => void }[] = [
       const a = room.join('a', { delayMs: 40 }), b = room.join('b', { delayMs: 40 });
       room.tick(0.5);
       onFoot(b);
+      a.sim['crewShot'] = () => {}; // the officer holds fire: only b's bullets count here
       const real = parkedChase(room, a);
       room.tick(0.5);
       const seen = (h: AgentHarness) => h.sim.friendCruisers.cars.find((v) => v.id.endsWith(`_${real.id}`));

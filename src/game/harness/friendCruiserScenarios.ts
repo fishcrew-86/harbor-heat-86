@@ -260,6 +260,7 @@ export const friendCruiserScenarios: { name: string; run: () => void }[] = [
     run: coop('relay', (room) => {
       const [a, b] = ['a', 'b'].map((n) => room.join(n));
       room.tick(0.5);
+      a.sim['crewShot'] = () => {}; // the officer holds fire: his bullets hurt cars too (#750)
       const real = parkedChase(room, a);
       const at = { ...real.pos }, good: CopHitWire = { owner: 'a', car: real.id, kind: 'ram', damage: 10, at, dv: { x: 0, y: 0, z: 2 } }; // synthetic fixture
       const ok = (hit: unknown) => validateClientMessage({ type: 'cop_hit', hit }).ok;
