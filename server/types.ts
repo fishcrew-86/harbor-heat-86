@@ -135,6 +135,35 @@ export interface ShotWire {
 }
 
 /**
+ * The town's pedestrians as the game that runs them has them (#663). `age`: how long that crowd has been going (s).
+ * Each person is a row of whole numbers, see src/game/sim/sharedCrowd.ts; each event is type, person, x, y, z, speed.
+ */
+export interface CrowdWire {
+  age: number;
+  people: number[][];
+  events: number[][];
+}
+
+/** A friend's car or bullet struck someone, as it happened in their game: `at` is from where that person stood */
+export interface CrowdHitWire {
+  id: number;
+  source: string;
+  at: Vec3Wire;
+  dv: Vec3Wire;
+  damage: number;
+  knockdown: boolean;
+  struck?: number;
+  /** How far the push spreads over their body (m) */
+  radius?: number;
+}
+
+export interface CrowdActWire {
+  act: 'hold' | 'release' | 'rob';
+  id: number;
+  from: Vec3Wire;
+}
+
+/**
  * The town's civilian traffic as the game that runs it has it (#764). `age`: how long that traffic has been going (s).
  * Each car is a row of whole numbers, see src/game/sim/traffic.ts (`TRAFFIC_ROW`).
  */
@@ -230,6 +259,9 @@ export type ClientMessage =
   | { type: 'pause'; on: boolean }
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
+  | { type: 'crowd'; crowd: CrowdWire }
+  | { type: 'crowd_hit'; hit: CrowdHitWire }
+  | { type: 'crowd_act'; act: CrowdActWire }
   | { type: 'cop_hit'; hit: CopHitWire }
   | { type: 'elevators'; lifts: ElevatorsWire }
   | { type: 'elevator_call'; call: ElevatorCallWire }
@@ -282,6 +314,9 @@ export type ServerMessage =
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  | { type: 'crowd'; peerId: string; crowd: CrowdWire }
+  | { type: 'crowd_hit'; peerId: string; hit: CrowdHitWire }
+  | { type: 'crowd_act'; peerId: string; act: CrowdActWire }
   | { type: 'cop_hit'; peerId: string; hit: CopHitWire }
   | { type: 'elevators'; peerId: string; lifts: ElevatorsWire }
   | { type: 'elevator_call'; peerId: string; call: ElevatorCallWire }
