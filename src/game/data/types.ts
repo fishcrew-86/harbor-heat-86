@@ -523,6 +523,8 @@ export interface VehicleState {
   impounded?: boolean;
   isStolen: boolean;
   hasRamBumper: boolean;
+  /** Burst tyres, one bit per wheel in the order of `wheelTravel` (flatTyres.ts, #47) */
+  flats?: number;
   locked: boolean;
   /** Seconds remaining on flashing/honking car alarm (#723) */
   alarmSec?: number;
@@ -842,7 +844,7 @@ export interface CareerEconomyState {
   utilityBelt: Record<UtilityToolId, boolean>;
   storedRoadCars: Record<string, ItemEntity[]>;
   roadKey: string | null;
-  vehicleCondition: Record<string, { health: number; hasRamBumper: boolean }>;
+  vehicleCondition: Record<string, { health: number; hasRamBumper: boolean; flats?: number }>;
   /** What your own vehicles' radios are tuned to, by vehicle id (#404) */
   radioSettings?: Record<string, RadioSetting>;
   ownedFrontIds: string[];

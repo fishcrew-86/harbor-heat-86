@@ -22,6 +22,7 @@ import { GUN_SFX } from './gunSounds';
 import { HEIST_SFX } from './heistSounds';
 import { MASK_SFX } from './maskSounds';
 import { horn, previewPass } from './trafficAudio';
+import { TYRE_SFX } from './tyreSounds';
 
 const FEEDBACK_FILES = import.meta.glob<string>('../../assets/sounds/feedback/*.ogg', { eager: true, query: '?url', import: 'default' });
 
@@ -174,6 +175,7 @@ const ENGINE_PREVIEWS: Record<string, SfxDef> = Object.fromEntries(Object.values
 
 export const SFX_BANK: Record<string, SfxDef> = {
   ...FISHING_SFX,
+  ...TYRE_SFX,
   traffic_pass: { description: 'Civilian sedan accelerating past the listener', durationSec: 8.2, render: previewPass },
   traffic_horn: { description: 'Short two-tone civilian horn', durationSec: 0.3, render: horn },
   ui_click: {

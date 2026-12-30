@@ -1,3 +1,4 @@
+import { ALL_FLAT } from '../sim/flatTyres';
 import * as THREE from 'three';
 import { validateClientMessage } from '../../../server/validators';
 import { HEAT } from '../data/heatRules';
@@ -444,17 +445,9 @@ export const criticalScenarios: { name: string; run: (h: AgentHarness) => void }
     run: (h) => {
       h.fleet({ do: 'hire', count: 0 });
       const { van } = h.sim.fleetRuns[0];
-      h.sim.policeResponse.flats.add(van.id);
+      van.flats = ALL_FLAT;
       h.wait(0.1);
-      expect(!h.sim.policeResponse.flats.has(van.id), 'its driver has a spare: nobody could drive it to a garage');
-    },
-  },
-  {
-    name: 'heat ladder (#47): a fresh start clears shredded tyres',
-    run: (h) => {
-      h.sim.policeResponse.flats.add('some_car');
-      h.sim.policeResponse.reset();
-      expect(!h.sim.policeResponse.flats.size, 'no flats left over');
+      expect(!van.flats, 'its driver has a spare: nobody could drive it to a garage');
     },
   },
   {

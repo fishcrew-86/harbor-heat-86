@@ -1,3 +1,4 @@
+import { ALL_FLAT, newTyres } from '../sim/flatTyres';
 import { HEAT, POLICE_TACTICS } from '../data/heatRules';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, VehicleState } from '../data/types';
@@ -135,7 +136,7 @@ export const heatLadderScenarios: { name: string; run: (h: AgentHarness) => void
       h.sim.policeResponse.roadblocks.push({ id: 'blockade_test', kind: 'blockade', x: r.x, z: line, axis: 'x', half: r.width / 2 - 0.4, untilSec: Infinity });
       // You got past it; both cruisers are still south of it, one in each lane
       const you = { x: r.x + 4, y: car.pos.y, z: line + 45 };
-      const go = () => ({ yaw: 0, vel: { x: 0, y: 0, z: 15 }, speed: 15 });
+      const go = (speed = 15) => ({ yaw: 0, vel: { x: 0, y: 0, z: speed }, speed });
       Object.assign(a, { pos: { x: r.x + 4, y: 0, z: line - 40 } }, go());
       Object.assign(b, { pos: { x: r.x - 3, y: 0, z: line - 52 } }, go());
       let hardest = 0;
@@ -168,15 +169,58 @@ export const heatLadderScenarios: { name: string; run: (h: AgentHarness) => void
       expect(until(h, 6, () => !!strip(), { throttle: 1 }, () => (h.sim.career.heat = HEAT.spikes)) < Infinity, 'a spike strip should go down ahead');
       const at = strip()!;
       expect(at.z > car.pos.z + 20, 'ahead of you on your road');
-      expect(until(h, 12, () => h.sim.policeResponse.flats.has(car.id), { throttle: 1 }, () => (h.sim.career.heat = HEAT.spikes)) < Infinity, 'driving over it shreds your tyres');
-      expect(events(h).some((t) => t.startsWith('SPIKED')), 'the log tells you');
+      const seen: number[] = [];
+      const burst = until(h, 12, () => {
+        if (car.flats && !seen.includes(car.flats)) seen.push(car.flats);
+        return car.flats === ALL_FLAT;
+      }, { throttle: 1 }, () => (h.sim.career.heat = HEAT.spikes));
+      expect(burst < Infinity && seen[0] === 0b0011, `the front pair goes first, then the rear (${seen.map((n) => n.toString(2))})`);
+      expect(events(h).filter((t) => t.startsWith('SPIKED')).length === 1, 'the log tells you, once');
       h.wait(3, { throttle: 1 });
       const speed = Math.hypot(car.vel.x, car.vel.z);
-      expect(speed <= POLICE_TACTICS.flatTyreMaxSpeed + 0.01, `on flat tyres you crawl (${speed.toFixed(1)} m/s)`);
-      h.sim.policeResponse.repaired(car.id);
+      expect(speed > 8 && speed < 14.1, `on your rims you are slow but still moving (${speed.toFixed(1)} m/s)`);
+      newTyres(car);
       h.sim.career.heat = 0;
       h.wait(3, { throttle: 1 });
-      expect(Math.hypot(car.vel.x, car.vel.z) > POLICE_TACTICS.flatTyreMaxSpeed + 2, 'new tyres: full speed again');
+      expect(Math.hypot(car.vel.x, car.vel.z) > 18, 'new tyres: full speed again');
+    },
+  },
+  {
+    name: 'heat ladder (#47): on burst tyres a car sits lower, turns wider, brakes longer and wanders',
+    run: (h) => {
+      const drive = (flats: number) => {
+        const car = onBoulevard(h);
+        onlyCrew(h, []);
+        h.sim.career.heat = 0;
+        const go = (speed: number) => {
+          const r = h.sim.city.roads.find((x) => x.id === 'road_central_blvd_n')!;
+          Object.assign(car, { flats, yaw: 0, yawVel: 0, steerAngle: 0, wheelSpin: 0, pos: { x: r.x + 4, y: flats ? -0.1 : 0, z: r.z }, vel: { x: 0, y: 0, z: speed }, speed });
+        };
+        go(0);
+        h.wait(1);
+        const low = car.pos.y;
+        go(12);
+        const from = car.pos.z;
+        h.wait(3, { throttle: -0.4 }); // eased on, and off again before it would back up
+        const stop = car.pos.z - from;
+        go(12);
+        h.wait(1, { throttle: 0.4, steer: 1 });
+        const turned = Math.abs(car.yaw);
+        go(12);
+        let off = 0;
+        for (let t = 0; t < 3; t += 0.1) {
+          h.wait(0.1, { throttle: 0.5 });
+          off = Math.max(off, Math.abs(car.yaw));
+        }
+        return { low, stop, turned, off };
+      };
+      const good = drive(0), flat = drive(ALL_FLAT), left = drive(0b1010);
+      const all = JSON.stringify({ good, flat, left });
+      expect(good.low - flat.low > 0.07, `it should ride on its rims: ${all}`);
+      expect(flat.stop > good.stop * 1.2, `it should take longer to stop: ${all}`);
+      expect(flat.turned < good.turned * 0.7, `it should turn wider: ${all}`);
+      expect(good.off < 0.01 && flat.off > 0.03, `it should not hold a straight line: ${all}`);
+      expect(left.off > flat.off * 1.5, `and pull to the side that burst: ${all}`);
     },
   },
   {

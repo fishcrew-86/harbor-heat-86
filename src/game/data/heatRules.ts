@@ -41,8 +41,6 @@ export const POLICE_TACTICS = {
   deployEverySec: 10,
   /** a roadblock is cleared after this long (s) */
   roadblockSec: 45,
-  /** top speed on shredded tyres (m/s) */
-  flatTyreMaxSpeed: 9,
   /** a PIT spins your car this fast (rad/s) for this long (s); one cruiser tries again after the cooldown */
   pitSpinRate: 3.4,
   pitSpinSec: 0.9,

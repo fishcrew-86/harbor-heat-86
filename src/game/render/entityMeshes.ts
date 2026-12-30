@@ -68,6 +68,8 @@ export interface VehicleRig {
   setInside?: (inside: boolean) => void;
   /** Where a road vehicle's steering wheel is, in its body's space, once the model has loaded */
   steering?: () => { hub: THREE.Vector3; radius: number; tilt: number } | undefined;
+  /** Shows which tyres have burst, once the model has loaded (shreddedTyre.ts, #47) */
+  tyres?: (v: Pick<VehicleState, 'flats'>) => void;
   /** Swaps in one plain mesh when the car is far off */
   far?: FarCar;
   /** Road vehicles: height of the roof, and half width and height at the doors (for the taxi sign and stripes) */
@@ -166,6 +168,7 @@ export function moveVehicleParts(rig: VehicleRig, v: VehicleState, elapsed: numb
 
   for (const p of rig.frontWheelPivots) p.rotation.y = -v.steerAngle * 0.45;
   for (const w of rig.wheelMeshes) w.rotation.x = v.wheelSpin;
+  rig.tyres?.(v);
   rig.animate?.(v, elapsed);
   rig.smokeMesh.visible = v.health < v.maxHealth * SMOKES_BELOW || v.disabled;
   // Flashing car alarm pulse (#723)

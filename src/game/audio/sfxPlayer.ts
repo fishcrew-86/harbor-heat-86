@@ -3,6 +3,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { EngineAudio } from './engineAudio';
 import { RadioPlayer } from './radioPlayer';
 import { TrafficAudio } from './trafficAudio';
+import { RimAudio } from './tyreSounds';
 
 export function createTrafficAudio() {
   return ctx?.state === 'running' && master ? new TrafficAudio(ctx, master) : undefined;
@@ -13,6 +14,10 @@ export function createEngineAudio() {
   const audio = new EngineAudio(ctx, master);
   audio.warm(Object.keys(VEHICLE_ARCHETYPES));
   return audio;
+}
+
+export function createRimAudio() {
+  return ctx?.state === 'running' && master ? new RimAudio(ctx, master) : undefined;
 }
 
 export function createRadioPlayer() {

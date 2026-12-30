@@ -1,3 +1,7 @@
+import { HARBOR_CITY } from '../data/harborCity';
+import { createRemotePeerMotion } from '../net/remotePeerState';
+import { ALL_FLAT } from '../sim/flatTyres';
+import { standIn } from '../sim/rideAlong';
 import { validateClientMessage } from '../../../server/validators';
 import { HEAT } from '../data/heatRules';
 import type { AgentState, VehicleState } from '../data/types';
@@ -67,7 +71,10 @@ export const sharedLadderScenarios: { name: string; run: (h: AgentHarness) => vo
       b.sim.career.heat = HEAT.spikes;
       room.tick(0.05, [[a, { throttle: 1 }]]);
     }
-    expect(a.sim.policeResponse.flats.has(car.id), "b's strip should burst a's tyres");
+    expect(car.flats === ALL_FLAT, `b's strip should burst a's tyres (${car.flats})`);
+    const seen = (h: AgentHarness) => h.sim.roomSync.peers.get(a.sim.roomSync.peerId)!;
+    room.tick(0.2);
+    for (const h of [b, c]) expect(seen(h).car?.flats === ALL_FLAT && standIn(seen(h), createRemotePeerMotion(seen(h))).flats === ALL_FLAT, `${room.player(h).name} should see a on bare rims`);
     for (let t = 0; t < 3; t += 0.05) room.tick(0.05, [[a, { throttle: 1 }]]);
     expect(car.pos.z < r.z + 40, `b's blockade should stop a's car (${(car.pos.z - r.z - 40).toFixed(1)} m past it)`);
     // Heat gone: gone for everyone
@@ -160,9 +167,10 @@ export const sharedLadderScenarios: { name: string; run: (h: AgentHarness) => vo
   {
     name: 'shared heat ladder (#47): the crew server and a game on a relay both leave out roadblocks and helicopters that cannot be',
     run: () => {
-      const good = { id: 'blockade_1', kind: 'blockade', x: 1, z: 2, axis: 'x', half: 8.6 };
+      const road = HARBOR_CITY.roads.find((r) => r.id === 'road_central_blvd_n')!;
+      const good = { id: 'blockade_1', kind: 'blockade', x: road.x, z: road.z, axis: 'x', half: 8.6 };
       const bad: unknown[] = [null, 7, {}, { ...good, id: 5 }, { ...good, kind: 'wall' }, { ...good, axis: 'y' }, { ...good, half: 900 }, { ...good, half: -1 }, { ...good, half: '8' }, { ...good, x: NaN }, { ...good, z: 1e9 }];
-      const state = (extra: object) => ({ peerId: 'b', name: 'B', archetype: 'sedan', bayIndex: 2, inVehicle: true, pos: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, roll: 0, speed: 0, heldItemLabel: null, heat: 3, ts: 0, ...extra });
+      const state = (extra: object) => ({ peerId: 'b', name: 'B', archetype: 'sedan', bayIndex: 2, inVehicle: true, pos: { x: road.x, y: 0, z: road.z }, yaw: 0, pitch: 0, roll: 0, speed: 0, heldItemLabel: null, heat: 3, ts: 0, ...extra });
       const served = (extra: object) => {
         const v = validateClientMessage({ type: 'state', payload: state(extra) });
         expect(v.ok && v.msg.type === 'state', 'a bad detail never costs the player their position');
@@ -177,7 +185,7 @@ export const sharedLadderScenarios: { name: string; run: (h: AgentHarness) => vo
       const many = Array.from({ length: 40 }, (_, i) => ({ ...good, id: `blockade_${i}`, extra: 'x' }));
       expect(served({ roadblocks: many }).roadblocks!.length === 5 && relayed({ roadblocks: many }).length === 5, 'and no more than the police put down');
       expect(!('extra' in served({ roadblocks: many }).roadblocks![0]) && served({ roadblocks: [good, good] }).roadblocks!.length === 1, 'nothing else, and each once');
-      const pos = { x: 1, y: 40, z: 2 };
+      const pos = { x: road.x, y: 40, z: road.z };
       const flying = (heli: unknown) => {
         const f = new FriendHelicopters();
         f.step([state({ heli }) as unknown as PeerStatePacket], 0.1);

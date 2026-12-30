@@ -1,3 +1,4 @@
+import { tyreBits } from './flatTyres';
 import { sameLevel } from './belowGround';
 import type { AgentState, CityConfig, ItemEntity, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -205,7 +206,7 @@ export function standIn(driver: PeerStatePacket, motion: RemotePeerMotion, city?
   const pos = { ...motion.pos };
   return {
     id: `ride_${driver.peerId}`, archetype: driver.archetype, label: driver.archetype, ownerId: driver.peerId, driverId: driver.peerId,
-    isPersonalOwned: false, isStolen: false, hasRamBumper: ram, locked: false, trunkOpen: false, trunkSlots: [], color, accentColor: accent,
+    isPersonalOwned: false, isStolen: false, hasRamBumper: ram, flats: tyreBits(driver.car?.flats), locked: false, trunkOpen: false, trunkSlots: [], color, accentColor: accent,
     pos, yaw: motion.yaw, pitch: motion.pitch, roll: motion.roll, speed: driver.speed,
     vel: { x: Math.sin(motion.yaw) * driver.speed, y: 0, z: Math.cos(motion.yaw) * driver.speed },
     grounded: !spec.air || !city || pos.y - querySupportSurface(city, pos.x, pos.z, pos.y).y < 0.6,

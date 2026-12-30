@@ -1,3 +1,4 @@
+import { flatCount, needsRepair } from './flatTyres';
 import { ESSENTIALS, activeEssential, isEssential, stashRoom } from '../data/essentials';
 import { inFenceBackRoom } from '../data/fenceShop';
 import { getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos, type HideoutListing } from '../data/hideoutCatalog';
@@ -56,7 +57,7 @@ export interface ScreenView {
   rest: number | null;
   storageLabel?: string;
   front?: { def: FrontBusinessDef; owned: boolean; left: number; inSafe: number; secLeft: number; refuses: boolean; raided: boolean; dirtyPrice: number | null };
-  vehicle?: { label: string; archetype: string; health: number; disabled: boolean; cost: number; bumper: 'fitted' | 'fits' | 'none'; driving: boolean } | null;
+  vehicle?: { label: string; archetype: string; health: number; disabled: boolean; flats: number; cost: number; bumper: 'fitted' | 'fits' | 'none'; driving: boolean } | null;
   goods?: { label: string; value: number }[];
   impounded?: { id: string; label: string; archetype: string }[];
   printer?: PrinterCard & { kind: PrinterKind };
@@ -112,7 +113,7 @@ export class ItemScreens {
     const c = sim.career;
     if (car) {
       const bay = sim.city.frontBusinesses.find((f) => f.kind === 'auto_respray');
-      const work = car.health < car.maxHealth || car.disabled || (sim.takesBumper(car) && !car.hasRamBumper);
+      const work = needsRepair(car) || (sim.takesBumper(car) && !car.hasRamBumper);
       // once open it stays until you drive off or close it, so you see the job is done
       if (bay && (work || this.open?.id === 'auto_bay') && flat(car.pos, bay) < 7) add('auto_bay', bay.id, bay, false, bay.name);
       return found;
@@ -615,7 +616,7 @@ export class ItemScreens {
     const v = sim.shopCar();
     if (!v) return null;
     return {
-      label: v.label, archetype: v.archetype, health: Math.max(0, v.health / v.maxHealth), disabled: v.disabled, cost: repairCost(v),
+      label: v.label, archetype: v.archetype, health: Math.max(0, v.health / v.maxHealth), disabled: v.disabled, flats: flatCount(v), cost: repairCost(v),
       bumper: v.hasRamBumper ? 'fitted' : sim.takesBumper(v) ? 'fits' : 'none', driving: sim.getLocalVehicle() === v,
     };
   }

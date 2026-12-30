@@ -1,4 +1,5 @@
 import { HEAT, POLICE_TACTICS as T } from '../data/heatRules';
+import { ALL_FLAT, wheelSpot } from './flatTyres';
 import type { AgentState, CityConfig, RoadDef, VehicleState, Vec3 } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { SolidBox } from './math';
@@ -61,7 +62,11 @@ const PASS_CLEAR_M = 1.8;
 const PASS_WIDE_M = 8;
 /** The lane it takes there is open this wide either side of its middle, and this far before and after the barrier (m) */
 const PASS_HALF_M = 1.4;
-const PASS_ALONG_M = 7;
+const PASS_ALONG_M = 10;
+/** It crosses over to that lane this far from the barrier (m) */
+const PASS_CROSS_M = [4.2, 8];
+/** It keeps to the road until it is this near the barrier: lamps and bins line the pavement further back */
+const PASS_CUT_M = 12;
 
 type Point = Pick<Vec3, 'x' | 'z'>;
 
@@ -70,11 +75,14 @@ export function lanesRound(r: Pick<Roadblock, 'x' | 'z' | 'axis' | 'half'>, wall
   const mid = r.axis === 'x' ? r.x : r.z, line = r.axis === 'x' ? r.z : r.x;
   const near = walls.flatMap((b) => {
     const [from, to, before, after] = r.axis === 'x' ? [b.minX, b.maxX, b.minZ, b.maxZ] : [b.minZ, b.maxZ, b.minX, b.maxX];
-    return b.maxY > 0.4 && b.minY < 2 && after > line - PASS_ALONG_M && before < line + PASS_ALONG_M ? [[from - mid, to - mid]] : [];
+    return b.maxY > 0.4 && b.minY < 2 && after > line - PASS_ALONG_M && before < line + PASS_ALONG_M ? [{ from: from - mid, to: to - mid, gap: Math.max(before - line, line - after) }] : [];
   });
   return [1, -1].flatMap((side) => {
     for (let d = r.half + PASS_CLEAR_M; d <= r.half + PASS_WIDE_M; d += 0.4) {
-      if (!near.some(([from, to]) => to > side * d - PASS_HALF_M && from < side * d + PASS_HALF_M)) return [side * d];
+      const inner = side * (r.half - 1), lane = side * d;
+      if (!near.some((b) => (b.to > lane - PASS_HALF_M && b.from < lane + PASS_HALF_M)
+        // nor may anything stand where it crosses over from the road
+        || (b.gap > PASS_CROSS_M[0] && b.gap < PASS_CROSS_M[1] && b.to > Math.min(inner, lane) && b.from < Math.max(inner, lane)))) return [lane];
     }
     return [];
   });
@@ -127,8 +135,6 @@ export class PoliceResponse {
   public roadblocks: Roadblock[] = [];
   /** The ones put down for your friends (sharedLadder.ts): just as solid, but their games clear them */
   public friends: Roadblock[] = [];
-  /** cars whose tyres a spike strip shredded: they limp along until repaired */
-  public readonly flats = new Set<string>();
   private spin: Spin | null = null;
   private readonly pitReadyAt = new Map<string, number>();
   private readonly shotReadyAt = new Map<string, number>();
@@ -142,18 +148,12 @@ export class PoliceResponse {
   public reset(): void {
     this.roadblocks = [];
     this.friends = [];
-    this.flats.clear();
     this.spin = null;
     this.pitReadyAt.clear();
     this.shotReadyAt.clear();
     this.passing.clear();
     this.backing.clear();
     this.nextDeploySec = 0;
-  }
-
-  /** A car was repaired: new tyres */
-  public repaired(carId: string): void {
-    this.flats.delete(carId);
   }
 
   public isSpinning(carId: string): boolean {
@@ -192,12 +192,15 @@ export class PoliceResponse {
     for (const strip of this.all) {
       if (strip.kind !== 'spikes') continue;
       for (const v of vehicles) {
-        if (v.archetype === 'police' || this.flats.has(v.id) || !v.grounded || VEHICLE_ARCHETYPES[v.archetype].air || v.archetype === 'boat') continue;
-        const across = strip.axis === 'x' ? v.pos.x - strip.x : v.pos.z - strip.z;
-        const along = strip.axis === 'x' ? v.pos.z - strip.z : v.pos.x - strip.x;
-        if (Math.abs(across) > strip.half || Math.abs(along) > SPIKE_REACH + VEHICLE_ARCHETYPES[v.archetype].length / 2) continue;
-        this.flats.add(v.id);
-        if (v === localCar) events.push({ text: 'SPIKED! Your tyres are shredded: get it repaired.', tone: 'alert' });
+        if (v.archetype === 'police' || v.flats === ALL_FLAT || !v.grounded || VEHICLE_ARCHETYPES[v.archetype].air || v.archetype === 'boat') continue;
+        const before = v.flats ?? 0;
+        for (let wheel = 0; wheel < 4; wheel++) {
+          const at = wheelSpot(v, wheel);
+          const across = strip.axis === 'x' ? at.x - strip.x : at.z - strip.z;
+          const along = strip.axis === 'x' ? at.z - strip.z : at.x - strip.x;
+          if (Math.abs(across) <= strip.half && Math.abs(along) <= SPIKE_REACH) v.flats = (v.flats ?? 0) | (1 << wheel);
+        }
+        if (v === localCar && !before && v.flats) events.push({ text: 'SPIKED! Your tyres are shredded: get it repaired.', tone: 'alert' });
       }
     }
     if (this.spin && this.spin.untilSec <= nowSec) this.spin = null;
@@ -287,13 +290,16 @@ export class PoliceResponse {
       const into = (r.axis === 'x' ? Math.cos(v.yaw) : Math.sin(v.yaw)) * -near > 0.3;
       if (!lined && into && Math.abs(me.along) < PASS_TIGHT_M && Math.abs(me.across) < r.half + 1) this.backing.add(key);
       else if (Math.abs(me.along) > PASS_ROOM_M) this.backing.delete(key);
-      const along = lined || Math.abs(me.along) < 4 && Math.abs(me.across) > r.half + 1 ? -near * 8 : near * Math.min(9, Math.max(5.5, Math.abs(me.along) - 8));
+      const onRoad = !lined && Math.abs(me.along) > PASS_CUT_M + 1 && Math.abs(me.across) < r.half;
+      const across = onRoad ? Math.sign(lane) * Math.max(0, r.half - 2) : lane;
+      const past = lined || Math.abs(me.along) < 6.5 && Math.abs(me.across) > r.half + 1;
+      const along = past ? -near * 8 : near * (onRoad ? PASS_CUT_M - 2 : Math.min(8, Math.max(5.5, Math.abs(me.along) - 5)));
       return {
-        aim: r.axis === 'x' ? { x: r.x + lane, z: r.z + along } : { x: r.x + along, z: r.z + lane },
+        aim: r.axis === 'x' ? { x: r.x + across, z: r.z + along } : { x: r.x + along, z: r.z + across },
         speed: lined ? PASS_SPEED : Math.max(PASS_SPEED, Math.abs(me.along) * 0.5),
         ...(this.backing.has(key) ? { back: true } : {}),
         // still far enough off to steer round the cars waiting at it
-        ...(!lined && Math.abs(me.along) > PASS_ROOM_M + 3 ? { wide: true } : {}),
+        ...(onRoad && Math.abs(me.along) > PASS_CUT_M + 8 ? { wide: true } : {}),
       };
     }
     return null;
@@ -345,7 +351,7 @@ export class PoliceResponse {
     return true;
   }
 
-  /** After a car's physics step: a PIT spins it out, and shredded tyres hold it to a crawl */
+  /** After a car's physics step: a PIT spins it out */
   public afterVehicleStep(v: VehicleState, dt: number): void {
     if (this.spin?.carId === v.id) {
       v.yaw += this.spin.rate * dt;
@@ -353,15 +359,6 @@ export class PoliceResponse {
       v.vel.x *= keep;
       v.vel.z *= keep;
       v.speed *= keep;
-    }
-    if (this.flats.has(v.id)) {
-      const speed = Math.hypot(v.vel.x, v.vel.z);
-      if (speed > T.flatTyreMaxSpeed) {
-        const k = T.flatTyreMaxSpeed / speed;
-        v.vel.x *= k;
-        v.vel.z *= k;
-        v.speed *= k;
-      }
     }
   }
 

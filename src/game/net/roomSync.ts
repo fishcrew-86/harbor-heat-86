@@ -88,6 +88,8 @@ export interface PeerCar {
   color: number;
   accent: number;
   ram: boolean;
+  /** burst tyres, one bit per wheel (#47) */
+  flats?: number;
   /** Steering angle, as VehicleState.steerAngle */
   steer: number;
   /** Badly enough hurt to smoke */

@@ -1,3 +1,4 @@
+import { flatCount, needsRepair, newTyres, TYRE_COST } from './flatTyres';
 import { createIdGen, createSimRng, createTownClock, restoreTownClock, townHours, type SimIdGen, type SimRng, type TownClock } from './simClock';
 import { BAT_COOLDOWN, BAT_DAMAGE, BAT_RANGE, inBatCone, isBat } from './meleeBat';
 import { CAR_ALARM_SEC, startCarLockpick, stepCarLockpick, strikeCarLockpick, type CarLockpickState } from './carLockpick';
@@ -369,10 +370,10 @@ const PALLET_HAND_CARRY_LOSS_PER_M = 0.12;
 export const REPAIR_FULL_COST = 800;
 export const REPAIR_MIN_COST = 50;
 export const RAM_BUMPER_COST = 2500;
-export function repairCost(v: { health: number; maxHealth: number; disabled: boolean }): number {
+export function repairCost(v: { health: number; maxHealth: number; disabled: boolean; flats?: number }): number {
   if (v.disabled) return REPAIR_FULL_COST;
   const damage = Math.max(0, Math.min(1, (v.maxHealth - v.health) / v.maxHealth));
-  return Math.max(REPAIR_MIN_COST, Math.min(REPAIR_FULL_COST, Math.round((REPAIR_FULL_COST * damage) / 10) * 10));
+  return Math.max(REPAIR_MIN_COST, Math.min(REPAIR_FULL_COST, Math.round((REPAIR_FULL_COST * damage) / 10) * 10 + flatCount(v) * TYRE_COST));
 }
 
 /** Metres the on-foot camera sits behind the player (cameraRig.ts FOOT_BOOM_BACK) */
@@ -585,15 +586,16 @@ export class GameSimulation {
       car.disabled = car.health === 0;
     }
     car.hasRamBumper = saved?.hasRamBumper === true;
+    car.flats = saved?.flats ?? 0;
     this.savedFleet.set(key, car);
   }
 
   private syncVehicleCondition(): boolean {
     let changed = false;
-    for (const [id, { health, hasRamBumper }] of this.savedFleet) {
+    for (const [id, { health, hasRamBumper, flats = 0 }] of this.savedFleet) {
       const saved = this.career.vehicleCondition[id];
-      if (saved?.health === health && saved.hasRamBumper === hasRamBumper) continue;
-      this.career.vehicleCondition[id] = { health, hasRamBumper };
+      if (saved?.health === health && saved.hasRamBumper === hasRamBumper && (saved.flats ?? 0) === flats) continue;
+      this.career.vehicleCondition[id] = { health, hasRamBumper, ...(flats && { flats }) };
       changed = true;
     }
     return changed;
@@ -927,7 +929,7 @@ export class GameSimulation {
   public shopCar(): VehicleState | null {
     const done = this.screens.open?.carId;
     return (done ? this.getServiceVehicle((v) => v.id === done) : null)
-      ?? this.getServiceVehicle((v) => v.health < v.maxHealth || v.disabled)
+      ?? this.getServiceVehicle(needsRepair)
       ?? this.getServiceVehicle((v) => this.takesBumper(v) && !v.hasRamBumper) ?? this.getServiceVehicle();
   }
 
@@ -1128,7 +1130,7 @@ export class GameSimulation {
       if (entry.repair) {
         car.health = car.maxHealth;
         car.disabled = false;
-        this.policeResponse.repaired(car.id);
+        newTyres(car);
       }
       if (entry.tow) {
         for (const item of cargo) {
@@ -2209,7 +2211,7 @@ export class GameSimulation {
       this.sandbox.pushEvent('Bring your vehicle here (or sit in it) to Repair & Respray.', 'info');
       return;
     }
-    if (v.health >= v.maxHealth && !v.disabled) {
+    if (!needsRepair(v)) {
       this.sandbox.pushEvent(`${v.label} is already in perfect shape.`, 'info');
       return;
     }
@@ -2221,7 +2223,7 @@ export class GameSimulation {
     }
     v.health = v.maxHealth;
     v.disabled = false;
-    this.policeResponse.repaired(v.id);
+    newTyres(v);
     this.screens.workedOn(v);
     this.syncVehicleCondition();
     saveCareerToStorage(this.career);
@@ -4193,7 +4195,7 @@ export class GameSimulation {
         ...this.sharedPolice.news(local, this.agents, this.vehicles, this.elapsedSec, (id) => this.crewOnFoot.leftCar(id)),
         ...this.sharedOfficers.news(local, this.agents, this.elapsedSec, (id) => this.crewOnFoot.isOut(id)),
         ...ladderNews(this.policeResponse.roadblocks, this.helicopter),
-        car: lv ? { color: lv.color, accent: lv.accentColor, ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, damaged: lv.disabled || lv.health < lv.maxHealth * SMOKES_BELOW, ...(hasCrate ? { hasCrate: true } : {}) } : undefined,
+        car: lv ? { color: lv.color, accent: lv.accentColor, ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, ...(lv.flats ? { flats: lv.flats } : {}), damaged: lv.disabled || lv.health < lv.maxHealth * SMOKES_BELOW, ...(hasCrate ? { hasCrate: true } : {}) } : undefined,
         radio: lv ? this.carRadio.now() ?? undefined : undefined,
         town: this.townTime.news(this.townClock),
         fallen: this.knockdown.state && !this.knockdown.state.rise ? fallenPose(this.knockdown.state.ragdoll, local.pos) : undefined,
@@ -4591,7 +4593,7 @@ export class GameSimulation {
     const onStreet = car && !isBelowGround(this.city, car.pos) ? car : null;
     const others = [...((this.traffic ?? this.patrolFleet)?.cars ?? []), ...this.friendCruisers.cars, ...[...this.roomSync.peers.values()].flatMap((p) => (p.parked ? [p, p.parked] : [p]))];
     for (const ev of this.policeResponse.step(this.city, this.career.heat, onStreet, this.vehicles, this.elapsedSec, others, () => this.besideRoad())) this.sandbox.pushEvent(ev.text, ev.tone);
-    for (const run of this.fleetRuns) this.policeResponse.repaired(run.van.id); // your AI vans carry spares
+    for (const run of this.fleetRuns) newTyres(run.van); // your AI vans carry spares
     if (this.career.heat < HEAT.citywide || this.career.critical || isInOutskirts(this.city, local.pos.z)) return;
     const hour = townHours(this.townClock);
     const sight: RayWorld = { colliders: [...this.shotColliders, ...this.doorColliders], ramps: this.city.ramps, vehicles: [], agents: [], ignoreAgentId: null };
@@ -5032,7 +5034,7 @@ export class GameSimulation {
         lv.vel = { x: 0, y: 0, z: 0 };
         lv.health = lv.maxHealth;
         lv.disabled = false;
-        this.policeResponse.repaired(lv.id);
+        newTyres(lv);
         lv.isStolen = lv.id.startsWith('spawn_burner_');
         saveCareerToStorage(this.career);
         this.sandbox.pushEvent(`CHOP SHOP: ${lv.label} for +$${pay.toLocaleString()} Clean Cash.`, 'success');

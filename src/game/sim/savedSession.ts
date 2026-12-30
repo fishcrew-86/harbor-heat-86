@@ -1,3 +1,4 @@
+import { ALL_FLAT } from './flatTyres';
 import { FISH } from '../data/fishConfig';
 import { GARBAGE_TRUCK_CAPACITY } from '../data/garbageRoute';
 import type { FishingLine } from './fishing';
@@ -33,7 +34,7 @@ const VERSION = 1;
 const NOTICE_EXTRA_SEC = 14;
 
 interface SavedCar extends Pick<VehicleState, 'id' | 'archetype' | 'label' | 'ownerId' | 'isPersonalOwned' | 'isStolen' | 'hasRamBumper' | 'locked'
-  | 'trunkOpen' | 'trunkSlots' | 'color' | 'accentColor' | 'health' | 'disabled' | 'pos' | 'yaw' | 'grounded' | 'lastSafePos' | 'lastSafeYaw'> {
+  | 'trunkOpen' | 'trunkSlots' | 'color' | 'accentColor' | 'health' | 'disabled' | 'pos' | 'yaw' | 'grounded' | 'lastSafePos' | 'lastSafeYaw' | 'flats'> {
   /** The hire slot of an AI van: its id changes from one login to the next */
   hire?: string;
   garbageLoad?: number;
@@ -85,9 +86,9 @@ function saveCars(sim: GameSimulation, bots: AgentState[]): SavedCar[] {
       || (!hire && (moved || car.isPersonalOwned || bots.some((b) => b.vehicleId === car.id)));
     if (!wanted) return [];
     const { id, archetype, label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, trunkSlots, color, accentColor,
-      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw } = car;
+      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw, flats } = car;
     return [{ id, archetype, label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, trunkSlots, color, accentColor,
-      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw, garbageLoad: car.garbageLoad, hire, parked: !car.impounded && (!hire || mine) }];
+      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw, flats, garbageLoad: car.garbageLoad, hire, parked: !car.impounded && (!hire || mine) }];
   });
 }
 
@@ -208,6 +209,7 @@ function restoreCars(sim: GameSimulation, session: Session): Map<string, Vehicle
     if (!s.parked || car.impounded) continue;
     Object.assign(car, { label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, color, accentColor, disabled });
     car.health = clamp(num(s.health), 0, car.maxHealth);
+    car.flats = num(s.flats ?? 0) & ALL_FLAT;
     const spot = parkingSpot(sim, car, s, sim.vehicles.filter((v) => v !== car && !waiting.has(v)));
     if (!spot) continue;
     Object.assign(car, { pos: spot.pos, yaw: spot.yaw, lastSafePos: { ...spot.pos }, lastSafeYaw: spot.yaw, grounded: true,

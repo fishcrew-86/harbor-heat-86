@@ -58,6 +58,9 @@ function validateCruiser(raw: unknown): CruiserWire | null {
   return { id: c.id, pos: { x, y, z }, yaw: c.yaw, pitch: c.pitch, roll: c.roll, speed: c.speed, siren: c.siren === true, ...(c.damaged === true ? { damaged: true } : {}) };
 }
 
+/** Burst tyres: one bit for each of the four wheels, left out when they are all good */
+const tyres = (n: unknown) => (Number.isInteger(n) && (n as number) > 0 && (n as number) < 16 ? { flats: n as number } : {});
+
 /** More than the hardest ram (38) or a full shotgun blast at the wheel does */
 export const MAX_COP_HIT_DAMAGE = 200;
 const MAX_COP_SHOVE = 60;
@@ -115,7 +118,7 @@ function validateParked(raw: unknown): PeerStateWire['parked'] | null {
   if (!isFiniteNum(v.yaw) || !isFiniteNum(v.pitch) || !isFiniteNum(v.roll)) return null;
   const { x, y, z } = v.pos;
   const radio = validateRadio(v.radio);
-  return { archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ram: v.ram === true, ...(radio && { radio }) };
+  return { archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ram: v.ram === true, ...tyres(v.flats), ...(radio && { radio }) };
 }
 
 function validateRadio(raw: unknown): { setting: string; sec: number } | null {
@@ -156,7 +159,7 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
     out.car = {
       color: car.color,
       accent: car.accent,
-      ram: car.ram === true,
+      ram: car.ram === true, ...tyres(car.flats),
       steer: car.steer,
       damaged: car.damaged === true,
       ...(car.hasCrate === true ? { hasCrate: true } : {}),

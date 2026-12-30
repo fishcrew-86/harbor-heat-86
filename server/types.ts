@@ -87,6 +87,8 @@ export interface ParkedWire {
   color: number;
   accent: number;
   ram: boolean;
+  /** burst tyres, one bit per wheel (#47) */
+  flats?: number;
   /** Its radio, while it plays on for its owner: the setting and their broadcast clock (#757) */
   radio?: { setting: string; sec: number };
 }
@@ -118,7 +120,7 @@ export interface PeerStateWire {
   /** The radio in the vehicle they drive: its setting and their broadcast clock */
   radio?: { setting: string; sec: number };
   /** How the vehicle they drive looks */
-  car?: { color: number; accent: number; ram: boolean; steer: number; damaged: boolean; hasCrate?: boolean };
+  car?: { color: number; accent: number; ram: boolean; steer: number; damaged: boolean; flats?: number; hasCrate?: boolean };
   /** A spot they marked on the map for the crew */
   pin?: { x: number; z: number };
   /** The vehicle they got out of, and where it stands */
