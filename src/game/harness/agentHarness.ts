@@ -1,3 +1,4 @@
+import { AGENT_STANDING } from '../sim/botBodies';
 import { COMMUNITY_SERVICE } from '../data/cityHall';
 import type { FleetOrder } from '../sim/fleetApp';
 import { FISH, type FishId } from '../data/fishConfig';
@@ -211,6 +212,26 @@ export class AgentHarness {
   }
 
   private rolling: { carId: string; speed: number; sec: number } | null = null;
+
+  /**
+   * A made-up friend `name` lying on their back 1.3 m in front of you (#753), so the help-up prompt can be seen without
+   * a second game. Their packet never goes stale while this game runs.
+   */
+  public cheatDownedFriend(name: string): string {
+    const me = this.sim.getLocalAgent();
+    const pos = { x: me.pos.x + Math.sin(me.yaw) * 1.3, y: me.pos.y, z: me.pos.z + Math.cos(me.yaw) * 1.3 };
+    const along = { x: Math.cos(me.yaw), z: -Math.sin(me.yaw) }; // across your view, head to your right
+    const fallen = AGENT_STANDING.flatMap(([x, y]) => {
+      const a = y - 0.95;
+      return [Math.round((along.x * a + along.z * x) * 100), 12, Math.round((along.z * a - along.x * x) * 100)];
+    });
+    const peerId = `cheat_${name.toLowerCase().replace(/\W+/g, '_')}`;
+    this.sim.roomSync.peers.set(peerId, {
+      peerId, name, archetype: 'sedan', bayIndex: 2, inVehicle: false, pos, yaw: me.yaw + Math.PI, pitch: 0, roll: 0, speed: 0,
+      heldItemLabel: null, heat: 0, fallen, ts: Number.MAX_SAFE_INTEGER,
+    });
+    return peerId;
+  }
 
   /**
    * Out of your vehicle, which then rolls at you from `gap` m behind at `speed` m/s until it reaches you (#719; tests
