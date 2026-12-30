@@ -24,6 +24,7 @@ import { Fishing } from './fishing';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { StreetOrderRuns } from './streetOrderRuns';
 import type { StreetOrder } from './streetOrders';
+import { GetawayRuns, isGetawayCar, type GetawayView } from './getaway';
 import { CabBoard, type CabCall } from './cabBoard';
 import { cabStandPrompt, createTaxiModule, pressCabStand, type TaxiAction, type TaxiShift } from './taxi';
 import { createWelcomeModule } from './welcomeTexts';
@@ -160,7 +161,8 @@ import { canSee, Perception } from './perception';
 import { TunnelHunt } from './tunnelHunt';
 import { CarRadio, type RadioNow } from './carRadio';
 import { coopDeliverySplit, nearbyFishingBuddies, passengersAboard } from './coopLoops';
-import { recordHeatEscape, recordScoreMemory, recordStuntMemory } from './worldMemory';
+import { recordCleanTake, recordHeatEscape, recordReturnLoad, recordScoreMemory, recordStuntMemory } from './worldMemory';
+import { isWallItem, passesOver, wallSpot } from './wallPlacement';
 import { handsOnMask, startMaskUp, stepMaskUp } from './maskUp';
 import { RideAlong } from './rideAlong';
 import { CrewChat } from './crewChat';
@@ -284,6 +286,8 @@ export interface SimSnapshot {
   career: CareerEconomyState;
   townClock: TownClock;
   taxi: TaxiShift | null;
+  /** The getaway job you are on (#810) */
+  getaway: GetawayView | null;
   /** People waiting for a cab */
   cabCalls: readonly CabCall[];
   /** The street order the job card shows (#3) */
@@ -658,6 +662,8 @@ export class GameSimulation {
   public readonly cabBoard = new CabBoard(() => this.city);
   /** Customers texting the burner phone (#3) */
   public readonly streetOrders = new StreetOrderRuns(this);
+  /** Marked cars to move at night (#810) */
+  public readonly getaway = new GetawayRuns(this);
   /** The parcel of the laptop order, from the Dead-Drop to your home (#672) */
   public readonly storeParcel = new StoreParcel(this);
 
@@ -813,6 +819,7 @@ export class GameSimulation {
     this.registerModule(createTaxiModule(this));
     this.registerModule(createFleetAppModule(this));
     this.registerModule(this.streetOrders);
+    this.registerModule(this.getaway);
     this.registerModule(createWelcomeModule(this));
     this.registerModule(this.crewChat = new CrewChat(() => this.roomSync, () => this.career.bayIndex, (text, tone) => this.sandbox.pushEvent(text, tone)));
     this.resetWorld();
@@ -1581,6 +1588,16 @@ export class GameSimulation {
     return item && this.printerInfo(item);
   }
 
+  /** Takes the Corkboard off the wall; its screen only offers this beside it (#793) */
+  public packCorkboard(id: string): void {
+    const c = this.career, placed = c.placedHideoutItems.find((p) => p.id === id && p.kind === 'corkboard');
+    if (!placed) return;
+    this.items = this.items.filter((i) => i.placedHideoutItemId !== id);
+    c.placedHideoutItems = c.placedHideoutItems.filter((p) => p !== placed);
+    c.placeableInventory.push({ id, kind: placed.kind, value: placed.value });
+    saveCareerToStorage(c);
+  }
+
   public dispatchStatus() {
     const me = this.getLocalAgent(), c = this.career;
     const panel = c.placedHideoutItems.find(p => p.kind === 'fleet_screen' && p.hideoutId === c.activeHideoutId);
@@ -2031,6 +2048,10 @@ export class GameSimulation {
       this.sandbox.pushEvent('Go off taxi duty in the phone before taking freight.', 'info');
       return false;
     }
+    if (this.getaway.run) {
+      this.sandbox.pushEvent('Finish your getaway job first, or cancel it in the phone.', 'info');
+      return false;
+    }
     const current = this.career.activeFreightJob;
     this.sandbox.eventLog = this.sandbox.eventLog.filter(e => !e.text.startsWith('Drop current job '));
     if (current && (this.replacementOffer !== index || this.elapsedSec > this.replaceContractUntil)) {
@@ -2059,6 +2080,7 @@ export class GameSimulation {
     }
     this.clearFreightPin();
     this.career.activeFreightJob = null;
+    this.career.notoriety = recordReturnLoad(this.career.notoriety, false);
     this.sandbox.pushEvent(`${why}: ${job.title}`, 'info');
   }
 
@@ -2814,11 +2836,12 @@ export class GameSimulation {
     return true;
   }
 
-  private placementTaken(p: PlacementPreviewState, x: number, z: number, yaw: number): boolean {
+  private placementTaken(p: Pick<PlacementPreviewState, 'kind' | 'hideoutId' | 'y'>, x: number, z: number, yaw: number): boolean {
     const [w, , d] = placementSize(p.kind);
     return this.career.placedHideoutItems.some(other => {
       if (other.hideoutId !== p.hideoutId) return false;
       if (isEssential(p.kind) && isEssential(other.kind) && isBed(p.kind) === isBed(other.kind)) return false;
+      if (passesOver(p, other)) return false;
       const [width, , depth] = placementSize(other.kind);
       return footprintsOverlap({ x, z, yaw, w, d }, { ...other, w: width, d: depth }, .05);
     });
@@ -2839,7 +2862,11 @@ export class GameSimulation {
     let yaw = local.yaw + Math.PI + this.placementYawOffset; // its front faces you
     let snappedLabel: string | null = null;
 
-    if (this.placementSnapEnabled) {
+    const wall = isWallItem(p.kind) ? wallSpot(hideout, p.kind, local, this.placementSnapEnabled, (s) => this.placementTaken({ ...p, y: s.y }, s.x, s.z, s.yaw)) : null;
+    if (wall) {
+      ({ x: tx, y: ty, z: tz, yaw } = wall);
+      if (this.placementSnapEnabled && wall.clear) snappedLabel = 'the wall';
+    } else if (this.placementSnapEnabled) {
       const slots = getHideoutPlacementSlots(hideout);
       let bestDist = 1.35;
       const floorOnly = p.kind === 'fleet_screen' || p.kind === 'key_rack' || isBed(p.kind) || p.kind === 'laptop' || p.kind === 'tool_locker' || p.kind === 'rat_pen' || isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
@@ -2858,7 +2885,7 @@ export class GameSimulation {
       }
     }
 
-    const inBounds = fitsHideout(hideout, p.kind, tx, ty, tz, yaw);
+    const inBounds = (!wall || wall.clear) && fitsHideout(hideout, p.kind, tx, ty, tz, yaw);
     p.x = tx;
     p.y = ty;
     p.z = tz;
@@ -3183,7 +3210,7 @@ export class GameSimulation {
   public viewProbe: (() => ViewPose | null) | null = null;
 
   /** True when a car at the point would be on screen (#435), so spawning or retiring it there would pop. */
-  private inPlayerView(local: AgentState, point: Vec3): boolean {
+  public inPlayerView(local: AgentState, point: Vec3): boolean {
     const world: RayWorld = {
       colliders: [...this.shotColliders, ...this.doorColliders],
       ramps: this.city.ramps, tunnels: this.city.tunnels, vehicles: [], agents: [], ignoreAgentId: null,
@@ -3951,7 +3978,7 @@ export class GameSimulation {
         this.nextStopCheck = this.elapsedSec + 0.25;
         const car = this.getLocalVehicle();
         const held = getActiveItem(local, this.items);
-        const offence = car && !VEHICLE_ARCHETYPES[car.archetype].air && (car.isStolen || Math.abs(car.speed) > 22 || this.ramUntil > this.elapsedSec);
+        const offence = car && !VEHICLE_ARCHETYPES[car.archetype].air && (car.isStolen || this.getaway.spotted || Math.abs(car.speed) > 22 || this.ramUntil > this.elapsedSec);
         const loot = !car && held && isIllicit(held.kind) && !isParcel(held) && // a taped box: only a search finds what's in it
           !isGun(held.kind) && held.kind !== 'cash_dirty';
         const chance = this.elapsedSec >= this.zoneRollAt && (!car || !VEHICLE_ARCHETYPES[car.archetype].air)
@@ -5015,7 +5042,7 @@ export class GameSimulation {
   }
 
   private skipPickup(local: AgentState, i: ItemEntity): boolean {
-    return !this.sameRoom(local, i.pos) || this.sharedLoot.busy(i) || Boolean((i.kind === 'laptop' || i.printer || isEssential(i.kind) || i.kind === 'fleet_screen' || i.kind === 'tool_locker' || i.kind === 'key_rack' || i.kind === 'rat_pen') && i.placedHideoutItemId);
+    return !this.sameRoom(local, i.pos) || this.sharedLoot.busy(i) || Boolean((i.kind === 'laptop' || i.printer || isEssential(i.kind) || i.kind === 'fleet_screen' || i.kind === 'tool_locker' || i.kind === 'key_rack' || i.kind === 'rat_pen' || isWallItem(i.kind)) && i.placedHideoutItemId);
   }
 
   private nearestLoose(local: AgentState, reach = 3.6): ItemEntity | undefined {
@@ -5038,7 +5065,7 @@ export class GameSimulation {
   }
 
   /** Leaves a car's trunk load on the ground where it stands. Returns how many items. */
-  private unloadOntoGround(car: VehicleState): number {
+  public unloadOntoGround(car: VehicleState): number {
     const load = this.items.filter((i) => i.inVehicleTrunkId === car.id && !i.consumed);
     load.forEach((item, n) => {
       const along = (n - (load.length - 1) / 2) * 0.9;
@@ -5099,7 +5126,7 @@ export class GameSimulation {
       && !findNearestVehicleRearTrunk(local, this.carsInReach(local)) && this.besideCab(local, pos) && !this.lootCloserThan(local, distXZ(local.pos, pos));
   }
 
-  private exitOrEnter(local: AgentState) {
+  public exitOrEnter(local: AgentState) {
     const walls = [...this.solidColliders, ...buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds)];
     return tryToggleEnterExitVehicle(local, this.carsInReach(local), this.items, this.city, walls);
   }
@@ -5144,7 +5171,7 @@ export class GameSimulation {
   /** Any non-personal (or stolen) road vehicle can be stripped at the chop shop */
   private canChop(v: VehicleState): boolean {
     const spec = VEHICLE_ARCHETYPES[v.archetype];
-    return (v.isStolen || !v.isPersonalOwned) && !spec.air && !spec.water;
+    return (v.isStolen || !v.isPersonalOwned) && !spec.air && !spec.water && !isGetawayCar(v);
   }
 
   /** Points the way to the chop shop, unless a job's pin or one of your own is up */
@@ -5267,7 +5294,7 @@ export class GameSimulation {
     }
     const heatAdd = this.activeHeist.jammed ? Math.max(1, node.heatGain - 1) : node.heatGain;
     const mem = recordScoreMemory(this.career.notoriety, node.rewardValue, node.name, this.career.day);
-    this.career.notoriety = mem.next;
+    this.career.notoriety = this.activeHeist.jammed && node.id === 'heist_bank_vault' ? recordCleanTake(mem.next, 'bank', node.rewardValue) : mem.next;
     if (mem.dispatch) this.carRadio.queueSting(mem.dispatch);
     this.addCrimeHeat(heatAdd, this.activeHeist.jammed ? `${node.name} hit, alarm jammed` : `${node.name} alarm triggered!`);
     this.sharedHeists.finish(node.id);
@@ -5330,16 +5357,18 @@ export class GameSimulation {
     }
   }
 
+  /** What blocks a look across town: buildings, ramps, floors and shut doors */
+  public sightWorld(): RayWorld {
+    return { colliders: [...this.shotColliders, ...this.doorColliders], ramps: this.city.ramps, tunnels: this.city.tunnels, vehicles: [], agents: [], ignoreAgentId: null };
+  }
+
   /** No wall, floor or closed door between an officer and you, so an arrest can't happen through one (#485) */
   private canReach(cop: AgentState, local: AgentState): boolean {
     const from = { x: cop.pos.x, y: cop.pos.y + 1.2, z: cop.pos.z };
     const d = { x: local.pos.x - from.x, y: local.pos.y + 1.2 - from.y, z: local.pos.z - from.z };
     const dist = Math.hypot(d.x, d.y, d.z);
     if (dist < 0.5) return true;
-    const world: RayWorld = {
-      colliders: [...this.shotColliders, ...this.doorColliders], ramps: this.city.ramps, tunnels: this.city.tunnels, vehicles: [], agents: [], ignoreAgentId: null,
-    };
-    return castRay(world, from, { x: d.x / dist, y: d.y / dist, z: d.z / dist }, dist).kind === 'none';
+    return castRay(this.sightWorld(), from, { x: d.x / dist, y: d.y / dist, z: d.z / dist }, dist).kind === 'none';
   }
 
   private illegalTools(local: AgentState) {
@@ -5776,6 +5805,7 @@ export class GameSimulation {
     if (van) van.trunkOpen = true;
     this.career.cleanCash += pay;
     this.career.freightCompleted++;
+    this.career.notoriety = recordReturnLoad(this.career.notoriety, chainMult > 1);
     this.clearFreightPin();
     this.career.activeFreightJob = null;
     if (quote.spill) this.addHeat(1, 'Solvent spill reported at the depot.');
@@ -5857,7 +5887,7 @@ export class GameSimulation {
     if (this.placementPreview?.active) {
       const p = this.placementPreview;
       const snapTxt = p.snapEnabled ? (p.snappedSlotLabel ? `SNAP: ${p.snappedSlotLabel}` : 'SNAP ON') : 'FREE';
-      return `PLACEMENT MODE: ${p.label} [${snapTxt}]${p.valid ? '' : ' · BLOCKED'} · [E]/Click Place · [R] Rotate · [G] Snap · [ / ] Cycle · [B]/Esc Cancel`;
+      return `PLACEMENT MODE: ${p.label} [${snapTxt}]${p.valid ? '' : ' · BLOCKED'} · [E]/Click Place${isWallItem(p.kind) ? '' : ' · [R] Rotate'} · [G] Snap · [ / ] Cycle · [B]/Esc Cancel`;
     }
 
     const street = this.streetOrders.prompt(local) ?? this.storeParcel.handsFull(local);
@@ -6159,6 +6189,7 @@ export class GameSimulation {
       taxi: this.taxi,
       cabCalls: this.cabBoard.list(),
       streetOrder: this.streetOrders.current(),
+      getaway: this.getaway.view(),
       nextContract: dispatchJobs[0],
       nextContractPay: deliveryPay(dispatchJobs[0].payoutClean, townHours(this.townClock)),
       policeStop: this.policeStop,
