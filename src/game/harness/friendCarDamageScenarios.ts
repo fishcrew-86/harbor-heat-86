@@ -6,7 +6,8 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { FRIEND_CAR_HIT } from '../sim/friendCarDamage';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { SMOKES_BELOW } from '../sim/vehiclePhysics';
-import type { AgentHarness } from './agentHarness';
+import { createRemotePeerMotion, stepRemotePeerMotion, type RemotePeerMotion } from '../net/remotePeerState';
+import { TICK_DT, type AgentHarness } from './agentHarness';
 import { coop, type CoopRoom } from './coopRoom';
 
 /** Shooting or ramming a friend's car (#750). Ids sort by name, so `a` hosts. */
@@ -54,6 +55,23 @@ function fire(room: CoopRoom, a: AgentHarness): void {
   me(a).shootCooldown = 0;
   a.press('fire');
   room.tick(0.4);
+}
+
+/** Holds a car to its speed, straight ahead */
+function roll(car: VehicleState, speed: number): void {
+  Object.assign(car, { yaw: 0, speed, vel: { x: 0, y: 0, z: speed } }); // synthetic fixture
+}
+
+/** Plays on for `sec` or until `done`, with `drive` each step. Returns `b` as `a`'s screen shows them then. */
+function watch(room: CoopRoom, a: AgentHarness, b: AgentHarness, drive: () => void, sec: number, done = () => false): RemotePeerMotion {
+  const packet = () => a.sim.roomSync.peers.get(b.sim.roomSync.peerId)!;
+  const seen = createRemotePeerMotion(packet());
+  for (let t = 0; t < sec && !done(); t += TICK_DT) {
+    drive();
+    room.tick(TICK_DT);
+    stepRemotePeerMotion(seen, packet(), TICK_DT, a.sim.city);
+  }
+  return seen;
 }
 
 type Hear = { hearFriendShot(id: string, s: object): void };
@@ -123,6 +141,47 @@ export const friendCarDamageScenarios: { name: string; run: () => void }[] = [
       const sent = room.sent.filter((m) => m.from === 'a' && m.msg.type === 'car_ram').length;
       expect(sent === 1, `one ram, not ${sent}`);
       expect(mine.health < mine.maxHealth && mine.maxHealth - mine.health < lost, `a's own car loses less (${mine.maxHealth - mine.health} vs ${lost})`);
+    }),
+  },
+  {
+    name: "friend's car damage (#750): on a slow connection, aiming right at a friend's car driving past hits it",
+    run: coop('relay', (room) => {
+      const a = room.join('a', { delayMs: 75 }), b = room.join('b', { delayMs: 75 });
+      room.tick(0.5);
+      const car = bInCar(b);
+      car.pos.z = STREET.z + 12;
+      aimAt(room, a, car, 'sidearm', 10);
+      car.pos.z = STREET.z - 14;
+      room.tick(1);
+      const was = car.health, seen = watch(room, a, b, () => roll(car, 18), 1.3), you = me(a);
+      const eye = { x: you.pos.x, y: you.pos.y + 1.6, z: you.pos.z };
+      const to = { x: seen.pos.x - eye.x, y: seen.pos.y + 0.7 - eye.y, z: seen.pos.z - eye.z }, far = Math.hypot(to.x, to.y, to.z);
+      you.yaw = Math.atan2(to.x, to.z);
+      you.shootCooldown = 0;
+      roll(car, 18);
+      room.tick(TICK_DT, [[a, { fireSidearm: true, aimOrigin: eye, aimDir: { x: to.x / far, y: to.y / far, z: to.z / far } }]]);
+      watch(room, a, b, () => roll(car, 18), 0.4);
+      expect(a.sim.shotEvents.at(-1)?.hit === 'vehicle', `a aimed at the middle of the car, and should hit it, not ${a.sim.shotEvents.at(-1)?.hit}`);
+      expect(car.health < was, "b's own game counts it");
+    }),
+  },
+  {
+    name: "friend's car damage (#750): on a slow connection, a ram counts when you see the bumpers meet",
+    run: coop('relay', (room) => {
+      const a = room.join('a', { delayMs: 75 }), b = room.join('b', { delayMs: 75 });
+      room.tick(0.5);
+      const theirs = bInCar(b), mine = ownCar(a);
+      theirs.pos.z = STREET.z - 10;
+      Object.assign(mine, { driverId: me(a).id, yaw: 0, health: mine.maxHealth, pos: { ...mine.pos, x: STREET.x, z: STREET.z - 30 } }); // synthetic fixture
+      me(a).vehicleId = mine.id;
+      room.tick(1);
+      const was = theirs.health, rams = () => room.sent.filter((m) => m.from === 'a' && m.msg.type === 'car_ram').length;
+      const seen = watch(room, a, b, () => { roll(theirs, 12); roll(mine, 22); }, 3, () => rams() > 0);
+      expect(rams() > 0, 'a should ram b');
+      const into = mine.pos.z - seen.pos.z + (VEHICLE_ARCHETYPES[mine.archetype].length + VEHICLE_ARCHETYPES[theirs.archetype].length) / 2;
+      expect(Math.abs(into) < 0.8, `the bumpers should have just met, not be ${into.toFixed(1)} m into each other`);
+      watch(room, a, b, () => roll(theirs, 12), 0.4);
+      expect(theirs.health < was, "b's own game counts it");
     }),
   },
   {

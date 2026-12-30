@@ -2,8 +2,8 @@ import type { CarRamWire, ShotWire } from '../../../server/types';
 import { GUNS, SUPPRESSED_DAMAGE } from '../data/gunConfig';
 import type { GunItemKind, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { createRemotePeerMotion } from '../net/remotePeerState';
 import type { PeerStatePacket } from '../net/roomSync';
+import type { FriendPoses } from './friendPoses';
 import { distXZ } from './math';
 import { standIn } from './rideAlong';
 import { damageRammed, damageRammer, RAM_SPEED, ramDamage, vehicleContact } from './vehiclePhysics';
@@ -46,11 +46,11 @@ export class FriendCarDamage {
   /** When each friend last rammed yours */
   private rammedBy = new Map<string, number>();
 
-  /** Friends' cars a bullet or a bumper can hit: those they drive and those they got out of. Their `ownerId` is the friend. */
-  targets(peers: Iterable<PeerStatePacket>, parked: readonly VehicleState[], ridingWith: string | null): VehicleState[] {
+  /** Friends' cars a bullet or a bumper can hit: those they drive, where you see them, and those they got out of. Their `ownerId` is the friend. */
+  targets(peers: Iterable<PeerStatePacket>, parked: readonly VehicleState[], ridingWith: string | null, poses: FriendPoses): VehicleState[] {
     const out = [...parked];
     for (const p of peers) {
-      if (p.inVehicle && !p.riding && p.peerId !== ridingWith && Object.hasOwn(VEHICLE_ARCHETYPES, p.archetype)) out.push(standIn(p, createRemotePeerMotion(p)));
+      if (p.inVehicle && !p.riding && p.peerId !== ridingWith && Object.hasOwn(VEHICLE_ARCHETYPES, p.archetype)) out.push(standIn(p, poses.of(p)));
     }
     return out;
   }

@@ -4557,7 +4557,7 @@ export class GameSimulation {
 
   /** Friends' cars your bullets and bumper can hit (#750) */
   private friendCarTargets(): VehicleState[] {
-    return this.friendCarHits.targets(this.roomSync.peers.values(), this.friendCars.cars, this.rideAlong.ride?.driverId ?? null);
+    return this.friendCarHits.targets(this.roomSync.peers.values(), this.friendCars.cars, this.rideAlong.ride?.driverId ?? null, this.friendPoses);
   }
 
   /** Your car as friends see it: the one you drive, or the one you got out of */
