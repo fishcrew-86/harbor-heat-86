@@ -33,6 +33,8 @@ export interface Player {
   readonly h: AgentHarness;
   /** One-way delay to and from this player (ms) */
   delayMs: number;
+  /** Up to this much more on each message, by chance; they still arrive in order (ms) */
+  jitterMs: number;
   /** No network: what they send is lost, and so is what the others send them */
   offline: boolean;
   /** Tab in the background: the browser stops running the game but messages still arrive */
@@ -70,6 +72,8 @@ export class CoopRoom {
   readonly sent: { from: string; msg: { type: string } & Record<string, unknown> }[] = [];
   private nowMs = 1_000_000;
   private seq = 0;
+  /** Jitter's dice, the same every run */
+  private dice = 1;
   private queue: { at: number; seq: number; run: () => void }[] = [];
   private readonly channels = new Map<string, Set<Endpoint>>();
   private readonly sockets = new Set<Endpoint & { drop: () => void }>();
@@ -146,7 +150,7 @@ export class CoopRoom {
             this.caller = room.server.connect({
               send: (msg) => {
                 const text = JSON.stringify(msg);
-                if (!owner.offline) room.after(owner.delayMs, () => !owner.offline && this.readyState === 1 && this.end.receive(text), owner);
+                if (!owner.offline) room.after(room.ordered(`server>${owner.name}`, room.legOf(owner)), () => !owner.offline && this.readyState === 1 && this.end.receive(text), owner);
               },
               close: () => room.after(owner.delayMs, () => this.shut(), owner),
             });
@@ -168,7 +172,7 @@ export class CoopRoom {
         room.log(this.end.owner, JSON.parse(data));
         const { owner } = this.end;
         if (this.caller) {
-          if (!owner.offline) room.after(owner.delayMs, () => !owner.offline && this.caller!.receive(data), owner);
+          if (!owner.offline) room.after(room.ordered(`${owner.name}>server`, room.legOf(owner)), () => !owner.offline && this.caller!.receive(data), owner);
           return;
         }
         for (const to of room.sockets) if (to !== this.end) room.send(this.end.owner, to.owner, () => room.sockets.has(to) && to.receive(data));
@@ -219,10 +223,21 @@ export class CoopRoom {
   /** Messages between two players arrive in the order they were sent, however the delay changes */
   private send(from: Player, to: Player, run: () => void): void {
     if (from.offline || to.offline) return;
-    const route = `${from.name}>${to.name}`;
-    const at = Math.max(this.lastArrival.get(route) ?? 0, this.nowMs + from.delayMs + to.delayMs);
+    this.after(this.ordered(`${from.name}>${to.name}`, this.legOf(from) + this.legOf(to)), () => !to.offline && run(), to);
+  }
+
+  /** How long a message takes to or from this player's browser (ms) */
+  legOf(p: Player): number {
+    if (!p.jitterMs) return p.delayMs;
+    this.dice = (this.dice * 48271) % 0x7fffffff;
+    return p.delayMs + (this.dice / 0x7fffffff) * p.jitterMs;
+  }
+
+  /** The wait for a message that takes `ms`, but never arrives before one sent earlier the same way (ms) */
+  ordered(route: string, ms: number): number {
+    const at = Math.max(this.lastArrival.get(route) ?? 0, this.nowMs + ms);
     this.lastArrival.set(route, at);
-    this.after(at - this.nowMs, () => !to.offline && run(), to);
+    return at - this.nowMs;
   }
 
   /** Runs `fn` in this player's browser */
@@ -237,8 +252,8 @@ export class CoopRoom {
   }
 
   /** Opens the game. The lowest name in the room hosts, as the lowest id does. `storage` is an earlier visit's. */
-  join(name: string, { bay = this.players.length + 1, delayMs = 0, storage }: { bay?: number; delayMs?: number; storage?: Map<string, string> } = {}): AgentHarness {
-    const p = { name, delayMs, offline: false, asleep: false, storage: storage ?? (this.link === 'tabs' ? this.sharedStorage : new Map()) } as Player;
+  join(name: string, { bay = this.players.length + 1, delayMs = 0, jitterMs = 0, storage }: { bay?: number; delayMs?: number; jitterMs?: number; storage?: Map<string, string> } = {}): AgentHarness {
+    const p = { name, delayMs, jitterMs, offline: false, asleep: false, storage: storage ?? (this.link === 'tabs' ? this.sharedStorage : new Map()) } as Player;
     const crew = this.link === 'server' ? this.knock(p) : undefined;
     if (crew instanceof JoinError) throw crew;
     if (crew) this.links.set(p, crew);

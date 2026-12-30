@@ -1,8 +1,13 @@
 import * as THREE from 'three';
-import { GARBAGE_ARM_DURATION_SEC, GARBAGE_BINS } from '../data/garbageRoute';
+import { GARBAGE_ARM_DURATION_SEC } from '../data/garbageRoute';
 import type { VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { VehicleRig } from './entityMeshes';
+import { packCity } from './cityPack';
+import { createFarCar } from './farCar';
+import { CABIN_RANGE, cabinPaint, roadPaint, setNeedle, turnWheel } from './roadVehicles';
+import { batchStaticMeshes } from './staticBatcher';
+import { mountVehicleModel, softLight } from './vehicleModels';
 import { createDamageSmoke, GARBAGE_TRUCK_ENGINE } from './damageSmoke';
 
 const flat = (color: number, roughness = 0.72, metalness = 0.14) =>
@@ -16,11 +21,39 @@ function box(w: number, h: number, d: number, mat: THREE.Material, x = 0, y = 0,
   return m;
 }
 
+/** Where things sit on the model; repeats the numbers in art/baku/garbageTruck.js. x is to the left, z forward. */
+const TRUCK = {
+  wheelR: 0.46, axles: [-1.75, 1.95], track: 0.96,
+  /** The second wheel of each pair at the back sits this far inside the first */
+  twin: 0.3,
+  steer: { radius: 0.22, tilt: 0.75 },
+} as const;
+/** Parts that move or are hidden on their own, so the body's batches leave them out */
+const RIGID_PARTS = ['wheel', 'cabin', 'steer', 'boom', 'forearm', 'claw', 'blade', 'bags'];
+const MOVING_PARTS = [...RIGID_PARTS, 'needle_speed', 'needle_rpm', 'glass'];
+
+let tapePaint: Record<string, THREE.Material> | undefined;
+/** Reflective tape and lettering: it still shows a little on an unlit street */
+const tape = () => (tapePaint ??= { hazRed: softLight(0xd93829, 0.16), hazWhite: softLight(0xf3efe4, 0.16) });
+
 /**
- * Low-poly 1980s Municipal Garbage Truck (#725), inspired by Motor Town's Compacty:
- * olive-green compactor body, white cab roof, amber roof beacon, rear hopper with
- * hazard stripes, and a side-mounted animated hydraulic lifting arm that reaches out
- * to grab curb bins/dumpsters, lifts & tips them into the hopper, and sets them back down.
+ * The side arm's cycle: when, then how far the boom, the forearm and the claw are turned from upright, level and level.
+ * Folded away; down at the can; clamped; up over the charging hopper; tipped in; and back the same way.
+ */
+type ArmPose = [t: number, boom: number, forearm: number, claw: number];
+const FOLDED: ArmPose = [0, 0, -Math.PI / 2, -Math.PI / 2];
+const ARM_CYCLE: readonly ArmPose[] = [
+  FOLDED, [0.09, -0.55, -1.2, -0.5], [0.2, -1.35, -1.35, 0], [0.24, -1.35, -1.35, 0],
+  [0.36, -0.5, 0.6, 0], [0.46, 0, 1.75, 0.5], [0.52, 0, 1.9, 2.5], [0.62, 0, 1.9, 2.5],
+  [0.67, 0, 1.6, 0.6], [0.75, -0.5, 0.6, 0], [0.84, -1.35, -1.35, 0], [0.86, -1.35, -1.35, 0], [0.93, -0.55, -1.2, -0.5],
+  [1, 0, -Math.PI / 2, -Math.PI / 2],
+];
+const CAN_HELD = [0.2, 0.85], SHAKEN = [0.52, 0.62];
+
+/**
+ * The 1980s Municipal Garbage Truck (#725), modelled in Blender (art/baku/garbageTruck.js): a white cab-over with a
+ * furnished cabin, an olive ribbed packer body and a rear hopper. A hydraulic arm on its left picks up curb cans and
+ * tips them in behind the cab, while the blade at the back sweeps what crew members throw in.
  */
 export function createGarbageTruckRig(
   v: Pick<VehicleState, 'archetype' | 'color' | 'accentColor' | 'hasRamBumper'>,
@@ -30,100 +63,11 @@ export function createGarbageTruckRig(
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
 
-  const olive = flat(0x5c7a3d, 0.58, 0.18);
-  const darkOlive = flat(0x41562b, 0.65, 0.16);
-  const cabWhite = flat(0xe8e6dc, 0.45, 0.12);
   const steel = flat(0x3a3f46, 0.45, 0.45);
-  const hazardRed = flat(0xd93829, 0.5, 0.12);
-  const hazardWhite = flat(0xf3efe4, 0.5, 0.08);
-  const tyreMat = flat(0x191a1e, 0.95, 0.02);
-  const rimMat = flat(0xb4bac2, 0.35, 0.3);
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x1c3142, roughness: 0.14, metalness: 0.4, flatShading: true, transparent: true, opacity: 0.72,
-  });
-  const beaconMat = new THREE.MeshStandardMaterial({
-    color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 0.9, roughness: 0.3,
-  });
-  const headMat = new THREE.MeshStandardMaterial({ color: 0xfff2d0, emissive: 0xfff2d0, emissiveIntensity: 0.8 });
-  const tailMat = new THREE.MeshStandardMaterial({ color: 0xd02020, emissive: 0xd02020, emissiveIntensity: 0.9 });
-
-  // Heavy steel chassis frame
-  bodyGroup.add(box(1.9, 0.36, 6.0, steel, 0, 0.62, 0));
-
-  // Forward cab-over cabin (z > 0 is forward)
-  bodyGroup.add(box(2.14, 1.55, 1.75, cabWhite, 0, 1.52, 2.05));
-  bodyGroup.add(box(2.18, 0.38, 0.24, steel, 0, 0.74, 2.98)); // front bumper
-  bodyGroup.add(box(1.92, 0.62, 0.08, glassMat, 0, 1.88, 2.91)); // windshield
-  bodyGroup.add(box(0.08, 0.56, 1.05, glassMat, 1.06, 1.86, 2.05)); // side windows
-  bodyGroup.add(box(0.08, 0.56, 1.05, glassMat, -1.06, 1.86, 2.05));
-  bodyGroup.add(box(0.32, 0.16, 0.08, headMat, 0.72, 1.02, 2.95));
-  bodyGroup.add(box(0.32, 0.16, 0.08, headMat, -0.72, 1.02, 2.95));
-  const beacon = box(0.42, 0.2, 0.24, beaconMat, 0, 2.4, 2.25);
-  bodyGroup.add(beacon);
-
-  // Compactor body behind cab
-  bodyGroup.add(box(2.2, 1.82, 3.35, olive, 0, 1.72, -0.58));
-  bodyGroup.add(box(2.24, 0.18, 3.4, darkOlive, 0, 2.6, -0.58)); // top rail
-  // Hopper opening on roof/side rim
-  bodyGroup.add(box(1.9, 0.16, 1.1, steel, 0, 2.66, 0.45));
-
-  // Rear compactor tailgate with crisp flush red/white hazard stripes (Motor Town Compacty look)
-  const tailgate = box(2.22, 1.72, 0.92, darkOlive, 0, 1.62, -2.68);
-  tailgate.rotation.x = -0.18;
-  bodyGroup.add(tailgate);
-  for (let i = 0; i < 4; i++) {
-    const stripeMat = i % 2 === 0 ? hazardRed : hazardWhite;
-    const stripeL = box(0.18, 1.38, 0.06, stripeMat, 0.96, 0, -0.49);
-    const stripeR = box(0.18, 1.38, 0.06, stripeMat, -0.96, 0, -0.49);
-    stripeL.position.y = -0.45 + i * 0.3;
-    stripeL.scale.y = 0.22;
-    stripeR.position.y = -0.45 + i * 0.3;
-    stripeR.scale.y = 0.22;
-    tailgate.add(stripeL, stripeR);
-  }
-  const bumperStripe = box(1.86, 0.16, 0.06, hazardRed, 0, -0.68, -0.49);
-  tailgate.add(bumperStripe);
-  bodyGroup.add(box(0.28, 0.14, 0.08, tailMat, 0.78, 1.02, -3.14));
-  bodyGroup.add(box(0.28, 0.14, 0.08, tailMat, -0.78, 1.02, -3.14));
-  bodyGroup.add(box(2.14, 0.18, 0.34, steel, 0, 0.72, -3.16)); // rear step
-
-  // Side-mounted animated hydraulic lifting arm (right/+x curb side)
-  const shoulderPivot = new THREE.Group();
-  shoulderPivot.position.set(1.1, 1.05, 0.65);
-  bodyGroup.add(shoulderPivot);
-
-  const armBase = box(0.28, 0.34, 0.42, steel, 0.08, 0, 0);
-  shoulderPivot.add(armBase);
-
-  const boomPivot = new THREE.Group();
-  boomPivot.position.set(0.18, 0.05, 0);
-  shoulderPivot.add(boomPivot);
-
-  const boom = box(0.18, 1.55, 0.22, hazardRed, 0, 0.78, 0);
-  boomPivot.add(boom);
-
-  const elbowPivot = new THREE.Group();
-  elbowPivot.position.set(0, 1.52, 0);
-  boomPivot.add(elbowPivot);
-
-  const forearm = box(0.16, 0.95, 0.18, steel, 0.32, 0, 0);
-  forearm.rotation.z = Math.PI / 2;
-  elbowPivot.add(forearm);
-
-  const clampGroup = new THREE.Group();
-  clampGroup.position.set(0.75, 0, 0);
-  elbowPivot.add(clampGroup);
-  clampGroup.add(box(0.12, 0.22, 0.85, steel, 0, 0, 0));
-  clampGroup.add(box(0.45, 0.14, 0.12, hazardRed, 0.22, 0, 0.38));
-  clampGroup.add(box(0.45, 0.14, 0.12, hazardRed, 0.22, 0, -0.38));
-
-  // Proxy bin held in the clamp during the hydraulic lift animation
-  const heldBin = new THREE.Group();
-  heldBin.position.set(0.32, 0, 0);
-  heldBin.visible = false;
-  heldBin.add(box(0.68, 0.92, 0.68, flat(0x1f6f43, 0.65, 0.1), 0, 0, 0));
-  heldBin.add(box(0.74, 0.1, 0.74, steel, 0, 0.48, 0)); // lid
-  clampGroup.add(heldBin);
+  // city colours, whatever it was spawned with
+  const olive = flat(0x5c7a3d, 0.58, 0.18);
+  const beacon = () => new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 0.9, roughness: 0.3 });
+  const beaconL = beacon(), beaconR = beacon();
 
   // Wheels on spring pivots
   const wheelGroup = new THREE.Group();
@@ -131,30 +75,72 @@ export function createGarbageTruckRig(
   const wheelMeshes: THREE.Object3D[] = [];
   const frontWheelPivots: THREE.Group[] = [];
   const wheelPivots: THREE.Group[] = [];
-  const tyreGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.34, 12);
-  tyreGeo.rotateZ(Math.PI / 2);
-  const rimGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.36, 8);
-  rimGeo.rotateZ(Math.PI / 2);
-  const axles: [number, boolean][] = [[-1.75, false], [1.95, true]];
-  for (const [z, isFront] of axles) {
-    for (const side of [1, -1]) {
+  const hubs: THREE.Group[] = [];
+  // front right, front left, rear right, rear left: the order of `wheelTravel`
+  for (const end of [1, 0])
+    for (const side of [-1, 1]) {
       const pivot = new THREE.Group();
-      pivot.position.set(side * 0.96, 0.46, z);
+      pivot.position.set(side * TRUCK.track, TRUCK.wheelR, TRUCK.axles[end]);
       const spin = new THREE.Group();
-      const tyre = new THREE.Mesh(tyreGeo, tyreMat);
-      tyre.castShadow = true;
-      const rim = new THREE.Mesh(rimGeo, rimMat);
-      spin.add(tyre, rim);
-      pivot.add(spin);
-      wheelGroup.add(pivot);
+      const hub = new THREE.Group();
+      hub.userData.awaitsModel = true; // empty until the model loads: the static batcher clears away bare groups
+      if (side < 0) hub.rotation.y = Math.PI; // the wheel's outer face is modelled towards +x
+      wheelGroup.add(pivot.add(spin.add(hub)));
       wheelPivots.push(pivot);
       wheelMeshes.push(spin);
-      if (isFront) frontWheelPivots.push(pivot);
+      hubs.push(hub);
+      if (end) frontWheelPivots.push(pivot);
     }
-  }
+
+  // Proxy can held in the claw during the hydraulic lift animation
+  const heldBin = new THREE.Group();
+  heldBin.position.set(0.42, -0.235, 0);
+  heldBin.visible = false;
+  heldBin.add(box(0.68, 0.92, 0.68, flat(0x2d6a4f, 0.68, 0.1)), box(0.74, 0.1, 0.74, flat(0x24282e, 0.6, 0.2), 0, 0.51, 0));
+
+  const rig: Pick<VehicleRig, 'far'> = {}; // filled in once the model has loaded
+  let parts: Record<'steer' | 'needle_speed' | 'needle_rpm' | 'glass' | 'boom' | 'forearm' | 'claw' | 'blade' | 'bags', THREE.Object3D> | undefined;
+  let armBusy = false;
+  mountVehicleModel('garbage_truck', root, bodyGroup, { ...roadPaint(), ...tape(), skin: olive, beaconL, beaconR }, [spec.width, spec.height * 0.6, spec.length], (part) => {
+    const [steer, needle_speed, needle_rpm, glass, boom, forearm, claw, blade, bags] = ['steer', 'needle_speed', 'needle_rpm', 'glass', 'boom', 'forearm', 'claw', 'blade', 'bags'].map(part);
+    const cabinPart = part('cabin');
+    for (const o of [cabinPart, steer]) o.traverse((m) => { if (m instanceof THREE.Mesh) m.material = cabinPaint(m.material, o === steer); });
+    // each part is rigid in itself, so its own pieces can still be merged (after painting: merging bakes the colours in)
+    for (const name of RIGID_PARTS) {
+      batchStaticMeshes(part(name), [olive], { singleCell: true });
+      packCity(part(name), [olive], { singleCell: true, tag: 'car' });
+    }
+    const wheel = part('wheel');
+    wheel.removeFromParent();
+    for (const [i, hub] of hubs.entries()) {
+      hub.add(wheel.clone());
+      if (i < 2) continue;
+      const inner = wheel.clone();
+      inner.position.x = -TRUCK.twin;
+      hub.add(inner);
+    }
+    boom.attach(forearm);
+    forearm.attach(claw);
+    const body = part('body').parent;
+    bags.removeFromParent();
+    const cabin = new THREE.LOD();
+    const inside = new THREE.Group();
+    inside.add(cabinPart, steer, needle_speed, needle_rpm);
+    cabin.addLevel(inside, 0);
+    cabin.addLevel(new THREE.Object3D(), CABIN_RANGE);
+    bodyGroup.add(cabin);
+    // it is copied for the view from far off, which only straightens the hinges it is given: fold the arm first
+    forearm.rotation.z = FOLDED[2] - FOLDED[1];
+    claw.rotation.z = FOLDED[3] - FOLDED[2];
+    const far = createFarCar(root, bodyGroup, body, [...wheelPivots, boom, blade], olive);
+    rig.far = far && ((distance, plain) => far(distance, plain && !armBusy)); // the arm at work shows from any distance
+    bodyGroup.add(bags);
+    claw.add(heldBin);
+    parts = { steer, needle_speed, needle_rpm, glass, boom, forearm, claw, blade, bags };
+  }, MOVING_PARTS);
 
   // Optional ram bumper
-  const ramBumperMesh = box(2.3, 0.56, 0.36, steel, 0, 0.72, 3.16);
+  const ramBumperMesh = box(2.3, 0.46, 0.3, steel, 0, 0.64, 3.2);
   ramBumperMesh.visible = v.hasRamBumper;
   bodyGroup.add(ramBumperMesh);
 
@@ -170,47 +156,35 @@ export function createGarbageTruckRig(
   bodyGroup.add(cargoAnchor);
 
   const animate = (state: VehicleState, elapsed: number) => {
-    beaconMat.emissiveIntensity = 0.35 + 1.4 * Math.max(0, Math.sin(elapsed * 7));
+    const turn = Math.sin(elapsed * 7);
+    beaconL.emissiveIntensity = 0.35 + 1.4 * Math.max(0, turn);
+    beaconR.emissiveIntensity = 0.35 + 1.4 * Math.max(0, -turn);
+    if (!parts) return;
+    turnWheel(parts.steer, TRUCK.steer.tilt, state.steerAngle * 2.4);
+    setNeedle(parts.needle_speed, Math.abs(state.speed) / spec.maxSpeed);
+    setNeedle(parts.needle_rpm, state.driverId ? 0.12 + state.rpm * 0.8 : 0);
+    parts.bags.visible = (state.garbageLoad ?? 0) > 0;
+
     const rem = state.garbageArmSec ?? 0;
-    if (rem <= 0) {
-      // Stowed neatly along the right side
-      boomPivot.rotation.z = 0.14;
-      elbowPivot.rotation.z = -1.35;
-      clampGroup.rotation.z = 0;
-      heldBin.visible = false;
-      return;
-    }
-    const t = Math.max(0, Math.min(1, 1 - rem / GARBAGE_ARM_DURATION_SEC));
-    heldBin.visible = t >= 0.2 && t <= 0.85;
-    if (t < 0.25) {
-      // Extend arm out toward the curb and clamp the bin
-      const u = t / 0.25;
-      boomPivot.rotation.z = THREE.MathUtils.lerp(0.14, -1.25, u);
-      elbowPivot.rotation.z = THREE.MathUtils.lerp(-1.35, -0.15, u);
-      clampGroup.rotation.z = 0;
-    } else if (t < 0.55) {
-      // Lift bin in a smooth arc over the hopper lip
-      const u = (t - 0.25) / 0.3;
-      boomPivot.rotation.z = THREE.MathUtils.lerp(-1.25, 0.42, u);
-      elbowPivot.rotation.z = THREE.MathUtils.lerp(-0.15, 0.65, u);
-      clampGroup.rotation.z = THREE.MathUtils.lerp(0, 0.7, u);
-    } else if (t < 0.75) {
-      // Tip bin upside down into the hopper with a quick shake
-      const u = (t - 0.55) / 0.2;
-      const shake = Math.sin(u * Math.PI * 6) * 0.08;
-      boomPivot.rotation.z = 0.42;
-      elbowPivot.rotation.z = 0.65 + u * 0.35;
-      clampGroup.rotation.z = 0.7 + Math.min(1, u * 1.4) * 1.6 + shake;
-    } else {
-      // Lower bin back down to the curb and stow arm
-      const u = (t - 0.75) / 0.25;
-      boomPivot.rotation.z = THREE.MathUtils.lerp(0.42, 0.14, u);
-      elbowPivot.rotation.z = THREE.MathUtils.lerp(1.0, -1.35, u);
-      clampGroup.rotation.z = THREE.MathUtils.lerp(2.3, 0, u);
-    }
+    armBusy = rem > 0;
+    const t = armBusy ? THREE.MathUtils.clamp(1 - rem / GARBAGE_ARM_DURATION_SEC, 0, 1) : 0;
+    const next = Math.max(1, ARM_CYCLE.findIndex((p) => p[0] >= t));
+    const [a, b] = [ARM_CYCLE[next - 1], ARM_CYCLE[next]];
+    const k = THREE.MathUtils.smoothstep(t, a[0], b[0]);
+    const [boom, forearm, claw] = [1, 2, 3].map((i) => THREE.MathUtils.lerp(a[i], b[i], k));
+    const shake = t > SHAKEN[0] && t < SHAKEN[1] ? Math.sin(((t - SHAKEN[0]) / (SHAKEN[1] - SHAKEN[0])) * Math.PI * 6) * 0.1 : 0;
+    parts.boom.rotation.z = boom;
+    parts.forearm.rotation.z = forearm - boom;
+    parts.claw.rotation.z = claw - forearm + shake;
+    heldBin.visible = armBusy && t >= CAN_HELD[0] && t <= CAN_HELD[1];
+
+    // the blade packs what was tipped in, and is held up out of the way while the hopper is open
+    const sweep = armBusy ? Math.sin(THREE.MathUtils.clamp((t - 0.55) / 0.45, 0, 1) * Math.PI) : 0;
+    const blade = state.trunkOpen ? 1.05 : sweep * 1.05;
+    parts.blade.rotation.x += (blade - parts.blade.rotation.x) * (armBusy ? 0.5 : 0.16);
   };
 
-  return {
+  return Object.assign(rig, {
     root,
     bodyGroup,
     wheelMeshes,
@@ -219,50 +193,19 @@ export function createGarbageTruckRig(
     smoke: smoke.update,
     trunkPivot,
     rearDoors: [],
-    sprungWheels: { group: wheelGroup, pivots: wheelPivots, restY: 0.46 },
+    sprungWheels: { group: wheelGroup, pivots: wheelPivots, restY: TRUCK.wheelR },
     ramBumperMesh,
     chassisMat: olive,
     cargoAnchor,
-    cargoStyle: 'doors',
+    cargoStyle: 'doors' as const,
     exhaustLocal: new THREE.Vector3(-0.6, 0.5, -3.1),
     rearWheelLocal: [new THREE.Vector3(0.96, 0, -1.75), new THREE.Vector3(-0.96, 0, -1.75)],
     roof: spec.height,
-    side: [spec.width / 2, 1.35],
+    side: [spec.width / 2, 1.35] as [number, number],
+    steering: () => parts && { hub: parts.steer.position, ...TRUCK.steer },
+    setInside: (inside: boolean) => {
+      if (parts) parts.glass.visible = !inside; // tinted for the street, too dark to drive behind
+    },
     animate,
-  };
-}
-
-/** Build interactive city garbage containers (#725) keyed by bin id so emptied bins show as emptied. */
-export function buildGarbageBinGroups(): Map<string, THREE.Group> {
-  const map = new Map<string, THREE.Group>();
-  const canGreen = flat(0x2d6a4f, 0.68, 0.1);
-  const dumpGreen = flat(0x1f5a3c, 0.72, 0.15);
-  const lidMat = flat(0x24282e, 0.6, 0.2);
-  const bagMat = flat(0x14161a, 0.85, 0.05);
-
-  for (const bin of GARBAGE_BINS) {
-    const g = new THREE.Group();
-    g.name = bin.id;
-    g.position.set(bin.x, 0, bin.z);
-    g.rotation.y = bin.yaw;
-    if (bin.size === 'can') {
-      g.add(box(0.68, 0.95, 0.68, canGreen, 0, 0.475, 0));
-      const lid = box(0.74, 0.1, 0.74, lidMat, 0, 0.98, 0);
-      lid.name = 'lid';
-      g.add(lid);
-      const bag = box(0.54, 0.28, 0.54, bagMat, 0, 1.04, 0);
-      bag.name = 'full_bag';
-      g.add(bag);
-    } else {
-      g.add(box(2.2, 1.25, 1.35, dumpGreen, 0, 0.625, 0));
-      const lid = box(2.28, 0.1, 1.42, lidMat, 0, 1.28, 0);
-      lid.name = 'lid';
-      g.add(lid);
-      const bag = box(1.75, 0.34, 1.05, bagMat, 0, 1.38, 0);
-      bag.name = 'full_bag';
-      g.add(bag);
-    }
-    map.set(bin.id, g);
-  }
-  return map;
+  });
 }
