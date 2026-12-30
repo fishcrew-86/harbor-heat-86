@@ -3349,6 +3349,7 @@ const scenarios: Scenario[] = [
       for (let t = 0; t < 45 && !run.contract.deliveries; t++) h.wait(1);
       expect(c.bankCash === bank + 450 && !run.contract.expenses, 'deduct one repair from net');
       for (let t = 0; t < 40 && run.status !== 'Inspection'; t++) {
+        if (c.custody?.cell) leaveCell(h); // you may be caught while you wait
         c.heat = 3;
         h.wait(1);
       }

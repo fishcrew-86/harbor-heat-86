@@ -24,6 +24,8 @@ const BIN_REACH = 3.4;
 const LITTER_SHOWN = 6;
 /** The key you were pressing when they got you doesn't choose for you */
 const THINK_SEC = 0.8;
+/** The route keeps to the streets around the precinct: a metre away from it counts this much extra */
+const STAY_CLOSE = 1.6;
 const CELLS = [1, 2, 3];
 const usd = (n: number): string => `$${n.toLocaleString()}`;
 
@@ -189,6 +191,13 @@ export class CustodyDesk {
     return this.allLitter.filter((p) => !this.gone.has(p.id)).sort((a, b) => far(a) - far(b));
   }
 
+  /** The pieces in the order to fetch them: close to you and not far from the precinct */
+  private round(from: { x: number; z: number }): CollectableLitter[] {
+    const home = resolveCityPlacementVec3(this.sim.city, 'impound_counter');
+    const cost = (p: CollectableLitter) => Math.hypot(p.x - from.x, p.z - from.z) + STAY_CLOSE * Math.hypot(p.x - home.x, p.z - home.z);
+    return this.left(from).sort((a, b) => cost(a) - cost(b));
+  }
+
   /** There is always enough lying near the precinct, also when you have scooped the streets clean today */
   private layOutLitter(): void {
     const { x, z } = resolveCityPlacementVec3(this.sim.city, 'impound_counter');
@@ -273,7 +282,7 @@ export class CustodyDesk {
     const { picked } = this.sim.career.custody!.service!;
     if (pin?.label === SERVICE_PIN && this.pinnedFor === picked) return;
     const useless = !pin || pin.label === SERVICE_PIN || pin.label.startsWith('IMPOUND ·') || this.sim.vehicles.some((v) => v.ownerId === local.id && v.label === pin.label);
-    const [next] = !useless ? [] : this.full() ? [this.bin(local.pos).def] : this.left(local.pos);
+    const [next] = !useless ? [] : this.full() ? [this.bin(local.pos).def] : this.round(local.pos);
     if (!next) return;
     this.pinnedFor = picked;
     this.sim.career.pinnedWaypoint = { label: SERVICE_PIN, x: next.x, z: next.z };
@@ -287,7 +296,7 @@ export class CustodyDesk {
     const { def, away } = this.bin(local.pos);
     return {
       stage: 'service', picked: service.picked, needed: SERVICE_LITTER, bin: this.full() ? { name: def.name, away } : null,
-      targets: this.full() ? [def] : this.left(local.pos).slice(0, LITTER_SHOWN).map(({ x, z }) => ({ x, z })),
+      targets: this.full() ? [def] : this.round(local.pos).slice(0, LITTER_SHOWN).map(({ x, z }) => ({ x, z })),
     };
   }
 }

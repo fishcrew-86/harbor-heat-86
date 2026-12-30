@@ -48,6 +48,20 @@ function walkOut(h: AgentHarness): number {
   return sec;
 }
 
+/** The autopilot walks straight at a point; where a house is in the way it goes round one side or the other */
+function walkTo(h: AgentHarness, to: { x: number; z: number }, radius: number): number {
+  let sec = 0;
+  for (const aside of [0, 18, -18, 32, -32]) {
+    const from = me(h).pos;
+    const far = Math.hypot(to.x - from.x, to.z - from.z) || 1;
+    if (aside) sec += h.goto(`${(from.x + (aside * (to.z - from.z)) / far).toFixed(2)},${(from.z - (aside * (to.x - from.x)) / far).toFixed(2)}`, { radius: 1.5, timeoutSec: 12 }).simSeconds;
+    const r = h.goto(`${to.x.toFixed(2)},${to.z.toFixed(2)}`, { radius, timeoutSec: 90 });
+    sec += r.simSeconds;
+    if (r.status === 'arrived') return sec;
+  }
+  throw new Error(`stuck at ${JSON.stringify(me(h).pos)} on the way to ${to.x},${to.z}`);
+}
+
 /** Walks the pinned route: every piece of litter, then the bin. Returns the seconds it took. */
 function doService(h: AgentHarness, pieces = SERVICE_LITTER): number {
   let sec = 0;
@@ -55,9 +69,7 @@ function doService(h: AgentHarness, pieces = SERVICE_LITTER): number {
     const pin = h.sim.career.pinnedWaypoint;
     expect(pin?.label === SERVICE_PIN, `the way on is pinned: ${pin?.label}`);
     const before = h.sim.career.custody!.service!.picked;
-    const r = h.goto(`${pin.x},${pin.z}`, { radius: before < SERVICE_LITTER ? 2.45 : 3, timeoutSec: 90 });
-    sec += r.simSeconds;
-    expect(r.status === 'arrived', `${r.status} on the way to ${pin.x},${pin.z}`);
+    sec += walkTo(h, pin, before < SERVICE_LITTER ? 2.45 : 3);
     if (before === SERVICE_LITTER) {
       expect(h.observe().prompt === '[E] Drop the bag in the bin', `bin: ${h.observe().prompt}`);
       h.press('interact');
@@ -223,7 +235,6 @@ export const custodyScenarios: { name: string; run: (h: AgentHarness) => void }[
       expect(marks.filter((m) => m.kind === 'litter').length === 6, 'the next pieces are on the map');
       const sec = out + doService(h);
       expect(!h.sim.career.custody && !h.sim.career.pinnedWaypoint, `finished: ${last(h)}`);
-      console.log(`      community service took ${sec.toFixed(0)} s`);
       expect(sec > 100 && sec < 240, `took ${sec.toFixed(0)} s`);
     },
   },

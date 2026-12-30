@@ -59,8 +59,15 @@ Items and **Dirty Cash** the police will confiscate, such as heist loot, stolen 
 _Avoid_: Contraband (when meaning all of it), loot
 
 **Bust**:
-An arrest. The police confiscate **Illicit Goods** on the player and in their vehicle, and a share of the **Dirty Cash** that grows with **Heat**.
+An arrest. The police confiscate all **Dirty Cash** and the **Illicit Goods** on the player and in an impounded vehicle, and lock the player in a cell.
 _Avoid_: Arrest, caught
+
+**Bond**:
+Clean Cash paid to leave the cell at once after a **Bust**.
+_Avoid_: Fine, bail
+
+**Community Service**:
+Filling one bag with litter and putting it in a city bin, to leave the cell without paying a **Bond**. Until it is done the player's vehicle keys are held and their **Bank** is frozen.
 
 **Seized Duffel**:
 A bag near the spot of a **Bust** with the goods the police took. Any player can take them back before its time runs out. It never holds cash.
@@ -71,7 +78,7 @@ Police searching a player who is not wearing a **Mask**. Finding **Illicit Goods
 _Avoid_: Frisk, traffic stop, search (on its own)
 
 **Impound**:
-Where the police hold a busted player's vehicle until a fee is paid.
+Where the police hold a vehicle the player was caught in, or drove while wanted and left nearby, until a fee is paid.
 
 **Hideout Raid**:
 A police search of a player's **Hideout** that confiscates **Illicit Goods** not in **Hidden Storage**.
