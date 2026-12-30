@@ -221,7 +221,8 @@ export const frontRaidCoopScenarios: { name: string; run: () => void }[] = [
   {
     name: "front raid co-op (#517): with the owner chased by police elsewhere, the raid's own crew still makes the news",
     run: () => {
-      const at = { x: 0, y: 0, z: 0 }, far = { x: 500, y: 0, z: 0 };
+      const spot = (x: number) => ({ x, y: 0, z: 0 });
+      const at = spot(0), far = spot(500);
       const cop = (id: string, pos = at) => ({ id, pos, vel: at, yaw: 0, isPolice: true, isBot: true, alive: true, vehicleId: null }) as unknown as AgentState;
       const chasing = [0, 1, 2, 3, 4].map((n) => cop(`cop_${n}`));
       const raiders = [cop('raid_officer_1_0', far), cop('raid_officer_1_1', far)];
