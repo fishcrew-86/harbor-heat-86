@@ -217,7 +217,7 @@ export const bustPenaltyScenarios: { name: string; run: (h: AgentHarness) => voi
       const line = h.sim.sandbox.eventLog[0].text;
       expect(line.includes('Lost: all your Dirty Cash ($2,000)') && line.includes('Get back within 5:00: Tech Crate, '), line);
       const rows = bustRows(h.sim.bust!, bag.bag!.leftSec);
-      expect(rows[0].text === 'All your Dirty Cash, $2,000' && rows[1].text.includes('Tech Crate'), JSON.stringify(rows));
+      expect(rows[0].text === 'All $2,000 of your Dirty Cash' && rows[1].text.includes('Tech Crate'), JSON.stringify(rows));
 
       const pinned = () => h.sim.career.pinnedWaypoint?.label;
       const mark = () => ownMarkers(h.sim.city, h.sim.getSnapshot()).find((m) => m.kind === 'seized');

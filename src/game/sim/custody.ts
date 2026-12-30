@@ -77,6 +77,9 @@ export class CustodyDesk {
     this.sim.career.custody = { ...this.sim.career.custody, cell: { n, bond, caughtAt } };
     this.think = THINK_SEC;
     this.lockUp(local);
+    // still open from whoever left it last
+    const door = this.sim.doors.find((d) => d.def.id === cellDoorId(n));
+    if (door) door.open = door.hold = 0;
   }
 
   /** Runs before anything the player does. In a cell the only two things left are the bond and the bag. */

@@ -22,6 +22,7 @@ function expect(cond: unknown, msg: string): asserts cond {
 const me = (h: AgentHarness) => h.sim.getLocalAgent();
 const arrest = (h: AgentHarness) => (h.sim as unknown as { triggerBusted(a: AgentState): void }).triggerBusted(me(h));
 const broke = (h: AgentHarness, wallet = 0, bank = 0) => Object.assign(h.sim.career, { cleanCash: wallet, bankCash: bank });
+const TICK = 1 / 60;
 const last = (h: AgentHarness) => h.sim.sandbox.eventLog[0]?.text ?? '';
 const cellOf = (h: AgentHarness, a = me(h)) => [1, 2, 3].find((n) => {
   const c = resolveCityPlacementVec3(h.sim.city, `police_cell_${n}`);
@@ -41,9 +42,13 @@ function walkOut(h: AgentHarness): number {
   const { approach } = city.sites.find((s) => s.id === 'bldg_police_hq')!.nodes[`cell_${n}`];
   let sec = 0;
   for (const p of [{ x: cell.x, z: cell.z }, ...[...(approach!.via ?? [])].reverse()]) {
-    const r = h.goto(`${p.x.toFixed(2)},${p.z.toFixed(2)}`, { radius: 0.7, timeoutSec: 25 });
-    sec += r.simSeconds;
-    expect(r.status === 'arrived', `on the way out: ${r.status} at ${JSON.stringify(me(h).pos)}, going to ${p.x},${p.z}`);
+    const away = () => Math.hypot(p.x - me(h).pos.x, p.z - me(h).pos.z);
+    for (let t = 0; away() > 0.5; t += 0.1) {
+      expect(t < 20, `on the way out: stuck at ${JSON.stringify(me(h).pos)}, going to ${p.x},${p.z}`);
+      me(h).yaw = Math.atan2(p.x - me(h).pos.x, p.z - me(h).pos.z);
+      h.hold({ throttle: 1 }, 0.1);
+      sec += 0.1;
+    }
   }
   return sec;
 }
@@ -140,6 +145,15 @@ export const custodyScenarios: { name: string; run: (h: AgentHarness) => void }[
         h.cheatTeleport(0, 0, 0);
         h.wait(0.1);
         expect(cellOf(h) === 1, `${name}: back behind bars`);
+        leaveCell(h);
+        h.wait(1);
+        arrest(h); // again, with the door standing open
+        me(h).yaw = Math.PI;
+        h.wait(TICK);
+        const before = me(h).pos.z;
+        h.hold({ throttle: 1, sprint: true }, 2);
+        const door = h.sim.doors.find((d) => d.def.id === cellDoorId(1))!;
+        expect(door.open === 0 && Math.abs(me(h).pos.z - door.def.z) > 0.2 && me(h).pos.z !== before && cellOf(h) === 1, `${name}: the door is shut again`);
         leaveCell(h);
         walkOut(h);
         expect(!me(h).insideBuildingId, `${name}: outside, at ${JSON.stringify(me(h).pos)}`);

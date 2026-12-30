@@ -10,7 +10,7 @@ const FADE_MS = 1100;
 
 /** The rows of the bust card: what is gone, what you can still get back, what you kept */
 export function bustRows(r: BustReport, leftSec: number | null): { tone: 'lost' | 'back' | 'kept' | 'info'; head: string; text: string }[] {
-  const lost = [...(r.dirtyTaken > 0 ? [`All your Dirty Cash, ${usd(r.dirtyTaken)}`] : []), ...r.lost];
+  const lost = [...(r.dirtyTaken > 0 ? [`All ${usd(r.dirtyTaken)} of your Dirty Cash`] : []), ...r.lost];
   return [
     { tone: 'lost', head: 'Lost for good', text: lost.join(', ') || 'Nothing' },
     ...(r.recoverable && leftSec !== null ? [{ tone: 'back' as const, head: `Get back · ${clockText(leftSec)}`, text: `${r.recoverable}. In a duffel near where you were caught. It's on your map.` }] : []),
