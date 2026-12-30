@@ -39,7 +39,9 @@ export function createDockDressing(city: CityConfig): { group: THREE.Group; upda
   }
   const deep = 5, tall = 0.75;
   const shaft = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.17, 0.2, deep + tall, 7), timber, posts.length);
+  shaft.name = 'dock_pilings';
   const cap = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.185, 0.185, 0.16, 7), paint, posts.length);
+  cap.name = 'dock_piling_caps';
   const m = new THREE.Matrix4();
   posts.forEach((p, i) => {
     shaft.setMatrixAt(i, m.makeRotationY(i * 1.3).setPosition(p.x, p.y + tall - (deep + tall) / 2, p.z));
@@ -47,6 +49,8 @@ export function createDockDressing(city: CityConfig): { group: THREE.Group; upda
   });
   for (const mesh of [shaft, cap]) {
     mesh.castShadow = mesh.receiveShadow = true;
+    mesh.computeBoundingBox();
+    mesh.computeBoundingSphere();
     group.add(mesh);
   }
 
@@ -54,6 +58,8 @@ export function createDockDressing(city: CityConfig): { group: THREE.Group; upda
   const cleatAt = (v: Pick<VehicleState, 'pos' | 'yaw' | 'pitch' | 'roll'>, side: number, { along, out, up }: (typeof CLEATS)[number]) =>
     hold.set(side * out, up, along).applyEuler(hull.set(v.pitch, v.yaw, v.roll)).add(v.pos);
 
+  const bittPosts: THREE.Matrix4[] = [];
+  const bittBars: THREE.Matrix4[] = [];
   const moorings = city.spawns.filter((s) => s.kind === 'vehicle' && s.archetype === 'boat').map((spawn) => {
     const lines = new THREE.Group();
     const ropes: { mesh: THREE.Mesh; cleat: (typeof CLEATS)[number]; side: number; reach: number; drop: number }[] = [];
@@ -71,19 +77,15 @@ export function createDockDressing(city: CityConfig): { group: THREE.Group; upda
         // made fast a little further along the dock than on the boat, as far as the dock reaches
         const foot = clampTo(deck, hold.x + sin * cleat.lead, hold.z + cos * cleat.lead, 0.12);
         const bitt = new THREE.Vector3(foot.x, deck.topY, foot.z);
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.3, 7), iron);
-        post.position.copy(bitt).y += 0.15;
-        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.06, 0.07), iron);
-        bar.position.copy(bitt).y += 0.24;
-        bar.rotation.y = spawn.yaw;
-        for (const mesh of [post, bar]) mesh.castShadow = true;
-        group.add(post, bar);
+        bittPosts.push(new THREE.Matrix4().makeTranslation(bitt.x, bitt.y + 0.15, bitt.z));
+        bittBars.push(new THREE.Matrix4().makeRotationY(spawn.yaw).setPosition(bitt.x, bitt.y + 0.24, bitt.z));
         bitt.y += 0.2;
         // drawn from the bitt out along +z, so a slant of its matrix keeps the far end on the bobbing boat
         const reach = Math.hypot(hold.x - bitt.x, hold.z - bitt.z), drop = hold.y - bitt.y;
         const end = new THREE.Vector3(0, drop, reach);
         const slack = new THREE.Vector3(0, drop / 2 - 0.12, reach / 2);
         const mesh = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(), slack, end), 10, 0.028, 5), rope);
+        mesh.name = 'dock_mooring_rope';
         mesh.castShadow = true;
         mesh.position.copy(bitt);
         mesh.rotation.y = Math.atan2(hold.x - bitt.x, hold.z - bitt.z);
@@ -96,6 +98,24 @@ export function createDockDressing(city: CityConfig): { group: THREE.Group; upda
     group.add(lines);
     return { spawn, lines, ropes };
   });
+
+  if (bittPosts.length) {
+    const postInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.08, 0.1, 0.3, 7), iron, bittPosts.length);
+    postInst.name = 'dock_bitt_posts';
+    bittPosts.forEach((mat, i) => postInst.setMatrixAt(i, mat));
+    postInst.castShadow = true;
+    postInst.computeBoundingBox();
+    postInst.computeBoundingSphere();
+    group.add(postInst);
+
+    const barInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.34, 0.06, 0.07), iron, bittBars.length);
+    barInst.name = 'dock_bitt_bars';
+    bittBars.forEach((mat, i) => barInst.setMatrixAt(i, mat));
+    barInst.castShadow = true;
+    barInst.computeBoundingBox();
+    barInst.computeBoundingSphere();
+    group.add(barInst);
+  }
 
   const update = (vehicles: readonly VehicleState[]) => {
     for (const { spawn, lines, ropes } of moorings) {

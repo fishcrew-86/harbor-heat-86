@@ -2,6 +2,7 @@ import type { AgentState, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createRemotePeerMotion } from '../net/remotePeerState';
 import type { ParkedCar, PeerStatePacket } from '../net/roomSync';
+import type { RadioNow } from './carRadio';
 import { distXZ } from './math';
 import { standIn } from './rideAlong';
 import { SMOKES_BELOW, vehicleContact } from './vehiclePhysics';
@@ -36,8 +37,8 @@ export class FriendCars {
     return this.mine;
   }
 
-  /** This player's own vehicle for the others: the last one they drove, or after a reload the nearest they own */
-  news(local: AgentState, vehicles: readonly VehicleState[]): ParkedCar | undefined {
+  /** This player's own vehicle for the others: the last one they drove, or after a reload the nearest they own. `radioOf`: what it plays (#757). */
+  news(local: AgentState, vehicles: readonly VehicleState[], radioOf?: (car: VehicleState) => RadioNow | null): ParkedCar | undefined {
     if (local.vehicleId) {
       if (vehicles.some((v) => v.id === local.vehicleId)) this.mine = local.vehicleId;
       return undefined;
@@ -47,7 +48,8 @@ export class FriendCars {
     if (!car || car.driverId || car.impounded) return undefined;
     const { archetype, pos, yaw, pitch, roll, color, accentColor, hasRamBumper } = car;
     const damaged = car.disabled || car.health < car.maxHealth * SMOKES_BELOW;
-    return { archetype, pos: { ...pos }, yaw, pitch, roll, color, accent: accentColor, ram: hasRamBumper, ...(damaged ? { damaged } : {}) };
+    const radio = radioOf?.(car);
+    return { archetype, pos: { ...pos }, yaw, pitch, roll, color, accent: accentColor, ram: hasRamBumper, ...(damaged ? { damaged } : {}), ...(radio && { radio }) };
   }
 
   step(peers: Iterable<PeerStatePacket>, own: readonly VehicleState[]): void {

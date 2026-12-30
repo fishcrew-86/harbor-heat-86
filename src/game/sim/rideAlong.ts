@@ -168,7 +168,7 @@ export class RideAlong {
       if (seat < 0) return this.putOut(local, colliders);
       this.ride = { ...this.ride, seat };
     }
-    stepRemotePeerMotion(this.motion!, driver, dt);
+    stepRemotePeerMotion(this.motion!, driver, dt, this.city);
     this.car = standIn(driver, this.motion!, this.city);
     local.pos = { ...this.car.pos };
     local.vel = { ...this.car.vel };

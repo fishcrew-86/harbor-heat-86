@@ -36,6 +36,8 @@ export interface ParkedWire {
   ram: boolean;
   /** Smoking: shot or rammed (#750) */
   damaged?: boolean;
+  /** Its radio, while it plays on for its owner: the setting and their broadcast clock (#757) */
+  radio?: { setting: string; sec: number };
 }
 
 export interface PeerStateWire {
@@ -79,6 +81,9 @@ export interface PeerStateWire {
   police?: CruiserWire[];
   /** Lying limp: each joint from `pos`, in cm */
   fallen?: number[];
+  /** Their clock when they sent it (ms), and for each friend the last such clock heard and how long ago (ms) */
+  sent?: number;
+  echo?: Record<string, [number, number]>;
   ts?: number;
 }
 
@@ -97,6 +102,22 @@ export interface CarRamWire {
   peer: string;
   speed: number;
   at: Vec3Wire;
+}
+
+/**
+ * The town's civilian traffic as the game that runs it has it (#764). `age`: how long that traffic has been going (s).
+ * Each car is a row of whole numbers, see src/game/sim/traffic.ts (`TRAFFIC_ROW`).
+ */
+export interface TrafficWire {
+  age: number;
+  cars: number[][];
+}
+
+/** A friend's car ran into a traffic car, in their game: where their car was and how hard it closed (m/s) */
+export interface TrafficBumpWire {
+  id: number;
+  at: Vec3Wire;
+  speed: number;
 }
 
 export interface PersistedPlayerRecord {
@@ -180,6 +201,8 @@ export type ClientMessage =
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
   | { type: 'car_ram'; ram: CarRamWire }
+  | { type: 'traffic'; traffic: TrafficWire }
+  | { type: 'traffic_bump'; bump: TrafficBumpWire }
   | { type: 'radio'; driverId: string; setting: string }
   | { type: 'coop_drop'; driverId: string }
   | { type: 'coop_payout'; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
@@ -228,6 +251,8 @@ export type ServerMessage =
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
   | { type: 'car_ram'; peerId: string; ram: CarRamWire }
+  | { type: 'traffic'; peerId: string; traffic: TrafficWire }
+  | { type: 'traffic_bump'; peerId: string; bump: TrafficBumpWire }
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
   | { type: 'coop_drop'; peerId: string; driverId: string }
   | { type: 'coop_payout'; peerId: string; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
