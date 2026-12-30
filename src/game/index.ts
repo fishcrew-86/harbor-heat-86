@@ -76,7 +76,8 @@ import { createElevatorMeshes } from './render/elevatorMeshes';
 import { GlassFx } from './render/glassFx';
 import { StoreHeistFx } from './render/storeHeistFx';
 import { createInteriorLightPool } from './render/interiorLightPool';
-import { createHarborEnvironment, createPostFx, createSkyDome, createTimeOfDayLighting, drawCityFirst } from './render/atmosphere';
+import { createPostFx, createSkyDome, createTimeOfDayLighting, drawCityFirst } from './render/atmosphere';
+import { createHarborEnvironment } from './render/goldenHour';
 import {
   QUALITY_PRESETS,
   getWebGLRendererString,
@@ -256,8 +257,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
-  const envRT = createHarborEnvironment(renderer);
-  scene.environment = envRT.texture;
+  const environment = createHarborEnvironment(renderer);
+  scene.environment = environment.texture;
   const syncDeadDrop = createDeadDrop(scene, sim.city);
   const streetOrderMeshes = new StreetOrderMeshes(scene, sim.city);
   const fishingRig = createFishingRig(scene, sim.city.waterY);
@@ -308,6 +309,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       cullTunnels(cityScene.tunnels, sim.city.tunnels, cameraRig.camera.position);
     }
     lighting.update(townHours(sim.townClock), new THREE.Vector3(focus.x, 0, focus.z), sim.city.tunnels && tunnelCover(sim.city.tunnels, cameraRig.camera.position));
+    environment.follow();
   };
 
   // 3. Build Two-Zone Bay Map from declarative CityConfig
@@ -1568,7 +1570,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     silenceTraffic();
     silenceEngines();
     postFx.dispose();
-    envRT.dispose();
+    environment.dispose();
     renderer.dispose();
     container.innerHTML = '';
   };
