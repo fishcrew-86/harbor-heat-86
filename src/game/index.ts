@@ -1,7 +1,7 @@
 import { curfewLight, inCurfew } from './data/curfew';
 import { createCoastGuardVisuals } from './render/coastGuardVisuals';
 import { ROOM_SLIDE } from './data/hideoutCatalog';
-import { coolerPowered } from './modes/coolerPower';
+import { coolerPowered, powerLimit, ventBusy } from './modes/coolerPower';
 import { createDockDressing } from './render/dockDressing';
 import { createDeadDrop } from './render/deadDrop';
 import { StreetOrderMeshes } from './render/streetOrders';
@@ -1152,6 +1152,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         culledWorldItems.delete(item.id);
       }
       rig.syncCooler?.(coolerPowered(snap.career, item.placedHideoutItemId), dt);
+      rig.syncVent?.(ventBusy(snap.career, item.placedHideoutItemId), dt);
+      rig.syncBattery?.(item.placedHideoutItemId ? snap.career.powerUsed / powerLimit(snap.career) : 0, dt);
       rig.syncRats?.(snap.career.placedHideoutItems.find((p) => p.id === item.placedHideoutItemId)?.ratPen, dt);
       rig.syncLaptop?.(snap.laptop.near, dt);
       rig.syncStash?.(snap.screen?.id === 'cash_stash', dt);

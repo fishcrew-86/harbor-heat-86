@@ -3,7 +3,7 @@ import type { FleetOrder } from '../sim/fleetApp';
 import { FISH, type FishId } from '../data/fishConfig';
 import { maskPull } from '../sim/maskUp';
 import { formatGameClock } from '../modes/economy';
-import { getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
+import { getHideoutFuseBoxWorldPos, getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, ItemKind, PlayerInput, UtilityToolId, Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -896,13 +896,16 @@ export class AgentHarness {
     const at = till ? { x: (till.till.x * 2 + till.customer.x) / 3, y: till.till.baseY, z: (till.till.z * 2 + till.customer.z) / 3 }
       : placed ? { x: placed.x, y: placed.y, z: placed.z }
       : id === 'hidden_safe' ? getHideoutStorageWorldPos(home)
+      : id === 'fuse_box' ? getHideoutFuseBoxWorldPos(home)
       : id === 'keypad' && sale ? getHideoutKeypadWorldPos(sale)
       : id === 'fence' ? resolveCityPlacementVec3(city, 'fence')
       : counter ? resolveCityPlacementVec3(city, counter)
       : front ? { x: front.x, y: front.baseY, z: front.z } : null;
     if (!at) throw new Error(`Nothing to use: ${id}. Place it in your hideout first.`);
     if (id !== 'auto_bay' && me.vehicleId) this.press('enter_exit');
-    this.cheatTeleport(at.x, at.z, at.y);
+    // a metre in front of the fuse box, which hangs on the wall itself
+    const back = id === 'fuse_box' ? 1 / Math.hypot(home.x - at.x, home.z - at.z) : 0;
+    this.cheatTeleport(at.x + (home.x - at.x) * back, at.z + (home.z - at.z) * back, at.y);
     // the Item Bench and the safe are solid, so you end up in front of them: face what you came for
     if (till) me.yaw = Math.atan2(till.till.x - me.pos.x, till.till.z - me.pos.z);
     else if (Math.hypot(at.x - me.pos.x, at.z - me.pos.z) > 0.1) me.yaw = Math.atan2(at.x - me.pos.x, at.z - me.pos.z);

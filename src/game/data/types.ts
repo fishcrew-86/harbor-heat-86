@@ -40,6 +40,8 @@ export type ItemKind =
   | 'moving_box'
   | 'moving_crate'
   | 'power_cooler'
+  | 'battery_bank'
+  | 'vent_filter'
   | 'rat_pen'
   | 'smuggle_crate'
   | 'lab_sample'
@@ -700,6 +702,8 @@ export interface PlacedHideoutItem {
   ratPen?: RatPenState;
   /** Litter in a Community Service bag */
   trashCount?: number;
+  /** Its breaker is switched off at the fuse box (#806) */
+  powerOff?: true;
 }
 
 /** Owned item stored in a Hideout's Placeable Inventory, ready to place via Placement Mode (#220, ADR-022). */
@@ -728,11 +732,11 @@ export interface PlacementPreviewState {
   valid: boolean;
   snappedSlotLabel: string | null;
   snapEnabled: boolean;
-  /** Non-null when placing a Power Cooler (shows 3 m radius range ring) */
+  /** Non-null when placing something that works on what's around it: the radius of its ring */
   rangeRadiusM: number | null;
 }
 
-export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'tool_locker' | 'rat_pen' | 'corkboard'
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'battery_bank' | 'vent_filter' | 'tool_locker' | 'rat_pen' | 'corkboard'
   | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
 
 export interface StoreOrder {

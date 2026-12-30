@@ -1,6 +1,7 @@
 import { deliveryPay } from '../data/curfew';
 import { FISH, FISH_IDS, type FishId } from '../data/fishConfig';
 import { activeEssential, isBed, isEssential, stashRoom } from '../data/essentials';
+import { isPowerGear } from '../data/powerGear';
 import { freeSlot, hirePrice, newContract } from '../data/fleetConfig';
 import { HEAT } from '../data/heatRules';
 import { freightRate, supplyMultiplier } from '../sim/townSupply';
@@ -8,6 +9,7 @@ import { isGun } from '../data/gunConfig';
 import { isPrinter, ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, cashInFrontSafes, launderSecLeft, launderTimeLeft, putInFrontSafe, returnLostFrontSafes, seizeFrontSafe, tickFrontSafes } from './frontSafe';
 import { mendCareer, MOST } from './saveGuard';
+import { rigRaidChance } from './coolerPower';
 import { resetPrinterDay, tickPrinters } from './printers';
 import { tickRatPens } from './ratPens';
 import { FREIGHT_JOBS, REAL_ESTATE_TIERS, WORK_WEEK_RENT } from '../data/economyConfig';
@@ -606,7 +608,7 @@ export function tickCareerEconomy(
   return { raidTriggered };
 }
 
-/** Hideout Raid odds per day (#45): 6% per point of Exposure, +30% when the day ends at heat 5 */
+/** Hideout Raid odds per day (#45): 6% per point of Exposure, +30% when the day ends at heat 5, plus loud printers (#806) */
 export const RAID_CHANCE_PER_EXPOSURE = 0.06;
 export const RAID_CHANCE_AT_HEAT_5 = 0.3;
 /** A tipped-off raid lands this far into the next day, so there's time to get home and hide things */
@@ -615,7 +617,7 @@ export const RAID_AT_DAY_FRACTION = 0.4;
 export const RAID_EXPOSURE_RELIEF = 3;
 
 export function hideoutRaidChance(state: CareerEconomyState): number {
-  return Math.min(1, state.exposure * RAID_CHANCE_PER_EXPOSURE + (state.heat >= HEAT.hideoutRisk ? RAID_CHANCE_AT_HEAT_5 : 0));
+  return Math.min(1, state.exposure * RAID_CHANCE_PER_EXPOSURE + (state.heat >= HEAT.hideoutRisk ? RAID_CHANCE_AT_HEAT_5 : 0) + rigRaidChance(state));
 }
 
 /** All your cash, also while it's packed for a move, plus your Fronts, vans and hideout tier at their price, minus your debt */
@@ -719,7 +721,7 @@ function packHome(c: CareerEconomyState) {
   const origin = c.activeHideoutId;
   if (!origin) return;
   const moving = c.moving ??= [];
-  const bulky = (kind: typeof c.hiddenItems[number]['kind']) => isPrinter(kind) || kind === 'power_cooler' || kind === 'tool_locker' || kind === 'rat_pen';
+  const bulky = (kind: typeof c.hiddenItems[number]['kind']) => isPrinter(kind) || isPowerGear(kind) || kind === 'tool_locker' || kind === 'rat_pen';
   for (const kind of ['moving_box', 'moving_crate'] as const) {
     const large = kind === 'moving_crate';
     const furniture = c.placedHideoutItems.filter(i => bulky(i.kind) === large)

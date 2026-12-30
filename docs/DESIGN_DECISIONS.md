@@ -269,6 +269,10 @@ This document records every locked design decision made for **Harbor Heat '86** 
     - **Tier 3 Hidden Rooms** are walk-in concealed chambers where players can place and run live Money Printers and Power Coolers.
     - **Secret Door & Raids:** A Tier 3 Hidden Room's secret door opens with `[E]` and **auto-closes after 10 seconds**, keeping everything inside permanently raid-proof.
     - **Shared Power Limit:** Live equipment inside a Tier 3 Hidden Room shares the Hideout's single Power Limit (4 / 8 / 14 by tier, per ADR-019) — anything that physically fits draws from the same Hideout power budget.
+  - **Fuse Box, Battery Bank & Vent Filter (#806):**
+    - Every Hideout's **Fuse Box** gives each powered item a breaker. Power goes to the top breakers first. Players switch rigs off or move them up; a new rig starts at the bottom.
+    - A **Battery Bank** adds 2 power to the limit, one per Hideout.
+    - Printers left running are loud: once you have any Exposure, each unit of power they use adds 2% to the day's raid chance. A **Vent Filter** hides every printer within 3.5 m and needs no power. Numbers are open to tuning.
   - **Visiting Friends' Hideouts:** Hideout interactions (placing, picking up, collecting, opening Hidden Storage) are **owner-only by default**. Friends can visit and walk inside, but cannot move or take the owner's gear (an optional co-op permission toggle may be added later).
 - **Rationale:**
   - Physically visiting For Sale properties and hauling Moving Boxes/Crates on "Moving Day" ties Hideout upgrades directly into Harbor Heat '86's driving, hauling, and neighborhood-exploration loops ("Play Your Way") without punishing players with lost or force-refunded gear.
