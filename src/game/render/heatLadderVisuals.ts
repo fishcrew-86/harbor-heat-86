@@ -63,6 +63,19 @@ interface RoadblockVisual {
   lamps: Lamp[];
 }
 
+/** A cleared roadblock: its own shapes and lamps go. The paint is shared by all of them, and the halo texture by the whole town. */
+function removeRoadblock({ group, lamps }: RoadblockVisual): void {
+  group.removeFromParent();
+  group.traverse((o) => {
+    if (o instanceof THREE.Mesh) o.geometry.dispose(); // sprites all share one built into three.js
+    if (o instanceof THREE.InstancedMesh) o.dispose();
+  });
+  for (const l of lamps) {
+    l.mat.dispose();
+    l.halo.dispose();
+  }
+}
+
 /** One sawhorse board in short alternating red and white blocks, so it reads striped */
 function stripedBoard(parent: THREE.Object3D, len: number, h: number, y: number, phase: number): void {
   const n = Math.max(3, Math.round(len / 0.32));
@@ -225,6 +238,7 @@ function makeBeam(): { mesh: THREE.Mesh; mat: THREE.ShaderMaterial } {
 export function createHeatLadderVisuals(): {
   group: THREE.Group;
   update(roadblocks: readonly Roadblock[], heli: PoliceHelicopter, elapsedSec: number, nightFactor: number): void;
+  dispose(): void;
 } {
   const group = new THREE.Group();
   group.name = 'heat_ladder';
@@ -265,7 +279,7 @@ export function createHeatLadderVisuals(): {
     const ids = new Set(roadblocks.map((r) => r.id));
     for (const [id, vis] of shown) {
       if (ids.has(id)) continue;
-      group.remove(vis.group);
+      removeRoadblock(vis);
       shown.delete(id);
     }
     for (const r of roadblocks) {
@@ -314,5 +328,16 @@ export function createHeatLadderVisuals(): {
     spot.target.position.copy(to);
     spot.intensity = 40 + 260 * n;
   };
-  return { group, update };
+  const dispose = () => {
+    for (const vis of shown.values()) removeRoadblock(vis);
+    shown.clear();
+    group.removeFromParent();
+    group.traverse((o) => {
+      const { geometry, material } = o as Partial<THREE.Mesh>;
+      geometry?.dispose();
+      if (material) for (const m of [material].flat()) m.dispose(); // not its texture: the halo is everyone's (atmosphere.ts)
+    });
+    spot.dispose();
+  };
+  return { group, update, dispose };
 }

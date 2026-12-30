@@ -115,6 +115,8 @@ export interface PeerStateWire {
   police?: CruiserWire[];
   /** Lying limp: each joint from `pos`, in cm */
   fallen?: number[];
+  /** Critically injured: whole seconds left to help them up, and 0..1 while an officer cuffs them */
+  critical?: { left: number; cuffs?: number };
   /** Their clock when they sent it (ms), and for each friend the last such clock heard and how long ago (ms) */
   sent?: number;
   echo?: Record<string, [number, number]>;

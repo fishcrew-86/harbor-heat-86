@@ -55,6 +55,8 @@ import { isGun } from './data/gunConfig';
 import { FpsGun } from './render/fpsGun';
 import { showsFpsGun } from './render/fpsGunView';
 import { HoldRing } from './render/holdRing';
+import { CriticalHud } from './render/criticalHud';
+import { cuffingOfficers } from './sim/critical';
 import { maskHoldView, MaskUpFx } from './render/maskUpFx';
 import { handsOnMask } from './sim/maskUp';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
@@ -548,6 +550,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   };
   const maskUpFx = new MaskUpFx(scene);
   const holdRing = new HoldRing(container);
+  const criticalHud = new CriticalHud(container);
   postFx.addEffect(maskUpFx.dark, maskUpFx.darkOverlay);
   const updateMaskUp = () => {
     const me = poses.agent(sim.getLocalAgent(), true);
@@ -1070,6 +1073,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
     // Sync agents, and the officers on foot chasing friends (#768), where their games have them
     const drawnAgents = sim.friendOfficers.people.length ? [...snap.agents, ...sim.friendOfficers.people] : snap.agents;
+    const cuffing = cuffingOfficers(snap.critical, snap.peers, sim.friendOfficers.people);
     activeAgentIds.clear();
     for (let i = 0; i < drawnAgents.length; i++) activeAgentIds.add(drawnAgents[i].id);
     for (const [id, rig] of agentRigs) {
@@ -1102,7 +1106,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       if (!a.vehicleId && !sim.rideAlong.ride) lightForCabin(rig, false);
       const limp = a.isLocal && snap.knockdown && !snap.knockdown.rise ? snap.knockdown.ragdoll : null;
       if (a.isLocal) limpRigs.before(rig, limp);
-      syncAgentRig(rig, poses.agent(a, a.isLocal), cameraRig.hidesLocalBody, bulk, gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
+      const kneels = cuffing.has(a.id);
+      const drawn = poses.agent(a, a.isLocal);
+      syncAgentRig(rig, kneels ? { ...drawn, pose: 'cuffing' } : drawn, cameraRig.hidesLocalBody, bulk, kneels ? 'none' : gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
       // Apply visible seated posture when using Inn / tower sit furniture (#713)
       if (a.isLocal && sim.tower.pose?.kind === 'sit' && !a.vehicleId && !cameraRig.hidesLocalBody) {
         rig.body.position.y = -0.38;
@@ -1288,6 +1294,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);
     });
 
+    criticalHud.update(overlaysVisible && !gps.open ? snap.critical : null, snap.peers.length > 0);
     fishingHud.sync(sim.fishing, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
     const insideBuilding = snap.localAgent.insideBuildingId
       ? sim.city.buildings.find((b) => b.id === snap.localAgent.insideBuildingId) ?? null
@@ -1491,7 +1498,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       feedbackFx.setVisible(visible);
       overlaysVisible = visible;
       gunFx.setVisible(visible);
-      if (!visible) holdRing.update(null);
+      if (!visible) {
+        holdRing.update(null);
+        criticalHud.update(null, false);
+      }
       if (!visible) gps.toggleOverlay(false);
       renderOnce();
     },
@@ -1753,6 +1763,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     crowd.dispose();
     witnesses.dispose();
     friendTags.dispose();
+    heatLadder.dispose();
     glassFx.dispose();
     disposed = true;
     traffic?.dispose();

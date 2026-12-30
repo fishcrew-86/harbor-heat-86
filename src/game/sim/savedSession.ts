@@ -413,6 +413,7 @@ export class SavedSession {
   start(): boolean {
     const resumed = this.resume();
     if (!resumed) this.sim.wakeAtBed();
+    this.sim.resumeCritical(resumed);
     this.returnGoods();
     this.attach();
     this.write();

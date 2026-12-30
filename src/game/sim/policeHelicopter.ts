@@ -1,5 +1,7 @@
 import { HEAT } from '../data/heatRules';
-import type { Vec3 } from '../data/types';
+import type { CityConfig, Vec3 } from '../data/types';
+import { isBelowGround } from './belowGround';
+import type { SolidBox } from './math';
 
 /**
  * The police helicopter (#47). At Heat 4 it lifts off the precinct roof, flies over you and holds you in its
@@ -26,8 +28,14 @@ const SPOT_RANGE = 70;
 
 export interface HeliTarget {
   pos: Vec3;
-  /** under a roof: indoors, or in a building's interior */
+  /** under a roof: indoors, in a tunnel, or with a deck or bridge overhead (underCover) */
   covered: boolean;
+}
+
+/** Down in the tunnels, or with something solid overhead: a garage deck or a bridge (`solids`: walls and floor slabs) */
+export function underCover(city: CityConfig, pos: Vec3, solids: readonly SolidBox[]): boolean {
+  if (isBelowGround(city, pos)) return true;
+  return solids.some((b) => b.minY > pos.y + 1.9 && pos.x >= b.minX && pos.x <= b.maxX && pos.z >= b.minZ && pos.z <= b.maxZ);
 }
 
 export class PoliceHelicopter {

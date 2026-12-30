@@ -48,6 +48,8 @@ const MAX_PLACED = 80;
 const FALLEN_JOINTS = 15;
 /** A joint of someone lying down is never this far from the ground under their hips */
 const MAX_FALLEN_CM = 400;
+/** Nobody bleeds out for longer (s) */
+const MAX_BLEED_SEC = 30;
 function validateCruiser(raw: unknown): CruiserWire | null {
   const c = raw as Record<string, unknown> | null | undefined;
   if (!c || !isMapId(c.id) || !isVec(c.pos, 10_000)) return null;
@@ -155,6 +157,11 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   }
   if (Array.isArray(p.fallen) && p.fallen.length === FALLEN_JOINTS * 3 && p.fallen.every((v) => Number.isInteger(v) && Math.abs(v) <= MAX_FALLEN_CM)) {
     out.fallen = [...p.fallen];
+    const critical = p.critical as Record<string, unknown> | null | undefined;
+    if (critical && Number.isInteger(critical.left) && (critical.left as number) >= 0 && (critical.left as number) <= MAX_BLEED_SEC) {
+      const { cuffs } = critical;
+      out.critical = { left: critical.left as number, ...(isFiniteNum(cuffs) && cuffs >= 0 && cuffs <= 1 ? { cuffs } : {}) };
+    }
   }
   if (isClock(p.sent)) out.sent = p.sent;
   const echo = validateEcho(p.echo);

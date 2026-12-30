@@ -509,9 +509,7 @@ const ARM_SPACE = new THREE.Matrix4();
  * body leans back a little against the weight.
  */
 export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = false, bulkCarry: boolean | BulkHold = false, gun: 'none' | 'concealed' | 'low' | 'aim' = 'none', time = 0): void {
-  // You, downed at 0 health (#47), lie where you fell until you wake at the hospital
-  const downed = !a.alive && a.isLocal;
-  rig.root.visible = (a.alive || downed) && a.vehicleId === null && !(a.isLocal && hideLocalInFPS);
+  rig.root.visible = a.alive && a.vehicleId === null && !(a.isLocal && hideLocalInFPS);
   if (!rig.root.visible) {
     rig.root.userData.standing = undefined;
     syncStrap(rig, null, 0); // a seat in a boat shows the body again without coming through here
@@ -521,10 +519,6 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   rig.root.rotation.set(0, a.yaw, 0); // level again after a seat in a pitching boat
   rig.root.scale.setScalar(1); // and full height again after a low car
   rig.head.rotation.x = 0;
-  if (downed) {
-    rig.root.rotateX(-Math.PI / 2);
-    rig.root.position.y += 0.22;
-  }
   setMasked(rig, a.masked);
   if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = true;
   if (rig.stance) rememberArms(rig);
@@ -614,7 +608,8 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.rightArm.rotation.set(t < 0.45 ? -2.5 * (t / 0.45) : -2.5 + 1.7 * ((t - 0.45) / 0.55), 0, -0.1);
     rig.body.rotation.x += 0.22 * Math.sin(t * Math.PI);
   }
-  if (a.pose) poseBeaten(rig, a.pose);
+  if (a.pose === 'cuffing') poseCuffing(rig, time);
+  else if (a.pose) poseBeaten(rig, a.pose);
   showZipTie(rig, a.pose === 'tied');
 }
 
@@ -633,8 +628,23 @@ function showZipTie(rig: AgentRig, on: boolean): void {
   tie.visible = on;
 }
 
+/** An officer on one knee over someone on the ground, both hands down at their wrists (#47) */
+function poseCuffing(rig: AgentRig, time: number): void {
+  const work = Math.sin(time * 5) * 0.07;
+  rig.leftLeg.rotation.set(-1.45, 0, 0);
+  rig.rightLeg.rotation.set(0.1, 0, 0);
+  (rig.leftLeg.userData.knee as THREE.Group | undefined)?.rotation.set(1.45, 0, 0);
+  (rig.rightLeg.userData.knee as THREE.Group | undefined)?.rotation.set(1.6, 0, 0);
+  rig.body.position.y = -0.42;
+  rig.body.rotation.x = 0.5;
+  for (const [arm, side] of [[rig.leftArm, 1], [rig.rightArm, -1]] as const) {
+    arm.rotation.set(-1.0 + side * work, 0, side * -0.18);
+    bendElbow(arm, -0.25);
+  }
+}
+
 /** Out of the fight at the Gem Exchange (#558): hands up, or on their knees with their hands tied behind them */
-function poseBeaten(rig: AgentRig, pose: NonNullable<AgentState['pose']>): void {
+function poseBeaten(rig: AgentRig, pose: 'handsUp' | 'tied' | 'down'): void {
   for (const [arm, side] of [[rig.leftArm, 1], [rig.rightArm, -1]] as const) {
     if (pose === 'handsUp') {
       arm.rotation.set(-2.75, 0, side * 0.35);

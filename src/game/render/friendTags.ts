@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { PeerStatePacket } from '../net/roomSync';
+import { friendCritical } from '../sim/critical';
 import { crewMarkers } from './crewMarkers';
 
 /** Friends further off than this have no name; it fades over the last stretch (m) */
@@ -59,10 +60,13 @@ export class FriendTags extends THREE.Group {
         if (tag) tag.sprite.visible = false;
         continue;
       }
-      const look = `${marker.color} ${marker.label}`;
+      const hurt = friendCritical(peer);
+      const label = hurt ? `${marker.label} · ${hurt.cuffs === null ? `HELP ${hurt.left}s` : 'BEING CUFFED'}` : marker.label;
+      const color = hurt ? '#ff6b6b' : marker.color;
+      const look = `${color} ${label}`;
       if (tag?.look !== look) {
         if (tag) this.drop(peer.peerId, tag);
-        const { map, aspect } = this.paint(marker.label, marker.color);
+        const { map, aspect } = this.paint(label, color);
         tag = { sprite: new THREE.Sprite(new THREE.SpriteMaterial({ map, toneMapped: false, fog: false })), look, aspect };
         this.tags.set(peer.peerId, tag);
         this.add(tag.sprite);

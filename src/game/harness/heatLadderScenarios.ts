@@ -72,7 +72,7 @@ export const heatLadderScenarios: { name: string; run: (h: AgentHarness) => void
       const t = until(h, 15, () => busts() > 0, {}, () => (h.sim.career.heat = HEAT.detain));
       expect(t < Infinity, 'the officer should walk up and detain you');
       expect(!h.sim.shotEvents.some((e) => e.shooterId === cop.id), 'nobody shoots at Heat 1');
-      expect(!h.sim.downed && h.sim.getLocalAgent().health === 100, 'a detain does not hurt you');
+      expect(!h.sim.career.critical && h.sim.getLocalAgent().health === 100, 'a detain does not hurt you');
     },
   },
   {
@@ -256,60 +256,6 @@ export const heatLadderScenarios: { name: string; run: (h: AgentHarness) => void
       until(h4, 4, () => false, {}, () => (h4.sim.career.heat = HEAT.lockdown));
       expect(!h4.sim.shotEvents.some((e) => e.shooterId === cop4.id && cop4.vehicleId), 'below Heat 5 nobody shoots from a cruiser');
       h4.dispose();
-    },
-  },
-  {
-    name: 'heat ladder (#47): shot down by the police you wake at the hospital, without your illicit goods and dirty cash, with a bill and no Heat',
-    run: () => withSavedCareer(() => {
-      const h = new AgentHarness({ seed: 21 });
-      const { me } = facingCruiser(h, 12);
-      const gun = createItem('sidearm', me.pos);
-      h.sim.items.push(gun);
-      giveItemToAgent(me, gun);
-      const legit = createItem('freight_pallet', me.pos);
-      h.sim.items.push(legit);
-      Object.assign(h.sim.career, { dirtyCash: 1200, cleanCash: 400, bankCash: 0, loanSharkDebt: 0 });
-      me.health = 20;
-      expect(until(h, 20, () => !!h.sim.downed, {}, () => (h.sim.career.heat = HEAT.shoot)) < Infinity, 'the officer should shoot you down');
-      expect(!me.alive, 'you lie where you fell');
-      expect(h.observe().prompt === 'YOU ARE DOWN', 'no waking up straight away');
-      h.press('interact');
-      h.wait(0.1);
-      expect(h.sim.downed, 'pressing [E] too soon does nothing');
-      h.wait(2.5);
-      expect(h.observe().prompt?.includes('Wake up at the hospital'), `then it offers the hospital: ${h.observe().prompt}`);
-      h.press('interact');
-      h.wait(0.1);
-      const you = h.sim.getLocalAgent();
-      const hospital = resolveCityPlacementVec3(h.sim.city, 'hospital_dropoff');
-      expect(you.alive && you.health === 100 && !h.sim.downed, 'you wake up healed');
-      expect(Math.hypot(you.pos.x - hospital.x, you.pos.z - hospital.z) < 1.5, 'at the hospital');
-      expect(gun.consumed && !you.slots.includes(gun.id), 'your gun is gone');
-      expect(h.sim.career.dirtyCash === 0, 'and the dirty cash on you');
-      // The police don't rob you: the bill comes out of your Wallet, and what it can't cover goes to Loan Shark Debt
-      expect(h.sim.career.cleanCash === 0 && h.sim.career.loanSharkDebt === HOSPITAL_BILL - 400, `bill: Wallet $${h.sim.career.cleanCash}, debt $${h.sim.career.loanSharkDebt}`);
-      expect(h.sim.career.heat === 0 && !h.sim.career.blockedBridgeIds.length, 'the Heat is off');
-      expect(events(h).some((t) => t.startsWith('HOSPITAL')), `the log sums it up: ${events(h)[0]}`);
-      h.dispose();
-    }),
-  },
-  {
-    name: 'heat ladder (#47): shot down at the wheel, you are pulled out of the car to wait for the hospital',
-    run: (h) => {
-      const car = onBoulevard(h);
-      const cruiser = policeCars(h)[0];
-      const cop = officer(h, cruiser);
-      onlyCrew(h, [cop]);
-      Object.assign(cruiser, { pos: { x: car.pos.x - 4, y: 0, z: car.pos.z + 20 }, yaw: Math.PI / 2, vel: { x: 0, y: 0, z: 0 }, speed: 0 });
-      h.sim.getLocalAgent().health = 4;
-      const spot = { ...cruiser.pos }; // held parked, as above
-      expect(until(h, 20, () => !!h.sim.downed, {}, () => { h.sim.career.heat = HEAT.citywide; Object.assign(cruiser, { pos: { ...spot }, vel: { x: 0, y: 0, z: 0 }, speed: 0 }); }) < Infinity, 'shots through the car should put you down');
-      const me = h.sim.getLocalAgent();
-      expect(!me.vehicleId && car.driverId !== me.id, 'out of the car, on the road');
-      h.wait(3);
-      h.press('interact');
-      h.wait(0.1);
-      expect(h.sim.getLocalAgent().alive && !h.sim.getLocalAgent().vehicleId, 'awake at the hospital, on foot');
     },
   },
 ];

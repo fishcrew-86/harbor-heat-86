@@ -56,6 +56,8 @@ export interface PeerStatePacket extends HeistNews {
   radio?: { setting: RadioSetting; sec: number };
   /** Thrown off their feet (#719): every joint from `pos`, in cm (sim/playerKnockdown.ts) */
   fallen?: number[];
+  /** Lying there at 0 health (#47): seconds left to help them up, and 0..1 while an officer cuffs them. Read it with friendCritical. */
+  critical?: { left: number; cuffs?: number };
   /** What time it is in their game (sim/townTime.ts). Missing through a crew server, which has its own clock. */
   town?: TownTimeNews;
   /** Their clock when they sent it, and the last clock they heard from each friend with how long ago (net/peerClock.ts) */

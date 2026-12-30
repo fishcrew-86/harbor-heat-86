@@ -136,8 +136,8 @@ export class RideAlong {
     else this.say(VEHICLE_ARCHETYPES[this.car!.archetype].air ? 'You can only climb out on the ground.' : 'Pull up alongside a dock or the shore to step off.', 'info');
   }
 
-  /** The driver got out, left or swapped vehicle: stand beside where it was, or on the nearest dry ground */
-  private putOut(local: AgentState, colliders: SolidBox[]): void {
+  /** The driver got out, left or swapped vehicle, or you were critically injured (#47): stand beside where it was, or on the nearest dry ground */
+  putOut(local: AgentState, colliders: SolidBox[]): void {
     const car = this.car!;
     if (tryToggleEnterExitVehicle(local, [car], [], this.city, colliders, this.rider()).action !== 'exited') liftAshore(local, car, this.city, colliders);
     local.vehicleId = null;

@@ -192,7 +192,7 @@ import { LITTER_BAG, LITTER_BAG_PAY } from '../data/litterConfig';
 import { isBagFull, litterBagHint, pressServiceDesk, serviceDeskPrompt } from './litter';
 import { StoreRobbery } from './storeRobbery';
 import type { StoreState } from './storeHeist';
-import { computeBotVehicleInput, createEmptyPlayerInput, driveToLane, inspectionChance, unwedge } from './botAI';
+import { computeBotVehicleInput, driveToLane, inspectionChance, unwedge } from './botAI';
 import { closedTo, closedToCars, PoliceFleet, type PoliceWorld } from './policeFleet';
 import { SharedPolice } from './sharedPolice';
 import {
@@ -238,8 +238,9 @@ import { CRASH_DAMAGE } from './planePhysics';
 import { validateCitySpatialInvariants } from './spatialValidator';
 import { CrewOnFoot, aimShot, type CrewContext } from './crewOnFoot';
 import { PoliceResponse, heatLadderAlert } from './policeResponse';
-import { PoliceHelicopter } from './policeHelicopter';
-import { DOWN_MIN_SEC, WAKE_PROMPT, hospitalReport, takeHospitalLosses, type Downed } from './hospital';
+import { PoliceHelicopter, underCover } from './policeHelicopter';
+import { hospitalReport, takeHospitalLosses } from './hospital';
+import { BleedOut, criticalPrompt, endOf, fallAway, FriendsInTrouble, mayGiveUp, savedInjury, type CriticalCause, type CriticalView } from './critical';
 import {
   recoverVehicle,
   resolveVehicleToVehicleCollisions,
@@ -281,6 +282,8 @@ export interface SimSnapshot {
   friendPlaced: readonly ItemEntity[];
   /** You, thrown off your feet (#719) */
   knockdown: Knockdown | null;
+  /** You, bleeding out at 0 health (#47) */
+  critical: CriticalView | null;
   vehicles: VehicleState[];
   agents: AgentState[];
   items: ItemEntity[];
@@ -673,8 +676,9 @@ export class GameSimulation {
   public readonly policeResponse = new PoliceResponse();
   /** The police helicopter from Heat 4 (#47) */
   public readonly helicopter = new PoliceHelicopter();
-  /** You're down at 0 health, waiting to wake at the hospital (#47) */
-  public downed: Downed | null = null;
+  /** Lying at 0 health (#47); the state itself is career.critical, so a reload keeps it */
+  private readonly bleedOut = new BleedOut();
+  private readonly friendsInTrouble = new FriendsInTrouble();
   private readonly policeFleet = new PoliceFleet();
   private readonly sharedPolice = new SharedPolice();
   private noCarBoxes?: SolidBox[];
@@ -821,7 +825,10 @@ export class GameSimulation {
         },
         onHelpUp: (peerId) => {
           const helper = this.roomSync.peers.get(peerId);
-          if (takeHelpUp(this.knockdown, this.getLocalAgent(), helper)) this.sandbox.pushEvent(`${helper!.name} helped you up. (${Math.round(this.getLocalAgent().health)} HP)`, 'success');
+          if (!takeHelpUp(this.knockdown, this.getLocalAgent(), helper)) return;
+          this.career.critical = undefined;
+          saveCareerToStorage(this.career);
+          this.sandbox.pushEvent(`${helper!.name} helped you up. (${Math.round(this.getLocalAgent().health)} HP)`, 'success');
         },
       },
       typeof link === 'string' ? link : undefined,
@@ -837,7 +844,7 @@ export class GameSimulation {
       doors: this.doors, shotBoxes: this.shotColliders, walls: this.staticColliders, doorBoxes: () => this.doorColliders,
       random: () => dice.next(), say: (text, tone) => this.sandbox.pushEvent(text, tone), armed: (a) => this.armedOnFoot(a),
       bell: (at) => this.perception.alarm(at), seen: () => this.addHeat(1, 'You were seen robbing the store'),
-      shotDown: (a) => this.triggerBusted(a), shot: (e) => this.pushShotEvent(e),
+      shotDown: (a, from) => this.injure(a, 'police', { from }), shot: (e) => this.pushShotEvent(e),
     });
     this.stickUps = new StickUps(this.city, {
       peerId: () => this.roomSync.peerId,
@@ -3318,7 +3325,7 @@ export class GameSimulation {
     this.crewOnFoot.clear();
     this.policeResponse.reset();
     this.helicopter.reset();
-    this.downed = null;
+    this.bleedOut.clear();
     this.botBodies.clear();
     this.knockdown.clear();
     this.helpUp.clear();
@@ -3491,12 +3498,15 @@ export class GameSimulation {
     const local = this.getLocalAgent();
     this.friendPoses.step(this.roomSync.peers, dt, this.city);
     if (local.vehicleId || this.rideAlong.ride) this.knockdown.stand(local); // put in a seat
+    if (this.career.critical) {
+      this.stepCritical(local, input.interact, dt);
+      input = onTheGround(input); // also on the step it ends: that [E] is used up
+    }
     if (this.knockdown.down) {
       input = onTheGround(input);
       this.carLockpick = this.tower.pose = null; // picking a lock ends the step early, so you would never get up
       if (this.policeStop) this.policeStop.pushed = true; // thrown out of a stop isn't running from it
     }
-    if (this.downed) input = this.stepDowned(local, input);
     // before anything below lists the cars: a Key Rack adds and removes them
     this.screens.step(local);
     if (input.interact && this.screens.open) {
@@ -3687,13 +3697,15 @@ export class GameSimulation {
     if (local.shootCooldown > 0) local.shootCooldown = Math.max(0, local.shootCooldown - dt);
 
     // 1b. Police and gang drivers step out of their cars when you're close, and back in when you're gone (#461)
-    if (this.roomSync.isHost) {
+    // Only the host's police go after anyone on foot, but whoever lies critically injured gets their officer (#47), and one who is out must get back in
+    if (this.roomSync.isHost || this.career.critical || this.crewOnFoot.members.size) {
       for (const ev of this.crewOnFoot.updateSeats(this.agents, this.vehicles, this.crewContext(local), dt)) {
         this.armCrew(ev.agentId);
         this.sandbox.pushEvent(ev.text, 'alert');
       }
-      this.stepHeatLadder(local, dt);
     }
+    if (this.roomSync.isHost) this.stepHeatLadder(local, dt);
+    else this.policeResponse.roadblocks = []; // a friend hosts now: nothing would ever clear yours
 
     // 2. Step all vehicles
     const canFreeRecover = this.career.heat === 0;
@@ -3933,6 +3945,7 @@ export class GameSimulation {
     this.friendCars.step(this.roomSync.peers.values(), this.vehicles);
     this.friendCruisers.step(this.roomSync.peers.values(), dt, this.city);
     this.friendOfficers.step(this.roomSync.peers.values(), dt);
+    this.friendsInTrouble.step(this.roomSync.peers.values(), (text) => this.sandbox.pushEvent(text, 'alert'));
     this.updatePlacementPreview(local);
 
     // Tick heist cooldowns & dead police unit respawns
@@ -4029,7 +4042,7 @@ export class GameSimulation {
       if (isHost) this.perception.noticeBodies(this.population?.people ?? []);
       const hour = townHours(this.townClock);
       // a passenger can't pull over, so police deal with the driver (#532 review)
-      const checkStop = isHost && !this.policeStop && !this.rideAlong.ride && !local.masked && !inOutskirts && local.alive && !this.career.heat
+      const checkStop = isHost && !this.policeStop && !this.rideAlong.ride && !local.masked && !inOutskirts && local.alive && !this.career.heat && !this.career.critical
         && this.elapsedSec >= this.nextStopCheck;
       const world = {
         colliders: checkStop || this.perception.needsSight || this.career.heat || this.population?.people.some(p => p.call?.identifies)
@@ -4037,14 +4050,14 @@ export class GameSimulation {
         ramps: this.city.ramps, tunnels: this.city.tunnels, agents: [], vehicles: [], ignoreAgentId: null,
       };
       // Movement updates indoor cover this frame. Read it before the helicopter can aim through a roof.
-      const covered = !!local.insideBuildingId || !!this.elevators.cabOf(local);
+      const covered = !!local.insideBuildingId || !!this.elevators.cabOf(local) || (this.career.heat >= HEAT.helicopter && underCover(this.city, local.pos, this.shotColliders));
       this.helicopter.step(this.career.heat, { pos: local.pos, covered }, resolveCityPlacementVec3(this.city, 'police_helipad'), dt);
       this.perception.step(dt, isHost ? this.agents : [], isHost ? this.population?.people ?? [] : [], hour, world);
       // nobody takes a call in this game: it must not wait here until this player hosts
       if (!isHost) for (const p of this.population?.people ?? []) p.call = undefined;
       const heat = this.perception.track(dt, local, this.agents, hour, world, this.career.heat, inOutskirts, this.helicopter.spotting);
       if (heat > this.career.heat) this.addHeat(heat - this.career.heat, this.perception.seenDoing);
-      else if (heat < this.career.heat) {
+      else if (heat < this.career.heat && !this.career.critical) { // they are standing over you
         this.career.heat = heat;
         this.syncBridges();
       }
@@ -4167,6 +4180,7 @@ export class GameSimulation {
         radio: lv ? this.carRadio.now() ?? undefined : undefined,
         town: this.townTime.news(this.townClock),
         fallen: this.knockdown.state && !this.knockdown.state.rise ? fallenPose(this.knockdown.state.ragdoll, local.pos) : undefined,
+        ...this.bleedOut.news(this.career.critical),
       },
       this.career.blockedBridgeIds,
       dt
@@ -4376,7 +4390,8 @@ export class GameSimulation {
   }
 
   private crewContext(local: AgentState): CrewContext {
-    return { local, localCar: this.getLocalVehicle() ?? this.rideAlong.car, heat: this.career.heat, inOutskirts: isInOutskirts(this.city, local.pos.z) };
+    return { local, localCar: this.getLocalVehicle() ?? this.rideAlong.car, heat: this.career.heat, inOutskirts: isInOutskirts(this.city, local.pos.z),
+      down: this.career.critical ? { bust: endOf(this.career.critical) === 'bust', officer: this.bleedOut.walker } : null };
   }
 
   /** A crew member stepping out carries a pistol in hand (and drops it if downed) */
@@ -4433,55 +4448,99 @@ export class GameSimulation {
     }
   }
 
-  /** You were shot by a police or gang member (#461, #47). At 0 health you go down. */
+  /** You were shot by a police or gang member (#461, #47) */
   private hurtLocal(local: AgentState, damage: number, shooter: AgentState): void {
-    if (this.downed || !local.alive) return;
+    if (this.career.critical || !local.alive) return;
     local.health = Math.max(0, local.health - damage);
     if (local.health > 0) {
       this.sandbox.pushEvent(`HIT by ${shooter.name}! (${Math.round(local.health)} HP)`, 'alert');
       return;
     }
-    this.goDown(local, shooter.gang ? GANGS[shooter.gang].name : null);
+    this.injure(local, shooter.gang ? 'gang' : 'police', { gang: shooter.gang ? GANGS[shooter.gang].name : undefined, from: shooter.pos });
     // They got what they came for: stand down and head back to the car
     for (const a of this.agents) {
       if (shooter.isPolice ? a.isPolice : a.gang === shooter.gang) a.botHostileToLocal = false;
     }
   }
 
-  /** 0 health (#47): you drop where you are and lie there until you wake at the hospital */
-  private goDown(local: AgentState, gang: string | null): void {
+  /** 0 health, whatever did it (#47, ADR-032): you lie there bleeding out until a friend helps or it ends (critical.ts) */
+  public injure(local: AgentState, cause: CriticalCause, { gang, from, by }: { gang?: string; from?: Vec3; by?: string } = {}): void {
+    if (this.career.critical) return; // whatever put you there counts, not what hits you next
     const car = this.getLocalVehicle();
-    if (car) {
-      if (car.driverId === local.id) car.driverId = null;
-      local.vehicleId = null;
-      local.pos = { x: car.pos.x + Math.cos(car.yaw) * 1.6, y: car.pos.y, z: car.pos.z - Math.sin(car.yaw) * 1.6 };
-    }
+    if (local.vehicleId) this.pullOut(local);
     local.health = 0;
-    local.alive = false;
-    local.aiming = false;
-    local.vel = { x: 0, y: 0, z: 0 };
-    this.downed = { sinceSec: this.elapsedSec, gang };
+    if (!this.knockdown.state?.out) this.knockdown.knock(local, { ...local.pos, y: local.pos.y + 1.2 }, fallAway(local.pos, from ?? null, 2), true);
+    this.bleedOut.clear();
+    this.career.critical = { cause, heat: this.career.heat, sec: 0, ...(gang ? { gang } : {}), ...(car ? { carId: car.id } : {}) };
     this.career.bustedTimer = 0;
     this.policeStop = null;
-    this.sandbox.pushEvent(gang ? `${gang} put you down!` : 'YOU WENT DOWN!', 'alert');
+    this.activeHeist = null;
+    this.sleepRemaining = 0;
+    this.screens.close();
+    saveCareerToStorage(this.career); // or a reload would get you off
+    this.sandbox.pushEvent(by || gang ? `${by ?? gang} put you down! You are critically injured.` : 'YOU ARE CRITICALLY INJURED!', 'alert');
   }
 
-  /** While you're down nothing moves you; [E] wakes you at the hospital once you've been down a moment */
-  private stepDowned(local: AgentState, input: PlayerInput): PlayerInput {
-    const still = { ...createEmptyPlayerInput(), lookDeltaX: input.lookDeltaX, lookDeltaY: input.lookDeltaY };
-    if (input.interact && this.elapsedSec - this.downed!.sinceSec >= DOWN_MIN_SEC) this.wakeAtHospital(local);
-    return still;
+  /** Out of the seat and onto the ground beside it, or the nearest dry ground from the air or the water */
+  private pullOut(local: AgentState): void {
+    const car = this.getLocalVehicle();
+    const walls = [...this.solidColliders, ...buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds)];
+    if (this.rideAlong.ride) return this.rideAlong.putOut(local, walls);
+    if (car && tryToggleEnterExitVehicle(local, [car], [], this.city, walls).action !== 'exited') liftAshore(local, car, this.city, walls);
+    if (car?.driverId === local.id) car.driverId = null;
+    local.vehicleId = null;
   }
 
-  /** Wake at the hospital (ADR-015): lose the Illicit Goods and dirty cash on you, pay the bill, Heat is gone */
-  public wakeAtHospital(local: AgentState): void {
-    const downed = this.downed;
-    if (!downed) return;
-    const bill = takeHospitalLosses(this.career, local.slots, this.items, downed);
-    const tools = this.illegalTools(local);
+  /** While you lie there: the officer with the cuffs, the time running out, and [E] to give up */
+  private stepCritical(local: AgentState, giveUp: boolean, dt: number): void {
+    const c = this.career.critical!;
+    if (!this.knockdown.state?.out) { // on your feet some other way
+      this.career.critical = undefined;
+      return;
+    }
+    const cops = isInOutskirts(this.city, local.pos.z) ? [] : this.agents.filter((a) => a.isPolice && a.alive && !a.vehicleId && this.crewOnFoot.isOut(a.id));
+    const over = this.bleedOut.step(c, local, cops, (cop) => this.canReach(cop, local), dt);
+    if (over || (giveUp && mayGiveUp(c))) this.endCritical(local);
+  }
+
+  /** Nobody helped, or you gave up: what put you there decides (ADR-032) */
+  private endCritical(local: AgentState): void {
+    const c = this.career.critical!, end = endOf(c);
+    this.career.critical = undefined;
+    this.bleedOut.clear();
+    if (end !== 'bust') return this.wakeAtHospital(local, c.gang ?? null, end === 'free');
+    this.career.heat = Math.max(this.career.heat, c.heat);
+    // shot at the wheel is caught at the wheel: the car goes the way it does in any arrest
+    const car = this.vehicles.find((v) => v.id === c.carId && !v.driverId && !v.impounded);
+    if (car && this.apart(local.pos, car.pos) <= 24) {
+      car.driverId = local.id;
+      local.vehicleId = car.id;
+    }
+    this.triggerBusted(local);
+    local.health = 100;
+  }
+
+  /** After logging in: still lying where you were, or, with no session to come back to, however it would have ended */
+  public resumeCritical(resumed: boolean): void {
+    const c = savedInjury(this.career.critical);
+    this.career.critical = c ?? undefined;
+    if (!c) return;
+    const local = this.getLocalAgent();
+    if (!resumed) return this.endCritical(local);
+    if (local.vehicleId) this.pullOut(local);
+    local.health = 0;
+    this.knockdown.knock(local, { ...local.pos, y: local.pos.y + 1.2 }, fallAway(local.pos, null, 0), true);
+  }
+
+  /**
+   * Wake at the hospital (ADR-015): lose the Illicit Goods and dirty cash on you, pay the bill, Heat is gone.
+   * `free`: a friend did it, so there is no bill and you keep everything.
+   */
+  public wakeAtHospital(local: AgentState, gang: string | null, free = false): void {
+    const tools = free ? [] : this.illegalTools(local);
+    const bill = free ? null : takeHospitalLosses(this.career, local.slots, this.items, gang);
     for (const tool of tools) local.utilityBelt[tool] = false;
-    this.downed = null;
-    local.alive = true;
+    this.knockdown.stand(local); // or the body on the road would pull you back to it
     local.health = 100;
     local.pos = resolveCityPlacementVec3(this.city, 'hospital_dropoff');
     local.yaw = findPlacement(this.city.sites, this.city.placements.hospital_dropoff)?.node.yaw ?? 0;
@@ -4492,11 +4551,12 @@ export class GameSimulation {
     local.reload = undefined;
     this.career.maskOn = false;
     this.career.heat = 0;
+    this.peakHeat = 0; // no escape to boast about
     this.career.bustedTimer = 0;
     this.activeHeist = null;
     this.syncBridges();
     saveCareerToStorage(this.career);
-    this.sandbox.pushEvent(hospitalReport({ ...bill, items: bill.items + tools.length }, downed.gang), 'alert');
+    this.sandbox.pushEvent(hospitalReport(bill && { ...bill, items: bill.items + tools.length }, gang), free ? 'info' : 'alert');
   }
 
   /**
@@ -4508,7 +4568,8 @@ export class GameSimulation {
     // roadblocks go down ahead of you on the street, not above you while you drive the tunnels
     const onStreet = car && !isBelowGround(this.city, car.pos) ? car : null;
     for (const ev of this.policeResponse.step(this.city, this.career.heat, onStreet, this.vehicles, this.elapsedSec, (this.traffic ?? this.patrolFleet)?.cars ?? [])) this.sandbox.pushEvent(ev.text, ev.tone);
-    if (this.career.heat < HEAT.citywide || !local.alive || isInOutskirts(this.city, local.pos.z)) return;
+    for (const run of this.fleetRuns) this.policeResponse.repaired(run.van.id); // your AI vans carry spares
+    if (this.career.heat < HEAT.citywide || this.career.critical || isInOutskirts(this.city, local.pos.z)) return;
     const hour = townHours(this.townClock);
     const sight: RayWorld = { colliders: [...this.shotColliders, ...this.doorColliders], ramps: this.city.ramps, vehicles: [], agents: [], ignoreAgentId: null };
     const target = { ...local.pos, y: local.pos.y + 1.2 };
@@ -4588,11 +4649,13 @@ export class GameSimulation {
         width: spec.width, length: spec.length, height: spec.height, mass: spec.mass * VEHICLE_KG };
     });
     const hit = this.knockdown.strike(local, [...this.carBodies(), ...traffic, ...friends], dt);
-    if (!hit) return;
+    if (!hit || this.career.critical) return; // lying critically injured, it only shoves you
     const peer = hit.by.startsWith('friend_') ? this.roomSync.peers.get(hit.by.slice(7)) : undefined;
     const who = peer ? `${peer.name}'s car` : this.vehicles.find((v) => v.id === hit.by)?.label ?? 'a car';
-    if (local.health <= 0) this.sandbox.pushEvent(`Knocked out by ${who}!`, 'alert');
-    else this.sandbox.pushEvent(`HIT by ${who}! (${Math.round(local.health)} HP)`, 'alert');
+    if (local.health <= 0) {
+      const cop = this.agents.find((a) => a.isPolice && a.vehicleId === hit.by);
+      this.injure(local, peer ? 'friend' : cop && this.career.heat >= HEAT.chase ? 'police' : 'accident', { by: who[0].toUpperCase() + who.slice(1) });
+    } else this.sandbox.pushEvent(`HIT by ${who}! (${Math.round(local.health)} HP)`, 'alert');
     local.hurts = (local.hurts ?? 0) + 1;
     local.hurtFrom = hit.from;
   }
@@ -4755,7 +4818,7 @@ export class GameSimulation {
   /**
    * A friend's shot that their game says hit you (#720). Friendly fire is always on. How much it hurts comes from the
    * gun, and it only counts from where they stand, within the gun's reach, and landing on you, with room for the delay.
-   * At 0 HP you are knocked down and get up on low health: nothing else is lost.
+   * At 0 HP you are critically injured, and what follows is not your loss (critical.ts).
    */
   private takeFriendFire(shooterId: string, shot: ShotWire): void {
     const me = this.getLocalAgent(), shooter = this.roomSync.peers.get(shooterId);
@@ -4775,7 +4838,7 @@ export class GameSimulation {
     const to = struck[0].to, far = Math.hypot(to.x - shot.from.x, to.z - shot.from.z) || 1;
     const push = CIVILIAN_TUNING.shotPush * FRIEND_FIRE.downPush;
     this.knockdown.knock(me, to, { x: ((to.x - shot.from.x) / far) * push, y: 0.5, z: ((to.z - shot.from.z) / far) * push }, true);
-    this.sandbox.pushEvent(`Knocked down by ${shooter.name}!`, 'alert');
+    this.injure(me, 'friend', { by: shooter.name });
   }
 
   private pushShotEvent(ev: Omit<ShotEvent, 'seq'>): void {
@@ -5499,7 +5562,7 @@ export class GameSimulation {
     local.health = Math.max(0, local.health - dmg);
     this.policeRamCooldownSec = 1.4;
     this.sandbox.pushEvent(`RAMMED BY POLICE (-${dmg} HP)`, 'alert');
-    if (local.health <= 0) this.triggerBusted(local);
+    if (local.health <= 0) this.injure(local, 'police', { from: v.pos });
   }
 
   private stepPoliceDetectionAndBust(local: AgentState, inOutskirts: boolean, dt: number): void {
@@ -5513,7 +5576,7 @@ export class GameSimulation {
       }
       this.peakHeat = 0;
     }
-    if (inOutskirts) {
+    if (inOutskirts || this.career.critical) { // on the ground only the cuffs count (critical.ts)
       this.career.bustedTimer = 0;
       return;
     }
@@ -5593,6 +5656,7 @@ export class GameSimulation {
   private triggerBusted(local: AgentState): void {
     let parcel: string | null = null;
     this.policeStop = null;
+    this.career.critical = undefined;
     this.knockdown.stand(local); // or the body on the road would pull you back to it (#719)
     // #44 (ADR-015): confiscate only Illicit Goods on you and in your car; legit job cargo stays and the job carries on
     const seized: ItemKind[] = [];
@@ -6055,7 +6119,7 @@ export class GameSimulation {
   }
 
   private computeContextPrompt(local: AgentState): string | null {
-    if (this.downed) return this.elapsedSec - this.downed.sinceSec >= DOWN_MIN_SEC ? WAKE_PROMPT : 'YOU ARE DOWN';
+    if (this.career.critical) return criticalPrompt(this.career.critical);
     if (this.screens.open || this.knockdown.down) return null;
     const cargo = getActiveItem(local, this.items);
     if (cargo?.movingOwner === local.id && !local.vehicleId && local.insideBuildingId && local.insideBuildingId === this.career.activeHideoutId) {
@@ -6357,6 +6421,7 @@ export class GameSimulation {
       botBodies: this.botBodies.bodies,
       friendPlaced: this.sharedPlaced.items(),
       knockdown: this.knockdown.state,
+      critical: this.career.critical ? this.bleedOut.view(this.career.critical) : null,
       vehicles: this.vehicles,
       agents: this.agents,
       items: this.items,

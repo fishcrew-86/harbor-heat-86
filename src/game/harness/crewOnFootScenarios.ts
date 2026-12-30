@@ -95,9 +95,9 @@ export const crewOnFootScenarios: { name: string; run: (h: AgentHarness) => void
       h.sim.career.bankCash = 5000;
       bot.botHostileToLocal = true;
       expect(until(h, 1, () => !bot.vehicleId) < Infinity, 'the gang driver should jump out when you are on foot nearby');
-      const down = until(h, 40, () => !!h.sim.downed);
+      const down = until(h, 40, () => !!h.sim.career.critical);
       expect(down < Infinity, 'the gang should keep shooting until you go down');
-      expect(!me.alive && me.health === 0, `you lie there (health ${me.health})`);
+      expect(h.sim.knockdown.down && me.health === 0, `you lie there (health ${me.health})`);
       expect(!bot.botHostileToLocal, 'the gang stands down once you are down');
       const shotsAtDown = h.sim.shotEvents.filter((e) => e.shooterId === bot.id).length;
       h.wait(1);
@@ -106,7 +106,7 @@ export const crewOnFootScenarios: { name: string; run: (h: AgentHarness) => void
       h.press('interact');
       h.wait(0.1);
       const woke = h.sim.getLocalAgent();
-      expect(woke.alive && woke.health === 100 && !h.sim.downed, 'you wake at the hospital');
+      expect(woke.alive && woke.health === 100 && !h.sim.career.critical, 'you wake at the hospital');
       expect(h.sim.career.dirtyCash === 0, 'the dirty cash on you is gone');
       expect(h.sim.career.cleanCash === 0, `the gang took your Wallet ($${h.sim.career.cleanCash} left)`);
       expect(h.sim.career.bankCash === 5000 - HOSPITAL_BILL, `the hospital bill comes out of the Bank ($${h.sim.career.bankCash})`);

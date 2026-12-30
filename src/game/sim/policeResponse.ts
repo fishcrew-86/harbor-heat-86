@@ -105,6 +105,7 @@ export class PoliceResponse {
 
   public reset(): void {
     this.roadblocks = [];
+    this.flats.clear();
     this.spin = null;
     this.pitReadyAt.clear();
     this.shotReadyAt.clear();
