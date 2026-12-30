@@ -1,5 +1,5 @@
 import { GpsDirectory, detailLevel, drawBadge, morePlaces, type PlaceKind } from './gpsDirectory';
-import { clampToEdge, type CrewMarker } from './crewMarkers';
+import { clampToEdge, crewDestinations, type CrewMarker } from './crewMarkers';
 import { PING_SEC, type CrewPing } from '../sim/crewChat';
 import { CALL_TINT } from './crewChatHud';
 import { drawOwnIcon, freeSpot, OWN_LEGEND, type OwnMarker, type OwnMarkerKind, type Spot } from './ownMarkers';
@@ -12,6 +12,7 @@ import { resolveCityPlacementVec3 } from '../data/sites';
 import { findConnectedRoadPath, findNearestRoadNode } from '../sim/pathfinding';
 import { drawLevel, drawTunnelExits, drawTunnels, isUnder, showsTunnels, TUNNEL_COLOR } from './gpsTunnels';
 import { fitToWindow } from './fitToWindow';
+import { unknownTunnelNodes, waysInFound } from '../sim/shortcutDiscovery';
 import { InteriorFogMap, layerOpacities, shouldShowPlace, shouldShowPlaceLabel, type MapLayer } from './mapLayers';
 
 /**
@@ -31,11 +32,13 @@ export interface GpsPlace extends Waypoint {
 const TUNNEL_COST = 1.25;
 
 /** The road route from `from` to the waypoint, avoiding closed bridges and ways your car doesn't fit; empty when no connected route exists. */
-export function gpsRoute(city: CityConfig, from: Vec3, waypoint: { x: number; z: number }, closedBridgeIds: string[], onFoot = false): RoadGraphNode[] {
+export function gpsRoute(city: CityConfig, from: Vec3, waypoint: { x: number; z: number }, closedBridgeIds: string[], onFoot = false, found?: ReadonlySet<string>): RoadGraphNode[] {
   const exit = gpsExit(city, from);
   const start = exit ? city.roadGraph.find((node) => node.id === exit.roadNodeId) : findNearestRoadNode(city, from, onFoot);
   if (!start) return [];
-  const route = findConnectedRoadPath(city, { x: start.x, y: start.baseY ?? 0, z: start.z }, { x: waypoint.x, y: 0, z: waypoint.z }, closedBridgeIds, { onFoot, tunnelCost: TUNNEL_COST });
+  const way = (avoidNodeIds?: ReadonlySet<string>) => findConnectedRoadPath(city, { x: start.x, y: start.baseY ?? 0, z: start.z }, { x: waypoint.x, y: 0, z: waypoint.z }, closedBridgeIds, { onFoot, tunnelCost: TUNNEL_COST, avoidNodeIds });
+  // it keeps quiet about tunnels you haven't found, unless there is no other way (or you are lost down there)
+  const route = (found && start.zone !== 'tunnel' && way(unknownTunnelNodes(city, found))) || way();
   if (!route) return [];
   const approach = exit?.via.map((point, index): RoadGraphNode => ({
     ...point, id: `${start.id}-approach-${index}`, zone: start.zone, neighbors: [],
@@ -85,15 +88,16 @@ export function trimRoute<T extends { x: number; z: number }>(route: readonly T[
   return out;
 }
 
-/** Named places the full map marks and lets you pin by name (what the old paper map showed). */
-export function gpsPlaces(city: CityConfig): GpsPlace[] {
+/** Named places the full map marks and lets you pin by name (what the old paper map showed). With `found`, secret shortcuts only once they are in it. */
+export function gpsPlaces(city: CityConfig, found?: ReadonlySet<string>): GpsPlace[] {
+  const isKnown = ({ id }: { id: string }) => !found || found.has(id);
   const places: GpsPlace[] = [
     ...fishingSpots(city).map(p => ({ kind: 'fishing' as const, label: 'Fishing · ' + p.id.split('_')[0], x: p.x, z: p.z })),
     ...city.heistNodes.map((n) => ({ kind: 'heist' as const, label: n.name, x: n.x, z: n.z })),
-    ...(city.tunnels ?? []).flatMap((t) => t.exits).map((e) => ({ kind: 'tunnel' as const, label: e.name, x: e.x, z: e.z })),
+    ...(city.tunnels ?? []).flatMap((t) => t.exits).filter(isKnown).map((e) => ({ kind: 'tunnel' as const, label: e.name, x: e.x, z: e.z })),
     ...city.frontBusinesses.map((f) => ({ kind: 'front' as const, label: f.name, x: f.x, z: f.z })),
     ...city.freightNodes.filter((n) => n.kind !== 'taxi_stand').map((n) => ({ kind: 'freight' as const, label: n.name, x: n.x, z: n.z })),
-    ...city.ramps.filter((r) => r.id === 'ramp_canal_stunt').map((r) => ({ kind: 'stunt' as const, label: r.name, x: r.x, z: r.z })),
+    ...city.ramps.filter((r) => r.id === 'ramp_canal_stunt' && isKnown(r)).map((r) => ({ kind: 'stunt' as const, label: r.name, x: r.x, z: r.z })),
   ];
   if (city.placements.hideout) {
     const hideout = resolveCityPlacementVec3(city, 'hideout');
@@ -156,6 +160,15 @@ const NAME_SHIFTS = [0, -8, 8, -16, 16, -24, 24]
   .sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
 type Rect = { left: number; right: number; top: number; bottom: number };
 const overlaps = (taken: Rect[], r: Rect) => taken.some((t) => r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top);
+/** Whether the line from (x1, y1) to (x2, y2) crosses the box, sampled every 3 px */
+function segmentHitsRect(x1: number, y1: number, x2: number, y2: number, r: Rect): boolean {
+  const steps = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 3));
+  for (let i = 0; i <= steps; i++) {
+    const x = x1 + (x2 - x1) * i / steps, y = y1 + (y2 - y1) * i / steps;
+    if (x > r.left && x < r.right && y > r.top && y < r.bottom) return true;
+  }
+  return false;
+}
 
 const CORNER_SIZE = { w: 256, h: 216 };
 const CORNER_CSS_MAX = 230;
@@ -247,7 +260,9 @@ export class GpsMinimap {
   readonly canvas = document.createElement('canvas');
   private readonly overlay = document.createElement('dialog');
   private readonly context: CanvasRenderingContext2D;
-  private readonly places: GpsPlace[];
+  private places: GpsPlace[] = [];
+  /** Secret shortcuts on this career's map */
+  private found: ReadonlySet<string> = new Set();
   private crew: readonly CrewMarker[] = [];
   /** Quick calls from the crew (#760), drawn over their markers until they run out */
   crewPings: readonly CrewPing[] = [];
@@ -274,7 +289,7 @@ export class GpsMinimap {
     private readonly corner: HTMLElement) {
     this.terrainMask = drawTerrainMask(city);
     this.staticMapCanvas = buildStaticBasemap(city, this.terrainMask);
-    this.places = gpsPlaces(city).filter(({ kind }) => kind !== 'hideout'); // yours can move: see ownMarkers
+    this.places = this.placesNow();
     const canvas = this.canvas;
     canvas.width = CORNER_SIZE.w;
     canvas.height = CORNER_SIZE.h;
@@ -465,6 +480,20 @@ export class GpsMinimap {
     });
   }
 
+  private placesNow(): GpsPlace[] {
+    return gpsPlaces(this.city, this.found).filter(({ kind }) => kind !== 'hideout'); // yours can move: see ownMarkers
+  }
+
+  /** Which secret shortcuts you have found: the map says nothing of the rest */
+  setFound(ids: readonly string[]): void {
+    const next = new Set(ids);
+    if (next.size === this.found.size && ids.every((id) => this.found.has(id))) return;
+    this.found = next;
+    this.places = this.placesNow();
+    this.directory.setPlaces(this.places);
+    this.routeKey = '';
+  }
+
   get open(): boolean {
     return this.overlay.open;
   }
@@ -510,7 +539,7 @@ export class GpsMinimap {
     this.helpText.textContent = isInterior
       ? 'Walk through rooms to reveal the floor plan · Switch to SURFACE or TUNNELS to pin a route'
       : layer === 'tunnels'
-        ? 'Underground routes highlighted · Drag to pan · Scroll to zoom · Click a tunnel entrance to pin'
+        ? this.tunnelHelp()
         : 'Drag to pan · Scroll to zoom · Click a place or road to pin · Right-click to clear · Zoom in for more places';
     for (const zb of this.zoomButtons) {
       zb.disabled = isInterior;
@@ -520,6 +549,12 @@ export class GpsMinimap {
       for (const row of this.ownKeys.values()) row.hidden = true;
       if (isInterior) this.crewKey.hidden = true;
     }
+  }
+
+  private tunnelHelp(): string {
+    const { found, of } = waysInFound(this.city, this.found);
+    return found ? `Ways in found: ${found} of ${of} · ${unknownTunnelNodes(this.city, this.found).size ? 'Zoom in: ? = not explored yet · ' : ''}Drag to pan · Scroll to zoom · Click a tunnel entrance to pin`
+      : 'No tunnels found yet. Look out for ways down: pass close to one and it goes on your map';
   }
 
   toggleOverlay(open = !this.open): void {
@@ -580,7 +615,10 @@ export class GpsMinimap {
     onFoot = false): void {
     const { canvas, context: ctx, city } = this;
     this.crew = crew;
-    if (this.open) this.directory.sync(waypoint);
+    if (this.open) {
+      this.directory.sync(waypoint);
+      this.directory.setCrew(crewDestinations(crew));
+    }
     this.crewKey.hidden = !crew.length;
     this.own = vans && !this.open ? [] : own;
     this.ownHits = [];
@@ -667,8 +705,8 @@ export class GpsMinimap {
     ctx.restore();
 
     if (this.open) this.tunnelKey.textContent = layer === 'tunnels' ? '▬' : '╍';
-    drawTunnels(ctx, city, layer === 'tunnels', mapX, mapZ, scale, opacities.tunnels);
-    if (!this.open) drawTunnelExits(ctx, city, mapX, mapZ, 5); // the full map marks them as places, by name
+    const unexplored = drawTunnels(ctx, city, layer === 'tunnels', mapX, mapZ, scale, opacities.tunnels, this.found);
+    if (!this.open) drawTunnelExits(ctx, city, mapX, mapZ, 5, this.found); // the full map marks them as places, by name
 
     for (const zone of zones) {
       const x = mapX(zone.pos.x), z = mapZ(zone.pos.z), r = zone.radius * scale;
@@ -692,7 +730,7 @@ export class GpsMinimap {
       const start = findNearestRoadNode(city, player, onFoot);
       const key = JSON.stringify([start?.id, onFoot, gpsExit(city, player), waypoint.x, waypoint.z, closedBridges]);
       if (key !== this.routeKey) {
-        this.route = gpsRoute(city, player, waypoint, closedBridges, onFoot);
+        this.route = gpsRoute(city, player, waypoint, closedBridges, onFoot, this.found);
         this.routeKey = key;
       }
       if (this.route.length) {
@@ -798,6 +836,7 @@ export class GpsMinimap {
     if (layer !== 'tunnels' || !this.open) {
       this.placeOwn(mapX, mapZ, width, height, [...shown.map(({ x, y }) => ({ x, y, r: 10 })), ...route], player, waypoint);
     }
+    for (const { x, y } of unexplored) taken.push({ left: x - 10, right: x + 10, top: y - 10, bottom: y + 10 });
     for (const { at: { x, y, r } } of this.ownHits) taken.push({ left: x - r, right: x + r, top: y - r, bottom: y + r });
     if (this.open) {
       const narrow = width < FULL_MAP_MIN_W;
@@ -1018,9 +1057,49 @@ export class GpsMinimap {
       ctx.fillText(label, best.left + 5, best.top + 12.5);
     }
     // pins last, so nobody's arrow hides them
-    for (const { pin, color } of this.crew) {
+    for (const { pin, color, label } of this.crew) {
       const at = pin && spot(pin, 30);
       if (!at) continue;
+      // whose pin it is, above its head, or beside it where that is taken
+      ctx.font = `700 ${this.open ? 12 : 11}px system-ui, sans-serif`;
+      const w = ctx.measureText(label).width + 8, h = this.open ? 16 : 14;
+      const tag = (left: number, top: number): Rect => ({ left, top, right: left + w, bottom: top + h });
+      const head = at.y - 17;
+      const around = [
+        tag(at.x - w / 2, head - 11 - h), tag(at.x + 10, head - h / 2), tag(at.x - 10 - w, head - h / 2), tag(at.x - w / 2, at.y + 3),
+        tag(at.x + 10, head - 12 - h), tag(at.x - 10 - w, head - 12 - h), tag(at.x + 10, at.y + 3), tag(at.x - 10 - w, at.y + 3),
+        // no room beside it: further out, on a line to the pin
+        tag(at.x - w / 2, head - 30 - h), tag(at.x - w / 2, at.y + 22), tag(at.x + 30, head - h / 2), tag(at.x - 30 - w, head - h / 2),
+        tag(at.x - w / 2, head - 50 - h), tag(at.x - w / 2, at.y + 42),
+      ].filter((t) => t.left >= 2 && t.top >= 2 && t.right <= width - 2 && t.bottom <= height - 2);
+      // a tag further out has a line to its pin, and that line should not run through other text either
+      // (text the pin itself already sits on can't be helped)
+      const far = (t: Rect) => Math.hypot((t.left + t.right) / 2 - at.x, (t.top + t.bottom) / 2 - head) > w / 2 + 16;
+      const lineClear = (t: Rect) => !far(t) || !taken.some((r) => !(at.x > r.left && at.x < r.right && head > r.top && head < r.bottom) && segmentHitsRect(at.x, head, (t.left + t.right) / 2, (t.top + t.bottom) / 2, r));
+      const best = around.find((t) => !overlaps(taken, t) && lineClear(t)) ?? around.find((t) => !overlaps(taken, t)) ?? around[0];
+      taken.push({ left: at.x - 9, right: at.x + 9, top: head - 9, bottom: at.y });
+      if (best) {
+        taken.push(best);
+        const cx = (best.left + best.right) / 2, cy = (best.top + best.bottom) / 2;
+        if (far(best)) {
+          ctx.beginPath();
+          ctx.moveTo(at.x, head);
+          ctx.lineTo(cx, cy);
+          ctx.strokeStyle = color;
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.rect(best.left, best.top, w, h);
+        ctx.fillStyle = '#141127';
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.stroke();
+        ctx.strokeStyle = '#141127';
+        ctx.fillStyle = color;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillText(label, best.left + 4, best.bottom - (this.open ? 3.5 : 3));
+      }
       // a map pin with its tip on the spot
       ctx.beginPath();
       ctx.arc(at.x, at.y - 17, 8.5, Math.PI * 0.85, Math.PI * 2.15);

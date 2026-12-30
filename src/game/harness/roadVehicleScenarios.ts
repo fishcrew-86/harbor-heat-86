@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { DRIVER_EYE, ROAD_LAYOUT, type RoadKind } from '../data/roadLayout';
+import { seatedPose } from '../sim/carSeats';
+import { cabinOf, DRIVER_EYE, ROAD_LAYOUT, type RoadKind } from '../data/roadLayout';
 import { isHauler, VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { loadOrUnloadVehicleTrunk } from '../sim/itemSystem';
 import { CameraRig } from '../render/cameraRig';
@@ -82,6 +83,34 @@ export const roadVehicleScenarios: { name: string; run: () => void }[] = [
         const triangles = gltf.meshes.flatMap((m) => m.primitives).reduce((n, p) => n + gltf.accessors[p.indices].count / 3, 0);
         expect(triangles <= 9000, `${file} has ${triangles} triangles`);
       }
+    },
+  },
+  {
+    name: 'garbage truck model: it has its moving parts, fits its hitbox and stands on its wheels',
+    run: () => {
+      const bytes = readFileSync(new URL('../../assets/models/garbageTruck.glb', import.meta.url));
+      expect(bytes.length <= 440 * 1024, `garbageTruck.glb is ${bytes.length >> 10} KB`);
+      const gltf: Gltf = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)));
+      const span = (name: string, axis: number): [number, number] => {
+        const n = gltf.nodes.find((o) => o.name === name);
+        expect(n?.mesh !== undefined, `garbageTruck.glb has no ${name}`);
+        const ends = gltf.meshes[n.mesh].primitives.map((p) => gltf.accessors[p.attributes.POSITION]);
+        const at = n.translation?.[axis] ?? 0;
+        return [Math.min(...ends.map((e) => e.min![axis])) + at, Math.max(...ends.map((e) => e.max![axis])) + at];
+      };
+      for (const part of ['body', 'glass', 'cabin', 'steer', 'needle_speed', 'needle_rpm', 'wheel', 'boom', 'forearm', 'claw', 'blade', 'bags']) span(part, 0);
+      const spec = VEHICLE_ARCHETYPES.garbage_truck;
+      const [rear, front] = span('body', 2), [right, left] = span('body', 0), [bottom, top] = span('body', 1);
+      expect(Math.abs(front - rear - spec.length) < 0.15, `it is ${(front - rear).toFixed(2)} m long, its hitbox ${spec.length}`);
+      expect(Math.abs(left - right - spec.width) < 0.5, `it is ${(left - right).toFixed(2)} m wide, its hitbox ${spec.width}`);
+      expect(bottom > 0.1 && Math.abs(top - spec.height) < 0.1, `it stands from ${bottom.toFixed(2)} to ${top.toFixed(2)} m, its hitbox is ${spec.height} high`);
+      expect(Math.abs(span('wheel', 1)[1] - 0.46) < 0.01, 'its wheels should reach the road from axles 0.46 m up');
+      const [x, y, z] = DRIVER_EYE.garbage_truck!, cab = cabinOf('garbage_truck')!;
+      expect(x > span('steer', 0)[0] && x < span('steer', 0)[1] && z < span('steer', 2)[0] && y > span('steer', 1)[1] && y < cab.roof, 'the driver should look out over the steering wheel');
+      for (const name of ['skin', 'cab', 'head', 'tail', 'turnL', 'turnR', 'beaconL', 'beaconR']) expect(gltf.materials.some((m) => m.name === name), `nothing is painted "${name}"`);
+      const triangles = gltf.meshes.flatMap((m) => m.primitives).reduce((n, p) => n + gltf.accessors[p.indices].count / 3, 0);
+      expect(triangles <= 9000, `it has ${triangles} triangles`);
+      for (const seat of ['driver', 0] as const) expect(seatedPose('garbage_truck', seat), 'the driver and the rider beside them should show through the glass');
     },
   },
   {

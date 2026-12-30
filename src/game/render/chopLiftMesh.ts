@@ -4,7 +4,7 @@ import type { CityConfig } from '../data/types';
 import type { ChopLift } from '../sim/chopLift';
 import { removeRig } from './disposeRig';
 import { createVehicleRig } from './entityMeshes';
-import { createInteriorKit } from './interiorKit';
+import { createInteriorKit, mergeStatic } from './interiorKit';
 
 /** The two-post lift in the chop shop's bay (#668): posts and a beam that stay, carriages and arms that ride up with the car */
 const HEIGHT = 3.7;
@@ -50,7 +50,16 @@ export function createChopLift(city: CityConfig): { root: THREE.Group; update: (
   // the pump and its switch, on the post away from the wall
   fixed.box(dark, 0.3, 0.42, 0.18, 0, 1.45, LIFT.post + 0.28);
   fixed.box(yellow, 0.1, 0.1, 0.05, 0, 1.55, LIFT.post + 0.39);
-  root.traverse((o) => { o.castShadow = o.receiveShadow = true; });
+  mergeStatic(moving);
+  root.children.filter((c) => c !== moving).forEach((c) => { c.castShadow = c.receiveShadow = true; });
+  moving.traverse((o) => { o.castShadow = o.receiveShadow = true; });
+  // merge only the fixed boxes, leaving `moving` untouched
+  const fixedGroup = new THREE.Group();
+  for (const c of [...root.children]) {
+    if (c !== moving) fixedGroup.add(c);
+  }
+  mergeStatic(fixedGroup);
+  root.add(fixedGroup);
   // a lamp strip outside over the garage door, so it can be found at night
   const strip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, BAY_DOOR.width - 0.6), new THREE.MeshBasicMaterial({ color: 0xffdca6 }));
   strip.position.set(shop.width / 2 - LIFT.x + 0.1, BAY_DOOR.height + 0.2, 0);

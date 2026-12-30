@@ -35,10 +35,10 @@ export interface FreightTemplate {
   kind: 'pallet';
   pickupNodeId: string;
   dropoffNodeId: string;
-  /** In Dirty Cash when the load is illegal */
+  /** Always Clean Cash, illegal loads too (#729) */
   payoutClean: number;
   cargo: 'supply' | 'fragile' | 'heavy' | 'chilled' | 'hazard' | 'valuable' | 'organ';
-  /** Illegal cargo: pays Dirty Cash, police seize it, and any vehicle will do (#396) */
+  /** Illegal cargo: police seize it, and any vehicle will do (#396) */
   illegal?: boolean;
   requirement: string;
   unlock: number;
