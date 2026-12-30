@@ -86,6 +86,7 @@ src/
       itemSystem.ts           # Hands/trunk carry, drop, handoff, crate loading
       itemScreens.ts          # Which item or counter [E] opens, its main action and its buttons (ADR-026)
       securityCameras.ts      # Watched cameras in the Big Scores (#801): spotting, loops, the operator and the relay; tuning in data/securityCameras.ts
+      cctvBeat.ts             # The round a guard walks past those cameras, the same for every player
       ratRanch.ts             # Rat Pens (#395): feeding, boxing, packing and selling (breeding ticks in modes/ratPens.ts)
       botAI.ts                # Police patrols, roadblocks, raids, street NPCs
       pedestrians.ts          # The 50 civilians: walking, hits, falls, recovery, deaths and replacements

@@ -288,6 +288,10 @@ _Avoid_: CCTV guard, monitor guy
 The box by a **Big Score**'s back door where, on some days, all its camera feeds come together and can be cut at once.
 _Avoid_: Junction box, fuse box
 
+**Blind Spot**:
+The patch of floor right below a security camera that it can't see, where a masked player can hide and loop it.
+_Avoid_: Dead zone, safe zone
+
 **Looped Camera**:
 A security camera that shows its operator an old picture of an empty room for a short while.
 _Avoid_: Hacked camera, frozen camera
