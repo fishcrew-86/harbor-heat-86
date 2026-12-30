@@ -33,7 +33,7 @@ export function marshTrailGate(city: CityConfig): WayfindingSpot | null {
     ? { id: 'marsh_gate', x: track.x, z: sign.pos.z, baseY: sign.baseY, yaw: sign.yaw, scale: track.width / TRAIL_GATE_SPAN } : null;
 }
 
-/** The free loaner rods (#811), one rack beside each fishing spot */
+/** The free loaner rods (#811), one rack outside each bait shop */
 export function rodRacks(city: CityConfig): WayfindingSpot[] {
   return city.sites.flatMap(({ id, nodes: { rod_rack: at } }) =>
     (at ? [{ id: `rod_rack_${id}`, x: at.x, z: at.z, baseY: at.baseY, yaw: at.yaw, scale: 1 }] : []));

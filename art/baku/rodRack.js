@@ -1,5 +1,5 @@
 // ba script --params '{"out":"<abs>/src/assets/models/rodRack.glb"}' art/baku/rodRack.js
-// The free loaner rods beside every fishing spot (#811). Front faces +Z, base on y = 0.
+// The free loaner rods outside the bait shops (#811). Front faces +Z, base on y = 0.
 import { kit } from './kit.js';
 
 const GLYPHS = {

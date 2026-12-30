@@ -115,7 +115,7 @@ export function buildBakuWayfindingProps(city: CityConfig): THREE.Group {
   const gate = marshTrailGate(city);
   if (gate) mountModel(group, marshTrailGateUrl, gate);
 
-  // 5. Racks of free loaner rods beside the fishing spots (#811)
+  // 5. Racks of free loaner rods outside the bait shops (#811)
   for (const rack of rodRacks(city)) mountModel(group, rodRackUrl, rack);
 
   return group;

@@ -26,14 +26,14 @@ const events = (h: AgentHarness) => h.sim.sandbox.eventLog.map((e) => e.text);
 
 export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
   {
-    name: 'first-time QA (#648): without a rod the fishing spot offers the free loaner (#811)',
+    name: 'first-time QA (#648): without a rod the fishing spot only says where to get one',
     run: (h) => {
       const me = onFoot(h);
       me.activeSlot = me.slots.indexOf(null);
       const spot = h.sim.fishing.spots[0];
       h.cheatTeleport(spot.x, spot.z, spot.y);
       const prompt = h.observe().prompt ?? '';
-      expect(prompt.includes('Free Loaner Rod'), `the spot should offer the loaner: ${prompt}`);
+      expect(prompt.includes('free rod outside a bait shop') && prompt.includes('Harbor Rod'), `the spot should name both rods: ${prompt}`);
       const shown = formatMinimalPrompt(prompt, false);
       expect(!/Reel|Cancel/.test(shown), `no line is out, so nothing to reel in: ${shown}`);
     },

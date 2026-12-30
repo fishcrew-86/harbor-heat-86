@@ -66,7 +66,7 @@ export const worldSolidsScenarios: { name: string; run: (h: AgentHarness) => voi
     run: (h) => {
       const posts: Spot[] = h.sim.city.props.filter((p) => p.id.startsWith(WAYFINDING_POST_ID));
       const beacons = beaconFootBoxes(h.sim.city).map((b): Spot => ({ id: b.id, x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 }));
-      expect(posts.length === 7 && beacons.length === 6, `${posts.length} posts and ${beacons.length} beacon parts found`);
+      expect(posts.length === 6 && beacons.length === 6, `${posts.length} posts and ${beacons.length} beacon parts found`);
       const drove = throughPosts(h, posts, h.sim.getLocalVehicle()!, 1);
       expect(!drove.length, `drove through ${drove.join(', ')}`);
       h.press('enter_exit');

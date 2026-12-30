@@ -164,7 +164,6 @@ export const SITES: Site[] = [
     tierHint: 'exterior',
     nodes: {
       dock_fishing: { x: -76, baseY: 0, z: 70, yaw: 0 },
-      rod_rack: { x: -73.6, baseY: 0, z: 69, yaw: Math.PI },
       dropoff: { x: -76, baseY: 0, z: 64, yaw: 0 },
     },
   },
@@ -194,7 +193,6 @@ export const SITES: Site[] = [
     tierHint: 'exterior',
     nodes: {
       bank_fishing: { x: 14, baseY: 0, z: 106, yaw: Math.PI },
-      rod_rack: { x: 17.4, baseY: 0, z: 107, yaw: 0 },
       dead_drop: { x: 16, baseY: 0, z: 164, yaw: 0 },
       cab_stand: { x: 14, baseY: 0, z: 114, yaw: 0 },
     },
@@ -205,7 +203,6 @@ export const SITES: Site[] = [
     tierHint: 'exterior',
     nodes: {
       pier_fishing: { x: 24, baseY: 0, z: 70, yaw: 0 },
-      rod_rack: { x: 20.6, baseY: 0, z: 69, yaw: Math.PI },
       cab_stand: { x: 24, baseY: 0, z: 62, yaw: 0 },
       dead_drop: { x: 34, baseY: 0, z: 29, yaw: 0 },
       freight_stop: { x: 24, baseY: 0, z: 48, yaw: 0 },

@@ -1,5 +1,5 @@
 import { FISH, FISH_IDS, fightFish, fishPrice, LOANER_ROD, rollWeight, type CaughtFish, type FishId } from '../data/fishConfig';
-import { rodRacks } from '../data/wayfindingPosts';
+import { BAIT_SHOPS } from '../sim/baitShop';
 import { migrateCareerSave } from '../modes/economy';
 import { FishFight, ROAM_M, TELL_SEC, WRAP_CLEAR_M, type FightInput, type FishMove } from '../sim/fishFight';
 import { saleValue } from '../sim/fishing';
@@ -86,23 +86,39 @@ function reelIn(h: AgentHarness) {
 
 export const fishingScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
-    name: 'fishing (#811): anyone can fish at once with a free loaner rod, and the Harbor Rod is still the better one',
+    name: 'fishing (#811): a free loaner rod from the rack outside a bait shop is enough to fish, and the Harbor Rod is still the better one',
     run: (h) => {
       const { sim } = h, me = sim.getLocalAgent(), c = sim.career;
-      for (const spot of sim.fishing.spots) {
-        const rack = rodRacks(sim.city).find((r) => Math.hypot(r.x - spot.x, r.z - spot.z) < 4);
-        expect(rack && sim.city.props.some((p) => p.id.includes(rack.id) && p.solid), `${spot.id}: a rack should stand beside it`);
-      }
       const spot = sim.fishing.spots[0];
       h.press('enter_exit');
       me.slots = [null, null, null];
-      h.cheatTeleport(spot.x, spot.z, spot.y, 0);
       c.cleanCash = c.dirtyCash = c.bankCash = 0;
-      expect(!me.utilityBelt.rod && h.observe().prompt?.includes('Free Loaner Rod'), `the prompt should offer it: ${h.observe().prompt}`);
+      const toSpot = () => h.cheatTeleport(spot.x, spot.z, spot.y, 0);
+      const carrying = () => Boolean(c.loanerRod);
+      toSpot();
+      h.press('interact');
+      expect(!me.utilityBelt.rod && !sim.fishing.line, 'with no rod there is nothing to cast');
+      expect(sim.fishing.racks.length === BAIT_SHOPS.length, `one rack for each bait shop, not ${sim.fishing.racks.length}`);
+      for (const id of BAIT_SHOPS) {
+        const door = sim.city.sites.find((s) => s.id === id)!.nodes.front_entry;
+        const rack = sim.fishing.racks.find((r) => r.id === `rod_rack_${id}`);
+        expect(rack && Math.hypot(rack.x - door.x, rack.z - door.z) < 5 && sim.city.props.some((p) => p.id.includes(rack.id) && p.solid), `${id}: a rack should stand by its front door`);
+        // from the street side, facing it
+        h.cheatTeleport(rack.x + Math.sin(rack.yaw) * 1.2, rack.z + Math.cos(rack.yaw) * 1.2, rack.baseY, rack.yaw + Math.PI);
+        expect(!me.insideBuildingId && h.observe().prompt?.includes('Take a free Loaner Rod'), `${id}: the rack should offer it: ${h.observe().prompt}`);
+        h.press('interact');
+        expect(carrying() && h.observe().prompt?.includes('Put the Loaner Rod back'), `${id}: [E] takes one: ${h.observe().prompt}`);
+        h.press('interact');
+        expect(!carrying(), `${id}: and [E] puts it back`);
+      }
+      h.press('interact');
+      expect(migrateCareerSave(JSON.parse(JSON.stringify(c)))?.loanerRod, 'a reload keeps it');
+      toSpot();
+      expect(h.observe().prompt?.includes('Hold to cast · Loaner Rod'), `the spot should let you cast it: ${h.observe().prompt}`);
       const fight = hook(h, 'mullet', 2);
       reelIn(h);
       expect(fight.end === 'landed' && c.catches.length === 1, `a mullet comes in on the loaner: ${fight.end}`);
-      expect(!me.utilityBelt.rod && c.cleanCash === 0, 'it costs nothing and is not yours to keep');
+      expect(!me.utilityBelt.rod && c.cleanCash === 0, 'it costs nothing and takes no belt slot');
 
       const reelSec = (reel: number) => {
         const f = new FishFight({ power: 0.3, stamina: 4, moves: [], softMouth: 1 }, 20, () => 0.5, reel);

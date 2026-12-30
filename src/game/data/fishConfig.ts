@@ -54,7 +54,7 @@ export const fishLength = (c: CaughtFish) => FISH[c.fish].length * Math.cbrt(siz
 export const lbText = (lb: number) => `${lb.toFixed(1)} lb`;
 
 /**
- * The free rod on the rack at every fishing spot (#811), so anyone can fish from the first minute. It reels slower than
+ * The free rod on the rack outside every bait shop (#811), so nobody has to buy one to start fishing. It reels slower than
  * the Harbor Rod, and its light line only tempts smaller fish. Placeholders until the balance pass.
  */
 export const LOANER_ROD = { label: 'Loaner Rod', reel: 0.65, maxLb: 8 };
