@@ -111,7 +111,34 @@ interface Walker extends Pedestrian {
   threat?: Vec3;
   /** Seconds left of running away */
   fleeSec: number;
+  /** Following another game's crowd (#663): until then this game shows what its own player did to them */
+  ownUntil?: number;
+  /** ...and how the crowd's owner last said they were, and how fast a limp body was going then */
+  told?: Followed & { at: number; age: number; vel?: Vec3 };
 }
+
+/** A person as the game that runs the crowd tells the others (#663, sim/sharedCrowd.ts) */
+export interface Followed {
+  id: number;
+  pos: Vec3;
+  yaw: number;
+  speed: number;
+  state: CivilianState;
+  health: number;
+  fade: number;
+  robbed: boolean;
+  indoors: boolean;
+  faceUp: boolean;
+  rise: number;
+  /** The limp body's joints, while there is one */
+  points?: Vec3[];
+}
+
+/** How long this game's own hit, hold-up or robbery is shown before the crowd's owner has its say */
+const OWN_HIT_SEC = 1.2;
+const OWN_ACT_SEC = 0.5;
+/** Following: farther off than this they jump into place */
+const SNAP_M = 4;
 
 const HIT_STATES: ReadonlySet<CivilianState> = new Set(['stumbling', 'ragdoll', 'down', 'gettingUp', 'returning', 'dead']);
 const THUD_SPEED = 2; // m/s: softer contacts make no sound
@@ -133,6 +160,11 @@ function makeWalker(id: number, pos: Vec3, pace: number, pause: number): Walker 
 function bumps(b: SolidBox, x: number, y: number, z: number, radius = 0.25): boolean {
   return y + 1.7 > b.minY && y + 0.42 < b.maxY && x > b.minX - radius && x < b.maxX + radius && z > b.minZ - radius && z < b.maxZ + radius;
 }
+
+const clampSpeed = (v: Vec3, most: number): Vec3 => {
+  const s = Math.hypot(v.x, v.y, v.z);
+  return s > most ? { x: (v.x / s) * most, y: (v.y / s) * most, z: (v.z / s) * most } : v;
+};
 
 const distance = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -211,6 +243,8 @@ export class PedestrianPopulation {
   get people(): readonly Pedestrian[] { return this.walkers; }
 
   private nextId: number;
+  /** Another game runs these people, and this one shows them as it is told (#663) */
+  following = false;
 
   /** `newStart` picks a random place on the connected sidewalks, for people who replace the dead */
   constructor(private nav: NavProvider, private crossings: Crosswalk[], starts: Vec3[],
@@ -231,7 +265,7 @@ export class PedestrianPopulation {
   /** Someone a hold-up can stop: standing or walking, not hurt or already fleeing a robbery */
   canHoldUp(id: number): boolean {
     const w = this.walkers.find((p) => p.id === id);
-    return Boolean(w && w.near && !HIT_STATES.has(w.state) && !w.ragdoll);
+    return Boolean(w && w.near && !HIT_STATES.has(w.state) && !w.ragdoll && !(w.told && HIT_STATES.has(w.told.state)));
   }
 
   /**
@@ -241,6 +275,8 @@ export class PedestrianPopulation {
   holdUp(id: number, from: Vec3): 'heldUp' | 'fled' | 'ignored' {
     const w = this.walkers.find((p) => p.id === id);
     if (!w || !this.canHoldUp(id)) return 'ignored';
+    if (this.following && (w.robbed || w.told?.robbed)) return 'fled'; // the crowd's owner says where to
+    this.mine(w, OWN_ACT_SEC);
     if (w.robbed) {
       if (w.fleeSec <= 0) this.flee(w, from);
       return 'fled';
@@ -255,7 +291,8 @@ export class PedestrianPopulation {
   /** They hand over their wallet and run. False if they weren't being held up. */
   rob(id: number, from: Vec3): boolean {
     const w = this.walkers.find((p) => p.id === id);
-    if (!w || w.state !== 'heldUp') return false;
+    if (!w || w.state !== 'heldUp' || w.told?.robbed) return false;
+    this.mine(w, OWN_ACT_SEC);
     w.robbed = true;
     this.flee(w, from);
     // once clear, they phone it in (ADR-027)
@@ -282,7 +319,13 @@ export class PedestrianPopulation {
   /** The gun has gone: they run without paying */
   release(id: number): void {
     const w = this.walkers.find((p) => p.id === id);
-    if (w?.state === 'heldUp') this.flee(w, w.threat ?? w.pos);
+    if (w?.state !== 'heldUp') return;
+    this.mine(w, OWN_ACT_SEC);
+    this.flee(w, w.threat ?? w.pos);
+  }
+
+  private mine(w: Walker, sec: number): void {
+    if (this.following) w.ownUntil = Math.max(w.ownUntil ?? 0, this.now + sec);
   }
 
   /** Off at a run, to the reachable spot that takes them farthest from `from`, and not back past it if there's a choice */
@@ -336,6 +379,7 @@ export class PedestrianPopulation {
   hit(id: number, hit: CivilianHit): 'ignored' | 'stumbled' | 'down' | 'killed' {
     const w = this.walkers.find((p) => p.id === id);
     if (!w || !w.near) return 'ignored';
+    this.mine(w, OWN_HIT_SEC);
     const fresh = this.now - (w.hurtAt.get(hit.sourceId) ?? -Infinity) >= TUNING.hitCooldownSec;
     if (fresh && hit.damage > 0) w.hurtAt.set(hit.sourceId, this.now);
     const damage = fresh && w.state !== 'dead' ? Math.max(0, hit.damage) : 0;
@@ -348,7 +392,7 @@ export class PedestrianPopulation {
     // more than half-way up counts as standing, and before that a nudge changes nothing
     if (w.state === 'gettingUp') {
       if (w.rise >= 0.5) w.ragdoll = undefined;
-      else if (!hit.knockdown && !killed) return 'ignored';
+      else if (!hit.knockdown && !killed) return damage > 0 ? 'stumbled' : 'ignored';
     }
     const onFeet = !w.ragdoll;
     if (onFeet && !hit.knockdown && !killed) {
@@ -583,6 +627,7 @@ export class PedestrianPopulation {
       w.blocked = 0;
     }
     if (!w.way) {
+      w.goneAt ??= this.now; // as when they first stood up with nowhere to go
       w.blocked += dt;
       return;
     }
@@ -611,6 +656,12 @@ export class PedestrianPopulation {
     if (w.fleeSec > 0 && w.health >= TUNING.limpHealth) return HOLD_UP.fleePace;
     if (w.call && w.health >= TUNING.limpHealth) return 3.2;
     return w.health < TUNING.limpHealth ? w.pace * TUNING.limpPace : w.pace;
+  }
+
+  private see(cars: TrafficBody[]): void {
+    const stands = (c: TrafficBody) => c.vehicle && Math.hypot(c.vel.x, c.vel.z) < 0.3;
+    this.standing = cars.filter(stands);
+    this.moving = cars.filter((c) => !stands(c));
   }
 
   /** Somewhere to stroll to, 3 to 12 m off. Asking the navigation for so near a point means a search of the whole town. */
@@ -646,6 +697,7 @@ export class PedestrianPopulation {
     for (let i = 0; i < this.walkers.length; i++) {
       const w = this.walkers[this.cursor++ % this.walkers.length];
       if ((w.pause > 0 && !w.call) || w.path.length || HIT_STATES.has(w.state) || w.state === 'heldUp') continue;
+      if (this.following && (w.ownUntil ?? 0) <= this.now) continue; // the crowd's owner says where they go
       if (!w.search) {
         const goal = w.shutIn ? this.closeBy(w.pos) : this.nav.randomReachablePoint(w.pos, 12, 65, this.random);
         if (!goal) { w.pause = 1; w.shutIn = false; continue; }
@@ -668,11 +720,124 @@ export class PedestrianPopulation {
     }
   }
 
+  /**
+   * The crowd as its owner tells it (#663): the same people, in the same order. Whoever is new is added where they are,
+   * and whoever the owner no longer has is gone.
+   */
+  follow(list: readonly Followed[], age: number): void {
+    this.following = true;
+    const old = new Map(this.walkers.map((w) => [w.id, w]));
+    this.walkers.length = 0;
+    for (const f of list) {
+      let w = old.get(f.id);
+      if (!w) {
+        w = makeWalker(f.id, f.pos, 1.3, 0);
+        this.nextId = Math.max(this.nextId, f.id + 1);
+      }
+      if (!w.told) w.pos = { ...f.pos }; // first word of them: no sliding in from where this game had them
+      // timed by the owner's clock: two words can arrive together
+      const was = w.told, since = was ? age - was.age : 0;
+      // a body thrown or carried along keeps going between words, as walkers do
+      const hips = (q: Vec3[]) => ({ x: (q[9].x + q[10].x) / 2, y: (q[9].y + q[10].y) / 2, z: (q[9].z + q[10].z) / 2 });
+      const [h0, h1] = was?.points && f.points ? [hips(was.points), hips(f.points)] : [];
+      const vel = h0 && h1 && since > 0.02 ? clampSpeed({ x: (h1.x - h0.x) / since, y: (h1.y - h0.y) / since, z: (h1.z - h0.z) / since }, 30) : undefined;
+      // a friend has robbed or downed whoever this player is holding up
+      if (w.state === 'heldUp' && ((f.robbed && !w.robbed) || HIT_STATES.has(f.state))) w.ownUntil = undefined;
+      w.told = { ...f, pos: { ...f.pos }, at: this.now, age, vel };
+      this.walkers.push(w);
+    }
+  }
+
+  /** What happened to them in the owner's game, to be heard here (by nobody's hand in this game) */
+  hearEvents(list: readonly Omit<CivilianEvent, 'seq' | 'byPlayer'>[]): void {
+    for (const e of list) {
+      const w = this.walkers.find((p) => p.id === e.id);
+      if (!w || (w.ownUntil ?? 0) > this.now) continue; // this game made its own sound for it
+      this.events.push({ ...e, pos: { ...e.pos }, seq: ++this.eventSeq, byPlayer: false });
+      if (this.events.length > 32) this.events.shift();
+    }
+  }
+
+  /**
+   * Following: everyone moves toward where the owner last had them. Someone this game's player has just hit or held
+   * up does what this game says until the owner's word catches up.
+   */
+  stepFollowing(dt: number, observers: Vec3[], bodies: Vec3[], cars: TrafficBody[], world: RagdollWorld = this.bareWorld): void {
+    this.see(cars);
+    this.plan();
+    this.tick++;
+    this.now += dt;
+    for (const w of this.walkers) {
+      w.near = observers.some((p) => distance(p, w.pos) <= TUNING.sightRange);
+      if ((w.ownUntil ?? 0) > this.now) {
+        if (HIT_STATES.has(w.state)) this.recover(w, dt, bodies, cars, world);
+        else if (w.state !== 'heldUp' && w.path.length) this.move(w, dt, bodies, cars);
+        continue;
+      }
+      const f = w.told;
+      if (!f) continue;
+      Object.assign(w, { state: f.state, health: f.health, fade: f.fade, fading: f.fade < 1, robbed: f.robbed || undefined,
+        indoors: f.indoors || undefined, faceUp: f.faceUp, rise: f.rise, speed: f.speed, path: [], search: undefined });
+      const k = Math.min(1, dt * 10);
+      // Each step they move as fast as the owner last had them going, and close in on where that puts them by now
+      if (!f.points) w.ragdoll = undefined;
+      const late = Math.min(this.now - f.at, 0.25), going = late < 0.25 ? dt : 0;
+      const v = f.vel ?? (f.points ? { x: 0, y: 0, z: 0 } : { x: Math.sin(f.yaw) * f.speed, y: 0, z: Math.cos(f.yaw) * f.speed });
+      const lead = (q: Vec3, to: Vec3, vy = 0): Vec3 => ({
+        x: q.x + v.x * going + (to.x + v.x * late - q.x - v.x * going) * k,
+        y: q.y + vy * going + (to.y + vy * late - q.y - vy * going) * k,
+        z: q.z + v.z * going + (to.z + v.z * late - q.z - v.z * going) * k,
+      });
+      if (f.points) {
+        if (!w.ragdoll) w.ragdoll = makeRagdoll(standingPoints(w.pos, w.yaw, w.scale), { x: 0, y: 0, z: 0 });
+        const r = w.ragdoll;
+        r.prev = r.points.map((q) => ({ ...q }));
+        // falling, but never through the ground they will land on
+        r.points = r.points.map((q, i) => {
+          const p = lead(q, f.points![i], v.y);
+          return { ...p, y: Math.max(p.y, Math.min(f.points![i].y, f.pos.y + 0.05)) };
+        });
+        r.asleep = f.state === 'down' || f.state === 'dead';
+      }
+      w.pos = distance(w.pos, f.pos) > SNAP_M || Math.abs(w.pos.y - f.pos.y) > SNAP_M
+        ? { x: f.pos.x + v.x * late, y: f.pos.y, z: f.pos.z + v.z * late } : lead(w.pos, f.pos);
+      let turn = f.yaw - w.yaw;
+      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      w.yaw += turn * k;
+    }
+  }
+
+  /**
+   * The crowd's owner has gone (#663): this game runs them from where they are now. Each one starts afresh on their own
+   * feet, or carries on lying, getting up or being dead.
+   */
+  takeOver(): void {
+    this.following = false;
+    for (const w of this.walkers) {
+      Object.assign(w, { anchor: { ...w.pos }, trail: [{ ...w.pos }], path: [], search: undefined, pending: 0, waiting: 0, stalled: 0,
+        closest: undefined, told: undefined, ownUntil: undefined, cover: 0, threat: undefined, way: undefined, blocked: 0 });
+      if (w.ragdoll) {
+        w.ragdoll.vel = w.ragdoll.points.map(() => ({ x: 0, y: 0, z: 0 }));
+        w.ragdoll.prev = w.ragdoll.points.map((q) => ({ ...q }));
+      }
+      // lying down needs a body to lie in: one that fell from standing, should the owner not have said how they lay
+      if (!w.ragdoll && (w.state === 'ragdoll' || w.state === 'down' || w.state === 'dead')) w.ragdoll = makeRagdoll(standingPoints(w.pos, w.yaw, w.scale), { x: 0, y: 0, z: 0 });
+      if (w.state === 'dead' || w.fading) w.goneAt ??= this.now;
+      if (w.state === 'dead') continue;
+      if (w.state === 'ragdoll' || w.state === 'down') w.timer = TUNING.downSec;
+      else if (w.state === 'gettingUp' && !w.ragdoll) w.state = 'returning';
+      else if (w.state === 'stumbling') Object.assign(w, { timer: 0.01, stumble: { x: 0, y: 0, z: 0 } });
+      else if (w.state !== 'returning' && w.state !== 'gettingUp') {
+        // drawn a little off the pavement between two words: from there no step leads anywhere
+        const at = this.nav.isWalkable(w.pos.x, w.pos.z) ? w.pos : this.nav.nearestWalkable(w.pos, 1) ?? w.pos;
+        Object.assign(w, { state: 'idle', speed: 0, pause: this.hitRandom(), pos: { ...at }, anchor: { ...at }, trail: [{ ...at }] });
+      }
+    }
+  }
+
   step(dt: number, observers: Vec3[], bodies: Vec3[], cars: TrafficBody[], world: RagdollWorld = this.bareWorld,
     seen: (p: Vec3) => boolean = (p) => observers.some((o) => distance(o, p) <= TUNING.sightRange)) {
-    const stands = (c: TrafficBody) => c.vehicle && Math.hypot(c.vel.x, c.vel.z) < 0.3;
-    this.standing = cars.filter(stands);
-    this.moving = cars.filter((c) => !stands(c));
+    this.see(cars);
     this.plan();
     this.tick++;
     this.now += dt;

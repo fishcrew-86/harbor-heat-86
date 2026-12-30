@@ -52,7 +52,7 @@ export const CUSTOM_MODELS: Record<string, () => THREE.Object3D> = {
 };
 
 const ITEM_KINDS: ItemKind[] = ['cash_dirty', 'cyber_stash', 'lab_sample', 'organ_cooler', 'street_package', 'order_parcel', 'vault_duffel', 'smuggle_crate', 'freight_pallet', 'garbage_bag', ...GUN_ITEM_KINDS, 'printer_small', 'printer_medium', 'printer_huge', 'rat_pen',
-  'moving_box', 'moving_crate', 'power_cooler', 'tool_locker', 'laptop', 'fleet_screen', 'key_rack'];
+  'moving_box', 'moving_crate', 'power_cooler', 'tool_locker', 'laptop', 'fleet_screen', 'key_rack', 'corkboard'];
 const AGENT_LOOKS = ['player', 'police', 'civilian', 'fleet_driver', 'fare', ...Object.keys(GANGS).map((g) => `gang:${g}`)];
 
 /** `crew:<bay>+<pose>` */
