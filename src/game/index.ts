@@ -42,6 +42,8 @@ import { sitInCar } from './render/carCrew';
 import { CABIN_RANGE } from './render/roadVehicles';
 import { createRemotePeerVisual, updateRemotePeerVisual, type RemotePeerVisual } from './render/remotePeerRig';
 import { dressForRole } from './render/policeUniform';
+import { FRONT_SAFE_CASH } from './render/laundromatInterior';
+import { cashInFrontSafe } from './modes/frontSafe';
 import { getSeatSpecs } from './sim/passengerSeats';
 import { standIn, type Ride } from './sim/rideAlong';
 import { dressCrew, lightForCabin } from './render/crewMeshes';
@@ -53,7 +55,8 @@ import { GunFx } from './render/gunFx';
 import { isGun } from './data/gunConfig';
 import { FpsGun } from './render/fpsGun';
 import { showsFpsGun } from './render/fpsGunView';
-import { MaskUpFx } from './render/maskUpFx';
+import { HoldRing } from './render/holdRing';
+import { maskHoldView, MaskUpFx } from './render/maskUpFx';
 import { handsOnMask } from './sim/maskUp';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
 import { revsAtSpeed, type RunningEngine } from './audio/engineSound';
@@ -77,7 +80,7 @@ import { createElevatorMeshes } from './render/elevatorMeshes';
 import { GlassFx } from './render/glassFx';
 import { StoreHeistFx } from './render/storeHeistFx';
 import { createInteriorLightPool } from './render/interiorLightPool';
-import { createHarborEnvironment, createPostFx, createSkyDome, createTimeOfDayLighting, drawCityFirst } from './render/atmosphere';
+import { createHarborEnvironment, createPostFx, createSkyDome, createTimeOfDayLighting, drawCityFirst, sampleHarborLighting } from './render/atmosphere';
 import {
   QUALITY_PRESETS,
   getWebGLRendererString,
@@ -283,7 +286,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   renderer.shadowMap.type = QUALITY_PRESETS[activeQuality].shadowMapType === 'basic' ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
   const shadowSync = createShadowSync();
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMappingExposure = sampleHarborLighting(townHours(sim.townClock)).exposure;
   container.appendChild(renderer.domElement);
   // counted per frame (all passes together) by the smoothness probe; reset at the start of each frame
   renderer.info.autoReset = false;
@@ -349,6 +353,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   cityScene.root.traverse(panel => {
     if (panel.userData.secretDoor) roomPanels.set(panel.userData.secretDoor, { panel, closed: panel.position.x });
   });
+  /** The laundromat's takings on the desk and in the safe, hidden after a Front Raid seized them (#517) */
+  const frontSafeCash: THREE.Object3D[] = [];
+  cityScene.root.traverse((o) => { if (o.name === FRONT_SAFE_CASH) frontSafeCash.push(o); });
   const glassFx = new GlassFx(scene, cityScene.root, sim.city);
   glassFx.optimizeStaticPanes(cityScene.root);
   // Merge the static city into a few hundred batches (?batch=0 skips it, for A/B checks). Every handle the
@@ -370,7 +377,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       mergeSmallCellsBelowVerts: 36_000,
     });
     for (const ig of cityScene.interiorGroups) {
-      batchStaticMeshes(ig, [], { sharedAtlases, singleCell: true });
+      batchStaticMeshes(ig, frontSafeCash, { sharedAtlases, singleCell: true });
     }
     // then join what is left by surface, whatever its colour or glow (?pack=0 skips it, for A/B checks)
     const packStats = params.get('pack') === '0' ? null : [
@@ -542,11 +549,13 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     gunFx.sightsUp = fpsGun.onIronSights;
     gunFx.scopedUp = fpsGun.scoped;
   };
-  const maskUpFx = new MaskUpFx(scene, container);
+  const maskUpFx = new MaskUpFx(scene);
+  const holdRing = new HoldRing(container);
   postFx.addEffect(maskUpFx.dark, maskUpFx.darkOverlay);
   const updateMaskUp = () => {
     const me = poses.agent(sim.getLocalAgent(), true);
-    maskUpFx.update(me.maskUp, cameraRig.camera, cameraRig.isFirstPersonInterior && !me.vehicleId && !cameraRig.carryingBulk, sim.career.bayIndex, overlaysVisible);
+    maskUpFx.update(me.maskUp, cameraRig.camera, cameraRig.isFirstPersonInterior && !me.vehicleId && !cameraRig.carryingBulk, sim.career.bayIndex);
+    holdRing.update(overlaysVisible ? maskHoldView(me.maskUp) ?? sim.helpUp.view() : null);
   };
   const placementPreviewMesh = new PlacementPreviewRenderer(scene);
   let overlaysVisible = true;
@@ -599,6 +608,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   const vehicleRigs = new Map<string, VehicleRig>();
   const agentRigs = new Map<string, AgentRig>();
+  const friendItemRigs = new Map<string, { rig: ItemRig; item: Parameters<typeof createItemRig>[0] }>();
   const botBodyMeshes = new BotBodyMeshes(scene);
   const limpRigs = new LimpRigs();
   const itemRigs = new Map<string, ItemRig>();
@@ -1010,6 +1020,11 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const activePeerIds = new Set<string>();
   const syncSceneMeshes = (dt = 0, refreshSnap = true) => {
     const snap = refreshSnap || !cachedSnap ? (cachedSnap = sim.getSnapshot()) : cachedSnap;
+    if (frontSafeCash.length) {
+      const laundromat = sim.city.frontBusinesses.find((f) => f.kind === 'laundromat');
+      const shown = !laundromat || !sim.frontRaid.seized.get(laundromat.id) || cashInFrontSafe(snap.career, laundromat.id) > 0;
+      for (const brick of frontSafeCash) brick.visible = shown;
+    }
     syncDeadDrop(snap.career.order);
     streetOrderMeshes.update(snap);
     docks.update(snap.vehicles);
@@ -1061,9 +1076,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       return rig;
     }, makeAgentRig);
 
-    // Sync agents
+    // Sync agents, and the officers on foot chasing friends (#768), where their games have them
+    const drawnAgents = sim.friendOfficers.people.length ? [...snap.agents, ...sim.friendOfficers.people] : snap.agents;
     activeAgentIds.clear();
-    for (let i = 0; i < snap.agents.length; i++) activeAgentIds.add(snap.agents[i].id);
+    for (let i = 0; i < drawnAgents.length; i++) activeAgentIds.add(drawnAgents[i].id);
     for (const [id, rig] of agentRigs) {
       if (!activeAgentIds.has(id)) {
         removeRig(rig.root);
@@ -1075,7 +1091,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       const it = snap.items[i];
       if (it.category === 'bulk' && it.holderId) bulkIds.add(it.id);
     }
-    for (const a of snap.agents) {
+    for (const a of drawnAgents) {
       let rig = agentRigs.get(a.id);
       if (!rig) {
         if (!a.alive && !a.isLocal) continue; // their body has the rig
@@ -1157,6 +1173,27 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       rig.syncKeys?.(snap.career.roadKey);
       rig.syncLocker?.(snap.screen?.id === 'tool_locker' && snap.screen.ref === item.placedHideoutItemId, dt);
     }
+    // What friends placed in their Hideouts (#721): drawn where they put it, and nothing more
+    const friendKinds = new Map(snap.friendPlaced.map((i) => [i.id, i.kind]));
+    for (const [id, had] of friendItemRigs) {
+      if (friendKinds.get(id) === had.item.kind) continue; // an id can come back as something else, from an older save
+      removeRig(had.rig.root);
+      friendItemRigs.delete(id);
+    }
+    for (const item of snap.friendPlaced) {
+      let had = friendItemRigs.get(item.id);
+      if (!had) {
+        had = { rig: createItemRig(item), item };
+        scene.add(had.rig.root);
+        friendItemRigs.set(item.id, had);
+        syncItemRig(had.rig, item, [item]);
+      } else if (had.item !== item) {
+        had.item = item; // their list changed: it may stand somewhere else now
+        syncItemRig(had.rig, item, [item]);
+      }
+      had.rig.syncLaptop?.(false, dt); // its model stands open until told otherwise
+      had.rig.root.visible = Math.hypot(item.pos.x - camPos.x, item.pos.y - camPos.y, item.pos.z - camPos.z) <= 130;
+    }
     gunFx.placeHeldGuns(snap, sim.elapsedSec, itemRigs, agentRigs);
     // Carry / trunk placement, pickup + load cues, payout popup, exhaust and tyre puffs
     // Cargo, carried loads and effects are placed from the same interpolated poses the rigs are drawn with,
@@ -1212,7 +1249,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     gunFx.playFriendShots(sim.elapsedSec, cameraRig.camera, (id) => peerMeshes.get(id)?.hands.held ?? null);
 
     friendTags.visible = overlaysVisible;
-    if (overlaysVisible) friendTags.update(snap.peers, (id) => peerMeshes.get(id)?.motion.pos, cameraRig.camera.position);
+    if (overlaysVisible) friendTags.update(snap.peers, (id) => peerMeshes.get(id)?.tagSpot, cameraRig.camera.position);
     // Footsteps (#593): yours, and friends' faded by distance
     const walkers = [localWalker(snap.localAgent, Boolean(sim.rideAlong.ride))];
     for (const p of snap.peers) {
@@ -1461,7 +1498,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       feedbackFx.setVisible(visible);
       overlaysVisible = visible;
       gunFx.setVisible(visible);
-      maskUpFx.setVisible(visible);
+      if (!visible) holdRing.update(null);
       if (!visible) gps.toggleOverlay(false);
       renderOnce();
     },
@@ -1579,7 +1616,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
     let steps = 0;
     while (accumulator >= FIXED_DT) {
-      poses.capture([...sim.vehicles, ...sim.friendCruisers.cars], sim.agents);
+      poses.capture([...sim.vehicles, ...sim.friendCruisers.cars], [...sim.agents, ...sim.friendOfficers.people]);
       sim.step(readInput(), FIXED_DT);
       accumulator -= FIXED_DT;
       steps++;

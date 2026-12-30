@@ -1,8 +1,11 @@
+import { AGENT_STANDING } from '../sim/botBodies';
 import { COMMUNITY_SERVICE } from '../data/cityHall';
 import type { FleetOrder } from '../sim/fleetApp';
 import { FISH, type FishId } from '../data/fishConfig';
 import { maskPull } from '../sim/maskUp';
 import { formatGameClock } from '../modes/economy';
+import { newFrontRaid } from '../modes/frontRaid';
+import { putInFrontSafe } from '../modes/frontSafe';
 import { getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, ItemKind, PlayerInput, UtilityToolId, Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
@@ -211,6 +214,26 @@ export class AgentHarness {
   }
 
   private rolling: { carId: string; speed: number; sec: number } | null = null;
+
+  /**
+   * A made-up friend `name` lying on their back 1.3 m in front of you (#753), so the help-up prompt can be seen without
+   * a second game. Their packet never goes stale while this game runs.
+   */
+  public cheatDownedFriend(name: string): string {
+    const me = this.sim.getLocalAgent();
+    const pos = { x: me.pos.x + Math.sin(me.yaw) * 1.3, y: me.pos.y, z: me.pos.z + Math.cos(me.yaw) * 1.3 };
+    const along = { x: Math.cos(me.yaw), z: -Math.sin(me.yaw) }; // across your view, head to your right
+    const fallen = AGENT_STANDING.flatMap(([x, y]) => {
+      const a = y - 0.95;
+      return [Math.round((along.x * a + along.z * x) * 100), 12, Math.round((along.z * a - along.x * x) * 100)];
+    });
+    const peerId = `cheat_${name.toLowerCase().replace(/\W+/g, '_')}`;
+    this.sim.roomSync.peers.set(peerId, {
+      peerId, name, archetype: 'sedan', bayIndex: 2, inVehicle: false, pos, yaw: me.yaw + Math.PI, pitch: 0, roll: 0, speed: 0,
+      heldItemLabel: null, heat: 0, fallen, ts: Number.MAX_SAFE_INTEGER,
+    });
+    return peerId;
+  }
 
   /**
    * Out of your vehicle, which then rolls at you from `gap` m behind at `speed` m/s until it reaches you (#719; tests
@@ -825,7 +848,8 @@ export class AgentHarness {
         ? { title: job.title, kind: job.kind, pickedUp: job.pickedUp, next: job.pickedUp ? job.dropoffNodeId : job.pickupNodeId, payout: job.payoutClean }
         : null,
       heist: snap.activeHeist ? { name: snap.activeHeist.label, progress: round1(snap.activeHeist.progress) } : null,
-      raid: c.activeRaid ? { front: c.activeRaid.frontName, secondsLeft: Math.ceil(c.activeRaid.timeRemainingSec) } : null,
+      raid: c.activeRaid ? { front: c.activeRaid.frontName, secondsLeft: Math.ceil(c.activeRaid.timeRemainingSec), stage: c.activeRaid.stage ?? 'coming', working: Boolean(c.activeRaid.working) } : null,
+      raidTeam: this.raidTeam(),
       prompt: snap.contextPrompt,
       screen: snap.screen ? { id: snap.screen.id, name: snap.screen.name, main: snap.screen.main } : null,
       events,
@@ -929,6 +953,27 @@ export class AgentHarness {
     if (dirty !== undefined) this.sim.career.dirtyCash = dirty;
   }
 
+  /** The Front Raid team (#517), on or after a raid: where the officers and their cruiser are */
+  private raidTeam(): { officers: { x: number; z: number; inCar: boolean }[]; car: { x: number; z: number; speed: number } | null } | null {
+    const ids = this.sim.frontRaid.officerIds;
+    const car = this.sim.vehicles.find((v) => v.id === this.sim.frontRaid.carId);
+    if (!ids.length && !car) return null;
+    const officers = this.sim.agents.filter((a) => ids.includes(a.id) && a.alive).map((a) => ({ x: round1(a.pos.x), z: round1(a.pos.z), inCar: Boolean(a.vehicleId) }));
+    return { officers, car: car ? { x: round1(car.pos.x), z: round1(car.pos.z), speed: round1(car.speed) } : null };
+  }
+
+  /** Own a Front, put Dirty Cash in its safe and start a Front Raid on it now (#517). Returns the Front's id, or 'unknown'. */
+  public cheatFrontRaid(frontId: string, safe: number): string {
+    const c = this.sim.career;
+    const front = this.sim.city.frontBusinesses.find((f) => f.id === frontId || f.kind === frontId);
+    if (!front) return 'unknown';
+    if (!c.ownedFrontIds.includes(front.id)) c.ownedFrontIds.push(front.id);
+    if (safe > 0) putInFrontSafe(c, front.id, safe);
+    c.activeRaid = newFrontRaid(front);
+    this.sim.sandbox.pushEvent(`RAID ON ${front.name.toUpperCase()} — STOP THE OFFICERS OR EMPTY THE SAFE`, 'alert');
+    return front.id;
+  }
+
   /** Park a police (or hostile gang) car, stopped, 10 m ahead of you: test setup for the on-foot crews (#461) */
   public cheatSummonCrew(kind: 'police' | 'gang'): string | null {
     const me = this.sim.getLocalAgent();
@@ -945,7 +990,7 @@ export class AgentHarness {
   }
 
   /**
-   * Test setup for one game alone: a pretend friend, chased by a cruiser that stands 10 m ahead, crosswise (#763). The
+   * Test setup for one game alone: a pretend friend, chased by a cruiser that stands 10 m ahead, crosswise (#763), whose officer stands 6 m ahead on foot (#768). The
    * friend never sends again and never times out, so their cruiser stays put. Returns the cruiser's id.
    */
   public cheatFriendPolice(): string {
@@ -956,6 +1001,8 @@ export class AgentHarness {
       peerId: 'cheat_friend', name: 'Friend', bayIndex: 8, archetype: 'sedan', inVehicle: false, pos: ahead(40), yaw: me.yaw + Math.PI, pitch: 0, roll: 0, speed: 0,
       heldItemLabel: null, heat: 4, ts: Number.MAX_SAFE_INTEGER,
       police: [{ id, pos: ahead(10), yaw: me.yaw + Math.PI / 2, pitch: 0, roll: 0, speed: 0, siren: true }],
+      // and its officer out on foot, 6 m ahead, facing you (#768)
+      officers: [{ id: 'cheat_friend_officer', pos: ahead(6), yaw: me.yaw + Math.PI, vx: 0, vz: 0 }],
     });
     return id;
   }
