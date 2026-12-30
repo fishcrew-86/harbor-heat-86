@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { isGun } from '../data/gunConfig';
 import type { AgentState } from '../data/types';
 import type { PeerStatePacket } from '../net/roomSync';
-import { handsOnMask } from '../sim/maskUp';
+import { handsBusy } from '../sim/maskUp';
 import { lightItemPos, stridePhase, walkBob } from './crewPose';
 import { createItemRig, itemHold, syncAgentRig, type AgentRig, type ItemRig } from './entityMeshes';
 import { gunModelKind } from './gunMeshes';
@@ -40,7 +40,7 @@ export class FriendHands {
   public pose(rig: AgentRig, agent: AgentState, peer: PeerStatePacket, time: number): void {
     this.hide();
     const kind = peer.heldKind, gun = !!kind && isGun(kind), bulk = Boolean(peer.carryingBulk);
-    const item = kind && (bulk || !handsOnMask(agent)) ? this.rigFor(kind, Boolean(peer.heldSuppressed)) : null;
+    const item = kind && (bulk || !handsBusy(agent)) ? this.rigFor(kind, Boolean(peer.heldSuppressed)) : null;
     const age = time - this.firedSec;
     const stance = peer.aiming || (gun && item && age >= 0 && age < RAISED_AFTER_SHOT_SEC) ? 'aim' : gun && item ? 'low' : 'none';
     clearLongGunPose(rig);

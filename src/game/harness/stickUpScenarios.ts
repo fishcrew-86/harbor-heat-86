@@ -4,6 +4,7 @@ import { findPlacement } from '../data/sites';
 import type { AgentState, ItemEntity, PlayerInput } from '../data/types';
 import type { RoomSyncMessage } from '../net/roomSync';
 import type { Pedestrian } from '../sim/pedestrians';
+import { handsBusy } from '../sim/maskUp';
 import { shopVisit, type ShopVisit } from '../sim/stickUp';
 import { journal } from '../render/burnerPhone';
 import { validateClientMessage } from '../../../server/validators';
@@ -197,8 +198,13 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
       const ring = h.sim.holdView();
       expect(ring?.label === 'EMPTYING THE TILL'
         && Math.abs(ring.progress - nearlySec / CLERK_MOODS.steady.tillSec) < 0.05, `the ring should show the till nearly empty: ${JSON.stringify(ring)}`);
+      h.wait(0.1, { ...AIM, interactHeld: true, fireSidearm: true });
+      const bang = h.sim.shotEvents.length;
+      expect(handsBusy(a) && !a.aiming && !bang, `the gun is away while you hold [E]: aiming=${a.aiming}, shots=${bang}`);
+      expect(a.activeSlot === gun, 'and it stays the item you had out');
       h.wait(0.1, AIM);
       expect(h.sim.holdView() === null, 'letting go should hide the ring');
+      expect(!handsBusy(a) && a.aiming, 'and the gun is back up at once');
       nothing('letting go of [E] should start over');
       holdTill(h, shop, nearlySec);
       a.activeSlot = a.slots.indexOf(null);
