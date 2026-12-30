@@ -74,7 +74,7 @@ export interface HoldInput {
 }
 
 /** Burner phone actions (the HUD buttons). Usable items and counters have screens: see use() and screen(). */
-export type MenuAction = `freight:${number}` | 'accept_freight' | 'text:accept' | 'text:decline';
+export type MenuAction = `freight:${number}` | 'accept_freight' | 'text:accept' | 'text:decline' | `getaway:${string}`;
 
 export interface PointOfInterest {
   id: string;
@@ -290,6 +290,10 @@ export class AgentHarness {
       const text = s.streetOrders.inbox.offers.find((o) => o.status === 'pending');
       if (!text) throw new Error('No unanswered text on the phone.');
       s.dispatchCommand(s.localPlayerId, { type: 'street_order', payload: { action: action.slice(5), id: text.id } });
+    }
+    else if (action.startsWith('getaway:')) {
+      const id = action.slice(8);
+      s.dispatchCommand(s.localPlayerId, { type: 'getaway', payload: id === 'cancel' ? { action: id } : { action: 'accept', id } });
     }
     else throw new Error(`Unknown menu action: ${action}`);
     this.wait(0.1);
@@ -904,6 +908,22 @@ export class AgentHarness {
     bot.pos = { ...car.pos };
     if (kind === 'gang') bot.botHostileToLocal = true;
     return bot.id;
+  }
+
+  /**
+   * Test setup for one game alone: a pretend friend, chased by a cruiser that stands 10 m ahead, crosswise (#763). The
+   * friend never sends again and never times out, so their cruiser stays put. Returns the cruiser's id.
+   */
+  public cheatFriendPolice(): string {
+    const me = this.sim.getLocalAgent();
+    const ahead = (m: number) => ({ x: me.pos.x + Math.sin(me.yaw) * m, y: me.pos.y, z: me.pos.z + Math.cos(me.yaw) * m });
+    const id = 'cheat_friend_cruiser';
+    this.sim.roomSync.peers.set('cheat_friend', {
+      peerId: 'cheat_friend', name: 'Friend', bayIndex: 8, archetype: 'sedan', inVehicle: false, pos: ahead(40), yaw: me.yaw + Math.PI, pitch: 0, roll: 0, speed: 0,
+      heldItemLabel: null, heat: 4, ts: Number.MAX_SAFE_INTEGER,
+      police: [{ id, pos: ahead(10), yaw: me.yaw + Math.PI / 2, pitch: 0, roll: 0, speed: 0, siren: true }],
+    });
+    return id;
   }
 
   public cheatHeat(heat: number): void {

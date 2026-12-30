@@ -50,7 +50,6 @@ import { GameHUD } from './render/hud';
 import { PlacementPreviewRenderer } from './render/placementPreviewMesh';
 import { FeedbackFx } from './render/feedbackFx';
 import { GunFx } from './render/gunFx';
-import { FriendPolice } from './render/friendPolice';
 import { isGun } from './data/gunConfig';
 import { FpsGun } from './render/fpsGun';
 import { showsFpsGun } from './render/fpsGunView';
@@ -71,6 +70,7 @@ import { removeRig } from './render/disposeRig';
 import { createTillCard } from './render/apexPawnArt';
 import { createChopLift } from './render/chopLiftMesh';
 import { createDoorMeshes } from './render/doorMeshes';
+import { lampLitWalls } from './render/exteriorArt';
 import { createLabStationFx } from './render/labStationFx';
 import { createElevatorMeshes } from './render/elevatorMeshes';
 import { GlassFx } from './render/glassFx';
@@ -411,7 +411,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   scene.add(docks.group);
   const coastGuard = createCoastGuardVisuals(sim.city);
   scene.add(coastGuard.group);
-  const doorMeshes = createDoorMeshes(sim.doors);
+  const doorMeshes = createDoorMeshes(sim.doors, lampLitWalls(sim.city));
   scene.add(doorMeshes.root);
   const chopLift = createChopLift(sim.city);
   scene.add(chopLift.root);
@@ -464,6 +464,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       onProvokeChase: () => sim.provokeBotChase(),
       onSetDebugCamera: (target, angle) => cameraRig.setVerificationView(target, angle),
       onTaxi: action => sim.taxiAction(action),
+      onGetaway: (action, id) => { sim.dispatchCommand(sim.localPlayerId, { type: 'getaway', payload: { action, id } }); },
       onFleet: order => { sim.dispatchCommand(sim.localPlayerId, { type: 'fleet', payload: order }); },
       onStreetOrder: (action, id) => { sim.dispatchCommand(sim.localPlayerId, { type: 'street_order', payload: { action, id } }); },
       onPhoneMap: (point) => {
@@ -925,7 +926,6 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   // Cars and people are drawn between their last two sim poses, so motion is even at any refresh rate.
   const poses = new PoseInterpolator();
-  const friendPolice = new FriendPolice(scene);
   const civilianSounds = new CivilianSounds();
   /** The street is faint from a tunnel, and a tunnel from the street */
   const throughEarth = (pos: Vec3) => (sameLevel(sim.city, pos, cameraRig.camera.position) ? 1 : 0.2);
@@ -1033,7 +1033,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     if (traffic && sim.traffic) traffic.root.visible = trafficReady;
 
     // Sync vehicles
-    const drawnVehicles = sim.friendCars.cars.length ? [...snap.vehicles, ...sim.friendCars.cars] : snap.vehicles;
+    // the police chasing friends (#763) too, where their games have them
+    const drawnVehicles = sim.friendCars.cars.length || sim.friendCruisers.cars.length
+      ? [...snap.vehicles, ...sim.friendCars.cars, ...sim.friendCruisers.cars] : snap.vehicles;
     activeVehIds.clear();
     for (let i = 0; i < drawnVehicles.length; i++) activeVehIds.add(drawnVehicles[i].id);
     for (const [id, rig] of vehicleRigs) {
@@ -1215,7 +1217,6 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         updateRemotePeerVisual(vis, peer, dt, sim.elapsedSec, sim.city);
       }
     }
-    friendPolice.update(snap.peers, dt, sim.elapsedSec, sim.city);
     seatCrews(snap);
     gunFx.playFriendShots(sim.elapsedSec, cameraRig.camera, (id) => peerMeshes.get(id)?.hands.held ?? null);
 
@@ -1584,7 +1585,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
     let steps = 0;
     while (accumulator >= FIXED_DT) {
-      poses.capture(sim.vehicles, sim.agents);
+      poses.capture([...sim.vehicles, ...sim.friendCruisers.cars], sim.agents);
       sim.step(readInput(), FIXED_DT);
       accumulator -= FIXED_DT;
       steps++;

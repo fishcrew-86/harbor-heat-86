@@ -8,6 +8,7 @@ import { DEBT_DAILY_GROWTH, IMPOUND_FEE, cleanFunds, debtTomorrow, equippedTools
 import { FRONT_DAILY_LAUNDER_CAP, launderTimeLeft } from '../modes/frontSafe';
 import { CASINO_BETS } from '../modes/casinoGamble';
 import type { ScreenView } from '../sim/itemScreens';
+import { corkNotes } from '../sim/corkboard';
 import { paidAtHideout } from '../sim/lootAdvice';
 import { boxedRats } from '../sim/ratRanch';
 import { formatTownClock } from '../sim/simClock';
@@ -217,6 +218,7 @@ export class ItemScreenUI {
       case 'laptop': return this.laptop(s);
       case 'tool_locker': return this.locker(s, v);
       case 'key_rack': return this.keyRack(s, v);
+      case 'corkboard': return this.corkboard(s, v);
       case 'cash_stash': return this.cashStash(s, v);
       case 'hidden_safe': return this.hiddenSafe(s, v);
       case 'bed': return this.bed(s, v);
@@ -453,6 +455,15 @@ export class ItemScreenUI {
     }).join('');
     return `<div class="is-board"><div class="is-plate">KEYS</div><div class="is-hooks">${keys || '<p>No vehicles of yours to hang up.</p>'}</div>
       ${btn('pack', 'Take the rack down', { cls: 'is-quiet' })}</div>`;
+  }
+
+  /** Your own records, each on its own pinned polaroid (#793) */
+  private corkboard({ career }: SimSnapshot, v: ScreenView): string {
+    const notes = corkNotes(career).map((n) => `<div class="ck-pola ck-of-${n.id}${n.lines.length ? '' : ' ck-blank'}"><i class="ck-pin"></i>
+        <div class="ck-photo">${icon(`record_${n.id}`)}</div><h3>${esc(n.title)}</h3>
+        ${n.lines.length ? n.lines.map((l) => `<p class="ck-record${n.lines.length > 1 ? ' ck-row' : ''}"><span>${esc(l.label)}</span><strong>${esc(l.value)}</strong></p>`).join('') : `<p class="ck-none">${esc(n.empty)}</p>`}</div>`).join('');
+    return `<div class="is-cork"><div class="is-plate">PERSONAL RECORDS</div><div class="ck-notes is-scroll">${notes}</div></div>
+      <div class="ck-foot">${mainBtn(v)}${btn('pack', 'Take the board down', { cls: 'is-quiet' })}</div>`;
   }
 
   private cashStash(s: SimSnapshot, v: ScreenView): string {
