@@ -449,16 +449,17 @@ export function dressCasino(group: THREE.Group): void {
   for (let i = 0; i < 6; i++) box(hazard[i % 2], 0.33, 0.06, 0.12, -15.33 + i * 0.33, 0.13, 1.84);
   // the vault's entrance is barred off behind the blast door: fixed bars either side of the bar door (vaultHeistFx.ts)
   // and back to the wall, up to the ceiling
+  const rod = std(0x3c454a, 0.95); // dull: the lamp right above glares on bright steel
   const bars = (x0: number, z0: number, x1: number, z1: number) => {
     const long = Math.hypot(x1 - x0, z1 - z0), n = Math.max(2, Math.round(long / 0.148)), alongX = x0 !== x1;
-    for (let i = 0; i <= n; i++) box(steel, 0.045, 3, 0.045, x0 + (x1 - x0) * i / n, 1.5, z0 + (z1 - z0) * i / n);
+    for (let i = 0; i <= n; i++) box(rod, 0.045, 3, 0.045, x0 + (x1 - x0) * i / n, 1.5, z0 + (z1 - z0) * i / n);
     for (const y of [0.08, 1.2, 2.98]) box(std(0x3b4448, 0.5, 0.5), alongX ? long : 0.07, 0.1, alongX ? 0.07 : long, (x0 + x1) / 2, y, (z0 + z1) / 2);
   };
   const { x0, x1, width } = VAULT_BARS;
   bars(x0, GATE_Z, GATE_X - width / 2, GATE_Z);
   bars(GATE_X + width / 2, GATE_Z, x1, GATE_Z);
   bars(x1, 1.23, x1, GATE_Z);
-  for (const x of [GATE_X - width / 2, GATE_X + width / 2, x1]) box(std(0x20262a, 0.95), 0.1, UPPER_Y - 0.24, 0.1, x, (UPPER_Y - 0.24) / 2, GATE_Z);
+  for (const x of [GATE_X - width / 2, GATE_X + width / 2, x1]) box(x === x1 ? new THREE.MeshBasicMaterial({ color: 0x343b40 }) : std(0x20262a, 0.95), 0.1, UPPER_Y - 0.24, 0.1, x, (UPPER_Y - 0.24) / 2, GATE_Z);
   box(std(0x3b4448, 0.5, 0.5), x1 - x0, 0.14, 0.12, (x0 + x1) / 2, 3.1, GATE_Z);
   box(walnut, 1.3, 0.14, 1.1, -9.8, 0.07, 3.4);
   for (let i = 0; i < 4; i++) box(std(0xcfc4a6, 0.9), 0.5, 0.5, 0.45, -10.1 + (i % 2) * 0.6, 0.4 + Math.floor(i / 2) * 0.5, 3.4);
