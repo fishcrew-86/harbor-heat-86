@@ -1,4 +1,5 @@
 import { MAX_CONNECTIONS, playerIdFor, WRONG_CODE_MS } from '../../../server/crewHost';
+import { takesBrotli } from '../../../server/compressed';
 import { validateClientMessage } from '../../../server/validators';
 import { FrameReader, MAX_MESSAGE_BYTES } from '../../../server/webSocket';
 import { HARBOR_CITY } from '../data/harborCity';
@@ -307,6 +308,13 @@ export const crewServerScenarios: { name: string; run: () => void }[] = [
       expect(cleanCode(' ab<c>1-2 ') === 'ABC1-2', cleanCode(' ab<c>1-2 '));
       const key = '0123456789abcdef0123456789abcdef';
       expect(/^p_[a-f0-9]{16}$/.test(playerIdFor(key)) && !playerIdFor(key).includes(key.slice(0, 8)), playerIdFor(key));
+    },
+  },
+  {
+    name: 'crew server: the small copy of a file goes only to a browser that can unpack it',
+    run: () => {
+      for (const yes of ['br', 'gzip, deflate, br, zstd', 'gzip, BR;q=0.5']) expect(takesBrotli(yes), `${yes} should get it`);
+      for (const no of [undefined, '', 'gzip, deflate', 'gzip, br;q=0', 'br; q=0.0', 'brotli']) expect(!takesBrotli(no), `${no} should not`);
     },
   },
 ];
