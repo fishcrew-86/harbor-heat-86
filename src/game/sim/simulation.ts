@@ -5164,7 +5164,7 @@ export class GameSimulation {
       this.sandbox.pushEvent(duffel.holderId
         ? 'BANK VAULT CRACKED! Grabbed HEAVY BULK Gold Duffel—load it into a pickup, van or truck!'
         : 'BANK VAULT CRACKED! Your hands are full: the Gold Duffel is at your feet.', 'success');
-    } else if (node.rewardKind === 'cyber_stash') {
+    } else {
       const crate = createItem('cyber_stash', { x: node.x, y: node.baseY + 0.5, z: node.z });
       crate.value = node.rewardValue;
       this.items.push(crate);
@@ -5179,16 +5179,11 @@ export class GameSimulation {
       this.sandbox.pushEvent(carried
         ? 'LAB VAULT BREACHED! Acquired high-value Tech Stash Crate!'
         : 'LAB VAULT BREACHED! Your hands are full: the Tech Stash Crate is at your feet.', 'success');
-    } else {
-      this.career.dirtyCash += node.rewardValue;
-      this.sandbox.pushEvent(`${node.name.toUpperCase()} COMPLETE! +$${node.rewardValue.toLocaleString()} Dirty Cash!`, 'success');
     }
 
     // The loot is what you hold now, like anything you pick up: [E] at a trunk must load it, not your gun
-    if (node.rewardKind !== 'dirty_cash') {
-      if (freeHand >= 0) local.activeSlot = freeHand;
-      else this.items[this.items.length - 1].grounded = false; // no hand for it: it falls to the floor
-    }
+    if (freeHand >= 0) local.activeSlot = freeHand;
+    else this.items[this.items.length - 1].grounded = false; // no hand for it: it falls to the floor
     const heatAdd = this.activeHeist.jammed ? Math.max(1, node.heatGain - 1) : node.heatGain;
     const mem = recordScoreMemory(this.career.notoriety, node.rewardValue, node.name, this.career.day);
     this.career.notoriety = mem.next;

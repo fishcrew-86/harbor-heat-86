@@ -487,17 +487,17 @@ export const savedSessionScenarios = [
   }),
 
   scenario('a heist goes on where it was, and its cooldown is not reset', (p) => {
-    const node = p.sim.city.heistNodes.find((n) => n.kind === 'apartment_breach')!;
+    const node = p.sim.city.heistNodes.find((n) => n.kind === 'lab_vault')!;
     p.walkTo(node);
     p.sim.activeHeist = { nodeId: node.id, label: node.name, progress: 0.5, durationSec: node.durationSec, jammed: false };
     p.reload();
     expect(p.sim.activeHeist?.progress === 0.5, 'half-way through');
-    const cash = p.career.dirtyCash;
+    const crates = p.live('cyber_stash').length;
     p.h.wait(node.durationSec / 2 + 0.5);
-    expect(p.career.dirtyCash === cash + node.rewardValue && !p.sim.activeHeist, 'finished and paid');
+    expect(p.live('cyber_stash').length === crates + 1 && p.inHands().includes('cyber_stash') && !p.sim.activeHeist, 'finished and paid');
     p.reload();
     p.h.wait(1);
-    expect(p.career.dirtyCash === cash + node.rewardValue && !p.sim.activeHeist, 'paid once');
+    expect(p.live('cyber_stash').length === crates + 1 && p.inHands().includes('cyber_stash') && !p.sim.activeHeist, 'paid once');
     expect(p.sim.sharedHeists.lockdown(node.id) > 40, 'and still locked down');
   }),
 

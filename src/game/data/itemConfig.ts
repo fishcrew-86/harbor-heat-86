@@ -50,7 +50,7 @@ export const UTILITY_TOOL_SHOP: Record<
     label: 'Lockpick Kit',
     costDirty: 1200,
     costClean: 1500,
-    description: 'Quietly breaches Tier-1 Chrome Alley apartments & storefronts.',
+    description: 'Quietly opens parked cars and shop tills.',
   },
   keycard: {
     label: 'Cloned Keycard',
