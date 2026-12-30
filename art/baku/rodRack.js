@@ -12,14 +12,15 @@ const GLYPHS = {
 };
 await ba.session.reset({});
 const { box, turned, rod, finish } = kit({
-  wood: 0x8a5a34, wood_dark: 0x5c3c24, board: 0x147278, trim: 0xf6e7c1, letter: 0xfff3d2,
+  wood: 0x8a5a34, wood_dark: 0x5c3c24, board: 0x147278, trim: 0xf6e7c1, cream_glow: 0xfff3d2, // lit at night by render/wayfindingProps.ts
+ 
   cork: 0xe8af65, blank: 0xb9472f, metal: 0xb8c4c2, ink: 0x1b2530, bucket: 0xe0a02c,
 });
 const text = (str, h, cx, y, z) => {
   const w = h * .66, gap = h * .2;
   let x = cx - (str.length * w + (str.length - 1) * gap) / 2;
   for (const ch of str) {
-    for (const [rx, ry, rw, rh] of GLYPHS[ch] ?? []) box('rack', 'letter', rw * w, rh * h, .024, x + (rx + rw / 2) * w, y + (ry + rh / 2) * h, z);
+    for (const [rx, ry, rw, rh] of GLYPHS[ch] ?? []) box('rack', 'cream_glow', rw * w, rh * h, .024, x + (rx + rw / 2) * w, y + (ry + rh / 2) * h, z);
     x += w + gap;
   }
 };
