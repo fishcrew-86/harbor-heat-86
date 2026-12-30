@@ -94,7 +94,7 @@ export const PLACEMENTS = {
   freight_dock_bay: { siteId: 'waterfront_cargo_apron', nodeId: 'dropoff' },
   chop_outskirts: { siteId: 'rustvale_chop_shop', nodeId: 'dropoff' },
   chop_seller: { siteId: 'rustvale_chop_shop', nodeId: 'seller' },
-  recycle_outskirts: { siteId: 'city_hall', nodeId: 'recycling' },
+  community_service_sign: { siteId: 'city_hall_verge', nodeId: 'signboard' },
   taxi_outskirts: { siteId: 'outskirts_cab_stand', nodeId: 'cab_stand' },
   taxi_docks: { siteId: 'harbor_ferry_terminal', nodeId: 'cab_stand' },
   taxi_commercial: { siteId: 'chrome_alley_plaza', nodeId: 'cab_stand' },

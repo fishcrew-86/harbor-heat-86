@@ -1,6 +1,11 @@
+/* One size, whatever app is open: an app that needs more room scrolls */
 .sr-modal.sr-phone-modal {
   box-sizing: border-box;
-  width: min(398px, 96vw);
+  display: flex;
+  flex-direction: column;
+  width: min(442px, 96vw);
+  height: min(760px, calc(97vh / var(--hh-scale, 1)));
+  max-height: none;
   padding: 13px 17px 16px;
   background: linear-gradient(115deg, #484653, #292734 50%, #393749);
   border: 3px solid #17161e;
@@ -20,6 +25,7 @@
 .bp-brand b { background: #ffa466; color: #1e1d2a; padding: 1px 4px; }
 .bp-brand i { flex: 1; margin: 0 12px; height: 10px; background: repeating-linear-gradient(90deg,#161620 0 4px,#555361 4px 7px); }
 .bp-lcd {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
   border-radius: 13px;
   border: 6px solid #13131b;
   background: repeating-linear-gradient(transparent 0 3px,#0001 3px 4px), linear-gradient(#183238,#0b1924);
@@ -29,10 +35,7 @@
 .bp-status { padding: 8px 14px; font: bold 14px var(--hh-mono); color: #93fae2; }
 .bp-title { background: var(--accent); color: #111825; padding: 6px 14px; font-size: 21px; }
 .bp-title span, .bp-content small { font: bold 13px var(--hh-mono); letter-spacing: 1px; }
-/* the same height in every app: the phone is one object, and Back stays under the mouse.
-   It leaves the compass and key hints clear while the home page still fits. */
-.sr-phone-modal .bp-content { --tall: calc(100vh / var(--hh-scale, 1)); height: min(520px, max(var(--tall) - 308px, min(374px, var(--tall) * 0.97 - 212px))); }
-.bp-content { padding: 15px; max-height: calc(97vh / var(--hh-scale, 1) - 212px); overflow: auto; scrollbar-color: var(--accent) #152730; }
+.bp-content { padding: 15px; flex: 1; min-height: 0; overflow: auto; scrollbar-color: var(--accent) #152730; }
 .bp-content small, .bp-content strong, .bp-row b { color: var(--accent); }
 .bp-content h2 { margin: 12px 0; font: bold 22px/1.16 var(--hh-label); }
 .bp-content strong { font: bold 19px var(--hh-mono); }
@@ -47,8 +50,9 @@
   margin: 12px auto 2px; width: 100%; background: #23232e;
   box-shadow: inset 0 1px #626170, 0 3px #11111b; padding: 8px 14px;
 }
+.sr-phone-modal .bp-content kbd { padding: 1px 8px 3px; border-radius: 4px; background: #363649; color: #fff; font: bold 16px var(--hh-mono); }
 .bp-return kbd { color: #cac5d6; font: 12px var(--hh-mono); }
-.bp-grid { display: grid; grid-template-columns: repeat(3, 1fr); align-content: space-evenly; min-height: 100%; gap: 13px 5px; }
+.bp-grid { display: grid; grid-template-columns: repeat(3, 1fr); align-content: space-evenly; gap: 13px 5px; min-height: 100%; }
 .bp-grid button { background: none; padding: 6px 2px; font-size: 16px; }
 .bp-grid button span {
   display: grid; place-items: center; margin: 0 auto 9px; position: relative;
@@ -69,11 +73,9 @@
 .bp-risk b { margin: auto 0; font: bold 17px var(--hh-mono); }
 .bp-risk[aria-current=true] { background: var(--accent); color: #210e23; font-weight: 700; border-radius: 4px; }
 .bp-raid { color: #ff9fa5; margin-bottom: 6px; }
-.bp-tasks > div:first-child { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid #8bc8c555; }
+.bp-tasks > div:first-child { padding-bottom: 8px; border-bottom: 1px solid #8bc8c555; }
 .bp-tasks button { margin: 4px 0 7px; }
 .bp-tasks button[aria-current=false] { background: #334950; color: white; }
-
-
 .bp-runs .bp-load {
   display: grid; grid-template-columns: 1fr auto; width: 100%; text-align: left;
   background: #19343d; color: #ebfffa; margin-top: 5px; padding: 6px 10px;
@@ -83,6 +85,32 @@
 .bp-runs .bp-load:disabled { border-color: #728992; background: #222b35; color: #a8b8bf; }
 .bp-load span, .bp-load em, .bp-runs p { font: 13px/1.25 var(--hh-label); }
 .bp-load em, .bp-load strong { text-align: right; }
+.bp-runs .bp-cab { border-color: #66efd0; margin: 0 0 5px; }
+.bp-cab span { grid-column: 1 / -1; }
+/* an app you don't have yet */
+.bp-grid .bp-get span { background: none; border: 3px dashed var(--ink); box-shadow: none; }
+.bp-grid .bp-get svg { stroke: var(--ink); }
+.bp-grid .bp-get b { background: var(--ink); color: #142532; }
+/* the Fleet app: a card for each van, the open one with its routes */
+.bp-fleet { margin-top: 8px; }
+.bp-fleet > *, .bp-hire { margin-bottom: 8px; }
+.sr-phone-modal .bp-van { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; width: 100%; text-align: left; background: #19343d; border-left: 3px solid var(--accent); padding: 7px 10px; }
+.bp-van b { color: var(--accent); }
+.bp-van span, .bp-van em { grid-column: 1 / -1; font: 14px/1.25 var(--hh-label); }
+.bp-van .bp-road { color: #66efd0; }
+.bp-van .bp-dock { color: #ffd164; }
+.bp-van .bp-broken { color: #ff9fa5; }
+.bp-van .bp-police { color: #6dceff; }
+.bp-van i { font: 13px var(--hh-label); color: #c3dee2; }
+.bp-van em { color: #c3dee2; }
+.bp-orders { padding: 6px; border-radius: 9px; background: #0b1a23; }
+.sr-phone-modal .bp-route { display: grid; grid-template-columns: 1fr auto; width: 100%; text-align: left; margin-top: 4px; padding: 4px 10px; background: #222b35; font: 15px var(--hh-label); }
+.bp-route strong { font-size: 16px; }
+.bp-route span { grid-column: 1 / -1; font: 13px/1.2 var(--hh-label); color: #c3dee2; }
+.sr-phone-modal .bp-orders button[aria-pressed=true] { background: var(--accent); color: #141529; }
+.bp-orders button[aria-pressed=true] :is(strong, span) { color: inherit; }
+.bp-orders > div { display: grid; grid-template-columns: repeat(3, auto); gap: 5px; margin-top: 6px; }
+.bp-orders > div button { padding: 7px 6px; }
 .bp-load:disabled strong { color: inherit; }
 /* A cab fare: three lines of fixed columns, the same in every row. An empty slot keeps its place. */
 .bp-runs .bp-ride { box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); border-radius: 7px; }
