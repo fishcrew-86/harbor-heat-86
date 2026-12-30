@@ -471,7 +471,7 @@ export function createSkyDome(): THREE.Mesh {
         // warm scatter around the sun, strongest near the horizon (golden hour / sunset)
         col += sunCol * (pow(sd, 6.0) * 0.35 + pow(sd, 48.0) * 0.6) * sunUp * (0.6 + 0.8 * exp(-t * 4.0));
         // a low sun lights up the haze around it, and a gold band along the horizon
-        col += sunCol * golden * (pow(sd, 14.0) * 0.25 + pow(sd, 220.0) * 1.4 + pow(sd, 3.0) * exp(-t * 9.0) * 0.45);
+        col += sunCol * golden * (1.0 - 0.75 * smoothstep(0.2, 0.55, night)) * (pow(sd, 14.0) * 0.25 + pow(sd, 220.0) * 1.4 + pow(sd, 3.0) * exp(-t * 9.0) * 0.45);
         // Roll the glow off below the bloom threshold: a sky that crosses it blooms with a visible edge. Only the disc may.
         float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
         col *= mix(1.0, pow(1.0 + pow(lum / 0.84, 4.0), -0.25), golden);
@@ -487,7 +487,8 @@ export function createSkyDome(): THREE.Mesh {
         float low = smoothstep(0.25, 0.0, sunDir.y);
         float bands = step(0.45, fract((d.y - sunDir.y) * 140.0)) + step(0.0, d.y - sunDir.y + 0.004);
         disc *= mix(1.0, clamp(bands, 0.0, 1.0), low) * sunUp * (1.0 - cloud * 0.6);
-        col = mix(col, sunCol * mix(2.6, 18.0, golden) + vec3(0.3, 0.15, 0.1), disc);
+        // golden: past the bloom threshold, so it glows but keeps its yellow and its bands
+        col = mix(col, mix(sunCol * 2.6 + vec3(0.3, 0.15, 0.1), sunCol * 6.0 + vec3(0.9, 1.0, 0.2), golden), disc);
         // night: stars + moon
         vec2 sp = vec2(atan(d.z, d.x) * 140.0, d.y * 300.0);
         float star = step(0.994, h21(floor(sp))) * smoothstep(0.5, 0.0, length(fract(sp) - 0.5));
@@ -884,7 +885,7 @@ class AtmospherePass extends Pass {
           if (d >= 0.999999) {
             // open sky brightens only as far as the bloom threshold; the shade between the beams does the rest
             float room = clamp(1.0 - dot(col, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-            gl_FragColor = vec4(finite(col * (1.0 - 0.45 * beam.y) + shaft * 0.8 * room), 1.0);
+            gl_FragColor = vec4(finite(col * (1.0 - 0.5 * beam.y) + shaft * 0.8 * room), 1.0);
             return;
           }
           vec3 P = worldAt(vUv, d);
@@ -897,11 +898,11 @@ class AtmospherePass extends Pass {
           float integ = abs(b * rd.y) < 1e-4 ? dist : (1. - exp(-k)) / (b * rd.y);
           float od = a * exp(-b * camPos.y) * integ + 0.00045 * density * dist;
           // haze scatters blue out of the light first, so under a low sun the distance turns gold
-          vec3 f = 1. - exp(-od * mix(vec3(1.0), vec3(0.95, 1.1, 1.4), golden));
+          vec3 f = 1. - exp(-od * mix(vec3(1.0), vec3(0.85, 0.97, 1.2), golden));
           float sunUp = smoothstep(-0.1, 0.08, sunDir.y);
           float scatter = pow(max(dot(rd, normalize(sunDir)), 0.0), 8.0) * sunUp;
           vec3 fogC = fogCol + sunCol * scatter * 0.55;
-          col = mix(col, fogC, f) + shaft * (0.14 + 0.6 * f.r);
+          col = mix(col, fogC, f) + shaft * (0.08 + 0.35 * f.r);
           gl_FragColor = vec4(finite(col), 1.0);
         }`,
     });
