@@ -42,7 +42,7 @@ import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
 import { lampPart, StreetArt } from './streetArt';
 import { addConstructionSiteArt, drawsWorks } from './constructionSiteArt';
-import { buildGarbageBinGroups } from './garbageTruckMesh';
+import { buildGarbageBinGroups } from './garbageBins';
 import { buildAsciiBillboards } from './asciiBillboard';
 import { extractInteriorDetails, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
 import { STAIR_RAIL_HEIGHT, STAIR_RAIL_INSET } from '../sim/rampSides';
@@ -1638,7 +1638,8 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   streetArt.build(root);
   const csLitterGroups = addConstructionSiteArt(root);
-  const garbageBinGroups = buildGarbageBinGroups();
+  const { groups: garbageBinGroups, staticGroup: garbageBinsStatic } = buildGarbageBinGroups();
+  root.add(garbageBinsStatic);
   for (const g of garbageBinGroups.values()) root.add(g);
   if (tunnels) {
     addTunnelArt(root, tunnels, city);
