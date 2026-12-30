@@ -212,6 +212,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Status:** Proposed
 - **Decision:**
   - Every **Big Score** interior (bank, casino-hotel, art gallery, jewelry exchange, armored-car depot, police evidence lockup) follows one layout template, in the spirit of heist games like Payday. The template takes their structure, not their maps; no level copies a real game's layout.
+  - **A heist is played, not started.** No heist begins from an "[E] Start" prompt, and no timer alone pays one out. Players get in, deal with what guards the loot, and carry it away.
   - **Three zones**, each a Site area with named nodes:
     - **Public:** the lobby, shop floor or casino floor. Anyone can walk in unmasked. It has the counter or display cases.
     - **Staff:** offices, a break room and a **security room** with camera monitors, behind locked or keycard doors.
