@@ -415,7 +415,9 @@ export const criticalScenarios: { name: string; run: (h: AgentHarness) => void }
       const deck = { id: 'deck', minX: me(h).pos.x - 5, maxX: me(h).pos.x + 5, minY: 5, maxY: 5.4, minZ: me(h).pos.z - 5, maxZ: me(h).pos.z + 5 };
       Object.defineProperty(h.sim, 'shotColliders', { value: [...h.sim['shotColliders'], deck] }); // the city's own list is shared by every game
       h.wait(0.3);
-      expect(!h.sim.helicopter.spotting && !h.sim.helicopter.lightOn, 'and loses you with a deck over your head');
+      expect(!h.sim.helicopter.spotting, 'a deck over your head hides you at once');
+      h.wait(1.2);
+      expect(!h.sim.helicopter.following && h.sim.helicopter.lightOn, 'and it goes back to searching');
     },
   },
   {

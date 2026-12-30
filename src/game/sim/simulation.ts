@@ -239,7 +239,7 @@ import { CRASH_DAMAGE } from './planePhysics';
 import { validateCitySpatialInvariants } from './spatialValidator';
 import { CrewOnFoot, aimShot, type CrewContext } from './crewOnFoot';
 import { PoliceResponse, heatLadderAlert } from './policeResponse';
-import { PoliceHelicopter, underCover } from './policeHelicopter';
+import { PoliceHelicopter, streetStops, underCover } from './policeHelicopter';
 import { FriendHelicopters, friendRoadblocks, ladderNews } from './sharedLadder';
 import { hospitalReport, takeHospitalLosses } from './hospital';
 import { BleedOut, criticalPrompt, endOf, fallAway, FriendsInTrouble, mayGiveUp, savedInjury, type CriticalCause, type CriticalView } from './critical';
@@ -4069,7 +4069,18 @@ export class GameSimulation {
       };
       // Movement updates indoor cover this frame. Read it before the helicopter can aim through a roof.
       const covered = !!local.insideBuildingId || !!this.elevators.cabOf(local) || (this.career.heat >= HEAT.helicopter && underCover(this.city, local.pos, this.shotColliders));
-      this.helicopter.step(this.career.heat, { pos: local.pos, covered }, resolveCityPlacementVec3(this.city, 'police_helipad'), dt);
+      this.helicopter.step(this.career.heat, { pos: local.pos, covered }, resolveCityPlacementVec3(this.city, 'police_helipad'), streetStops(this.city), {
+        zone: this.perception.tracked,
+        block: (from, to) => {
+          const d = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) || 1;
+          const hit = castRay(world, from, { x: (to.x - from.x) / d, y: (to.y - from.y) / d, z: (to.z - from.z) / d }, d);
+          return hit.kind === 'none' ? null : hit.point;
+        },
+        roof: (x, z, r) => this.shotColliders.reduce((top, b) => (b.maxY > top && x > b.minX - r && x < b.maxX + r && z > b.minZ - r && z < b.maxZ + r ? b.maxY : top), 0),
+        ground: (x, z) => querySupportSurface(this.city, x, z, 60).y,
+        // of two crews' helicopters, the one whose player's id comes later flies above
+        others: [...this.friendHelicopters.flying].filter(([id]) => id < this.roomSync.peerId).map(([, h]) => h),
+      }, dt);
       this.perception.step(dt, isHost ? this.agents : [], isHost ? this.population?.people ?? [] : [], hour, world);
       // nobody takes a call in this game: it must not wait here until this player hosts
       if (!isHost) for (const p of this.population?.people ?? []) p.call = undefined;
