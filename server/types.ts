@@ -23,6 +23,22 @@ export interface CruiserWire {
   roll: number;
   speed: number;
   siren: boolean;
+  /** Hurt enough to smoke, or wrecked */
+  damaged?: boolean;
+}
+
+/**
+ * A friend rammed or shot a cruiser that is chasing `owner` (#763), as it happened in the friend's game. Only the owner's
+ * game applies it. `damage`: what the ram took off the car, or what the bullets did to the officer at the wheel;
+ * `dv`: the ram's shove on the car (m/s); `at`: where it struck.
+ */
+export interface CopHitWire {
+  owner: string;
+  car: string;
+  kind: 'ram' | 'shot';
+  damage: number;
+  at: Vec3Wire;
+  dv: Vec3Wire;
 }
 
 export interface ParkedWire {
@@ -240,6 +256,7 @@ export type ClientMessage =
   | { type: 'pause'; on: boolean }
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
+  | { type: 'cop_hit'; hit: CopHitWire }
   | { type: 'elevators'; lifts: ElevatorsWire }
   | { type: 'elevator_call'; call: ElevatorCallWire }
   | { type: 'traffic'; traffic: TrafficWire }
@@ -294,6 +311,7 @@ export type ServerMessage =
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  | { type: 'cop_hit'; peerId: string; hit: CopHitWire }
   | { type: 'elevators'; peerId: string; lifts: ElevatorsWire }
   | { type: 'elevator_call'; peerId: string; call: ElevatorCallWire }
   | { type: 'traffic'; peerId: string; traffic: TrafficWire }
