@@ -592,7 +592,7 @@ export class GameSimulation {
   /** Thrown off your feet by a vehicle (#719) */
   public readonly knockdown = new PlayerKnockdown();
   /** Holding [E] over a friend on the ground (#753) */
-  private readonly helpUp = new HelpUpHold();
+  readonly helpUp = new HelpUpHold();
   /** Cars the local player is driving, or jumped out of and that haven't stopped since */
   private setRolling = new Set<string>();
   /** Structures by area, for the many ground lookups of falling people */
@@ -6316,7 +6316,7 @@ export class GameSimulation {
       currentDistrict: getDistrictAt(this.city, local.pos.x, local.pos.z),
       inOutskirts: isInOutskirts(this.city, local.pos.z),
       contextPrompt: this.computeContextPrompt(local),
-      robProgress: this.helpUp.progress ?? (this.robHold ? Math.min(1, this.robHold.sec / HOLD_UP.takeSec) : (this.robbery.progress ?? this.stickUps.progress)),
+      robProgress: this.robHold ? Math.min(1, this.robHold.sec / HOLD_UP.takeSec) : (this.robbery.progress ?? this.stickUps.progress),
       store: this.robbery.state,
       storeAlarmSec: this.robbery.countdown(local),
       drillOut: this.robbery.drillOut,

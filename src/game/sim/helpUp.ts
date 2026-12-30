@@ -34,14 +34,14 @@ export function downedFriendInReach(local: AgentState, peers: Iterable<PeerState
   return best;
 }
 
-/** The helper's side: the hold, its prompt and its bar */
+/** The helper's side: the hold, its prompt and what its ring shows */
 export class HelpUpHold {
-  private hold: { peerId: string; sec: number } | null = null;
+  private hold: { peerId: string; name: string; sec: number } | null = null;
 
   /** [E] pressed: starts helping the friend lying here. True when it took the press. */
   press(friend: PeerStatePacket | null): boolean {
     if (!friend) return false;
-    this.hold = { peerId: friend.peerId, sec: 0 };
+    this.hold = { peerId: friend.peerId, name: friend.name, sec: 0 };
     return true;
   }
 
@@ -50,7 +50,7 @@ export class HelpUpHold {
    * down on walking up counts. Letting go or walking off ends it.
    */
   step(friend: PeerStatePacket | null, interactHeld: boolean, dt: number): PeerStatePacket | null {
-    if (!this.hold && interactHeld && friend) this.hold = { peerId: friend.peerId, sec: 0 };
+    if (!this.hold && interactHeld && friend) this.hold = { peerId: friend.peerId, name: friend.name, sec: 0 };
     const hold = this.hold;
     if (!hold) return null;
     if (!interactHeld || !friend || friend.peerId !== hold.peerId) {
@@ -64,12 +64,13 @@ export class HelpUpHold {
 
   prompt(friend: PeerStatePacket | null): string | null {
     if (!friend) return null;
-    return this.hold?.peerId === friend.peerId ? `Helping ${friend.name} up… keep holding [E]` : `[E] Hold to help ${friend.name} up`;
+    return this.hold?.peerId === friend.peerId ? 'Keep holding [E]' : `[E] Hold to help ${friend.name} up`;
   }
 
-  /** 0..1 while holding, for the prompt's bar */
-  get progress(): number | null {
-    return this.hold ? Math.min(1, this.hold.sec / HELP_UP.holdSec) : null;
+  /** While holding, for the ring every press-and-hold shows (render/holdRing.ts) */
+  view(): { part: number; left: number; label: string } | null {
+    const hold = this.hold;
+    return hold && { part: Math.min(1, hold.sec / HELP_UP.holdSec), left: HELP_UP.holdSec - hold.sec, label: `HELPING ${hold.name.toUpperCase()} UP` };
   }
 
   clear(): void {
