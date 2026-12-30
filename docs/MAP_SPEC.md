@@ -68,23 +68,35 @@ Author districts, road graphs, blocks and landmarks by hand. Generate meshes, co
 
 Proposed in ADR-016. Nothing in this section is built yet. The sections above describe the map as it is: 1.6 × 1.2 km with 0.8 km² of land.
 
-Target about 2 km² of land in a world of about 4 × 3 km. The city stays dense: Downtown and the west shore stay where they are, and their heists can be near each other. The districts outside the city move further away. Move them whole and leave their insides alone, with two exceptions (below): Downtown gets new streets, and the homes and garages in the Outskirts are laid out again. North is -z and east is +x. Distances are starting points to tune by driving. The 2 km² is today's 0.8 km², the desert and mountains (0.55 km²), and about 0.65 km² of farmland, coast and road corridors between the city and the places outside it.
+Target about 2 km² of land in a world of about 4 × 3 km. The city stays dense: Downtown and the west shore stay where they are, and their heists can be near each other. The districts outside the city move further away. Move them whole and leave their insides alone, with two exceptions (below): the city gets a new coast and new streets, and the homes and garages in the Outskirts are laid out again. North is -z and east is +x. Distances are starting points to tune by driving. The 2 km² is today's 0.8 km², the desert and mountains (0.55 km²), and about 0.65 km² of farmland, coast and road corridors between the city and the places outside it.
 
 | Group | What moves with it | Move |
 | --- | --- | --- |
-| City: Downtown | North Exchange, Alder Point, Ring Street Works, Casting Street, the tunnels, the three exit bridges and the canal jump | Stays, with a new street plan (below) |
+| City: Downtown | North Exchange, Alder Point, Ring Street Works, Casting Street, the tunnels, the three exit bridges and the canal jump | Stays, with new streets (below) |
 | Outskirts | Commercial garages, chop shop, freight yard, motel annex, recycling plant, South Marsh and the county airfield | 600 m south |
-| City: west shore | Tideline Boardwalk, Pierlight Casino, the art gallery, Old Town west of Casting Street, and the evidence lockup | Stays |
+| City: west shore | Tideline Boardwalk, Pierlight Casino, the art gallery, Old Town west of Casting Street, and the evidence lockup | Stays, with a new coast and new streets (below) |
 | Port | Container port and armored depot | 600 m east |
 | Islands | Lighthouse Island, Smugglers' Cay and Rocky Island | To about (1250, -700), (1550, 950) and (-1550, -950) |
+
+**A handmade layout.** These come from studying the GTA V map next to ours. Use the ideas, never its layout, and not its size: it is built for far more than 2–3 players. The percentages are rough measurements from map images, to be tuned.
+
+- **Land before streets.** Draw the coast, a bay, the bends of the canal and the hills first. Today the island is a rectangle with straight shores. The west shore gets a curved beach, a marina and a headland; the port keeps its straight quays, which look right there.
+- **An angle for each district.** Each city district is a small grid turned its own way, set by its shore, canal bend or hill. The triangles and forks where two grids meet are the best corners: give each one a small plaza, a corner shop or a landmark.
+- **One old avenue** cuts across the grids. It bends, so it keeps to the straight-street limit below.
+- **Full blocks.** Buildings cover about 10% of Downtown's ground today and roads about 37%. Aim for at least 30% buildings and under 30% road: narrower streets, buildings that share walls, and alleys and yards behind them. Leave the four entries and getaway space around Big Scores (ADR-020, ADR-023).
+- **Four clear road sizes:** highway, avenue, street and alley. Try one raised, curving highway along the edge between two districts: a fast way out with nowhere to hide and few ramps.
+- **Roads follow hills.** The west shore's hill becomes a neighbourhood of winding streets, and the mountain pass follows its slopes.
+- **One big odd shape per district,** such as the casino pier, the container port or a rail yard, that the streets have to bend around.
+- **One cluster of towers,** so the skyline tells you where you are.
+- **Several passes.** Block everything in quickly, then go over each district again asking: is it distinctive, does it fit its neighbours, what do you see at the end of each street, and who lives here?
 
 **Downtown's new streets.** Today three streets run dead straight across Downtown's full 396 m, which a sedan covers in 17 s at top speed, and nearly every road on the map is a straight piece on a grid.
 
 - **Targets:** about 40 s across Downtown and 2–3 minutes across the whole map, in a sedan driven well.
 - **How:** Y forks, angled blocks, offset corners and streets that end at a landmark. As a starting point, no street inside Downtown runs straight for more than about 120 m.
-- **Sample first:** a plain grey-box of the new streets that can be driven, before any building moves. It passes when a crossing takes about 40 s, players brake and pick different routes, and they want to drive it again. If they only feel stuck, open it up.
-- **What moves with it:** buildings and their interiors, the garage, tunnels, canal jump, bridges' approaches, and cars and goods in saves. The Harbor Credit Bank heist is rebuilt after this, not before.
-- **What has to learn angled streets:** traffic, police routes, the GPS and police roadblocks (#602 only finds straight north–south and east–west streets).
+- **Sample first:** a plain grey-box of the city's new land and streets that can be driven, before any building moves. It passes when a crossing takes about 40 s, players brake and pick different routes, and they want to drive it again. If they only feel stuck, open it up.
+- **What moves with the new streets, here and on the west shore:** buildings and their interiors, the garage, tunnels, canal jump, bridges' approaches, and cars and goods in saves. The Harbor Credit Bank heist is rebuilt after this, not before.
+- **What has to learn curves and angles first:** roads (`RoadDef` is a north–south or east–west rectangle), buildings (`BuildingDef` has no angle) with their interiors and doors, solid walls (`SolidBox` can't be turned), street lamps and dressing, the map checks, traffic, police routes, the GPS and police roadblocks (#602 only finds straight north–south and east–west streets).
 
 **New ground.** Both areas join the Outskirts and fit inside the 2 km² of land. Neither is a safe zone: Heat cools only in the Outskirts.
 
@@ -150,7 +162,7 @@ Left out on purpose: a dirt speedway, a motocross track and a drive-in cinema.
 - Traffic and pedestrians stay near players, so the same numbers still fill the streets.
 - One offset per district is applied while the map is built. Saves carry parked cars and dropped goods along with their district.
 
-**Order.** One pull request each: the Downtown street sample, Downtown's new streets, map-data zones, bigger-world preparation, Outskirts, port and harbor, islands, desert and mountains, then the other supply sites and landmarks. After the Outskirts move, the crew playtests the longer getaway. That tunes how far the port and islands move, not whether they do. Each move also rechecks cab, freight and smuggling pay, draw calls and frame time.
+**Order.** One pull request each: map-data zones (which free the coast and canal to bend), curved and angled roads, then angled buildings and walls, the city land and street sample, Downtown's new streets, the west shore's coast and streets, bigger-world preparation, Outskirts, port and harbor, islands, desert and mountains, then the other supply sites and landmarks. After the Outskirts move, the crew playtests the longer getaway. That tunes how far the port and islands move, not whether they do. Each move also rechecks cab, freight and smuggling pay, draw calls and frame time.
 
 Give the city and each place outside it one tall landmark that shows from the next. New streets inside them stay narrow (10–12 m), and highways can be wider. Consider 4 km² only after this layout has been playtested.
 
