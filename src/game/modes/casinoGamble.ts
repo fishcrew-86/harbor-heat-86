@@ -18,14 +18,15 @@ export const HIGH_ROLLER_CAP = 25_000;
 type Today = Pick<CareerEconomyState, 'week' | 'day' | 'casinoBets'>;
 
 /**
- * Two days in every seven, on different ones from week to week. Days are counted straight through from the start of the
- * career, because the work week that rent and the audit go by has only five.
+ * Two days in every seven, on different ones from week to week. `n` counts days straight through from the start of the
+ * career, so this holds however many days the career's own week has.
  */
-export function isHighRollerDay(today: Pick<Today, 'week' | 'day'>): boolean {
-  const n = careerDay(today) - 1, week = Math.floor(n / 7);
+export function highRoller(n: number): boolean {
+  const week = Math.floor(n / 7);
   const first = (week * 3 + 2) % 7, second = (first + 2 + (week % 4)) % 7;
   return n % 7 === first || n % 7 === second;
 }
+export const isHighRollerDay = (today: Pick<Today, 'week' | 'day'>): boolean => highRoller(careerDay(today) - 1);
 export const casinoCap = (today: Pick<Today, 'week' | 'day'>): number => (isHighRollerDay(today) ? HIGH_ROLLER_CAP : CASINO_DAILY_CAP);
 
 /** What the casino will still take today */

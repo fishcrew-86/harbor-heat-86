@@ -1,6 +1,6 @@
 import type { PlayerInput } from '../data/types';
 import { createInitialCareerState, migrateCareerSave } from '../modes/economy';
-import { CASINO_BETS, CASINO_DAILY_CAP, CASINO_GAMES, casinoCap, casinoReturn, casinoRoomLeft, HIGH_ROLLER_CAP, isHighRollerDay, takeCasinoBets } from '../modes/casinoGamble';
+import { CASINO_BETS, CASINO_DAILY_CAP, CASINO_GAMES, casinoCap, casinoReturn, casinoRoomLeft, HIGH_ROLLER_CAP, highRoller, isHighRollerDay, takeCasinoBets } from '../modes/casinoGamble';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { ballAt, chipsWin, CLOSE_SEC, colourOf, END_SEC, LAND_SEC, packChips, PAY_SEC, RAIL_Z, SEATS, SPOTS, spotAt, stackX, WHEEL, type Chip, type Friend } from '../sim/roulette';
 import { validateClientMessage } from '../../../server/validators';
@@ -173,8 +173,7 @@ export const rouletteScenarios: { name: string; run: (h: AgentHarness) => void |
   {
     name: 'roulette (#868): the casino takes so much a day, more on two High Roller days a week, and starts over each day',
     run: (h) => {
-      const sevens = Array.from({ length: 60 }, (_, w) => Array.from({ length: 7 }, (_, d) => w * 7 + d)
-        .map((n) => isHighRollerDay({ week: 1 + Math.floor(n / 5), day: 1 + (n % 5) })));
+      const sevens = Array.from({ length: 60 }, (_, w) => Array.from({ length: 7 }, (_, d) => highRoller(w * 7 + d)));
       sevens.forEach((days, w) => expect(days.filter(Boolean).length === 2, `seven-day week ${w + 1} has ${days.filter(Boolean).length} High Roller days`));
       expect(new Set(sevens.map((days) => days.join())).size > 3, 'they should not be the same days every week');
       const c = createInitialCareerState();
