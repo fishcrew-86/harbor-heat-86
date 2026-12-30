@@ -20,7 +20,7 @@ export type HarnessCommand =
   | { cmd: 'screen'; action: string; key?: string }
   | { cmd: 'reset'; seed?: number }
   | { cmd: 'friend'; say?: string; ping?: string; bay?: number; ahead?: number; pingAhead?: number; side?: number }
-  | { cmd: 'cheat'; teleport?: { x: number; z: number; y?: number; yaw?: number }; clean?: number; dirty?: number; debt?: number; heat?: number; exposure?: number; raidAtSec?: number; giveItem?: ItemKind; giveTool?: UtilityToolId; giveVehicle?: VehicleArchetypeId; placePreview?: ItemKind; placeCivilian?: { x: number; z: number }; rollCar?: number; station?: string; summon?: 'police' | 'gang' | 'friend_police'; fish?: string; carHealth?: number; car?: string; crateSeed?: number };
+  | { cmd: 'cheat'; teleport?: { x: number; z: number; y?: number; yaw?: number }; clean?: number; dirty?: number; debt?: number; heat?: number; exposure?: number; raidAtSec?: number; giveItem?: ItemKind; giveTool?: UtilityToolId; giveVehicle?: VehicleArchetypeId; placePreview?: ItemKind; placeCivilian?: { x: number; z: number }; rollCar?: number; downedFriend?: string; station?: string; summon?: 'police' | 'gang' | 'friend_police'; fish?: string; carHealth?: number; car?: string; crateSeed?: number };
 
 export interface CommandResponse {
   ok: boolean;
@@ -127,6 +127,7 @@ export function runCommand(h: AgentHarness, c: HarnessCommand): CommandResponse 
           done.push(`crateSeed:${c.crateSeed}`);
         }
         if (c.summon) done.push(`summon:${(c.summon === 'friend_police' ? h.cheatFriendPolice() : h.cheatSummonCrew(c.summon)) ?? 'none'}`);
+        if (c.downedFriend) done.push(`downedFriend:${h.cheatDownedFriend(c.downedFriend)}`);
         if (c.rollCar !== undefined) done.push(`rollCar:${h.cheatRollCarAt(Number(c.rollCar)) ?? 'no car'}`);
         if (c.placeCivilian) done.push(`civilian:${h.cheatPlaceCivilian(Number(c.placeCivilian.x), Number(c.placeCivilian.z))}`);
         if (c.placePreview) {
@@ -242,6 +243,7 @@ export function parseWords(words: string[]): HarnessCommand {
         giveVehicle: typeof flags.vehicle === 'string' ? (flags.vehicle as VehicleArchetypeId) : undefined,
         placeCivilian: civ ? { x: civ[0], z: civ[1] } : undefined,
         rollCar: num(flags.roll_car),
+        downedFriend: typeof flags.downed_friend === 'string' ? flags.downed_friend : undefined,
         fish: typeof flags.fish === 'string' ? flags.fish : undefined,
         carHealth: num(flags.car_health),
         car: typeof flags.car === 'string' ? flags.car : undefined,
