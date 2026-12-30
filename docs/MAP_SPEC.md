@@ -78,12 +78,36 @@ Target about 2 km² of land in a world of about 4 × 3 km. Move whole districts 
 | Port | Container port and armored depot | 600 m east |
 | Islands | Lighthouse Island, Smugglers' Cay and Rocky Island | To about (1250, -700), (1550, 950) and (-1550, -950) |
 
+**New ground.** Both areas join the Outskirts and fit inside the 2 km² of land. Neither is a safe zone: Heat cools only in the Outskirts.
+
+- **Desert**, west of the Outskirts, about 0.25 km²: flat and open, with an oil field and a dirt airstrip that doubles as a dragstrip.
+- **Mountains**, south of the Outskirts, about 0.3 km²: peaks of about 90 m, one winding pass, a quarry and iron mine, and a logging camp with a sawmill.
+
+**Harbor.** The container port becomes a working harbor with a ship at the quay, cranes, a customs shed and a truck gate. Containers bring fancy cars, food, steel, lab chemicals and equipment, drugs and guns.
+
+**Supply sites.** Each is a freight stop. Supplying one pays a bonus and is never required (ADR-002).
+
+| Site | Where | Takes in | Sends out |
+| --- | --- | --- | --- |
+| Farm and ranch | Farmland | Fuel | Produce, milk, meat |
+| Cold store and food plant | Port road | Food containers, farm goods | Packed food |
+| Supermarket | Downtown | Packed food | Food delivery jobs while stocked |
+| Oil field | Desert | Planks | Crude oil |
+| Refinery and fuel depot | Port | Crude oil | Fuel |
+| Quarry and iron mine | Mountains | Fuel, planks | Stone, ore |
+| Steel mill | Port | Ore, imported steel | Beams for Ring Street Works |
+| Concrete plant | Downtown to Outskirts road | Stone, sand | Concrete for Ring Street Works, sand as the return load |
+| Logging camp and sawmill | Mountains | Fuel | Planks |
+
+**Fronts and targets stay apart.** A building a player can buy as a Front is never a heist or robbery target. Apex Pawn & Tech breaks this today: it is a Front and also holds `heist_shop_extort`, which needs a building nobody can buy.
+
 **Links.** Give every hub at least two ways in, so a roadblock never closes one off.
 
 - Downtown to the Outskirts: a highway from the exit bridges, and a slower back road, through farmland.
 - Downtown to the west shore: a coast road and a causeway, with a bay between them.
 - Downtown to the port: the waterfront road and an inland road. The tunnels' port exit stays at Downtown's east edge and opens onto the waterfront road.
-- The west shore and the port each get a road straight to the Outskirts.
+- The west shore and the port each get a road straight to the Outskirts. The west shore's crosses the desert.
+- The mountains join both the Outskirts and the desert, so the pass is never a dead end.
 - Lighthouse Island keeps a road causeway. The other two islands stay boat and plane only.
 
 **Drive times** at a sedan's top speed (23.5 m/s), measured on today's road graph and again with the moves applied. The straight roads to the Outskirts are not counted, and corners and traffic add time.
@@ -105,7 +129,7 @@ Target about 2 km² of land in a world of about 4 × 3 km. Move whole districts 
 - Traffic and pedestrians stay near players, so the same numbers still fill the streets.
 - One offset per district is applied while the map is built. Saves carry parked cars and dropped goods along with their district.
 
-**Order.** One pull request each: map-data zones, bigger-world preparation, Outskirts, west shore, port, islands, then landmarks. After the Outskirts move, the crew playtests the longer getaway before anything else moves. Each move also rechecks cab, freight and smuggling pay, draw calls and frame time.
+**Order.** One pull request each: map-data zones, bigger-world preparation, Outskirts, west shore, port and harbor, islands, desert and mountains, then the other supply sites and landmarks. After the Outskirts move, the crew playtests the longer getaway before anything else moves. Each move also rechecks cab, freight and smuggling pay, draw calls and frame time.
 
 Give each hub one tall landmark that shows from the next hub. New streets inside hubs stay narrow (10–12 m), and highways can be wider. Consider 4 km² only after this layout has been playtested.
 
