@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
-import type { Vec3, VehicleArchetypeId } from '../data/types';
+import type { CityConfig, Vec3, VehicleArchetypeId } from '../data/types';
 import {
   buildSyntheticPeerAgent,
   createRemotePeerMotion,
@@ -121,8 +121,9 @@ export function updateRemotePeerVisual(
   peer: PeerStatePacket,
   dt: number,
   time = 0,
+  city?: CityConfig,
 ): void {
-  stepRemotePeerMotion(vis.motion, peer, dt);
+  stepRemotePeerMotion(vis.motion, peer, dt, city);
   applyRemotePeerState(vis, peer, time, dt);
   vis.tagSpot = vis.tag.spot(vis.motion.pos, peer.inVehicle || peer.riding ? undefined : peer.fallen, dt);
 }

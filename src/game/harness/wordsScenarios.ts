@@ -21,7 +21,7 @@ export const wordsScenarios: { name: string; run: (h: AgentHarness) => void }[] 
     run: (h) => {
       const me = h.sim.getLocalAgent();
       if (me.vehicleId) h.press('enter_exit');
-      const desk = h.sim.city.freightNodes.find((n) => n.kind === 'recycling')!;
+      const desk = h.sim.city.freightNodes.find((n) => n.kind === 'community_service')!;
       h.cheatTeleport(desk.x, desk.z, desk.baseY);
       h.press('interact');
       const bag = h.sim.items.find((i) => i.kind === 'garbage_bag' && i.holderId === me.id)!;
@@ -29,9 +29,11 @@ export const wordsScenarios: { name: string; run: (h: AgentHarness) => void }[] 
       const litter = streetLayout(h.sim.city).props.find((p) => p.asset === 'litter')!;
       h.cheatTeleport(litter.x, litter.z);
       h.press('interact');
-      expect(bag.label === 'Community Service Bag (1/5)' && handLabel(bag) === 'Service Bag (1/5)', `with litter: ${bag.label} / ${handLabel(bag)}`);
+      expect(bag.label === 'Community Service Bag (1/10)' && handLabel(bag) === 'Service Bag (1/10)', `with litter: ${bag.label} / ${handLabel(bag)}`);
       h.cheatTeleport(desk.x, desk.z, desk.baseY);
-      expect(prompt(h).includes('Turn In Community Service Bag'), prompt(h));
+      expect(prompt(h).startsWith('Bag 1/10 · Only full bags are paid'), prompt(h));
+      bag.trashCount = 10;
+      expect(prompt(h).startsWith('[E] Hand in your full bag · $600 Clean'), prompt(h));
     },
   },
   {
