@@ -8,12 +8,14 @@ import {
   expectedCrateValue,
   LOCKED_CRATE_KINDS,
   RARITIES,
+  REEL_SHOWN_SEC,
   REEL_SPIN_SEC,
   rollCrate,
 } from '../sim/lockedCrates';
 import { CRATE_SPOTS, OPENING_LABEL } from '../sim/lockedCratesModule';
 import { SavedSession } from '../sim/savedSession';
 import { AgentHarness } from './agentHarness';
+import { coop } from './coopRoom';
 import { withSavedCareer } from './saveFixture';
 import { CABINETS, HALL, HALLS, HARBOR_TUNNELS, MURALS, WIDE } from '../data/tunnelNetwork';
 import { MARK, tunnelSigns } from '../data/tunnelSigns';
@@ -150,10 +152,8 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
       Object.assign(sim.career, { cleanCash: CRACKER_FEE - 1, bankCash: 0, dirtyCash: 5000 });
       h.cheatTeleport(bench.x, bench.z, bench.y);
       h.wait(0.3);
-      expect(h.observe().prompt === '[E] Show the Cracker your Dockside Crate', `at his bench: ${h.observe().prompt}`);
-      h.press('interact');
-      h.wait(0.4);
-      expect(sim.screens.view()?.main?.blocked === 'Not enough Clean Cash', `${CRACKER_FEE - 1} is not enough: ${JSON.stringify(sim.screens.view()?.main)}`);
+      expect(h.observe().prompt === `Not enough Clean Cash · $${CRACKER_FEE.toLocaleString()} Clean`, `at his bench: ${h.observe().prompt}`);
+      expect(!sim.screens.open, 'he has no menu');
       h.press('interact');
       expect(!crate.consumed && sim.career.cleanCash === CRACKER_FEE - 1 && sim.career.dirtyCash === 5000 && !revealNow(), 'nothing opened, nothing paid');
 
@@ -162,12 +162,13 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
       const seed = seedFor('crate_dockside', 'chrome');
       sim.lockedCrates.forcedSeed = seed;
       const slot = me.slots.indexOf(crate.id);
+      h.wait(0.2);
+      expect(h.observe().prompt === `[E] Open the Dockside Crate · $${CRACKER_FEE.toLocaleString()} Clean`, `the price is on the prompt: ${h.observe().prompt}`);
       h.press('interact');
       const reveal = revealNow();
       expect(reveal && reveal.roll.seed === seed && reveal.roll.rarity === 'chrome', `he should roll the staged seed: ${JSON.stringify(reveal?.roll.rarity)}`);
       expect(sim.career.cleanCash === 5000 - CRACKER_FEE, `the fee is $${CRACKER_FEE}: ${sim.career.cleanCash} left`);
       expect(crate.consumed && !me.slots.includes(crate.id), 'the crate is gone');
-      expect(!sim.screens.open, 'his screen makes way for the reel');
       expect(h.observe().prompt === 'Opening the Dockside Crate…', `the prompt follows the reel: ${h.observe().prompt}`);
       const loot = sim.items.find((i) => i.id === me.slots[slot]);
       expect(loot && loot.kind === 'cyber_stash' && loot.value === reveal.roll.loot.value && loot.label === OPENING_LABEL,
@@ -210,12 +211,11 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
       me.slots = [null, null, null];
       const dockside = h.cheatGiveItem('crate_dockside')!, vault = h.cheatGiveItem('crate_vault')!;
       me.activeSlot = me.slots.indexOf(vault);
+      h.wait(0.2);
+      expect(h.observe().prompt?.includes('Open the Vault Crate'), `the crate in your active hand comes first: ${h.observe().prompt}`);
+      me.activeSlot = me.slots.indexOf(dockside);
       h.press('interact');
-      h.wait(0.4);
-      const view = sim.screens.view();
-      expect(view?.main?.label.startsWith('Open the Vault Crate') && view.crates?.length === 2, `the crate in your active hand comes first: ${JSON.stringify(view?.crates)}`);
-      sim.screens.act('open', dockside);
-      expect(sim.lockedCrates.reveal?.crateLabel === 'Dockside Crate' && me.slots.includes(vault), 'the other one can be picked, and the first stays in your hand');
+      expect(sim.lockedCrates.reveal?.crateLabel === 'Dockside Crate' && me.slots.includes(vault), 'switch hands for the other one, and the first stays yours');
       for (const sec of [1, REEL_SPIN_SEC]) {
         h.wait(sec);
         const prompt = h.observe().prompt ?? '';
@@ -245,8 +245,7 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
       h.wait(1);
       expect(!known(h), 'walking past is not meeting him');
       h.press('interact');
-      expect(h.sim.screens.open?.id === 'cracker' && known(h), 'talking to him, crate or no crate, puts him on the map');
-      h.sim.screens.close();
+      expect(!h.sim.screens.open && known(h), 'meeting him, crate or no crate, puts him on the map');
       h.wait(0.5);
       h.press('interact');
       expect(h.sim.sandbox.eventLog.filter((e) => e.text.includes('You met the Cracker')).length === 1, 'you meet him once');
@@ -454,4 +453,33 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
       h.dispose();
     }),
   },
+  ...(['relay', 'tabs', 'server'] as const).map((link) => ({
+    name: `locked crates (#15), co-op over ${link}: friends watch the same reel over his bench, once, and get nothing from it`,
+    run: coop(link, (room) => {
+      const a = room.join('a'), b = room.join('b');
+      const at = crackerSpot(a.sim.city)!;
+      for (const h of [a, b]) {
+        if (h.sim.getLocalAgent().vehicleId) h.press('enter_exit');
+        h.cheatTeleport(at.x, at.z, at.y);
+      }
+      room.tick(0.5);
+      a.sim.career.cleanCash = CRACKER_FEE;
+      const hands = b.sim.getLocalAgent().slots.join(), cash = b.sim.career.cleanCash;
+      a.cheatGiveItem('crate_vault');
+      a.sim.lockedCrates.forcedSeed = seedFor('crate_vault', 'mythic');
+      const roll = a.sim.lockedCrates.open()!;
+      room.recount(a); // the fee and the crate were staged
+      room.tick(1);
+      const seen = b.sim.lockedCrates.showing()!;
+      expect(seen && JSON.stringify(seen.roll) === JSON.stringify(roll), 'b should see the very same reel');
+      const behind = (b.sim.elapsedSec - seen.startSec) - (a.sim.elapsedSec - a.sim.lockedCrates.reveal!.startSec);
+      expect(Math.abs(behind) < 0.3, `and at the same moment of it: ${behind.toFixed(2)} s apart`);
+      expect(!b.sim.lockedCrates.atBench(b.sim.getLocalAgent()), 'he does one crate at a time');
+      expect(!b.observe().prompt?.includes('Opening the'), 'it is not theirs to wait for');
+      room.tick(2);
+      expect(b.sim.lockedCrates.showing() === seen, 'the reel should not start over');
+      room.tick(REEL_SHOWN_SEC);
+      expect(!b.sim.lockedCrates.showing() && b.sim.getLocalAgent().slots.join() === hands && b.sim.career.cleanCash === cash, 'it ends, and b has what they had');
+    }),
+  })),
 ];

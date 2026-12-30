@@ -24,7 +24,7 @@ import { Fishing } from './fishing';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { StreetOrderRuns } from './streetOrderRuns';
 import type { StreetOrder } from './streetOrders';
-import { LockedCratesModule } from './lockedCratesModule';
+import { LockedCratesModule, OPENING_LABEL } from './lockedCratesModule';
 import { GetawayRuns, isGetawayCar, type GetawayView } from './getaway';
 import { CabBoard, type CabCall } from './cabBoard';
 import { cabStandPrompt, createTaxiModule, pressCabStand, type TaxiAction, type TaxiShift } from './taxi';
@@ -3957,6 +3957,7 @@ export class GameSimulation {
     this.rideAlong.step(local, dt, this.solidColliders);
     this.stepSpotterPin(local);
     this.friendCars.step(this.roomSync.peers.values(), this.vehicles);
+    this.lockedCrates.hear(this.roomSync.peers.values());
     this.friendCruisers.step(this.roomSync.peers.values(), dt, this.city);
     this.friendOfficers.step(this.roomSync.peers.values(), dt);
     this.updatePlacementPreview(local);
@@ -4146,8 +4147,8 @@ export class GameSimulation {
     }
     const activeItem = getActiveItem(local, this.items);
     const lv = this.getLocalVehicle();
-    // a gun stays under the coat until the mask is on
-    const shown = activeItem && (local.masked || !isGun(activeItem.kind)) ? activeItem : null;
+    // a gun stays under the coat until the mask is on, and a crate's prize is a secret until the reel stops
+    const shown = activeItem && activeItem.label !== OPENING_LABEL && (local.masked || !isGun(activeItem.kind)) ? activeItem : null;
     this.sharedPlaced.keep(this.roomSync.peers.keys());
     if (!this.roomSync.canSend) this.sharedPlaced.lineLost();
     const placed = this.roomSync.peers.size && this.roomSync.canSend ? this.sharedPlaced.news(this.career.placedHideoutItems, this.roomSync.peers.keys(), dt) : null;
@@ -4183,6 +4184,7 @@ export class GameSimulation {
         pin: this.crewPin && this.crewPin === this.career.pinnedWaypoint ? { x: this.crewPin.x, z: this.crewPin.z } : undefined,
         parked: this.friendCars.news(local, this.vehicles, (car) => this.carRadio.playingIn(car)),
         riding: this.rideAlong.ride ?? undefined,
+        crack: this.lockedCrates.news(),
         ...this.sharedHeists.news(this.activeHeist?.nodeId),
         ...this.sharedPolice.news(local, this.agents, this.vehicles, this.elapsedSec, (id) => this.crewOnFoot.leftCar(id) || id === this.frontRaid.carId),
         ...this.sharedOfficers.news(local, this.agents, this.elapsedSec, (id) => this.crewOnFoot.isOut(id) || isRaidCrew(id)),

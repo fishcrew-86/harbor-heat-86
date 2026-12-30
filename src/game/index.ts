@@ -119,7 +119,7 @@ import { batchStaticMeshes, collectAtlasTextures, freezeStaticSubtree } from './
 import { crewMarkers } from './render/crewMarkers';
 import { ownMarkers } from './render/ownMarkers';
 import { GpsMinimap } from './render/gpsMinimap';
-import { createCrateReel } from './render/crateReel';
+import { createCrackerBoard } from './render/crackerBoard';
 import { shouldShowCornerMinimap } from './render/hudMinimal';
 import { createShaderWarmup, setAsyncShaderPrewarmer } from './render/shaderWarmup';
 import { createShadowSync, shouldUpdateShadowMap } from './render/shadowSync';
@@ -460,7 +460,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   setAsyncShaderPrewarmer((obj) => shaderWarmup.warmupSubtree(obj));
   cameraRig.setCollisionWorld(createCameraCollisionWorld(sim.city, [...sim.staticColliders, ...sim.props.cameraBoxes], () => (sim.city.tunnels ? sim.vehicles.filter((v) => sameLevel(sim.city, v.pos, sim.getLocalAgent().pos)) : sim.vehicles), () => sim.career.blockedBridgeIds, () => sim.doorColliders, sim.props.bodies.filter((b) => b.asset === 'street_lamp').map((b) => b.rest)));
   // Locked crate reveal reel (#15)
-  const crateReel = createCrateReel(container);
+  const crackerBoard = createCrackerBoard(sim.city);
+  scene.add(crackerBoard.root);
   cameraRig.setThinOccluders(buildThinOccluders(sim.city), (id) => sim.props.isKnocked(id));
   const hud = new GameHUD(
     container,
@@ -1328,7 +1329,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     hud.cashDisplayHold = feedbackFx.pendingCash(sim.elapsedSec);
     hud.deliveryBeat = feedbackFx.deliveryBeat(sim.elapsedSec);
     hud.update(snap);
-    crateReel.update(sim.lockedCrates.reveal, sim.elapsedSec);
+    crackerBoard.update(sim.lockedCrates.showing(), sim.elapsedSec, snap.localAgent.pos, sim.lockedCrates.ready(snap.localAgent));
     crewHud.update(dt, sim.crewChat.lines, sim.crewChat.pings, cameraRig.camera, snap.localVehicle?.pos ?? snap.localAgent.pos, overlaysVisible && !gps.open);
     textToast.update(snap, sim.elapsedSec, hud.phoneOpen);
     pauseMenu.update();

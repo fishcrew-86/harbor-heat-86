@@ -4,6 +4,7 @@ import type { AgentState, ItemEntity, LockedCrateKind, Vec3 } from '../data/type
 import type { SimContext, SimFeatureModule } from './featureModule';
 import { createItem } from './itemSystem';
 import { isLockedCrate, RARITY_STYLE, REEL_SHOWN_SEC, REEL_SPIN_SEC, rollCrate, CRATE_LOOT, type CrateRoll } from './lockedCrates';
+import type { PeerStatePacket } from '../net/roomSync';
 import { distXZ } from './math';
 import { CRACKER_FEE, CRACKER_ID, crackerSpot } from '../data/cracker';
 import { cleanFunds, payClean, saveCareerToStorage } from '../modes/economy';
@@ -11,7 +12,7 @@ import type { GameSimulation } from './simulation';
 
 /**
  * Locked Smuggled Crates in the sim (#15): where crates wash up, and the Cracker who opens them for a fee.
- * The roll is decided here, before the reel shows anything; the reel (render/crateReel.ts) only plays it back.
+ * The roll is decided here, before the reel shows anything; the reel over his bench (render/crackerBoard.ts) only plays it back.
  */
 
 /** Where each tier waits to be scavenged (Placements in map data) and how long until a fresh one turns up. */
@@ -39,6 +40,9 @@ export interface CrateReveal {
   announced: boolean;
 }
 
+/** An opening under way, told to friends: they roll the same prize from the same seed (s since it began) */
+export interface CrackNews { kind: LockedCrateKind; seed: number; sec: number }
+
 export const OPENING_LABEL = 'Opening…';
 
 /** Lying where it washed up */
@@ -52,6 +56,8 @@ export class LockedCratesModule implements SimFeatureModule {
   public reveal: CrateReveal | null = null;
   /** Test/capture staging: the next crate uses this seed instead of a fresh draw. */
   public forcedSeed: number | null = null;
+  /** The last crate a friend opened, for the same reel */
+  private friends: { reveal: CrateReveal; by: string } | null = null;
   private seq = 0;
   private spots: Spot[] = [];
 
@@ -59,6 +65,7 @@ export class LockedCratesModule implements SimFeatureModule {
 
   reset(ctx: SimContext): void {
     this.reveal = null;
+    this.friends = null;
     // A spot taken before a reload keeps its restock wait (saved in the career), so reloading never restocks early.
     const wait = this.sim.career.lockedCrateWaitSec ?? {};
     const now = this.sim.elapsedSec;
@@ -141,15 +148,54 @@ export class LockedCratesModule implements SimFeatureModule {
     return roll;
   }
 
-  private showing(): CrateReveal | null {
-    const r = this.reveal, t = r ? this.sim.elapsedSec - r.startSec : Infinity;
-    return t >= 0 && t < REEL_SHOWN_SEC ? r : null;
+  /** What the reel over his bench plays: your own crate first, else a friend's */
+  showing(): CrateReveal | null {
+    const on = (r?: CrateReveal | null) => {
+      const t = r ? this.sim.elapsedSec - r.startSec : Infinity;
+      return t >= 0 && t < REEL_SHOWN_SEC ? r! : null;
+    };
+    return on(this.reveal) ?? on(this.friends?.reveal);
+  }
+
+  news(): CrackNews | undefined {
+    const r = this.reveal, sec = r ? this.sim.elapsedSec - r.startSec : Infinity;
+    return r && sec < REEL_SHOWN_SEC ? { kind: r.roll.tier, seed: r.roll.seed, sec: Math.round(sec * 100) / 100 } : undefined;
+  }
+
+  /** Friends' openings, each rolled again here from its seed */
+  hear(peers: Iterable<Pick<PeerStatePacket, 'peerId' | 'crack'>>): void {
+    for (const { peerId, crack } of peers) {
+      if (!crack || !isLockedCrate(crack.kind) || !(crack.sec >= 0 && crack.sec < REEL_SHOWN_SEC)) continue;
+      const startSec = this.sim.elapsedSec - crack.sec, last = this.friends;
+      // told again and again while it runs: it keeps the start first heard, so the reel never jumps
+      if (last?.by === peerId && last.reveal.roll.seed === crack.seed && Math.abs(last.reveal.startSec - startSec) < REEL_SHOWN_SEC) continue;
+      const roll = rollCrate(crack.kind, crack.seed);
+      this.friends = { by: peerId, reveal: { seq: ++this.seq, startSec, roll, crateLabel: ITEM_TEMPLATES[crack.kind].shortLabel ?? crack.kind, lootItemId: '', announced: true } };
+    }
+  }
+
+  /** [E] at his bench: you meet him, and he starts on the crate in your hand */
+  use(me: AgentState): void {
+    this.meet();
+    const no = this.held(me).length ? this.refuses(me) : null;
+    if (no) this.sim.sandbox.pushEvent(no, 'alert');
+    else this.open();
+  }
+
+  /** At his bench with a crate and the money for it */
+  ready(me: AgentState): boolean { return this.atBench(me) && !this.refuses(me); }
+
+  /** What [E] does at his bench, or null when there is nothing to do */
+  benchPrompt(me: AgentState): string | null {
+    const [crate] = this.held(me), fee = `$${CRACKER_FEE.toLocaleString()} Clean`;
+    if (!crate) return this.sim.career.foundShortcutIds?.includes(CRACKER_ID) ? null : '[E] Meet the Cracker';
+    return this.refuses(me) ? `Not enough Clean Cash · ${fee}` : `[E] Open the ${ITEM_TEMPLATES[crate.kind].shortLabel} · ${fee}`;
   }
 
   /** While the reel is up it owns the prompt, not a crate lying nearby */
   reelPrompt(): string | null {
     const r = this.showing();
-    if (!r) return null;
+    if (!r || r !== this.reveal) return null;
     return this.sim.elapsedSec < r.startSec + REEL_SPIN_SEC
       ? `Opening the ${r.crateLabel}…`
       : `${RARITY_STYLE[r.roll.rarity].label} · ${r.roll.loot.label} from the ${r.crateLabel}`;

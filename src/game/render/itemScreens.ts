@@ -16,7 +16,6 @@ import { RAM_BUMPER_COST, type SimSnapshot } from '../sim/simulation';
 import { parcelName, parcelStep, type ParcelAt } from '../sim/storeParcel';
 import { offers, type Offer } from '../sim/storefront';
 import { baitShopScreen } from './baitShopScreen';
-import { crackerScreen } from './crackerScreen';
 import { fitToWindow } from './fitToWindow';
 import { FleetBoard } from './fleetBoard';
 import { icon } from './itemScreenIcons';
@@ -25,7 +24,6 @@ import { btn, cashChips, esc, mainBtn, usd } from './itemScreenParts';
 import './itemScreens.css';
 import { facePicture, vehiclePicture } from './portraits';
 import './baitShopScreen.css';
-import './crackerScreen.css';
 import './fleetBoard.css';
 
 /**
@@ -202,8 +200,8 @@ export class ItemScreenUI {
       case 'auto_bay': return this.workOrder(s, v);
       case 'bank': return this.teller(s, v);
       case 'fence': return this.fence(s, v);
+      case 'cracker': return ''; // his reel floats in the world (crackerBoard.ts)
       case 'bait_shop': return baitShopScreen(s, v);
-      case 'cracker': return crackerScreen(s, v);
       case 'casino': return this.casino(s, v);
       case 'precinct': return this.impound(s, v);
       case 'loan_shark': return this.loanShark(s, v);
