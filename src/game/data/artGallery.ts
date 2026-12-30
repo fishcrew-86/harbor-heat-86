@@ -44,7 +44,7 @@ const PONTOON_Y = -0.75;
 
 const WHITE = 0xf2efe8;
 const WARM = 0xd9d4c8;
-const RED = 0xb9583c;
+const RED = 0x5b4532;
 const COBALT = 0x1f4fc4;
 const YELLOW = 0xf2b51d;
 const STEEL = 0x6d777a;
