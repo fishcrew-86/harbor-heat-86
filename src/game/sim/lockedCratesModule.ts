@@ -1,15 +1,16 @@
 import { ITEM_TEMPLATES } from '../data/itemConfig';
 import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
-import type { AgentState, ItemEntity, LockedCrateKind } from '../data/types';
+import type { AgentState, ItemEntity, LockedCrateKind, Vec3 } from '../data/types';
 import type { SimContext, SimFeatureModule } from './featureModule';
 import { createItem } from './itemSystem';
-import { isLockedCrate, RARITY_STYLE, REEL_SHOWN_SEC, REEL_SPIN_SEC, rollCrate, type CrateRoll } from './lockedCrates';
+import { isLockedCrate, RARITY_STYLE, REEL_SHOWN_SEC, REEL_SPIN_SEC, rollCrate, CRATE_LOOT, type CrateRoll } from './lockedCrates';
 import { distXZ } from './math';
-import { saveCareerToStorage } from '../modes/economy';
+import { CRACKER_FEE, CRACKER_ID, crackerSpot } from '../data/cracker';
+import { cleanFunds, payClean, saveCareerToStorage } from '../modes/economy';
 import type { GameSimulation } from './simulation';
 
 /**
- * Locked Smuggled Crates in the sim (#15): where crates wash up, and cracking one with a Decrypter Key.
+ * Locked Smuggled Crates in the sim (#15): where crates wash up, and the Cracker who opens them for a fee.
  * The roll is decided here, before the reel shows anything; the reel (render/crateReel.ts) only plays it back.
  */
 
@@ -24,6 +25,8 @@ export const CRATE_SPOTS: readonly { placement: string; kind: LockedCrateKind; r
 
 /** A crate counts as taken once it is carried, loaded, gone, or kicked this far off its spot. */
 const TAKEN_M = 3;
+/** How near his bench you have to stand */
+const BENCH_REACH = 2.4;
 /** The item's pivot sits this far above the ground it rests on (stepWorldItems) */
 const REST_Y = 0.14;
 
@@ -36,19 +39,18 @@ export interface CrateReveal {
   announced: boolean;
 }
 
-export const DECRYPTING_LABEL = 'Decrypting…';
+export const OPENING_LABEL = 'Opening…';
 
-export type CrackResult =
-  | { ok: true; roll: CrateRoll; loot: ItemEntity }
-  | { ok: false; reason: 'no_key' | 'no_crate' | 'in_vehicle' | 'spinning' };
+/** Lying where it washed up */
+const lies = (it: ItemEntity, home: Vec3) => !it.consumed && !it.holderId && !it.inVehicleTrunkId && distXZ(it.pos, home) < TAKEN_M;
 
 interface Spot { placement: string; kind: LockedCrateKind; respawnSec: number; itemId: string | null; respawnAt: number }
 
 export class LockedCratesModule implements SimFeatureModule {
   public readonly id = 'locked_crates';
-  /** The last crack, for the reel. `seq` goes up on every crack. */
+  /** The last crate opened, for the reel. `seq` goes up every time. */
   public reveal: CrateReveal | null = null;
-  /** Test/capture staging: the next crack uses this seed instead of a fresh draw. */
+  /** Test/capture staging: the next crate uses this seed instead of a fresh draw. */
   public forcedSeed: number | null = null;
   private seq = 0;
   private spots: Spot[] = [];
@@ -66,108 +68,126 @@ export class LockedCratesModule implements SimFeatureModule {
 
   tick(ctx: SimContext): void {
     const r = this.reveal;
+    if (r) {
+      // its name shows once the reel stops, or as soon as it leaves your hands: a friend may pick it up
+      const item = ctx.items.find((i) => i.id === r.lootItemId);
+      if (item?.label === OPENING_LABEL && (item.holderId !== this.sim.getLocalAgent().id || this.sim.elapsedSec >= r.startSec + REEL_SPIN_SEC)) item.label = r.roll.loot.label;
+    }
     if (r && !r.announced && this.sim.elapsedSec >= r.startSec + REEL_SPIN_SEC) {
       r.announced = true;
       const { loot, rarity } = r.roll;
-      const item = ctx.items.find((i) => i.id === r.lootItemId);
-      if (item?.label === DECRYPTING_LABEL) item.label = loot.label;
       const where = loot.kind === 'cyber_stash' ? 'sell it to the Fence' : loot.kind === 'garbage_bag' ? 'turn it in at Recycling' : 'stash it at home';
       ctx.pushEvent(this.sim.localPlayerId, `${RARITY_STYLE[rarity].label}! ${loot.label} ($${loot.value.toLocaleString()}) · ${where}`, rarity === 'scrap' ? 'info' : 'gold');
     }
     this.stepSpots(ctx);
   }
 
-  handleCommand(ctx: SimContext, playerId: string, cmd: { type: string }): boolean {
-    if (cmd.type !== 'crack_crate' || playerId !== this.sim.localPlayerId) return false;
-    const res = this.crack(ctx, playerId);
-    if (res.ok) return true;
-    if (res.reason === 'spinning') {
-      ctx.pushEvent(playerId, 'The reel is still spinning…', 'info');
-      return true;
-    }
-    return false;
+  /** The locked crates in your hands, the one you hold first */
+  held(me: AgentState): ItemEntity[] {
+    return [me.slots[me.activeSlot], ...me.slots].filter((id, i, all) => id && all.indexOf(id) === i)
+      .flatMap((id) => this.sim.items.find((it) => it.id === id && !it.consumed && isLockedCrate(it.kind)) ?? []);
   }
 
-  /** Crack the first locked crate you carry, with the Decrypter Key in your active hand. */
-  crack(ctx: SimContext, playerId: string): CrackResult {
-    const me = ctx.getPlayerAgent(playerId);
-    if (!me) return { ok: false, reason: 'no_key' };
-    const { key, crate } = this.held(ctx, me);
-    if (!key) return { ok: false, reason: 'no_key' };
-    if (!crate) return { ok: false, reason: 'no_crate' };
-    if (me.vehicleId) return { ok: false, reason: 'in_vehicle' };
-    if (this.reveal && this.sim.elapsedSec < this.reveal.startSec + REEL_SPIN_SEC) return { ok: false, reason: 'spinning' };
+  /** At the Cracker's bench with nothing on the reel, which has the screen to itself until it is gone */
+  atBench(me: AgentState): boolean {
+    const at = crackerSpot(this.sim.city);
+    return !!at && !this.showing() && distXZ(me.pos, at) < BENCH_REACH && Math.abs(me.pos.y - at.y) < 2;
+  }
 
-    const seed = this.forcedSeed ?? Math.floor(ctx.rng.next() * 0x100000000);
+  /** You have met him: from now on he is on this career's map */
+  meet(): void {
+    const found = (this.sim.career.foundShortcutIds ??= []);
+    if (found.includes(CRACKER_ID)) return;
+    found.push(CRACKER_ID);
+    saveCareerToStorage(this.sim.career);
+    this.sim.sandbox.pushEvent('You met the Cracker. He is on your map', 'gold');
+    this.sim['pendingSfx'].push('smooth_chime');
+  }
+
+  /** Why he won't open one right now, or null when he will */
+  refuses(me: AgentState): string | null {
+    if (!this.held(me).length) return 'No locked crate in your hands';
+    return cleanFunds(this.sim.career) < CRACKER_FEE ? 'Not enough Clean Cash' : null;
+  }
+
+  /** He takes his fee and opens a crate you carry: the one named, else the one in your active hand. */
+  open(crateId?: string): CrateRoll | null {
+    const { sim } = this, me = sim.getLocalAgent();
+    const crate = crateId ? this.held(me).find((it) => it.id === crateId) : this.held(me)[0];
+    if (!crate || !this.atBench(me) || !payClean(sim.career, CRACKER_FEE)) return null;
+
+    const seed = this.forcedSeed ?? Math.floor(sim.rng.next() * 0x100000000);
     this.forcedSeed = null;
     const kind = crate.kind as LockedCrateKind;
     const roll = rollCrate(kind, seed);
-    const crateSlot = me.slots.indexOf(crate.id);
-    for (const used of [key, crate]) {
-      me.slots[me.slots.indexOf(used.id)] = null;
-      used.holderId = null;
-      used.consumed = true;
-    }
+    const slot = me.slots.indexOf(crate.id);
+    crate.holderId = null;
+    crate.consumed = true;
     const loot = createItem(roll.loot.kind, me.pos);
-    // the hands panel shows "Decrypting…" until the reel stops, so it never spoils the reveal
-    loot.label = DECRYPTING_LABEL;
+    // the hands panel shows "Opening…" until the reel stops, so it never spoils the reveal
+    loot.label = OPENING_LABEL;
     loot.value = roll.loot.value;
     if (roll.loot.trash !== undefined) loot.trashCount = roll.loot.trash;
     loot.holderId = me.id;
     loot.grounded = false;
-    me.slots[crateSlot] = loot.id;
-    me.activeSlot = crateSlot;
-    ctx.items.push(loot);
+    me.slots[slot] = loot.id;
+    me.activeSlot = slot;
+    sim.items.push(loot);
 
     const crateLabel = ITEM_TEMPLATES[kind].shortLabel ?? kind;
-    this.reveal = { seq: ++this.seq, startSec: this.sim.elapsedSec, roll, crateLabel, lootItemId: loot.id, announced: false };
-    ctx.pushEvent(playerId, `Cracking the ${crateLabel}… Decrypter Key used`, 'info');
-    return { ok: true, roll, loot };
+    this.reveal = { seq: ++this.seq, startSec: sim.elapsedSec, roll, crateLabel, lootItemId: loot.id, announced: false };
+    sim.sandbox.pushEvent(`The Cracker takes $${CRACKER_FEE.toLocaleString()} and starts on the ${crateLabel}…`, 'info');
+    saveCareerToStorage(sim.career);
+    return roll;
   }
 
-  /** The [E] prompt: `ready` when [E] will crack, `hint` for what's missing (shown only when nothing else applies). */
-  prompt(ctx: SimContext, me: AgentState, stage: 'ready' | 'hint'): string | null {
-    if (me.vehicleId) return null;
-    const { key, crate, active } = this.held(ctx, me);
-    const name = (it: ItemEntity) => ITEM_TEMPLATES[it.kind]?.shortLabel ?? it.label;
-    if (stage === 'ready') {
-      // while the reel is up, its crate owns the prompt (not a crate lying nearby)
-      const r = this.reveal;
-      const t = r ? this.sim.elapsedSec - r.startSec : Infinity;
-      if (r && t >= 0 && t < REEL_SHOWN_SEC) {
-        return t < REEL_SPIN_SEC
-          ? `Cracking the ${r.crateLabel}…`
-          : `${RARITY_STYLE[r.roll.rarity].label} · ${r.roll.loot.label} from the ${r.crateLabel}`;
-      }
-      return key && crate ? `[E] Crack the ${name(crate)} with your Decrypter Key` : null;
+  private showing(): CrateReveal | null {
+    const r = this.reveal, t = r ? this.sim.elapsedSec - r.startSec : Infinity;
+    return t >= 0 && t < REEL_SHOWN_SEC ? r : null;
+  }
+
+  /** While the reel is up it owns the prompt, not a crate lying nearby */
+  reelPrompt(): string | null {
+    const r = this.showing();
+    if (!r) return null;
+    return this.sim.elapsedSec < r.startSec + REEL_SPIN_SEC
+      ? `Opening the ${r.crateLabel}…`
+      : `${RARITY_STYLE[r.roll.rarity].label} · ${r.roll.loot.label} from the ${r.crateLabel}`;
+  }
+
+  /** What to do with the crate you hold, when nothing else is in reach */
+  hint(me: AgentState): string | null {
+    const [crate] = me.vehicleId ? [] : this.held(me);
+    if (!crate || crate.id !== me.slots[me.activeSlot]) return null;
+    const name = (ITEM_TEMPLATES[crate.kind].shortLabel ?? crate.label).toUpperCase();
+    return this.sim.career.foundShortcutIds?.includes(CRACKER_ID)
+      ? `LOCKED ${name} · the Cracker opens it for $${CRACKER_FEE.toLocaleString()}`
+      : `LOCKED ${name} · a mark is chalked on it. Find the same mark on a wall`;
+  }
+
+  /** A resumed session (#565) brings its own items: each spot takes the crate that lies there, or waits for the next one. */
+  relink(): void {
+    // saved while the reel was spinning: nothing is left to reveal, so the prize gets its name
+    for (const it of this.sim.items) {
+      if (it.label === OPENING_LABEL) it.label = Object.values(CRATE_LOOT).flat().find((l) => l.kind === it.kind && l.value === it.value)?.label ?? ITEM_TEMPLATES[it.kind].label;
     }
-    if (active && isLockedCrate(active.kind)) {
-      const spare = me.slots.some((id) => ctx.items.find((i) => i.id === id)?.kind === 'decrypter_key');
-      return spare
-        ? `Switch to your Decrypter Key to crack the ${name(active)}`
-        : `LOCKED ${name(active).toUpperCase()} · needs a Decrypter Key (Laptop › Tools)`;
+    const wait = this.sim.career.lockedCrateWaitSec;
+    for (const spot of this.spots) {
+      const home = resolveCityPlacementVec3(this.sim.city, spot.placement);
+      const here = this.sim.items.find((it) => it.kind === spot.kind && lies(it, home));
+      spot.itemId = here?.id ?? null;
+      spot.respawnAt = this.sim.elapsedSec + Math.max(0, wait?.[spot.placement] ?? 0);
     }
-    if (active?.kind === 'decrypter_key') return 'DECRYPTER KEY · carry a locked crate to crack it';
-    return null;
   }
 
-  private held(ctx: SimContext, me: AgentState) {
-    const items = me.slots.map((id) => (id ? ctx.items.find((i) => i.id === id && !i.consumed) : undefined));
-    const active = items[me.activeSlot];
-    const key = active?.kind === 'decrypter_key' ? active : undefined;
-    const crate = items.find((i): i is ItemEntity => !!i && isLockedCrate(i.kind));
-    return { key, crate, active };
-  }
-
-  /** The host keeps one crate on each spot, replacing a taken one after its respawn time. */
+  /** One crate on each spot, a taken one replaced after its respawn time. Everyone has their own: friends don't share them. */
   private stepSpots(ctx: SimContext): void {
-    if (!this.sim.roomSync.isHost) return;
     const now = this.sim.elapsedSec;
     for (const spot of this.spots) {
       const home = resolveCityPlacementVec3(ctx.city, spot.placement);
       if (spot.itemId) {
         const it = ctx.items.find((i) => i.id === spot.itemId);
-        if (it && !it.consumed && !it.holderId && !it.inVehicleTrunkId && distXZ(it.pos, home) < TAKEN_M) continue;
+        if (it && lies(it, home)) continue;
         spot.itemId = null;
         spot.respawnAt = now + spot.respawnSec;
         (this.sim.career.lockedCrateWaitSec ??= {})[spot.placement] = spot.respawnSec;

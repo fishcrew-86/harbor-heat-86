@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { MARK_LINES } from '../data/cracker';
 import type { ItemKind } from '../data/types';
 
 /**
- * Locked Smuggled Crates and the Decrypter Key (#15). Each tier reads apart at a glance: a padlocked plank crate,
+ * Locked Smuggled Crates (#15), with the Cracker's mark chalked on them. Each tier reads apart at a glance: a padlocked plank crate,
  * a gunmetal tech case with cyan trim, and a black vault box with gold corners and a red lock. Every lock glows,
  * so a crate is easy to spot on a dark dock. Pivots sit 0.14 m above the base (the sim's rest height).
  */
@@ -37,9 +38,10 @@ function dockside(root: THREE.Group): void {
   shackle.position.set(0, cy - 0.005, d / 2 + 0.035);
   root.add(shackle);
   box(root, [0.03, 0.02, 0.01], [0, cy - 0.04, d / 2 + 0.04], glow(0xffb347, 1.4));
-  // a glowing customs seal across the lid, so the crate shows up on a dark dock
-  box(root, [0.08, 0.01, d + 0.03], [0, BASE + h + 0.005, 0], glow(0xffc04d, 2.6));
-  box(root, [0.08, h * 0.5, 0.01], [0, BASE + h * 0.75, d / 2 + 0.014], glow(0xffc04d, 2.6));
+  // a glowing customs seal across one end of the lid, so the crate shows up on a dark dock
+  box(root, [0.08, 0.01, d + 0.03], [0.26, BASE + h + 0.005, 0], glow(0xffc04d, 2.6));
+  box(root, [0.08, h * 0.5, 0.01], [0.26, BASE + h * 0.75, d / 2 + 0.014], glow(0xffc04d, 2.6));
+  markCrate(root, [w, h], 0.46, 0.38, -0.06);
 }
 
 function syndicate(root: THREE.Group): void {
@@ -51,7 +53,8 @@ function syndicate(root: THREE.Group): void {
   // neon seams round the lid and down the corners
   box(root, [w + 0.014, 0.014, d + 0.014], [0, BASE + h - 0.075, 0], cyan);
   for (const x of [-w / 2, w / 2]) box(root, [0.012, h - 0.09, 0.012], [x, cy - 0.04, d / 2 + 0.002], cyan);
-  box(root, [w * 0.7, 0.006, 0.02], [0, BASE + h + 0.003, 0], cyan);
+  box(root, [w * 0.7, 0.006, 0.02], [0, BASE + h + 0.003, d / 2 - 0.03], cyan);
+  markCrate(root, [w + 0.02, h], 0.36, 0.2, 0, -0.02);
   // keypad lock
   box(root, [0.16, 0.11, 0.02], [0, cy - 0.04, d / 2 + 0.01], mat(0x0c1016, 0.4, 0.6));
   box(root, [0.1, 0.03, 0.006], [0, cy - 0.015, d / 2 + 0.022], glow(0x22e4ff, 1.6));
@@ -79,16 +82,41 @@ function vault(root: THREE.Group): void {
   box(root, [0.01, 0.05, 0.01], [0, cy + 0.01, d / 2 + 0.035], mat(0x18181d, 0.4, 0.5));
   box(root, [0.04, 0.025, 0.008], [0, cy + 0.1, d / 2 + 0.006], glow(0xff1f4b, 1.8));
   box(root, [w + 0.012, 0.012, d + 0.012], [0, BASE + h - 0.1, 0], glow(0xff2e88, 1.0));
-  box(root, [0.2, 0.006, 0.2], [0, BASE + h + 0.003, 0], glow(0xff1f4b, 0.9));
+  markCrate(root, [w + 0.02, h], 0.38, 0.28);
 }
 
-function decrypterKey(root: THREE.Group): void {
-  // a palm-sized cracker: magenta shell, a green readout and a card tongue
-  const y = BASE + 0.025;
-  box(root, [0.16, 0.05, 0.09], [0, y, 0], mat(0x3b0d2a, 0.5, 0.3), true);
-  box(root, [0.164, 0.012, 0.094], [0, y + 0.012, 0], glow(0xff2e88, 1.2));
-  box(root, [0.08, 0.004, 0.05], [-0.02, y + 0.027, 0], glow(0x39ff88, 1.5));
-  box(root, [0.05, 0.008, 0.06], [0.1, y - 0.005, 0], mat(0xd4a017, 0.35, 0.85));
+/** The Cracker's mark in chalk, `size` metres across, a hair off the face it is on. The picture is shared by every crate. */
+let chalk: THREE.MeshBasicMaterial | undefined;
+function chalkMark(root: THREE.Group, size: number, pos: [number, number, number], rot: [number, number, number]): void {
+  if (!chalk) {
+    const N = 256, c = document.createElement('canvas');
+    c.width = c.height = N;
+    const g = c.getContext('2d')!;
+    g.strokeStyle = '#fffaf0';
+    g.lineCap = g.lineJoin = 'round';
+    // a few loose passes, as a stick of chalk leaves it
+    for (const [pass, alpha] of [[0, 0.95], [1, 0.5], [2, 0.35]]) for (const [i, line] of MARK_LINES.entries()) {
+      g.globalAlpha = alpha;
+      g.lineWidth = pass ? 7 : 19;
+      g.beginPath();
+      for (const [x, y] of line) g.lineTo(N / 2 + x * N * 0.285 + Math.sin(pass * 5 + i) * 3, N * 0.565 + y * N * 0.285 + Math.cos(pass * 3 + i) * 3);
+      g.stroke();
+    }
+    const map = new THREE.CanvasTexture(c);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 4;
+    chalk = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  }
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(size, size), chalk);
+  plane.position.set(...pos);
+  plane.rotation.set(...rot);
+  plane.name = 'chalk_mark';
+  root.add(plane);
+}
+/** On the lid, and on both ends for when it is carried or stacked */
+function markCrate(root: THREE.Group, [w, h]: [number, number], lid: number, end: number, x = 0, z = 0): void {
+  chalkMark(root, lid, [x, BASE + h + 0.018, z], [-Math.PI / 2, 0, 0]);
+  for (const s of [-1, 1]) chalkMark(root, end, [s * (w / 2 + 0.032), BASE + h / 2, 0], [0, (s * Math.PI) / 2, 0]);
 }
 
 /** A soft glow on the ground under a crate left lying around, so it reads from a distance at night. */
@@ -121,7 +149,6 @@ const BUILDERS: Partial<Record<ItemKind, (root: THREE.Group) => void>> = {
   crate_dockside: dockside,
   crate_syndicate: syndicate,
   crate_vault: vault,
-  decrypter_key: decrypterKey,
 };
 
 export const isLockedCrateMesh = (kind: ItemKind) => kind in BUILDERS;

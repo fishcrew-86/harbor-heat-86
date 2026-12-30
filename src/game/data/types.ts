@@ -48,10 +48,9 @@ export type ItemKind =
   | 'street_package'
   | 'order_parcel'
   | 'order_parcel_illicit'
-  | LockedCrateKind
-  | 'decrypter_key';
+  | LockedCrateKind;
 
-/** Locked Smuggled Crates (#15): cracked with a Decrypter Key for a seeded roll */
+/** Locked Smuggled Crates (#15): the Cracker opens one for a fee, for a seeded roll */
 export type LockedCrateKind = 'crate_dockside' | 'crate_syndicate' | 'crate_vault';
 
 export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod' | 'cutters' | 'crowbar';
@@ -737,7 +736,7 @@ export interface PlacementPreviewState {
   rangeRadiusM: number | null;
 }
 
-export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'decrypter_key' | 'fleet_screen' | 'power_cooler' | 'tool_locker' | 'rat_pen' | 'corkboard'
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'tool_locker' | 'rat_pen' | 'corkboard'
   | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
 
 export interface StoreOrder {
@@ -788,7 +787,7 @@ export interface CareerEconomyState {
   maskOn?: boolean;
   /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
   paidSecretIds?: string[];
-  /** Secret ways found so far, which the map may show: tunnel ways in and bends, and the canal jump (#803) */
+  /** Secret ways found so far, which the map may show: tunnel ways in and bends, and the canal jump (#803); and the Cracker, once you've met him (#15) */
   foundShortcutIds?: string[];
   takenSecretCrateIds?: string[];
   /** Locked crate spots (#15) still waiting to restock: seconds of play left, by Placement id. Saved, so a reload can't restock them early. */

@@ -1,3 +1,4 @@
+import { CRACKER_FEE } from '../data/cracker';
 import { ESSENTIALS, activeEssential, isEssential, stashRoom } from '../data/essentials';
 import { inFenceBackRoom } from '../data/fenceShop';
 import { getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos, type HideoutListing } from '../data/hideoutCatalog';
@@ -23,7 +24,7 @@ import { CASINO_BETS, gambleDirtyCash } from '../modes/casinoGamble';
  */
 export type StationId =
   | 'laptop' | 'tool_locker' | 'key_rack' | 'corkboard' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer' | 'rat_pen'
-  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'casino' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk' | 'bait_shop';
+  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'casino' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk' | 'bait_shop' | 'cracker';
 
 export interface Station {
   id: StationId;
@@ -58,6 +59,8 @@ export interface ScreenView {
   front?: { def: FrontBusinessDef; owned: boolean; left: number; inSafe: number; secLeft: number; refuses: boolean; raided: boolean; dirtyPrice: number | null };
   vehicle?: { label: string; archetype: string; health: number; disabled: boolean; cost: number; bumper: 'fitted' | 'fits' | 'none'; driving: boolean } | null;
   goods?: { label: string; value: number }[];
+  /** Locked crates in your hands, the one he opens next first */
+  crates?: { id: string; label: string }[];
   impounded?: { id: string; label: string; archetype: string }[];
   printer?: PrinterCard & { kind: PrinterKind };
   ratPen?: RatPenView;
@@ -83,7 +86,7 @@ const NAMES: Record<StationId, string> = {
   laptop: 'Laptop', tool_locker: 'Tool Locker', key_rack: 'Key Rack', corkboard: 'Corkboard', cash_stash: 'Cash Stash', hidden_safe: 'Hidden Safe', bed: 'Bed',
   fleet_screen: 'Fleet Screen', printer: 'Money Printer', rat_pen: 'Rat Pen', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Harbor Credit Bank',
   fence: 'Fence', casino: 'Casino Table', precinct: 'Impound window', keypad: 'For Sale Keypad', loan_shark: 'Loan Shark', trunk: 'Vehicle Trunk',
-  bait_shop: 'Bait Shop',
+  bait_shop: 'Bait Shop', cracker: 'The Cracker',
 };
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
@@ -179,6 +182,7 @@ export class ItemScreens {
         add('fence', 'tunnel_truck', at, false, 'Tunnel Fence Truck');
       }
     }
+    if (sim.lockedCrates.atBench(me)) add('cracker', 'cracker', resolveCityPlacementVec3(sim.city, 'cracker'), false);
     if (sim.city.placements.casino_counter) {
       const at = resolveCityPlacementVec3(sim.city, 'casino_counter');
       if (me.insideBuildingId === sim.city.placements.casino_counter.siteId && flat(me.pos, at) < 4.5 && Math.abs(me.pos.y - at.y) < 2.5) {
@@ -191,6 +195,7 @@ export class ItemScreens {
 
   public openStation(s: Station): void {
     this.open = { id: s.id, ref: s.ref, atSec: this.sim.elapsedSec };
+    if (s.id === 'cracker') this.sim.lockedCrates.meet();
     this.put = false;
     this.turned = null;
   }
@@ -256,6 +261,10 @@ export class ItemScreens {
       }
       case 'loan_shark': return `[E] ${s.name}${c.loanSharkDebt > 0 ? ` · you owe ${usd(c.loanSharkDebt)}` : ''}`;
       case 'bait_shop': return `[E] Shop at ${s.name}${baitShopNote(sim, me)}`;
+      case 'cracker': {
+        const [crate] = sim.lockedCrates.held(me);
+        return crate ? `[E] Show the Cracker your ${ITEM_TEMPLATES[crate.kind].shortLabel}` : '[E] Talk to the Cracker';
+      }
       case 'fence': return this.goods(me).length ? '[E] Show the Fence your goods' : '[E] Talk to the Fence';
       default: return `[E] ${s.name}`;
     }
@@ -354,6 +363,11 @@ export class ItemScreens {
         view.goods = this.goods(me).map((i) => ({ label: i.label, value: i.value }));
         const total = view.goods.reduce((n, g) => n + g.value, 0);
         main('sell', total ? `Sell for ${usd(total)} Clean` : 'Sell', !total && 'Nothing to sell in your hands');
+        break;
+      }
+      case 'cracker': {
+        const crates = view.crates = sim.lockedCrates.held(me).map((i) => ({ id: i.id, label: ITEM_TEMPLATES[i.kind].shortLabel ?? i.label }));
+        main('open', crates.length ? `Open the ${crates[0].label} · ${usd(CRACKER_FEE)} Clean` : `Open a crate · ${usd(CRACKER_FEE)} Clean`, sim.lockedCrates.refuses(me) ?? false, crates[0]?.id);
         break;
       }
       case 'bait_shop':
@@ -541,6 +555,9 @@ export class ItemScreens {
         saveCareerToStorage(c);
         return sim.sandbox.pushEvent(`FENCE PAID: Sold ${res.cashedIn.length} item(s) for +${usd(res.total)} Clean Cash`, 'success');
       }
+      case 'cracker:open':
+        if (sim.lockedCrates.open(key)) this.close(); // the reel takes over
+        return;
       case 'bait_shop:buy': return buyRod(sim, me);
       case 'bait_shop:sell': return sellCatch(sim, key);
       case 'casino:bet': {

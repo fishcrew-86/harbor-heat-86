@@ -2,13 +2,14 @@ import type { ItemKind, LockedCrateKind } from '../data/types';
 import { createSimRng } from './simClock';
 
 /**
- * Locked Smuggled Crates (#15, ADR-009 item 8): a pure, seeded roll. The sim draws one seed when a crate is cracked,
+ * Locked Smuggled Crates (#15, ADR-009 item 8): a pure, seeded roll. The sim draws one seed when the Cracker opens a crate,
  * this module turns it into the rarity, the loot and the reel strip the reveal UI shows. Same seed, same result.
+ * It is a gamble, not a hustle: like the casino, it loses money on average (ADR-009).
  *
  * Every prize is an item that already sells today:
  * - Scrap: an E-Waste bag with one load in it (Recycling, Clean Cash) or a few loose bills
  * - Street: a wad of Dirty Cash (stash it at home like any other)
- * - Chrome / Prototype / Mythic: a Cyber-Tech Stash crate under a new name, worth what it says (the Fence pays item value)
+ * - Chrome / Prototype / Mythic: a Tech Stash Crate under a new name, worth what it says (the Fence pays item value)
  */
 
 export const LOCKED_CRATE_KINDS: readonly LockedCrateKind[] = ['crate_dockside', 'crate_syndicate', 'crate_vault'];
@@ -27,7 +28,7 @@ export const RARITY_STYLE: Record<CrateRarity, { label: string; color: string }>
 
 /**
  * Odds of each rarity, per crate tier. Each row sums to 1 (checked in a scenario).
- * The house wins over time: on every tier the average payout is under the key's price, and most openings lose.
+ * The house wins over time: on every tier the average payout is under the Cracker's fee, and most openings lose.
  * A lucky pull still pays big (a Mythic is 1 in 2,000 Dockside, 1 in 500 Syndicate, 1 in 333 Vault), and the
  * harder-to-reach crates give back more.
  */
@@ -51,7 +52,7 @@ export interface CrateLoot {
 
 export const CRATE_LOOT: Record<CrateRarity, readonly CrateLoot[]> = {
   scrap: [
-    { id: 'fried_boards', rarity: 'scrap', kind: 'garbage_bag', label: 'Fried Circuit Boards (E-Waste)', value: 600, trash: 1 },
+    { id: 'vcr_parts', rarity: 'scrap', kind: 'garbage_bag', label: 'Busted VCR Parts (E-Waste)', value: 600, trash: 1 },
     { id: 'loose_bills', rarity: 'scrap', kind: 'cash_dirty', label: '$400 Loose Bills', value: 400 },
   ],
   street: [
@@ -59,16 +60,16 @@ export const CRATE_LOOT: Record<CrateRarity, readonly CrateLoot[]> = {
     { id: 'street_roll', rarity: 'street', kind: 'cash_dirty', label: '$2,200 Rubber-Banded Roll', value: 2200 },
   ],
   chrome: [
-    { id: 'chrome_deck', rarity: 'chrome', kind: 'cyber_stash', label: 'Chrome Cyber-Deck', value: 4000 },
-    { id: 'chrome_optic', rarity: 'chrome', kind: 'cyber_stash', label: 'Chrome Optic Implant', value: 4800 },
+    { id: 'chrome_phone', rarity: 'chrome', kind: 'cyber_stash', label: 'Brick Cell Phone', value: 4000 },
+    { id: 'chrome_camera', rarity: 'chrome', kind: 'cyber_stash', label: 'TV Studio Camera', value: 4800 },
   ],
   prototype: [
-    { id: 'proto_rig', rarity: 'prototype', kind: 'cyber_stash', label: 'Prototype Neural Rig', value: 9500 },
-    { id: 'proto_chip', rarity: 'prototype', kind: 'cyber_stash', label: 'Prototype Ghost Chip', value: 11000 },
+    { id: 'proto_console', rarity: 'prototype', kind: 'cyber_stash', label: 'Prototype Game Console', value: 9500 },
+    { id: 'proto_laptop', rarity: 'prototype', kind: 'cyber_stash', label: 'Prototype Laptop Computer', value: 11000 },
   ],
   mythic: [
-    { id: 'mythic_core', rarity: 'mythic', kind: 'cyber_stash', label: 'Mythic Quantum Core', value: 26000 },
-    { id: 'mythic_frame', rarity: 'mythic', kind: 'cyber_stash', label: 'Mythic Black-Ice Mainframe', value: 32000 },
+    { id: 'mythic_watch', rarity: 'mythic', kind: 'cyber_stash', label: 'Diamond Gold Watch', value: 26000 },
+    { id: 'mythic_guitar', rarity: 'mythic', kind: 'cyber_stash', label: 'Stolen Rock Star Guitar', value: 32000 },
   ],
 };
 
@@ -127,7 +128,7 @@ export function averageLootValue(rarity: CrateRarity): number {
   return pool.reduce((sum, l) => sum + l.value, 0) / pool.length;
 }
 
-/** Expected payout of one crate, before the key's cost */
+/** Expected payout of one crate, before the Cracker's fee */
 export function expectedCrateValue(tier: LockedCrateKind): number {
   return RARITIES.reduce((sum, r) => sum + CRATE_ODDS[tier][r] * averageLootValue(r), 0);
 }

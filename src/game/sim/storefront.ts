@@ -1,6 +1,6 @@
 import { HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { GUNS, GUN_ITEM_KINDS, spareRounds } from '../data/gunConfig';
-import { DECRYPTER_KEY, ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import type { CareerEconomyState, ItemEntity, ItemKind, PrinterKind, StoreOrder, StoreProduct, UtilityToolId } from '../data/types';
 import { BELT_SLOTS, equippedTools, payClean } from '../modes/economy';
 import { DEAD_DROPS } from '../data/placements';
@@ -38,10 +38,6 @@ export function offers(c: CareerEconomyState, held: ItemEntity[], locker: boolea
       illicit: !['rod', 'mask', 'lockpick', 'cutters', 'crowbar'].includes(product), bulky: false, refill: false,
       blocked: owned ? 'Already owned' : product !== 'mask' && !locker && equippedTools(c.utilityBelt).length >= BELT_SLOTS ? 'Place a Tool Locker first' : undefined });
   }
-  // One-shot key for Locked Smuggled Crates (#15): buy as many as you like, one delivery at a time
-  const keyDirty = c.dirtyCash >= DECRYPTER_KEY.costDirty;
-  rows.push({ tab: 'Tools', product: 'decrypter_key', label: `${DECRYPTER_KEY.label} (cracks 1 locked crate)`, dirty: keyDirty,
-    price: keyDirty ? DECRYPTER_KEY.costDirty : DECRYPTER_KEY.costClean, illicit: true, bulky: false, refill: false });
   rows.push({ tab: 'Tools', product: 'bat' as StoreProduct, label: 'Baseball Bat', dirty: false, price: 50,
     illicit: false, bulky: false, refill: false, about: 'Non-illicit fallback weapon. Smashes glass, car windows, and hits peds/cops.' });
   for (const product of GUN_ITEM_KINDS) {

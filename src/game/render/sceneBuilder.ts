@@ -36,6 +36,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { keepCockpitsDry } from './boatMesh';
 import { tunnelFootprints } from '../sim/belowGround';
 import { addTunnelArt, drawsTunnel } from './tunnelArt';
+import { dressCrackerDen } from './crackerDen';
 import { buildTunnels, holesInPaint, openingEdges, roundOpenings } from './tunnelMeshes';
 import { createAgentRig } from './entityMeshes';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
@@ -1645,6 +1646,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   for (const g of garbageBinGroups.values()) root.add(g);
   if (tunnels) {
     addTunnelArt(root, tunnels, city);
+    root.add(dressCrackerDen(city));
     holesInPaint(root, city.tunnels!, ['works-ground-light', 'works-tracks']);
   }
   const hideoutDressing = dressHideoutAreas(city);

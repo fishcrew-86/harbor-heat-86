@@ -1258,10 +1258,6 @@ export class GameSimulation {
       where = full ? ' · belt full, it went in your Tool Locker' : '';
     } else if (Object.hasOwn(PRINTER_CATALOG, product)) {
       this.stowPrinter(createItem(product as PrinterKind, me.pos));
-    } else if (product === 'decrypter_key') {
-      const key = createItem('decrypter_key', me.pos);
-      this.items.push(key);
-      if (!giveItemToAgent(me, key)) key.pos = { ...me.pos, y: me.pos.y + .5 };
     } else {
       where = '';
       const forGun = this.orderGun(order);
@@ -3596,7 +3592,7 @@ export class GameSimulation {
         this.setDownHeld(local, 'Dropped');
       }
 
-      if (input.interact && !onScreen && !fishing && !this.streetOrders.interact(local) && !this.interactOrder() && !this.dispatchCommand(this.localPlayerId, { type: 'crack_crate' })) {
+      if (input.interact && !onScreen && !fishing && !this.streetOrders.interact(local) && !this.interactOrder()) {
         const victim = this.victimInReach(local);
         if (this.robbery.press(local)) { /* the store took it */ }
         else {
@@ -4753,7 +4749,7 @@ export class GameSimulation {
     if (!station || this.lootAtFeet(local)) return null;
     if (station.id === 'fence' && !this.isHoldingKind(local, 'cyber_stash') && !this.isHoldingKind(local, 'lab_sample') && this.looseLoot(local)) return null;
     // these counters take no goods from your hands, so loot by the desk always comes first
-    if ((station.id === 'loan_shark' || station.id === 'bait_shop') && this.looseLoot(local)) return null;
+    if ((station.id === 'loan_shark' || station.id === 'bait_shop' || station.id === 'cracker') && this.looseLoot(local)) return null;
     const car = (findNearestVehicleRearTrunk(local, this.carsInReach(local)) ?? this.nearVehicleCabDoor(local))?.pos
       ?? (this.nearFriendsDoor(local) ? this.rideAlong.offer(local, this.carsInReach(local)) : null);
     // at home a car is often parked right beside the furniture: whatever you look at wins
@@ -6048,7 +6044,7 @@ export class GameSimulation {
     if (delivery && !delivery.blocked) return delivery.prompt;
     const ride = this.rideAlong.prompt(local, this.carsInReach(local), this.items);
     if (this.rideAlong.ride) return ride;
-    const crack = this.lockedCrates.prompt(this.getModuleContext(), local, 'ready');
+    const crack = this.lockedCrates.reelPrompt();
     if (crack) return crack;
     const parcel = this.movingInReach(local);
     if (parcel) return `[E] Pick up ${parcel.label} · Take to your new Hideout`;
@@ -6260,7 +6256,7 @@ export class GameSimulation {
   private idleHint(local: AgentState): string | null {
     const held = getActiveItem(local, this.items);
     if (held?.kind === 'garbage_bag' && !local.vehicleId) return litterBagHint(this.city, held, local.pos, this.collectedLitterIds);
-    return this.lockedCrates.prompt(this.getModuleContext(), local, 'hint') ?? this.hangarHint(local) ?? cabStandPrompt(this, local);
+    return this.hangarHint(local) ?? cabStandPrompt(this, local) ?? this.lockedCrates.hint(local);
   }
 
   /** Pays riding friends a crew assist bonus while keeping the driver's full delivery payout (#733) */

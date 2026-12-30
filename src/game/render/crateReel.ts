@@ -25,7 +25,7 @@ const CSS = `
   background:linear-gradient(180deg,rgba(26,8,40,.94),rgba(10,4,20,.96));border:2px solid #ff2e88;
   box-shadow:0 0 0 2px #120518,0 0 28px rgba(255,46,136,.45),inset 0 0 40px rgba(34,228,255,.08);
   font:700 13px/1 'Bahnschrift','DIN Alternate','Arial Narrow',sans-serif;color:#fdf3e7;letter-spacing:.12em;
-  pointer-events:none;z-index:8;display:none;transition:opacity ${FADE_SEC}s linear}
+  pointer-events:none;z-index:8;display:none}
 .hh-reel-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px;text-transform:uppercase}
 .hh-reel-title{font:900 20px/1 'Arial Black',Impact,sans-serif;letter-spacing:.08em;color:#22e4ff;
   text-shadow:0 0 10px rgba(34,228,255,.7)}
@@ -70,7 +70,7 @@ export function createCrateReel(container: HTMLElement): CrateReel {
   document.head.appendChild(style);
   const root = document.createElement('div');
   root.className = 'hh-reel';
-  root.innerHTML = `<div class="hh-reel-head"><span class="hh-reel-title"></span><span class="hh-reel-sub">Decrypting…</span></div>
+  root.innerHTML = `<div class="hh-reel-head"><span class="hh-reel-title"></span><span class="hh-reel-sub">Locked</span></div>
     <div class="hh-reel-win"><div class="hh-reel-strip"></div><div class="hh-reel-mark"></div><div class="hh-reel-flash"></div></div>
     <div class="hh-reel-result"><span class="hh-reel-rarity"></span><span class="hh-reel-prize"></span></div>`;
   container.appendChild(root);
@@ -82,7 +82,6 @@ export function createCrateReel(container: HTMLElement): CrateReel {
   let endX = 0;
 
   const build = (r: CrateReveal) => {
-    title.textContent = `Cracking · ${r.crateLabel}`;
     strip.innerHTML = r.roll.strip.map((l) => `<div class="hh-reel-cell" style="--rc:${RARITY_STYLE[l.rarity].color}">
       <div class="hh-reel-glyph">${glyph(l)}</div><div class="hh-reel-name">${l.label}</div>
       <div class="hh-reel-val">$${l.value.toLocaleString()}</div></div>`).join('');
@@ -127,8 +126,8 @@ export function createCrateReel(container: HTMLElement): CrateReel {
       const done = t >= REEL_SPIN_SEC;
       const since = t - REEL_SPIN_SEC;
       const color = RARITY_STYLE[reveal.roll.rarity].color;
-      sub.textContent = done ? 'Unlocked' : 'Decrypting…';
-      title.textContent = `${done ? 'Cracked' : 'Cracking'} · ${reveal.crateLabel}`;
+      sub.textContent = done ? 'Unlocked' : 'Working the lock…';
+      title.textContent = `${done ? 'Open' : 'Opening'} · ${reveal.crateLabel}`;
       result.style.opacity = done ? String(Math.min(1, since / 0.15)) : '0';
       flash.style.opacity = done ? String(Math.max(0, 0.85 - since * 1.1)) : '0';
       root.style.borderColor = done ? color : '#ff2e88';
