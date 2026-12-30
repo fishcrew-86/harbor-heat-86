@@ -28,7 +28,7 @@
 
 ## Constraints
 
-- **Heists wait for #836.** They build on its `data/vaultHeist.ts`, `sim/vaultHeist.ts`, `sim/vaultRobbery.ts`, `sim/robberyBase.ts`, `render/vaultHeistFx.ts` and `server/vaultRank.ts`. Buildings, cameras and the cutting minigame do not wait. No stacked PRs.
+- **Heists wait for #836.** They build on its `data/vaultHeist.ts`, `sim/vaultHeist.ts`, `sim/vaultRobbery.ts`, `sim/robberyBase.ts`, `render/vaultHeistFx.ts` and `server/vaultRank.ts`. Buildings, cameras, shutters and the cutting minigame do not wait. No stacked PRs.
 - Solo must work. A second player only makes it faster.
 - Positions are Site nodes (rule 5). ADR-020's zones and entries hold.
 - New feature logic lives in standalone modules with small hooks into `simulation.ts`.
@@ -188,7 +188,7 @@ Scenarios per building: a complete quiet run, a loud run, every card and chained
 | 1 | Cameras (#801) as a shared module, on both buildings | nothing |
 | 2 | The new Gallery building (#242, Gallery only) | nothing; a massing sample is approved first |
 | 3 | Cutting minigame, tried on a test frame | nothing |
-| 4 | Security shutters, pry and drill | #836 (its security doors) |
+| 4 | Security shutters, pry and drill, on the security doors already on `main` | nothing; the heists ring the alarm |
 | 5 | Gallery heist | 1–4 |
 | 6 | Depot heist and detail pass | #836, 1, 4 |
 | 7 | The truck | 6 |
