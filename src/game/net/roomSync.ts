@@ -1,4 +1,4 @@
-import type { ClientMessage, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, PlacedWire, ServerMessage, ShotWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
+import type { ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, PlacedWire, ServerMessage, ShotWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
@@ -98,6 +98,8 @@ export type RoomSyncMessage =
   | { type: 'crowd'; peerId: string; crowd: CrowdWire }
   | { type: 'crowd_hit'; peerId: string; hit: CrowdHitWire }
   | { type: 'crowd_act'; peerId: string; act: CrowdActWire }
+  /** A friend rammed or shot one of the cruisers after `hit.owner` (#763) */
+  | { type: 'cop_hit'; peerId: string; hit: CopHitWire }
   /** The OTIS elevators (#779), from whichever game owns them, and a floor a rider picked */
   | { type: 'elevators'; peerId: string; lifts: ElevatorsWire }
   | { type: 'elevator_call'; peerId: string; call: ElevatorCallWire }
@@ -151,6 +153,7 @@ export interface RoomSyncCallbacks {
   onCrowd?: (peerId: string, crowd: CrowdWire) => void;
   onCrowdHit?: (peerId: string, hit: CrowdHitWire) => void;
   onCrowdAct?: (peerId: string, act: CrowdActWire) => void;
+  onCopHit?: (peerId: string, hit: CopHitWire) => void;
   onElevators?: (peerId: string, lifts: ElevatorsWire) => void;
   onElevatorCall?: (peerId: string, call: ElevatorCallWire) => void;
   onTraffic?: (peerId: string, traffic: TrafficWire) => void;
@@ -324,6 +327,9 @@ export class RoomSyncAdapter {
       if (msg.type === 'crowd' && msg.crowd) this.callbacks.onCrowd?.(msg.peerId, msg.crowd);
       else if (msg.type === 'crowd_hit' && msg.hit) this.callbacks.onCrowdHit?.(msg.peerId, msg.hit);
       else if (msg.type === 'crowd_act' && msg.act) this.callbacks.onCrowdAct?.(msg.peerId, msg.act);
+    } else if (msg.type === 'cop_hit') {
+      // only the game whose police they are applies it
+      if (msg.peerId !== this.peerId && this.peers.has(msg.peerId) && msg.hit?.owner === this.peerId) this.callbacks.onCopHit?.(msg.peerId, msg.hit);
     } else if (msg.type === 'elevators' || msg.type === 'elevator_call') {
       // from a friend this game knows of: their position comes first
       if (msg.peerId === this.peerId || !this.peers.has(msg.peerId)) return;
@@ -497,6 +503,10 @@ export class RoomSyncAdapter {
 
   public sendCrowdAct(act: CrowdActWire): void {
     this.transmit({ type: 'crowd_act', peerId: this.peerId, act });
+  }
+
+  public sendCopHit(hit: CopHitWire): void {
+    this.transmit({ type: 'cop_hit', peerId: this.peerId, hit });
   }
 
   public sendElevators(lifts: ElevatorsWire): void {
