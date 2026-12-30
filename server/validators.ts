@@ -1,5 +1,5 @@
 import { CREW_CALLS, CREW_SAY_MAX } from './types';
-import type { ClientMessage, CopHitWire, CruiserWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
+import type { ClientMessage, CopHitWire, CruiserWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -67,7 +67,29 @@ function validateParked(raw: unknown): PeerStateWire['parked'] | null {
   if (!v || !isValidId(v.archetype) || !isVec(v.pos, 10_000) || !isColor(v.color) || !isColor(v.accent)) return null;
   if (!isFiniteNum(v.yaw) || !isFiniteNum(v.pitch) || !isFiniteNum(v.roll)) return null;
   const { x, y, z } = v.pos;
-  return { archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ram: v.ram === true };
+  const radio = validateRadio(v.radio);
+  return { archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ram: v.ram === true, ...(radio && { radio }) };
+}
+
+function validateRadio(raw: unknown): { setting: string; sec: number } | null {
+  const r = raw as Record<string, unknown> | null | undefined;
+  return r && isValidId(r.setting) && isFiniteNum(r.sec) && r.sec >= 0 ? { setting: r.setting, sec: r.sec } : null;
+}
+
+/** A browser's clock in ms, and how long one may sit on a friend's clock before echoing it */
+const isClock = (v: unknown): v is number => isFiniteNum(v) && v >= 0 && v <= 1e15;
+const MAX_ECHO_HELD_MS = 60_000;
+const MAX_ECHOES = 8;
+function validateEcho(raw: unknown): PeerStateWire['echo'] | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const entries = Object.entries(raw);
+  if (entries.length > MAX_ECHOES) return null;
+  const out: NonNullable<PeerStateWire['echo']> = {};
+  for (const [id, v] of entries) {
+    if (!isValidId(id) || !Array.isArray(v) || v.length !== 2 || !isClock(v[0]) || !isFiniteNum(v[1]) || v[1] < 0 || v[1] > MAX_ECHO_HELD_MS) return null;
+    out[id] = [v[0], v[1]];
+  }
+  return out;
 }
 
 /** The fields a game may leave out. A bad one is dropped on its own: it only costs a detail, never the player's position. */
@@ -80,8 +102,8 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (riding && isValidId(riding.driverId) && Number.isInteger(riding.seat) && (riding.seat as number) >= 0 && (riding.seat as number) < MAX_SEATS) {
     out.riding = { driverId: riding.driverId, seat: riding.seat as number };
   }
-  const radio = p.radio as Record<string, unknown> | null | undefined;
-  if (radio && isValidId(radio.setting) && isFiniteNum(radio.sec) && radio.sec >= 0) out.radio = { setting: radio.setting, sec: radio.sec };
+  const radio = validateRadio(p.radio);
+  if (radio) out.radio = radio;
   const car = p.car as Record<string, unknown> | null | undefined;
   if (car && isColor(car.color) && isColor(car.accent) && isFiniteNum(car.steer) && Math.abs(car.steer) <= 2) {
     out.car = {
@@ -104,6 +126,9 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
     const hits = Object.entries(p.heistHits).slice(0, MAX_HEIST_HITS).filter(([id, sec]) => isValidId(id) && isFiniteNum(sec) && sec > 0 && sec <= MAX_LOCKDOWN_SEC);
     if (hits.length) out.heistHits = Object.fromEntries(hits);
   }
+  if (isClock(p.sent)) out.sent = p.sent;
+  const echo = validateEcho(p.echo);
+  if (echo) out.echo = echo;
   const police = Array.isArray(p.police) ? p.police.slice(0, MAX_CRUISERS).flatMap((c) => validateCruiser(c) ?? []) : [];
   if (police.length) out.police = police;
   return out;
@@ -195,6 +220,34 @@ function validateShot(raw: unknown): ShotWire | null {
   return { gun: s.gun, suppressed: s.suppressed, from: vec(s.from), hits };
 }
 
+/** Civilian traffic (#764): 15 cars, 25 at the most a game is asked for, and room to spare */
+const MAX_TRAFFIC = 40;
+/** id, lane, exit, s, speed, flags, lane changed to (+1), where the change began, horn time, two crossings held (+1), room ahead */
+const TRAFFIC_ROW = 12;
+/** The largest each field may be: lanes and crossings by index, distances in cm, speed in cm/s, horn time in 0.1 s */
+const TRAFFIC_MOST = [9_999, 99_999, 63, 1_000_000, 5_000, 7, 99_999, 1_000_000, 99_999, 99_999, 99_999, 10_000];
+
+function validateTraffic(raw: unknown): TrafficWire | null {
+  const t = raw as Record<string, unknown> | null | undefined;
+  if (!t || !isFiniteNum(t.age) || t.age < 0 || t.age > 1e9 || !Array.isArray(t.cars) || t.cars.length > MAX_TRAFFIC) return null;
+  const ids = new Set<number>();
+  for (const row of t.cars) {
+    if (!Array.isArray(row) || row.length !== TRAFFIC_ROW) return null;
+    if (!row.every((n, i) => Number.isInteger(n) && n >= 0 && n <= TRAFFIC_MOST[i])) return null;
+    if (ids.has(row[0])) return null;
+    ids.add(row[0]);
+  }
+  return { age: t.age, cars: (t.cars as number[][]).map((row) => [...row]) };
+}
+
+function validateTrafficBump(raw: unknown): TrafficBumpWire | null {
+  const b = raw as Record<string, unknown> | null | undefined;
+  if (!b || !Number.isInteger(b.id) || (b.id as number) < 0 || (b.id as number) > TRAFFIC_MOST[0] || !isVec(b.at, 10_000)) return null;
+  if (!isFiniteNum(b.speed) || b.speed < 0 || b.speed > 100) return null;
+  const { x, y, z } = b.at;
+  return { id: b.id as number, at: { x, y, z }, speed: b.speed };
+}
+
 /** Numbers a player's messages so a copy that arrives twice is shown once */
 const isSeq = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 const isVisit = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= MAX_TILL_VISIT;
@@ -281,6 +334,14 @@ export function validateClientMessage(
     case 'cop_hit': {
       const hit = validateCopHit(m.hit);
       return hit ? { ok: true, msg: { type: 'cop_hit', hit } } : { ok: false, error: 'invalid_cop_hit' };
+    }
+    case 'traffic': {
+      const traffic = validateTraffic(m.traffic);
+      return traffic ? { ok: true, msg: { type: 'traffic', traffic } } : { ok: false, error: 'invalid_traffic' };
+    }
+    case 'traffic_bump': {
+      const bump = validateTrafficBump(m.bump);
+      return bump ? { ok: true, msg: { type: 'traffic_bump', bump } } : { ok: false, error: 'invalid_traffic_bump' };
     }
     case 'bridge_smashed': {
       if (!isValidId(m.bridgeId)) return { ok: false, error: 'invalid_bridge_id' };

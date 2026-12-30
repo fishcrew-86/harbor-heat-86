@@ -7,6 +7,7 @@ import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { FRIEND_COP } from '../sim/friendCruisers';
 import type { AgentHarness } from './agentHarness';
 import { coop, type CoopRoom } from './coopRoom';
+import { startTraffic } from './sharedTrafficScenarios';
 
 /** The police chasing a friend are solid in your game, and what you do to them counts in theirs (#763). */
 
@@ -150,6 +151,39 @@ export const friendCruiserScenarios: { name: string; run: () => void }[] = [
       expect(b.sim.policeStop && b.sim.career.heat === 0, 'pushed by the crash, b did not flee the stop');
       room.recount(a);
       room.recount(b);
+    }),
+  },
+  {
+    name: "friend's police (#763): the town's traffic goes round a cruiser that is after a friend, or stops, instead of driving through it",
+    run: coop('server', (room) => {
+      const [a, b] = ['a', 'b'].map((n) => room.join(n, { delayMs: 40 }));
+      startTraffic(a, b);
+      b.sim.sharedTraffic.age = 100;
+      room.tick(0.5);
+      expect(a.sim.sharedTraffic.leader === 'b', "b's game runs the traffic");
+      const real = parkedChase(room, a);
+      // a's cruiser stands across the lane, 22 m on from a car that is on its way
+      const cars = b.sim.traffic!.cars;
+      const coming = () => cars.find((c) => c.speed > 5 && !c.change && c.path.length - c.s > 45);
+      for (let i = 0; i < 100 && !coming(); i++) room.tick(0.1);
+      const car = coming();
+      expect(car, 'a car on its way down a street');
+      const at = { x: car.pos.x + Math.sin(car.yaw) * 22, y: car.pos.y, z: car.pos.z + Math.cos(car.yaw) * 22 };
+      // how much of the two cars' lengths and widths ever share the same ground
+      const yaw = car.yaw, police = VEHICLE_ARCHETYPES.police;
+      let inside = 0, passed = false;
+      for (let i = 0; i < 80; i++) {
+        Object.assign(real, { pos: { ...at }, yaw, speed: 0, vel: { x: 0, y: 0, z: 0 }, sirenActive: true });
+        room.tick(0.05);
+        const dx = car.pos.x - at.x, dz = car.pos.z - at.z;
+        const along = dx * Math.sin(yaw) + dz * Math.cos(yaw), across = dx * Math.cos(yaw) - dz * Math.sin(yaw);
+        if (Math.abs(along) < police.length) inside = Math.max(inside, police.width - Math.abs(across));
+        passed ||= along > -12;
+      }
+      expect(standIn(b, real.id), 'b still sees the cruiser');
+      expect(passed, 'the car should have come up to the cruiser');
+      expect(inside <= 0, `the car should go round the cruiser or stop, but was ${inside.toFixed(1)} m inside it`);
+      room.recount(a); // the officer on foot carries a pistol
     }),
   },
   {

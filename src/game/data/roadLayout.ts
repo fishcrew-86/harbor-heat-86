@@ -33,6 +33,10 @@ export const ROAD_LAYOUT: Record<RoadKind, RoadLayout> = {
   exotic: { wheelR: 0.345, axles: [-1.28, 1.3], track: 0.83, roof: 1.16, side: [0.93, 0.6], cargo: [0, 0.84, -1.95], cargoStyle: 'lid', opens: 1.1, exhaust: [-0.25, 0.25, -2.2], cabin: { floor: 0.24, roof: 1.1 } },
 };
 
+/** The inside of a cab with windows, or undefined for a boat or plane. The garbage truck's repeats art/baku/garbageTruck.js. */
+export const cabinOf = (kind: VehicleArchetypeId): RoadLayout['cabin'] | undefined =>
+  kind === 'garbage_truck' ? { floor: 0.68, roof: 2.26 } : ROAD_LAYOUT[kind as RoadKind]?.cabin;
+
 /**
  * Where the driver's eyes are, for the first-person view: in the left-hand seat (the boat's helm is on the right).
  * The truck's flat wheel sits low, so its driver looks further down (4th number, radians).

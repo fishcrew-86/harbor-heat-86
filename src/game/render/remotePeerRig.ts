@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
-import type { VehicleArchetypeId } from '../data/types';
+import type { CityConfig, VehicleArchetypeId } from '../data/types';
 import {
   buildSyntheticPeerAgent,
   createRemotePeerMotion,
@@ -103,7 +103,8 @@ export function updateRemotePeerVisual(
   peer: PeerStatePacket,
   dt: number,
   time = 0,
+  city?: CityConfig,
 ): void {
-  stepRemotePeerMotion(vis.motion, peer, dt);
+  stepRemotePeerMotion(vis.motion, peer, dt, city);
   applyRemotePeerState(vis, peer, time);
 }
