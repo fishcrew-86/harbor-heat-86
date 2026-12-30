@@ -6,8 +6,8 @@ import { resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, FleetContract, FrontBusinessDef, ItemEntity, ItemKind, PrinterKind } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import {
-  BANK_WITHDRAWAL, FIRST_FRONT_DIRTY_MULTIPLIER, FRONT_REFUSES_AT_HEAT, IMPOUND_FEE, buyFrontBusiness, depositWallet, hiddenCashCap,
-  launderAtFront, payImpoundFee, payLoanSharkDebt, saveCareerToStorage, withdrawFromBank,
+  BANK_WITHDRAWAL, FIRST_FRONT_DIRTY_MULTIPLIER, FRONT_REFUSES_AT_HEAT, IMPOUND_FEE, buyFrontBusiness, cleanFunds, depositWallet, hiddenCashCap,
+  launderAtFront, payImpoundFee, payLoanSharkDebt, saveCareerToStorage, shortBy, withdrawFromBank,
 } from '../modes/economy';
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, launderSecLeft } from '../modes/frontSafe';
 import { cashInCarriedItems } from './itemSystem';
@@ -322,15 +322,15 @@ export class ItemScreens {
           main('launder', amount ? `Launder ${usd(amount)}` : 'Launder',
             refuses ? 'Too hot. Lose the cops first' : !left ? 'Full for today. Come back tomorrow' : !amount && 'No Dirty Cash on you');
         } else {
-          const clean = c.cleanCash + c.bankCash >= def.costClean;
+          const short = this.shortClean(def.costClean);
           main('buy', `Buy · ${usd(def.costClean)} Clean`,
-            !clean && 'Not enough Clean Cash — clean Dirty Cash at the Casino first', 'clean');
+            short && `${short}. Clean Dirty Cash at the Casino first`, 'clean');
         }
         break;
       }
       case 'auto_bay': {
         const v = view.vehicle = this.vehicleView();
-        if (v && (v.health < 1 || v.disabled)) main('repair', `Repair · ${usd(v.cost)} Clean`, !this.canPayClean(v.cost) && 'Not enough Clean Cash');
+        if (v && (v.health < 1 || v.disabled)) main('repair', `Repair · ${usd(v.cost)} Clean`, this.shortClean(v.cost));
         else main('exit', 'Get out');
         break;
       }
@@ -346,13 +346,13 @@ export class ItemScreens {
       }
       case 'casino': {
         const defaultBet = CASINO_BETS[0];
-        main('bet', `Bet ${usd(defaultBet)} Dirty`, c.dirtyCash < defaultBet && `Need ${usd(defaultBet)} Dirty Cash`, String(defaultBet));
+        main('bet', `Bet ${usd(defaultBet)} Dirty`, shortBy(c.dirtyCash, defaultBet, 'Dirty Cash'), String(defaultBet));
         break;
       }
       case 'precinct': {
         view.impounded = sim.vehicles.filter((v) => v.impounded && v.ownerId === me.id).map(({ id, label, archetype }) => ({ id, label, archetype }));
         const car = view.impounded[0];
-        if (car) main('pay', `Pay ${usd(IMPOUND_FEE)}`, !this.canPayClean(IMPOUND_FEE) && 'Not enough Clean Cash', car.id);
+        if (car) main('pay', `Pay ${usd(IMPOUND_FEE)}`, this.shortClean(IMPOUND_FEE), car.id);
         break;
       }
       case 'loan_shark': {
@@ -362,7 +362,7 @@ export class ItemScreens {
       }
       case 'keypad': {
         const listing = view.listing = this.listing(open.ref) ?? undefined;
-        if (listing) main('buy', `Buy · ${usd(listing.costClean)} Clean`, sim.whyNotForSale(open.ref) ?? (!this.canPayClean(listing.costClean) && 'Not enough Clean Cash'));
+        if (listing) main('buy', `Buy · ${usd(listing.costClean)} Clean`, sim.whyNotForSale(open.ref) ?? this.shortClean(listing.costClean));
         break;
       }
       case 'trunk': {
@@ -567,8 +567,8 @@ export class ItemScreens {
     return b ? getHideoutListing(b) : null;
   }
 
-  private canPayClean(amount: number): boolean {
-    return this.sim.career.cleanCash + this.sim.career.bankCash >= amount;
+  private shortClean(price: number): string | undefined {
+    return shortBy(cleanFunds(this.sim.career), price);
   }
 
   private heldCash(me: AgentState): number {

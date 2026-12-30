@@ -29,7 +29,7 @@ import { parseWords } from '../commands';
 const ROOT = process.cwd();
 const VIEWER_PATH = '/src/game/harness/look/viewer.html';
 
-const UI_TARGETS: Record<string, { selector: string | null; panel?: 'pause' | 'settings' | 'controls' | 'phone' | 'screen' | 'map' | 'help' | 'debug' | 'chat' | 'calls' }> = {
+const UI_TARGETS: Record<string, { selector: string | null; panel?: 'pause' | 'settings' | 'controls' | 'phone' | 'screen' | 'map' | 'debug' | 'chat' | 'calls' }> = {
   hud: { selector: null },
   compass: { selector: '.sr-compass' },
   'top-left': { selector: '.sr-top-left' },
@@ -42,7 +42,6 @@ const UI_TARGETS: Record<string, { selector: string | null; panel?: 'pause' | 's
   screen: { selector: '.is-screen', panel: 'screen' },
   map: { selector: '.sr-gps-overlay', panel: 'map' },
   gps: { selector: '.sr-gps' },
-  help: { selector: '.sr-help', panel: 'help' },
   debug: { selector: '.sr-debug-bar', panel: 'debug' },
   // crew chat (#760): the whole frame with the chat box or the quick-call row open; --do "friend say=hi ping=danger" fills it
   chat: { selector: null, panel: 'chat' },

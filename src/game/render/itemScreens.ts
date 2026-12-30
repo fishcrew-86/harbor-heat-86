@@ -5,7 +5,7 @@ import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP, isPrinter } from '.
 import { RAT_FEEDS, RAT_PEN, RATS, type RatFeed, type RatKind, type RatPenStatus } from '../data/ratPen';
 import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import type { ItemKind, PrinterStatus, UtilityToolId } from '../data/types';
-import { DEBT_DAILY_GROWTH, IMPOUND_FEE, debtTomorrow, equippedTools, hiddenCashCap, isIllicit } from '../modes/economy';
+import { DEBT_DAILY_GROWTH, IMPOUND_FEE, cleanFunds, debtTomorrow, equippedTools, hiddenCashCap, isIllicit, shortBy } from '../modes/economy';
 import { FRONT_DAILY_LAUNDER_CAP, launderTimeLeft } from '../modes/frontSafe';
 import { CASINO_BETS } from '../modes/casinoGamble';
 import type { ScreenView } from '../sim/itemScreens';
@@ -255,8 +255,7 @@ export class ItemScreenUI {
         </div>
         <div class="is-brand">HARBOR <b>86</b> PORTABLE</div>
       </div>
-      <div class="is-hinge"></div>
-      <div class="is-deck"><div class="is-keys"></div><div class="is-ball"></div></div>`;
+      <div class="is-base"></div>`;
   }
 
   private shop(s: SimSnapshot): string {
@@ -267,7 +266,7 @@ export class ItemScreenUI {
     if (this.tab === 'Sell') return `<div class="is-tabs">${tabs}</div>${this.sell(s)}`;
     const cards = offers(c, held, !!s.locker.placed).filter((o) => o.tab === this.tab).map((o) => {
       const picture = o.product.startsWith('suppressor:') ? 'suppressor' : o.product;
-      const short = (o.dirty ? c.dirtyCash : c.cleanCash + c.bankCash) < o.price;
+      const short = !o.blocked && shortBy(o.dirty ? c.dirtyCash : cleanFunds(c), o.price, '');
       let label = o.label;
       let specLine = '';
       let extraTags = '';
@@ -286,8 +285,8 @@ export class ItemScreenUI {
       }
       return btn('order', `${icon(picture, TAB_COLOR[o.tab])}<span class="is-name">${esc(label)}</span>${specLine}
         <span class="is-tags">${o.illicit ? tag('ILLICIT', RED) : tag('LEGAL', MINT)}${tag(o.bulky ? 'VAN' : 'HAND', '#a9b7c9')}${extraTags}</span>
-        <strong class="${o.dirty ? 'is-dirty' : 'is-clean'}">${o.blocked ? esc(o.blocked) : `${usd(o.price)} ${o.dirty ? 'dirty' : 'clean'}`}</strong>`,
-        { key: o.product, cls: `is-card ${short && !o.blocked ? 'is-short' : ''}`, off: !!c.order || !!o.blocked });
+        <strong class="${o.dirty ? 'is-dirty' : 'is-clean'}">${o.blocked ? esc(o.blocked) : `${usd(o.price)} ${o.dirty ? 'dirty' : 'clean'}`}</strong>${short ? `<small class="is-short-by">${short}</small>` : ''}`,
+        { key: o.product, cls: `is-card ${short ? 'is-short' : ''}`, off: !!c.order || !!o.blocked });
     }).join('');
     return `<div class="is-tabs">${tabs}</div>
       <p class="is-legend"><b>HAND</b> carry home · <b>VAN</b> load into van or truck trunk</p>

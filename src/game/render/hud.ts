@@ -1,5 +1,4 @@
 import './gpsMinimap.css';
-import { CONTROL_GROUPS, type ControlRow } from '../data/controls';
 import { ControlTooltipTracker, type ControlTipId } from './controlTooltips';
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { formatSupplyHud } from '../sim/townSupply';
@@ -46,7 +45,6 @@ import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
 import { guidePoint, hasNewText, TRUCK_PIN } from '../sim/welcomeTexts';
 import { Vector3, type Camera } from 'three';
-import type { QualityPresetId } from './graphicsQuality';
 import {
   formatBannerHeadline,
   formatMinimalPrompt,
@@ -70,7 +68,6 @@ export interface HudCallbacks {
   onTexts: (action: 'read' | 'stop') => void;
   /** A button on the open item screen (#542) */
   onScreen: (action: string, key: string) => void;
-  onSetQuality?: (id: QualityPresetId) => void;
 }
 
 /** Event-feed lines are shown for this long after they appear, fading out over the last EVENT_FADE_SEC. */
@@ -244,7 +241,6 @@ export class GameHUD {
   private hurtEl = document.createElement('div');
   private hurts: number | undefined;
   private keyHints: HTMLDivElement;
-  private helpModal: HTMLDivElement;
   private tipToastEl: HTMLDivElement;
   private tooltips = new ControlTooltipTracker();
   private lastTipSig = '';
@@ -256,15 +252,11 @@ export class GameHUD {
   private debugBar: HTMLDivElement;
 
   public phoneOpen = false;
-  private helpVisible = false;
   private debugVisible = false;
   private mapOpen = false;
   private sessionCount = 1;
   private lastHudMs: number | null = null;
   private idleVisibleSec = 0;
-  private qualityTag = 'AUTO';
-  private lastFps = 0;
-  private gfxMetaEl: HTMLSpanElement | null = null;
   private latestSnap: SimSnapshot | null = null;
   private objSig = '';
   private shownCash: Purse | null = null;
@@ -420,61 +412,6 @@ export class GameHUD {
     this.debugBar.appendChild(exitBtn);
     this.root.appendChild(this.debugBar);
 
-    // === CONTROLS HELP [H] ===
-    const groupById = (id: string) => CONTROL_GROUPS.find((g) => g.id === id)?.rows ?? [];
-    const renderKeys = (keys: string[]) => keys.map((k) => `<kbd class="sr-help-kbd">${esc(k)}</kbd>`).join('');
-    const renderRows = (rows: readonly ControlRow[]) =>
-      rows.map((r) => `<div class="sr-help-row"><span class="sr-help-keys">${renderKeys(r.keys)}</span><span class="sr-help-does">${esc(r.does)}</span></div>`).join('');
-    const card = (title: string, accent: string, rows: readonly ControlRow[], extra = '') =>
-      `<section class="sr-help-card" style="--card-accent:${accent}"><div class="sr-help-card-title">${title}</div>${renderRows(rows)}${extra}</section>`;
-    const vehicleExtras = `
-      <div class="sr-help-sub">BOAT &amp; PLANE</div>
-      ${renderRows([
-        { keys: ['W', 'S'], does: 'Boat throttle/reverse · Plane engine power' },
-        { keys: ['↑', '↓'], does: 'Plane pitch (or move mouse)' },
-        { keys: ['Space'], does: 'Boat tight turn · Plane wheel brakes' },
-        { keys: ['G'], does: 'Plane: drop smuggling crate' },
-      ])}
-    `;
-    this.helpModal = document.createElement('div');
-    this.helpModal.className = 'sr-modal sr-help';
-    this.helpModal.style.display = 'none';
-    this.helpModal.innerHTML = `
-      <div class="sr-modal-head">
-        <span class="sr-help-title"><span>HARBOR HEAT '86 // FIELD MANUAL</span><span class="sr-help-tag">CONTROLS</span></span>
-        <button class="sr-btn sr-btn-sm" id="sr-help-close">CLOSE [H]</button>
-      </div>
-      <div class="sr-help-gfx">
-        <span class="sr-help-gfx-lbl">GRAPHICS</span>
-        <div class="sr-help-gfx-btns">
-          <button class="sr-btn sr-btn-sm" data-quality="low">LOW</button>
-          <button class="sr-btn sr-btn-sm" data-quality="medium">MEDIUM</button>
-          <button class="sr-btn sr-btn-sm" data-quality="high">HIGH</button>
-        </div>
-        <span class="sr-help-gfx-meta" id="sr-help-gfx-meta">-- FPS · AUTO</span>
-      </div>
-      <div class="sr-help-cards">
-        <div class="sr-help-col">
-          ${card('ON FOOT', '#ffd23f', groupById('foot'))}
-          ${card('HIDEOUT &amp; PLACING', '#5be9c8', groupById('place'))}
-        </div>
-        <div class="sr-help-col">
-          ${card('DRIVING &amp; VEHICLES', '#5ad8ff', groupById('car'), vehicleExtras)}
-          ${card('MENUS &amp; CAMERA', '#f9a8d4', groupById('any'))}
-        </div>
-      </div>
-      <div class="sr-help-tip"><b>FIELD TIP:</b> Cross any GREEN-gantry City Exit Bridge into the Outskirts to cool off Heat, or launch a fast Coupe off the Secret Canal Stunt Crossing (Neon Pier Docks, the star on your map).</div>
-    `;
-    this.root.appendChild(this.helpModal);
-    this.helpModal.querySelector('#sr-help-close')?.addEventListener('click', () => this.toggleHelp());
-    this.gfxMetaEl = this.helpModal.querySelector('#sr-help-gfx-meta');
-    this.helpModal.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = btn.dataset.quality as QualityPresetId | undefined;
-        if (id) callbacks.onSetQuality?.(id);
-      });
-    });
-
     // === FIRST-TIME CONTEXTUAL CONTROL TOOLTIP ===
     this.tipToastEl = document.createElement('div');
     this.tipToastEl.className = 'sr-tip-toast';
@@ -482,28 +419,8 @@ export class GameHUD {
     this.root.appendChild(this.tipToastEl);
   }
 
-  public setGraphicsQuality(id: QualityPresetId, tag?: string): void {
-    if (tag) this.qualityTag = tag;
-    this.helpModal.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach((btn) => {
-      btn.classList.toggle('sr-btn-active', btn.dataset.quality === id);
-    });
-    this.refreshGfxMeta(true);
-  }
-
-  public setFps(fps: number): void {
-    if (fps === this.lastFps) return;
-    this.lastFps = fps;
-    if (this.helpVisible) this.refreshGfxMeta(false);
-  }
-
-  private refreshGfxMeta(force: boolean): void {
-    if (!this.gfxMetaEl || (!force && !this.helpVisible)) return;
-    const fpsText = this.lastFps > 0 ? `${this.lastFps} FPS` : '-- FPS';
-    this.gfxMetaEl.textContent = `${fpsText} · ${this.qualityTag}`;
-  }
-
   public isAnyModalBlockingPointer(): boolean {
-    return this.phoneOpen || this.screens.isOpen || this.helpVisible;
+    return this.phoneOpen || this.screens.isOpen;
   }
 
   public setMapOpen(open: boolean): void {
@@ -519,10 +436,6 @@ export class GameHUD {
     this.root.style.display = visible ? 'block' : 'none';
   }
 
-  public isHelpOpen(): boolean {
-    return this.helpVisible;
-  }
-
   public isDebugBarOpen(): boolean {
     return this.debugVisible;
   }
@@ -530,22 +443,6 @@ export class GameHUD {
   /** After the window or the interface size changes: fit whatever is open */
   public fitMenus(): void {
     this.screens.fit();
-    if (this.helpVisible) fitToWindow(this.helpModal, currentInterfaceScale());
-  }
-
-  public toggleHelp(force?: boolean): void {
-    const was = this.helpVisible;
-    this.helpVisible = force ?? !this.helpVisible;
-    if (this.helpVisible !== was) (this.helpVisible ? menuOpened : menuClosed)();
-    if (this.helpVisible) {
-      this.tooltips.markSeen('help');
-      this.togglePhone(false);
-      this.callbacks.onScreen('close', '');
-    }
-    this.helpModal.style.display = this.helpVisible ? 'block' : 'none';
-    this.keyHints.classList.toggle('sr-keyhints-help', this.helpVisible);
-    this.fitMenus();
-    if (this.helpVisible) this.refreshGfxMeta(true);
   }
 
   public toggleDebugBar(): void {
@@ -558,9 +455,9 @@ export class GameHUD {
     const was = this.phoneOpen;
     this.phoneOpen = force !== undefined ? force : !this.phoneOpen;
     if (this.phoneOpen !== was) (this.phoneOpen ? menuOpened : menuClosed)();
+    if (was && !this.phoneOpen) this.phone.closed();
     if (this.phoneOpen) {
       this.tooltips.markSeen('phone');
-      this.toggleHelp(false);
       this.callbacks.onScreen('close', '');
     }
     this.phoneModal.style.display = this.phoneOpen ? 'block' : 'none';
@@ -726,7 +623,7 @@ export class GameHUD {
       objMain = `<b>${esc(wp.label)}</b>`;
       objTone = 'job';
     }
-    const modalOpen = this.phoneOpen || this.screens.isOpen || this.helpVisible || this.mapOpen;
+    const modalOpen = this.phoneOpen || this.screens.isOpen || this.mapOpen;
     if (objTone === 'idle' && !raid && !modalOpen && this.root.style.display !== 'none') {
       if (this.lastHudMs !== null) this.idleVisibleSec += Math.min(0.25, Math.max(0, (now - this.lastHudMs) / 1000));
     }
@@ -980,7 +877,7 @@ export class GameHUD {
     this.screens.update(snap);
 
     // First-time contextual control tooltip (never overlaps modals/map/screens)
-    const tipBlocked = this.helpVisible || this.phoneOpen || this.mapOpen || Boolean(snap.screen) || !snap.localAgent.alive || alarmSec !== null || Boolean(snap.contextPrompt?.startsWith('PLACEMENT MODE:'));
+    const tipBlocked = this.phoneOpen || this.mapOpen || Boolean(snap.screen) || !snap.localAgent.alive || alarmSec !== null || Boolean(snap.contextPrompt?.startsWith('PLACEMENT MODE:'));
     const nowSec = Math.max(0, (now - this.hudStartMs) / 1000);
     const tip = this.tooltips.update(snap, nowSec, tipBlocked);
     const tipSig = tip ? tip.id : '';
@@ -1304,8 +1201,8 @@ export class GameHUD {
       .sr-keyhints { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 11px; align-items: center; white-space: nowrap; padding: 4px 10px; background: var(--hh-panel); backdrop-filter: var(--hh-blur); border: 1px solid var(--hh-hairline); border-radius: 4px; font: 600 10.5px/1 var(--hh-ui); letter-spacing: 0.05em; color: var(--hh-ink); opacity: 0.82; transition: opacity 0.4s; }
       .sr-keyhints .sr-btn { pointer-events: auto; }
       .sr-keyhints.sr-hide-hints { display: none; }
-      .sr-keyhints.sr-keyhints-faded:not(.sr-keyhints-help) { opacity: 0.65; gap: 0; padding: 3px 7px; }
-      .sr-keyhints.sr-keyhints-faded:not(.sr-keyhints-help) > :not(.sr-hint-help) { display: none; }
+      .sr-keyhints.sr-keyhints-faded { opacity: 0.65; gap: 0; padding: 3px 7px; }
+      .sr-keyhints.sr-keyhints-faded > :not(.sr-hint-help) { display: none; }
       .sr-hint { display: inline-flex; align-items: center; gap: 2px; text-transform: uppercase; }
 
       .sr-prompt { position: absolute; bottom: 54px; display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 4px 2px; width: max-content; left: 50%; transform: translateX(-50%); max-width: min(640px, calc(100vw - 260px)); box-sizing: border-box; text-align: center; background: rgba(12,14,20,0.72); backdrop-filter: var(--hh-blur); border: 1px solid rgba(255,255,255,0.16); border-radius: 4px; color: #f8fafc; padding: 5px 11px; font: 600 12px/1.2 var(--hh-ui); transition: opacity 0.15s; box-shadow: 0 2px 10px rgba(0,0,0,0.3); pointer-events: none; }
@@ -1365,31 +1262,8 @@ export class GameHUD {
       .sr-kbd-big { font-size: 15px !important; min-width: 24px !important; padding: 3px 7px 4px !important; margin-right: 6px !important; }
       @media (max-width: 960px) {
         .sr-radio { left: 14px !important; top: auto !important; bottom: 128px; transform: none !important; max-width: calc(100vw - 48px - max(112px, 17vw)); box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
-        .sr-modal.sr-help { width: min(760px, 96vw); max-height: 95vh; overflow: auto; z-index: 3; }
-      }
-      @media (max-width: 760px) {
-        .sr-help-cards { grid-template-columns: 1fr !important; }
       }
       .sr-modal-head { display: flex; justify-content: space-between; align-items: center; font: 700 15px/1.2 var(--hh-label); color: #66efd0; margin-bottom: 8px; letter-spacing: 0.06em; }
-      .sr-help { width: min(880px, 95vw); max-height: calc(100vh - 20px); overflow-y: auto; padding: 11px 15px; }
-      .sr-help-title { display: inline-flex; align-items: center; gap: 8px; }
-      .sr-help-tag { font: 700 10px/1 var(--hh-label); letter-spacing: 0.14em; color: #141529; background: #66efd0; border-radius: 4px; padding: 3px 6px; }
-      .sr-help-gfx { display: flex; align-items: center; gap: 8px; padding: 5px 9px; margin-bottom: 7px; background: #19343d; border-radius: 7px; }
-      .sr-help-gfx-lbl { font: 700 10.5px/1 var(--hh-label); letter-spacing: 0.12em; color: #b9cfd4; }
-      .sr-help-gfx-btns { display: flex; gap: 4px; }
-      .sr-help-gfx-meta { margin-left: auto; font: 700 10.5px/1 var(--hh-label); letter-spacing: 0.08em; color: var(--hh-cyan); white-space: nowrap; }
-      .sr-help-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-      .sr-help-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-      .sr-help-card { background: #19343d99; border-radius: 7px; border-left: 3px solid var(--card-accent, var(--hh-gold)); padding: 8px 10px; }
-      .sr-help-card-title { font: 700 10px/1 var(--hh-label); letter-spacing: 0.15em; color: var(--card-accent, var(--hh-gold)); margin-bottom: 4px; }
-      .sr-help-sub { font: 700 10px/1 var(--hh-label); letter-spacing: 0.13em; color: rgba(255,255,255,0.62); margin: 6px 0 3px; padding-top: 4px; border-top: 1px solid rgba(255,255,255,0.08); }
-      .sr-help-row { display: grid; grid-template-columns: 102px 1fr; align-items: center; gap: 8px; padding: 1.5px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
-      .sr-help-row:last-child { border-bottom: 0; }
-      .sr-help-keys { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
-      .sr-help-kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 19px; padding: 1px 4.5px; font: 700 10px/1.1 var(--hh-ui); color: #fff4cc; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.24); border-bottom: 2px solid rgba(0,0,0,0.55); border-radius: 2px; white-space: nowrap; }
-      .sr-help-does { font: 500 11px/1.2 var(--hh-ui); color: #ebfffa; }
-      .sr-help-tip { margin-top: 7px; padding: 6px 10px; background: rgba(255,210,63,0.08); border-left: 3px solid var(--hh-gold); border-radius: 0 7px 7px 0; font: 500 11px/1.3 var(--hh-ui); color: #fde68a; }
-      .sr-help-tip b { color: var(--hh-gold); letter-spacing: 0.08em; }
       .sr-tip-toast { position: absolute; top: 106px; /* under the banner and the radio, which can show at the same time */ left: 50%; transform: translateX(-50%); pointer-events: auto; display: none; align-items: center; gap: 9px; max-width: min(460px, 90vw); padding: 6px 10px 6px 9px; background: #14313af2; border-left: 4px solid #66efd0; border-radius: 4px 9px 9px 4px; box-shadow: 0 6px 16px rgba(5,2,10,0.45); z-index: 2; }
       .sr-tip-keys { display: flex; gap: 3px; flex: 0 0 auto; }
       .sr-hud .sr-tip-kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; padding: 3px 6px; font: 700 11px/1 var(--hh-ui); color: #141529; background: #66efd0; border: 0; border-radius: 4px; box-shadow: 0 2px #0b1924; white-space: nowrap; }

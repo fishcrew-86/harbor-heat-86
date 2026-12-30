@@ -1,6 +1,6 @@
 import { RAT_FEEDS, RAT_PEN, RATS, SHOW_RAT_PRICE, type RatCount, type RatFeed, type RatKind, type RatPenState } from '../data/ratPen';
 import type { AgentState, CareerEconomyState, PlacedHideoutItem } from '../data/types';
-import { cleanFunds, payClean } from '../modes/economy';
+import { cleanFunds, payClean, shortBy } from '../modes/economy';
 import { boxGrown, fillCost, fillHopper, newRatPen, penGrownCount } from '../modes/ratPens';
 import type { ScreenMain } from './itemScreens';
 
@@ -50,7 +50,7 @@ export function penMain(c: Career, placed: PlacedHideoutItem): ScreenMain {
   if (ready) return { action: 'box', key: '', label: `Box up ${ready} ${ready === 1 ? 'rat' : 'rats'}` };
   if (pen.feedSec < RAT_PEN.hopperSec * REFILL_BELOW) {
     const cost = fillCost(pen, pen.feed);
-    return { action: 'feed', key: pen.feed, label: `Fill with ${RAT_FEEDS[pen.feed].label} · ${usd(cost)}`, blocked: cleanFunds(c) < cost ? 'Not enough Clean Cash' : undefined };
+    return { action: 'feed', key: pen.feed, label: `Fill with ${RAT_FEEDS[pen.feed].label} · ${usd(cost)}`, blocked: shortBy(cleanFunds(c), cost) };
   }
   return { action: 'box', key: '', label: 'Box up the rats', blocked: 'None are grown yet' };
 }
