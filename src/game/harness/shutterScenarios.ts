@@ -15,8 +15,8 @@ const HALLS: SolidBox[] = [
 const SET: ShutterSet = {
   buildingId: 'test_halls',
   shutters: [{ id: 'shutter_0', label: 'security shutter', x: 0, z: 0, baseY: 0, nx: 0, nz: 1, width: 3, height: 3 }],
-  crowbar: { x: -8, y: 0, z: 6 },
-  way: { from: { x: 0, y: 0, z: 5 }, to: { x: 0, y: 0, z: -5 } },
+  crowbar: { x: -8, y: 0, z: 6 }, // synthetic fixture
+  way: { from: { x: 0, y: 0, z: 5 }, to: { x: 0, y: 0, z: -5 } }, // synthetic fixture
 };
 const AT = { x: 0, y: 0, z: 1 };
 const TICK = 1 / 60;
@@ -96,7 +96,7 @@ export const shutterScenarios: { name: string; run: () => void }[] = [
       expect(!shutterErrors(SET, HALLS).length, `these halls have a way round: ${shutterErrors(SET, HALLS).join('; ')}`);
       const sealed = shutterErrors(SET, [...HALLS, wall('mid_far', 7.5, 10, -0.1, 0.1)]);
       expect(sealed.length === 1 && sealed[0].includes('no way round'), `sealing the far opening should be caught: ${sealed}`);
-      const behind = shutterErrors({ ...SET, crowbar: { x: -8, y: 0, z: -6 } }, [...HALLS, wall('mid_far', 7.5, 10, -0.1, 0.1)]);
+      const behind = shutterErrors({ ...SET, crowbar: { x: -8, y: 0, z: -6 } }, [...HALLS, wall('mid_far', 7.5, 10, -0.1, 0.1)]); // synthetic fixture
       expect(behind.length === 2, `a crowbar behind the shutters should be caught too: ${behind}`);
     },
   },
