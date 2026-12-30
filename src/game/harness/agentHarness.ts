@@ -1,3 +1,4 @@
+import { canvasQuality, cutProgress } from '../sim/canvasCut';
 import { COMMUNITY_SERVICE } from '../data/cityHall';
 import type { FleetOrder } from '../sim/fleetApp';
 import { FISH, type FishId } from '../data/fishConfig';
@@ -71,6 +72,9 @@ export interface HoldInput {
   mask?: boolean;
   /** Turn on foot by this many degrees (positive = clockwise / to the right) */
   turnDeg?: number;
+  /** Raw mouse movement, in pixels a second: right and down. For what the mouse steers besides the view. */
+  mouseX?: number;
+  mouseY?: number;
 }
 
 /** Burner phone actions (the HUD buttons). Usable items and counters have screens: see use() and screen(). */
@@ -287,6 +291,14 @@ export class AgentHarness {
     }) };
   }
 
+  /** The canvas being cut (#859): which side the blade is on, how far off its line in centimetres (+ is into the paint) */
+  private describeCutting() {
+    const a = this.sim.canvases.active;
+    if (!a) return null;
+    const { cut } = a;
+    return { side: (['top', 'right', 'bottom', 'left'] as const)[Math.min(3, Math.floor(cut.along))], offCm: round1(cut.off * 100), push: round1(cut.push), percent: Math.round(cutProgress(cut) * 100), scraping: cut.scraping, taut: a.taut, quality: canvasQuality(cut), done: cut.done };
+  }
+
   /** Hold continuous input (driving / walking) for a duration */
   public hold(input: HoldInput, seconds: number): void {
     const ticks = Math.max(1, Math.round(seconds / TICK_DT));
@@ -308,6 +320,8 @@ export class AgentHarness {
       if (input.pitch !== undefined) inp.flightPitch = input.pitch;
       // On foot, yaw -= lookDeltaX * 0.0026 (mouse look). Clockwise = yaw decreasing.
       if (turnPerTick) inp.lookDeltaX = turnPerTick / 0.0026;
+      inp.lookDeltaX += (input.mouseX ?? 0) * TICK_DT;
+      inp.lookDeltaY += (input.mouseY ?? 0) * TICK_DT;
       this.sim.step(inp, TICK_DT);
     }
   }
@@ -797,6 +811,7 @@ export class AgentHarness {
         knockedDown: this.sim.knockdown.down,
         fish: this.sim.career.catches.map((f) => ({ ...f })),
         fishing: this.describeFishing(),
+        cutting: this.describeCutting(),
         masked: me.masked,
         maskPull: maskPull(me.maskUp) ?? undefined,
         hands: me.slots.map((s, i) => (i === me.activeSlot ? `*${itemLabel(s) ?? 'empty'}` : itemLabel(s) ?? 'empty')),
