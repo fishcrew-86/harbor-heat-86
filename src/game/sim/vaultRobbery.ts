@@ -83,7 +83,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
       this.record();
     }
     // a drill or a release at work is written down more often: it is all a reload could wind back
-    const due = this.saveSec > (this.state.drill || this.store.outerShut && this.store.rang ? 3 : 10) && (this.store.robbed || this.state.closed > 0);
+    const due = this.saveSec > (this.state.drill || (this.store.outerShut && this.state.outer!.slam !== null) ? 3 : 10) && (this.store.robbed || this.state.closed > 0);
     const stamp = this.saveSec > 0.5 || due ? this.stamp() : this.savedAs;
     if (stamp === this.savedAs && !due) return;
     this.saveSec = 0;
