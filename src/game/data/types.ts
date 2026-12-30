@@ -35,6 +35,7 @@ export type ItemKind =
   | 'fleet_screen'
   | 'key_rack'
   | 'tool_locker'
+  | 'corkboard'
   | 'laptop'
   | 'moving_box'
   | 'moving_crate'
@@ -731,7 +732,7 @@ export interface PlacementPreviewState {
   rangeRadiusM: number | null;
 }
 
-export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'tool_locker' | 'rat_pen'
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'tool_locker' | 'rat_pen' | 'corkboard'
   | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
 
 export interface StoreOrder {
@@ -770,8 +771,8 @@ export interface MovingPackage {
 }
 
 export interface CareerEconomyState {
-  /** The Gem Exchange robbery as it stood (#558), so a reload can't restock it, and whether the drill on the safe is yours */
-  gemExchange?: { state: import('../sim/storeHeist').StoreState; drill: boolean };
+  /** The Gem Exchange robbery as it stood (#558), so a reload can't restock it, whether the drill on the safe is yours, and whether you took any of it (#793) */
+  gemExchange?: { state: import('../sim/storeHeist').StoreState; drill: boolean; took?: boolean };
   schemaVersion?: number;
   nextIdSeq?: number;
   /** What another version of the game saved and this one doesn't know, by where it was (modes/saveGuard.ts) */

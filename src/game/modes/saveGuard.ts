@@ -114,6 +114,8 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     fish: shape({ mullet: amount, bass: amount, butterfly: amount }),
     catches: list(shape({ fish: oneOf(FISH), lb: amount })),
     fishRecords: table(amount),
+    notoriety: shape({ bestJumpM: amount, highestHeatEscaped: amount, biggestScore: amount, seq: amount, dispatches: list(shape({ id: amount, text, day: amount })),
+      cleanGemTake: maybe(amount), cleanBankTake: maybe(amount), returnStreak: maybe(amount), bestReturnStreak: maybe(amount) }),
     launderedTodayByFront: table(amount),
     frontSafes: table(shape({ dirty: amount, loadSec: amount, paid: amount })),
     storedRoadCars: table((v, car) => owned(cargo, isKnown, `cargo:${car}`)(v, car)),
