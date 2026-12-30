@@ -20,9 +20,9 @@ export function trialRows(career: CareerEconomyState, day: number): string {
   return `<header><small>TIME TRIALS · ANY CAR</small></header>${TRIAL_CIRCUITS.map((c) => {
     const mine = career.trials?.[c.id];
     const left = trialPay(c, 'gold', mine, day);
-    return `<button class="bp-load" data-action="trial-pin-${c.id}"><b>${c.name}</b><strong>${left ? `up to ${money(left)}` : 'Paid today'}</strong>
-      <span>${mine?.best === undefined ? (c.kind === 'drift' ? 'Drift for points' : 'Beat the clock') : `Best ${short(c, mine.best)}${mine.medal ? ` · ${mine.medal}` : ''}`}</span><em>gold ${short(c, c.medals.gold)}</em></button>`;
-  }).join('')}<p>Stop at the start line and wait for the lights.</p>`;
+    return `<button class="bp-load"${left ? '' : ' style="opacity:.6"'} data-action="trial-pin-${c.id}"><b>${c.name}</b><strong>${left ? `up to ${money(left)}` : 'Paid today'}</strong>
+      <span>${mine?.best === undefined ? (c.kind === 'drift' ? 'Drift for points' : 'Beat the clock') : `Best ${short(c, mine.best)}${mine.medal ? ` · ${mine.medal}` : ''}`}</span><em>gold ${short(c, c.medals.gold)}${c.kind === 'drift' ? ' points' : ''}</em></button>`;
+  }).join('')}<p>Tap one to pin its start line. Stop there and wait for the lights.</p>`;
 }
 
 export function createTrialHud(parent: HTMLElement) {
@@ -34,6 +34,7 @@ export function createTrialHud(parent: HTMLElement) {
     .tt-hud [hidden] { display: none !important; }
     .tt-clock { position: absolute; left: 50%; top: 122px; transform: translateX(-50%); display: grid; grid-template-columns: auto auto auto; align-items: center; column-gap: 16px; padding: 6px 16px 7px; background: var(--hh-panel); border-bottom: 4px solid var(--tt, var(--hh-cyan)); }
     .tt-clock b { min-width: 118px; text-align: center; font: 800 34px/1 var(--hh-label); font-variant-numeric: tabular-nums; }
+    .tt-clock b small { display: block; margin-top: 3px; font: 700 12px/1 var(--hh-label); letter-spacing: 0.04em; }
     .tt-clock span { font: 700 14px/1.15 var(--hh-label); color: var(--hh-dim); text-align: center; }
     .tt-clock span i { display: block; font-style: normal; color: var(--hh-ink); font-size: 17px; font-variant-numeric: tabular-nums; }
     .tt-split { position: absolute; left: 50%; top: 186px; transform: translateX(-50%); padding: 3px 12px 4px; font: 800 22px/1.1 var(--hh-label); font-variant-numeric: tabular-nums; background: #1f7a4d; color: #fff; }
@@ -70,7 +71,7 @@ export function createTrialHud(parent: HTMLElement) {
       if (!clock.hidden) {
         put(gate, `${live.passed + 1}/${live.total}`);
         // tenths while driving: hundredths only flicker
-        put(now, c.kind === 'drift' ? live.points.toLocaleString('en-US') : showValue(c, live.sec).slice(0, -1));
+        put(now, c.kind === 'drift' ? `${live.points.toLocaleString('en-US')}<small>DRIFT POINTS</small>` : showValue(c, live.sec).slice(0, -1));
         const left = Math.max(0, Math.ceil(c.limitSec - live.sec));
         clock.className = `tt-clock${live.medal ? ` tt-${live.medal}` : ''}`;
         put(aim, `${live.medal ? NAME[live.medal] : 'NO MEDAL'}<i>${live.medal ? short(c, c.medals[live.medal]) : '&nbsp;'}</i>${c.kind === 'drift' ? `${left}s left` : ''}`);

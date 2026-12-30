@@ -251,14 +251,16 @@ export const timeTrialScenarios: { name: string; run: (h: AgentHarness) => void 
     run: (h) => {
       const car = atStart(h, street);
       const officer = h.sim.agents.find((a) => a.isPolice)!;
+      const g = gatePose(h.sim.city, street, 0), dir = { x: Math.sin(g.yaw), z: Math.cos(g.yaw) };
+      const ahead = (m: number) => ({ x: g.x + dir.x * m, y: g.y, z: g.z + dir.z * m });
       const seen = (stolen: boolean) => {
         car.isStolen = stolen;
         h.sim['nextStopCheck'] = 0;
         h.sim.policeStop = null;
         for (let t = 0; t < 0.6 && !h.sim.policeStop; t += DT) {
           // synthetic fixture: an officer on the road ahead, looking at you doing 90 km/h
-          Object.assign(car, { pos: { x: 20, y: 0, z: 48 }, vel: { x: -25, y: 0, z: 0 }, speed: 25, yaw: -Math.PI / 2 });
-          Object.assign(officer, { alive: true, vehicleId: null, pos: { x: 5, y: 0, z: 48 }, vel: { x: 0, y: 0, z: 0 }, yaw: Math.PI / 2 });
+          Object.assign(car, { pos: ahead(40), vel: { x: dir.x * 25, y: 0, z: dir.z * 25 }, speed: 25, yaw: g.yaw });
+          Object.assign(officer, { alive: true, vehicleId: null, pos: ahead(55), vel: { x: 0, y: 0, z: 0 }, yaw: g.yaw + Math.PI });
           h.wait(DT);
         }
         return h.sim.policeStop !== null;

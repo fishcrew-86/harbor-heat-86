@@ -10,7 +10,7 @@ import { gatePose, type GatePose, type TrialView } from '../sim/timeTrials';
  * posts at the next two gates of the run you are on. Posts are built by art/baku/trialPosts.js.
  */
 
-const NEXT = 1, AFTER = 0.18;
+const NEXT = 1.3, AFTER = 0.18;
 /** Beyond this the start lines aren't drawn */
 const FAR = 260;
 
@@ -124,7 +124,7 @@ export function createTrialGates(scene: THREE.Scene, city: CityConfig) {
     for (const g of gates) for (const side of [-1, 1]) {
       const post = new THREE.Group();
       post.userData.side = side;
-      post.scale.setScalar(1.3); // to be read at speed
+      post.scale.setScalar(1.4); // to be read at speed
       for (const name of ['gate', 'flag']) {
         const piece = part(name).clone();
         piece.traverse((o) => {
