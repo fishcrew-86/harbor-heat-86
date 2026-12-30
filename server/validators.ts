@@ -14,6 +14,8 @@ const MAX_BRIDGE_IDS = 16;
 const MAX_DOOR_HOLD_SEC = 60;
 const MAX_HEIST_HITS = 32;
 const MAX_LOCKDOWN_SEC = 600;
+const MAX_CAMERA_MARKS = 96;
+const MAX_TOWN_SEC = 1e11;
 const MAX_LOOT_VALUE = 100_000_000;
 const MAX_TILLS = 64;
 const MAX_TILL_SEC = 86_400;
@@ -150,6 +152,10 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (p.heistHits && typeof p.heistHits === 'object') {
     const hits = Object.entries(p.heistHits).slice(0, MAX_HEIST_HITS).filter(([id, sec]) => isValidId(id) && isFiniteNum(sec) && sec > 0 && sec <= MAX_LOCKDOWN_SEC);
     if (hits.length) out.heistHits = Object.fromEntries(hits);
+  }
+  if (p.cctv && typeof p.cctv === 'object') {
+    const marks = Object.entries(p.cctv).slice(0, MAX_CAMERA_MARKS).filter(([id, until]) => isValidId(id) && isFiniteNum(until) && until > 0 && until < MAX_TOWN_SEC);
+    if (marks.length) out.cctv = Object.fromEntries(marks);
   }
   if (Array.isArray(p.fallen) && p.fallen.length === FALLEN_JOINTS * 3 && p.fallen.every((v) => Number.isInteger(v) && Math.abs(v) <= MAX_FALLEN_CM)) {
     out.fallen = [...p.fallen];

@@ -1,0 +1,263 @@
+import { CCTV } from '../data/securityCameras';
+import { GUNS } from '../data/gunConfig';
+import type { Vec3 } from '../data/types';
+import { createItem, giveItemToAgent } from '../sim/itemSystem';
+import type { SecurityCamera } from '../sim/securityCameras';
+import type { AgentHarness } from './agentHarness';
+import { coop } from './coopRoom';
+
+/** Watched cameras in the Big Scores (#801) */
+
+function expect(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Error(msg);
+}
+
+const CASINO = 'bldg_pierlight_casino', DEPOT = 'bldg_armored_depot', LOCKUP = 'bldg_evidence_lockup';
+const OPEN_FLOOR = `${CASINO}:camera_floor`, DOCK = `${DEPOT}:camera_dock`;
+
+function visitor(h: AgentHarness, masked = false) {
+  const { sim } = h, cams = sim.cameras, me = sim.getLocalAgent(), car = sim.getLocalVehicle();
+  if (car) Object.assign(car, { driverId: null, speed: 0, vel: { x: 0, y: 0, z: 0 } });
+  me.vehicleId = null;
+  me.masked = masked;
+  for (const a of sim.agents) if (a.isPolice) a.alive = false;
+  sim.agents = sim.agents.filter((a) => !a.isPolice);
+  const cam = (id: string): SecurityCamera => cams.networks.flatMap((n) => n.cameras).find((c) => c.id === id)!;
+  const net = (id: string) => cams.networks.find((n) => n.siteId === id)!;
+  const stand = (at: Vec3, y: number, look?: Vec3) => {
+    h.cheatTeleport(at.x, at.z, y, look ? Math.atan2(look.x - at.x, look.z - at.z) : 0);
+    h.wait(0.05);
+  };
+  /** `far` metres out in front of a camera, looking at it */
+  const before = (id: string, far: number, floor = 0) => {
+    const c = cam(id);
+    stand({ x: c.pos.x + Math.sin(c.yaw) * far, y: floor, z: c.pos.z + Math.cos(c.yaw) * far }, floor, c.pos);
+    return c;
+  };
+  /** Moves the day on until this building's feeds meet here */
+  const hubAt = (siteId: string, where: 'security_office' | 'back_entry') => {
+    stand({ x: 0, y: 0, z: 0 }, 0);
+    for (let i = 0; i < 40; i++) {
+      cams.reset();
+      if (cams.hub(siteId) === where) return;
+      sim.townClock.day++;
+    }
+    throw new Error(`the feeds of ${siteId} never meet at ${where}`);
+  };
+  const hold = (sec: number) => { h.press('interact'); h.hold({ interact: true }, sec); };
+  const gun = () => {
+    const item = createItem('sidearm', me.pos);
+    item.ammo = GUNS.sidearm.magazine;
+    sim.items.push(item);
+    me.slots = [null, null, null];
+    giveItemToAgent(me, item);
+    me.activeSlot = me.slots.indexOf(item.id);
+  };
+  /** Town time goes by without simulating every second of it; in steps, as a jump means joining another town */
+  const pass = (sec: number) => {
+    for (let left = sec; left > 0; left -= 5) {
+      sim.townClock.timeSec += Math.min(5, left);
+      h.wait(0.05);
+    }
+  };
+  const prompt = () => h.observe().prompt ?? '';
+  const zones = () => sim.perception.zones.length;
+  return { sim, cams, me, cam, net, stand, before, hubAt, hold, gun, pass, prompt, zones };
+}
+
+export const securityCameraScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
+  {
+    name: 'cameras (#801): every camera of the Depot, Casino and Lockup looks into the open, and the Gallery has a network too',
+    run: (h) => {
+      const v = visitor(h);
+      expect(v.cams.networks.length === 4, `networks: ${v.cams.networks.map((n) => n.siteId)}`);
+      for (const siteId of [DEPOT, CASINO, LOCKUP]) for (const c of v.net(siteId).cameras) {
+        let seen = 0;
+        for (let a = -30; a <= 30; a += 10) for (let r = 2; r <= 8; r++) {
+          const yaw = c.yaw + a * Math.PI / 180;
+          if (v.cams.sees(c, { x: c.pos.x + Math.sin(yaw) * r, y: c.pos.y - 2, z: c.pos.z + Math.cos(yaw) * r })) seen++;
+        }
+        expect(seen >= 8, `${c.id} sees only ${seen} of 49 spots`);
+      }
+    },
+  },
+  {
+    name: 'cameras (#801): a mask in view for 2.5 s calls the police, a face or a glimpse does not',
+    run: (h) => {
+      const v = visitor(h);
+      const c = v.before(OPEN_FLOOR, 5);
+      h.wait(4);
+      expect(v.cams.level(c) === 0 && !v.zones(), 'nobody minds a face');
+      v.me.masked = true;
+      h.wait(1.5);
+      expect(v.cams.level(c) > 0.5 && !v.zones(), `it should be filling: ${v.cams.level(c)}`);
+      expect(h.observe().events.some((e) => e.includes('camera has you in view')), 'and say so');
+      v.stand({ x: c.pos.x - Math.sin(c.yaw) * 30, y: 0, z: c.pos.z - Math.cos(c.yaw) * 30 }, 0);
+      h.wait(CCTV.drainSec + 0.5);
+      expect(v.cams.level(c) === 0 && !v.zones(), 'out of view it forgets');
+      v.before(OPEN_FLOOR, 5);
+      h.wait(CCTV.fillSec + 0.3);
+      expect(v.cams.calledIn(CASINO) && v.zones() === 1, 'then the police search the place');
+      expect(v.sim.career.heat === 0, 'a camera opens a search and gives no Heat of its own');
+      v.pass(CCTV.callAgainSec - 5);
+      expect(v.sim.perception.zones[0].level === 1, 'one call at a time');
+    },
+  },
+  {
+    name: 'cameras (#801): a wall, a side step or its back hides you',
+    run: (h) => {
+      const v = visitor(h, true), c = v.cam(DOCK);
+      const at = (side: number, far: number) => ({ x: c.pos.x + Math.sin(c.yaw + side) * far, y: 1.4, z: c.pos.z + Math.cos(c.yaw + side) * far });
+      expect(v.cams.sees(c, at(0, 6)), 'straight ahead');
+      expect(!v.cams.sees(c, at(1, 6)) && !v.cams.sees(c, at(Math.PI, 6)), 'not beside or behind it');
+      expect(!v.cams.sees(c, at(0, CCTV.range + 1)), 'not far off');
+    },
+  },
+  {
+    name: 'cameras (#801): a drill at work or a guard on the floor is called in as well',
+    run: (h) => {
+      const v = visitor(h), c = v.before(DOCK, 25);
+      const guard = { ...structuredClone(v.me), id: 'test_guard', isLocal: false, isBot: true, pose: 'tied' as const, vehicleId: null, pos: { x: c.pos.x + Math.sin(c.yaw) * 4, y: 0, z: c.pos.z + Math.cos(c.yaw) * 4 } };
+      v.sim.agents.push(guard);
+      h.wait(CCTV.fillSec + 0.3);
+      expect(v.cams.calledIn(DEPOT), 'a tied guard in view should be called in');
+      v.sim.agents.splice(v.sim.agents.indexOf(guard), 1);
+      const node = v.sim.city.heistNodes.find((n) => n.id === 'heist_armored_depot')!;
+      const evidence = () => v.sim['heistEvidence'](v.net(DEPOT).centre, v.net(DEPOT).radius);
+      expect(!evidence().length, 'nothing left to see');
+      v.sim.activeHeist = { nodeId: node.id, label: node.name, progress: 0, durationSec: 7, jammed: false };
+      expect(evidence().length === 1, 'the drill on the vault counts');
+      expect(v.net(DEPOT).cameras.some((k) => v.cams.sees(k, evidence()[0])), 'and a camera watches it');
+    },
+  },
+  {
+    name: 'cameras (#801): without a mask you can loop one camera for 45 s',
+    run: (h) => {
+      const v = visitor(h), c = v.before(DOCK, 1.2);
+      expect(v.prompt().includes('loop this camera'), `prompt: ${v.prompt()}`);
+      v.hold(1);
+      h.wait(0.1);
+      expect(v.cams.status(c) === 'live', 'letting go early does nothing');
+      v.hold(CCTV.loopHoldSec + 0.2);
+      expect(v.cams.status(c) === 'looped', 'it should be looped');
+      expect(v.net(DEPOT).cameras.filter((k) => v.cams.status(k) === 'looped').length === 1, 'only that one');
+      v.me.masked = true;
+      v.before(DOCK, 4);
+      h.wait(CCTV.fillSec + 1);
+      expect(!v.zones() && v.cams.level(c) === 0, 'it sees nothing meanwhile');
+      v.pass(CCTV.loopSec);
+      h.wait(CCTV.fillSec + 0.5);
+      expect(v.zones() === 1, 'then it is live again');
+      v.cams.reset();
+      v.before(DOCK, 1.2);
+      expect(v.prompt().includes('Take off your mask'), `masked: ${v.prompt()}`);
+    },
+  },
+  {
+    name: 'cameras (#801): a bullet breaks a camera for good, and the sparks are heard',
+    run: (h) => {
+      const v = visitor(h, true), c = v.before(DOCK, 5);
+      v.gun();
+      let heard = 0;
+      const notice = v.sim.perception.notice.bind(v.sim.perception);
+      v.sim.perception.notice = (kind, pos, doing) => { if (kind === 'glass' && Math.hypot(pos.x - c.pos.x, pos.z - c.pos.z) < 0.1) heard++; notice(kind, pos, doing); };
+      v.me.yaw = c.yaw + Math.PI;
+      v.me.pitch = Math.atan2(c.pos.y - v.me.pos.y - 1.55, 5);
+      h.press('fire');
+      expect(v.cams.status(c) === 'broken' && heard === 1, `status ${v.cams.status(c)}, heard ${heard}`);
+      v.pass(120);
+      expect(v.cams.status(c) === 'broken', 'loops run out, a broken camera stays broken');
+    },
+  },
+  {
+    name: 'cameras (#801): the operator goes for the phone, but a gun and a cable tie blind the whole building',
+    run: (h) => {
+      const v = visitor(h);
+      v.hubAt(DEPOT, 'security_office');
+      const { desk } = v.net(DEPOT), front = { x: desk.x - Math.sin(desk.yaw) * 1.4, y: desk.y, z: desk.z - Math.cos(desk.yaw) * 1.4 };
+      v.stand(front, desk.y, desk);
+      expect(v.cams.people.length === 1, 'somebody should be at the desk');
+      h.wait(CCTV.phoneSec + 1);
+      expect(!v.zones(), 'a visitor without a mask is left alone');
+      v.me.masked = true;
+      v.gun();
+      h.wait(CCTV.phoneSec - 1);
+      expect(!v.zones(), 'not yet');
+      h.hold({ aim: true }, 0.3);
+      const [op] = v.cams.people;
+      expect(op.pose === 'handsUp' && v.prompt().includes('tie up the operator'), `pose ${op.pose}, ${v.prompt()}`);
+      v.hold(CCTV.tieSec + 0.2);
+      expect(v.cams.people[0].pose === 'tied' && v.cams.blind(DEPOT) && !v.cams.blind(CASINO), 'the depot is blind, the casino is not');
+      expect(v.net(DEPOT).cameras.every((c) => v.cams.status(c) === 'dead'), 'every camera of it');
+      v.before(DOCK, 5);
+      h.wait(8);
+      expect(!v.zones(), 'nobody calls');
+    },
+  },
+  {
+    name: 'cameras (#801): an operator left alone with a masked player calls the police, and one who is shot does not',
+    run: (h) => {
+      const v = visitor(h, true);
+      v.hubAt(DEPOT, 'security_office');
+      const { desk } = v.net(DEPOT), front = { x: desk.x - Math.sin(desk.yaw) * 1.4, y: desk.y, z: desk.z - Math.cos(desk.yaw) * 1.4 };
+      v.stand(front, desk.y, desk);
+      h.wait(CCTV.phoneSec + 0.5);
+      expect(v.zones() === 1, 'the call should go out');
+      v.hubAt(DEPOT, 'security_office');
+      v.stand(front, desk.y, desk);
+      expect(v.cams.hurt(v.cams.people[0], 60) === false && !v.cams.blind(DEPOT), 'one hit is not enough');
+      expect(v.cams.hurt(v.cams.people[0], 60) === true && v.cams.blind(DEPOT), 'two are');
+      expect(v.cams.hurt(v.me, 10) === null, 'it knows its own people');
+    },
+  },
+  {
+    name: 'cameras (#801): on other days the feeds run through a relay by the back door, and nobody sits at the desk',
+    run: (h) => {
+      const v = visitor(h);
+      for (const { siteId, relay, desk } of v.cams.networks) {
+        v.hubAt(siteId, 'back_entry');
+        v.stand({ x: desk.x - Math.sin(desk.yaw), y: desk.y, z: desk.z - Math.cos(desk.yaw) }, desk.y, desk);
+        expect(!v.cams.people.some((p) => p.id.endsWith(siteId)) && v.prompt().includes('relay by the back door'), `${siteId} desk: ${v.prompt()}`);
+        v.stand({ x: relay.x - Math.sin(relay.yaw), y: relay.y, z: relay.z - Math.cos(relay.yaw) }, relay.y, relay);
+        expect(v.prompt().includes('cut the camera feeds'), `${siteId} relay: ${v.prompt()}`);
+        v.hold(CCTV.cutHoldSec + 0.2);
+        expect(v.cams.blind(siteId), `${siteId} should be blind`);
+      }
+    },
+  },
+  {
+    name: 'cameras (#801): the relay does not move at midnight while you are there',
+    run: (h) => {
+      const v = visitor(h);
+      v.hubAt(DEPOT, 'back_entry');
+      v.before(DOCK, 25);
+      for (let i = 0; i < 12; i++) {
+        v.sim.townClock.day++;
+        h.wait(0.05);
+        expect(v.cams.hub(DEPOT) === 'back_entry', `moved on day ${i + 1}`);
+      }
+    },
+  },
+];
+
+for (const link of ['tabs', 'server'] as const) securityCameraScenarios.push({
+  name: `cameras (#801), co-op over ${link}: a friend's cut, loop and call reach everyone, once`,
+  run: coop(link, (room) => {
+    const a = room.join('a'), b = room.join('b');
+    const v = visitor(a), w = visitor(b);
+    room.tick(0.5);
+    const c = v.before(DOCK, 1.2), theirs = w.cam(DOCK);
+    v.cams['set'](`loop:${c.id}`, 3);
+    room.tick(1);
+    expect(w.cams.status(theirs) === 'looped', 'the loop should reach the friend');
+    expect(Math.abs(w.cams.loopLeft(theirs) - v.cams.loopLeft(c)) < 1.5, `${w.cams.loopLeft(theirs)} s against ${v.cams.loopLeft(c)} s`);
+    room.tick(3);
+    expect(w.cams.status(theirs) === 'live' && v.cams.status(c) === 'live', 'and end for both, not echo for ever');
+    v.cams['set'](`call:${DEPOT}`, CCTV.callAgainSec);
+    room.tick(1);
+    expect(w.zones() === 1 && v.zones() === 1, `one search each: ${v.zones()} and ${w.zones()}`);
+    w.cams['set'](`cut:${DEPOT}`, CCTV.repairSec);
+    room.tick(1);
+    expect(v.cams.blind(DEPOT), 'the cut should reach the host');
+  }),
+});

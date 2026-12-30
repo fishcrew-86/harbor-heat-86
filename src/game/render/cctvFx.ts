@@ -1,0 +1,168 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import cameraUrl from '../../assets/models/securityCamera.glb?url';
+import relayUrl from '../../assets/models/cctvRelay.glb?url';
+import { CCTV } from '../data/securityCameras';
+import type { AgentState, Vec3 } from '../data/types';
+import { castRay } from '../sim/ballistics';
+import type { CameraStatus, SecurityCamera, SecurityCameras } from '../sim/securityCameras';
+
+/**
+ * The watched cameras (#801), drawn and heard from sim/securityCameras.ts. The patch of light on the floor is exactly what
+ * a camera sees, cut off where a wall is in the way, and it turns red as the operator notices you. The brackets they hang
+ * from belong to each building's interior.
+ */
+const SHOW = 55;
+const RAYS = 28;
+const PITCH = 0.35;
+const LIVE = new THREE.Color(0xffc861), ALERT = new THREE.Color(0xff2a1a), LOOPED = new THREE.Color(0x46e08a);
+
+interface Drawn {
+  cam: SecurityCamera;
+  head: THREE.Group;
+  lamp: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  floor: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  beam: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  status: CameraStatus;
+  /** When it broke while you were there (s) */
+  brokeAt: number;
+  tick: number;
+}
+
+export class CctvFx {
+  readonly root = new THREE.Group();
+  private readonly drawn: Drawn[] = [];
+  private readonly relays = new Map<string, { group: THREE.Group; lid?: THREE.Object3D; open: boolean }>();
+  private readonly poses = new Map<string, AgentState['pose']>();
+  private readonly sparks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.02, 0.02, 0.08), new THREE.MeshBasicMaterial({ color: 0xffd27a }), 48);
+  private readonly dummy = new THREE.Object3D();
+  private last = 0;
+
+  constructor(private readonly cameras: SecurityCameras, private readonly playSfx: (id: string, volume?: number) => void = () => {}) {
+    const loader = new GLTFLoader();
+    const lampGeo = new THREE.SphereGeometry(0.035, 10, 8);
+    for (const net of cameras.networks) {
+      for (const cam of net.cameras) {
+        const head = new THREE.Group();
+        head.position.set(cam.pos.x, cam.pos.y, cam.pos.z);
+        head.rotation.set(PITCH, cam.yaw, 0, 'YXZ');
+        head.scale.setScalar(1.25);
+        const lamp = new THREE.Mesh(lampGeo, new THREE.MeshBasicMaterial({ color: ALERT }));
+        lamp.position.set(0.105, 0.075, 0.355);
+        head.add(lamp);
+        const light = () => new THREE.MeshBasicMaterial({ color: LIVE, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+        const { floor, beam } = this.reach(cam, net.walls);
+        const d: Drawn = { cam, head, lamp, floor: new THREE.Mesh(floor, light()), beam: new THREE.Mesh(beam, light()), status: cameras.status(cam), brokeAt: -10, tick: 0 };
+        d.floor.renderOrder = 2;
+        d.beam.renderOrder = 3;
+        this.root.add(head, d.floor, d.beam);
+        this.drawn.push(d);
+      }
+      const group = new THREE.Group();
+      group.position.set(net.relay.x, net.relay.y + 1.35, net.relay.z);
+      group.rotation.y = net.relay.yaw + Math.PI; // its back to the building
+      this.relays.set(net.siteId, { group, open: false });
+      this.root.add(group);
+    }
+    loader.loadAsync(cameraUrl).then(({ scene }) => { for (const d of this.drawn) d.head.add(scene.clone()); })
+      .catch((error) => console.warn('Security camera model unavailable', error));
+    loader.loadAsync(relayUrl).then(({ scene }) => {
+      for (const r of this.relays.values()) {
+        const model = scene.clone();
+        r.group.add(model);
+        r.lid = model.getObjectByName('lid');
+      }
+    }).catch((error) => console.warn('Camera relay model unavailable', error));
+    this.sparks.frustumCulled = false;
+    this.sparks.count = 0;
+    this.root.add(this.sparks);
+  }
+
+  /** The floor a camera covers, and the faint shaft from its lens to the edge of it */
+  private reach(cam: SecurityCamera, walls: SecurityCameras['networks'][number]['walls']): { floor: THREE.BufferGeometry; beam: THREE.BufferGeometry } {
+    const world = { colliders: walls, vehicles: [], agents: [], ignoreAgentId: null };
+    const lens = { x: cam.pos.x + Math.sin(cam.yaw) * 0.5, y: cam.pos.y, z: cam.pos.z + Math.cos(cam.yaw) * 0.5 };
+    const down = castRay(world, lens, { x: 0, y: -1, z: 0 }, 8);
+    const y = (down.kind === 'world' ? down.point.y : Math.floor(cam.pos.y / 4) * 4) + 0.045;
+    const edge: Vec3[] = [];
+    for (let i = 0; i <= RAYS; i++) {
+      const yaw = cam.yaw + CCTV.halfAngle * (i / RAYS * 2 - 1), dir = { x: Math.sin(yaw), y: 0, z: Math.cos(yaw) };
+      // at chest height, as people are seen
+      const hit = castRay(world, { ...lens, y: y + 1.35 }, dir, CCTV.range - 0.5);
+      const far = Math.max(0.3, hit.kind === 'none' ? CCTV.range - 0.5 : hit.t - 0.05);
+      edge.push({ x: lens.x + dir.x * far, y, z: lens.z + dir.z * far });
+    }
+    const fan = (from: Vec3) => {
+      const pos: number[] = [];
+      for (let i = 0; i < RAYS; i++) for (const p of [from, edge[i], edge[i + 1]]) pos.push(p.x, p.y, p.z);
+      return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    };
+    return { floor: fan({ ...lens, y }), beam: fan({ x: cam.pos.x + Math.sin(cam.yaw) * 0.55, y: cam.pos.y - 0.18, z: cam.pos.z + Math.cos(cam.yaw) * 0.55 }) };
+  }
+
+  update(time: number, me: AgentState): void {
+    const dt = Math.min(0.1, Math.max(0, time - this.last));
+    this.last = time;
+    const play = (id: string, at: Vec3, reach: number, loud = 1) => {
+      const v = 1 - Math.hypot(at.x - me.pos.x, at.y - me.pos.y, at.z - me.pos.z) / reach;
+      if (v > 0) this.playSfx(id, v * v * loud);
+    };
+    let n = 0;
+    for (const d of this.drawn) {
+      const { cam } = d, near = Math.hypot(cam.pos.x - me.pos.x, cam.pos.z - me.pos.z) < SHOW;
+      const status = this.cameras.status(cam), level = this.cameras.level(cam);
+      if (status !== d.status && near) {
+        if (status === 'broken') { d.brokeAt = time; play('gem_glass', cam.pos, 40, 0.8); }
+        else if (status === 'looped') play('gem_snip', cam.pos, 14);
+      }
+      d.status = status;
+      d.head.visible = near;
+      const watching = near && (status === 'live' || status === 'looped');
+      d.floor.visible = d.beam.visible = watching;
+      if (!near) continue;
+      const broken = status === 'broken';
+      const droop = broken ? 1.05 : status === 'dead' ? 0.75 : PITCH;
+      d.head.rotation.x += (droop - d.head.rotation.x) * (1 - Math.exp(-dt * 7));
+      d.head.rotation.z = broken ? 0.3 : 0;
+      d.lamp.visible = !broken && status !== 'dead' && (level > 0 ? time % (0.34 - level * 0.22) < 0.1 : true);
+      d.lamp.material.color.copy(status === 'looped' ? LOOPED : ALERT);
+      if (watching) {
+        // a looped camera's patch blinks through its last five seconds
+        const ending = status === 'looped' && this.cameras.loopLeft(cam) < 5 && time % 0.5 < 0.25;
+        const color = status === 'looped' && !ending ? LOOPED : LIVE;
+        const strength = me.masked ? 1 : 0.6;
+        d.floor.material.color.copy(color).lerp(ALERT, status === 'live' ? level : 0);
+        d.beam.material.color.copy(d.floor.material.color);
+        d.floor.material.opacity = (0.2 + level * 0.3) * strength;
+        d.beam.material.opacity = (0.05 + level * 0.1) * strength;
+      }
+      if (level > 0 && time >= d.tick) {
+        d.tick = time + 0.42 - level * 0.28;
+        play('gem_beep', cam.pos, 30, 0.8);
+      }
+      const t = time - d.brokeAt;
+      for (let i = 0; broken && t < 1.1 && i < 16 && n < 48; i++) {
+        const a = i * 2.4, out = (0.6 + (i % 5) * 0.35) * t;
+        this.dummy.position.set(cam.pos.x + Math.cos(a) * out, cam.pos.y + (1 + (i % 4) * 0.5) * t - 4.9 * t * t, cam.pos.z + Math.sin(a) * out);
+        this.dummy.rotation.set(a, a * 2, 0);
+        this.dummy.scale.setScalar(1.3 * (1.1 - t));
+        this.dummy.updateMatrix();
+        this.sparks.setMatrixAt(n++, this.dummy.matrix);
+      }
+    }
+    this.sparks.count = n;
+    if (n) this.sparks.instanceMatrix.needsUpdate = true;
+    for (const [siteId, r] of this.relays) {
+      const near = Math.hypot(r.group.position.x - me.pos.x, r.group.position.z - me.pos.z) < SHOW;
+      r.group.visible = near;
+      const open = this.cameras.blind(siteId) && this.cameras.hub(siteId) === 'back_entry';
+      if (open && !r.open && near) play('gem_snip', r.group.position, 16);
+      r.open = open;
+      if (r.lid) r.lid.rotation.y += ((open ? -2 : 0) - r.lid.rotation.y) * (1 - Math.exp(-dt * 6));
+    }
+    for (const a of this.cameras.people) {
+      if (a.pose === 'tied' && this.poses.get(a.id) === 'handsUp') play('gem_tie', a.pos, 10);
+      this.poses.set(a.id, a.pose);
+    }
+  }
+}

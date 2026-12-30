@@ -239,7 +239,7 @@ const site: Site = {
     guard_corridor: node(-10, 0, Math.PI / 2),
     guard_yard: node(10, 26, Math.PI),
     guard_tower: node(18.5, 31.5, Math.PI, 4),
-    camera_lobby: node(17.3, -11.3, -Math.PI * 0.75, 3.4),
+    camera_lobby: node(17.3, -11.3, -Math.PI * 0.25, 3.4),
     camera_keycard: node(11.6, -11.3, -Math.PI * 0.25, 3.2),
     camera_corridor: node(-17.3, -1.6, Math.PI * 0.5, 3.2),
     camera_vault_door: node(-12.8, 1.6, Math.PI, 3.4),

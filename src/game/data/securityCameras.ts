@@ -1,0 +1,33 @@
+import { GEM } from './jewelryHeist';
+
+/** Big Scores whose cameras are watched (#801). The Gem Exchange has an alarm of its own (#558). */
+export const CCTV_SITES = ['bldg_art_gallery', 'bldg_armored_depot', 'bldg_pierlight_casino', 'bldg_evidence_lockup'] as const;
+
+export const CCTV = {
+  /** How far a camera sees (m), and how far to each side of where it points (rad) */
+  range: 14,
+  halfAngle: (35 * Math.PI) / 180,
+  /** Seconds in view until the operator calls the police, and until they forget again */
+  fillSec: 2.5,
+  drainSec: 4,
+  /** The next call about the same building comes no sooner */
+  callAgainSec: 30,
+  /** Looping one camera: hold [E] below it without a mask */
+  loopHoldSec: 2.5,
+  loopSec: 45,
+  loopReach: 2.4,
+  /** Cutting the relay behind the building */
+  cutHoldSec: 4,
+  relayReach: 1.8,
+  /** The operator: how long they take to reach the phone once they see a mask, and how a gun stops them */
+  phoneSec: 5,
+  operatorSight: 9,
+  coverRange: GEM.holdUpRange,
+  coverSec: 4,
+  tieSec: GEM.tieSec,
+  operatorHealth: GEM.guardHealth,
+  /** Broken cameras, cut relays and tied operators are put right after this long */
+  repairSec: 600,
+  /** Bullets this close to a camera hit it (m) */
+  hitRadius: 0.4,
+} as const;

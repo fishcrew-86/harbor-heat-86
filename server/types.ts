@@ -109,6 +109,8 @@ export interface PeerStateWire {
   /** The place they are robbing, and those they finished with the seconds each stays shut */
   heist?: string;
   heistHits?: Record<string, number>;
+  /** Security cameras looped, broken or cut off, and until when in town seconds */
+  cctv?: Record<string, number>;
   /** The officers on foot after them */
   officers?: OfficerWire[];
   /** The police cars after them */

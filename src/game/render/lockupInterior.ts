@@ -865,8 +865,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   box(std(0x30404a, 0.15, 0.4), 3, 1.4, 0.05, -10.5, 6.4, 12.58);
   light(0xfff4e2, 17, 15, -11, 6.5, 6);
 
-  /* ---------------- cameras (data/evidenceLockup.ts camera_* nodes) ---------------- */
-  const camWhite = std(0xece8df, 0.45);
+  /* ---------------- what the cameras hang from (cctvFx.ts draws the cameras, at data/evidenceLockup.ts camera_* nodes) ---------------- */
   for (const [x, y, z, yaw] of [[5.4, 3.2, 12.3, -0.75], [1.9, 3.3, 5.5, 0.25], [-4.5, 3.4, -12.3, -0.25], [-15.3, 3.4, -12.3, 0.25],
     [-15.3, 3.2, 12.3, 0.75], [4.8, 3.8, 13.4, 0], [-16.85, 3.4, 5.6, -0.5], [3.4, 3.6, -13.4, 1], [-21.6, 2.8, -39.6, 0.75]] as const) {
     const outside = Math.abs(x) > 16 || Math.abs(z) > 13;
@@ -894,21 +893,6 @@ export function dressEvidenceLockup(group: THREE.Group): void {
     if (outside) group.add(back);
     const camScale = outside ? 2.0 : 1.35;
     back.scale.setScalar(camScale);
-    const cam = new THREE.Group();
-    cam.position.set(x, y, z);
-    cam.rotation.y = yaw * Math.PI;
-    cam.rotation.x = -0.35;
-    cam.scale.setScalar(camScale);
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.3, 0.8), camWhite);
-    const hood = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.04, 0.9), darkSteel);
-    hood.position.set(0, 0.165, 0.04);
-    cam.add(hood);
-    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.06), std(0x111111, 0.2));
-    lens.position.z = 0.42;
-    const tally = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), led);
-    tally.position.set(0.12, 0.12, 0.3);
-    cam.add(body, lens, tally);
-    group.add(cam);
   }
 }
 
