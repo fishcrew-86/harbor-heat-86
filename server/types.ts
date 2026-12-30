@@ -7,6 +7,8 @@ export const PROTOCOL = 1 as const;
 export const CREW_SAY_MAX = 120;
 export const CREW_CALLS = ['here', 'danger', 'ride'] as const;
 export type CrewCallWire = typeof CREW_CALLS[number];
+/** The most knocked street props in one message (#141): the game sends more in parts */
+export const PROPS_A_MESSAGE = 64;
 
 export interface Vec3Wire {
   x: number;
@@ -123,6 +125,17 @@ export interface PeerStateWire {
   ts?: number;
 }
 
+/** One thing a player placed in their Hideout */
+export interface PlacedWire {
+  id: string;
+  hideoutId: string;
+  kind: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
 /**
  * The OTIS elevators as the game that owns them has them (#779). `age`: how long that game has run them (s). Only
  * elevators with a ride under way, or locked down, are listed: the rest stand idle.
@@ -153,7 +166,7 @@ export interface ShotWire {
   suppressed: boolean;
   from: Vec3Wire;
   /** The bullet, or every pellet */
-  hits: { to: Vec3Wire; solid: boolean }[];
+  hits: { to: Vec3Wire; solid: boolean; peer?: string }[];
 }
 
 /**
@@ -199,6 +212,22 @@ export interface TrafficBumpWire {
   id: number;
   at: Vec3Wire;
   speed: number;
+}
+
+/**
+ * A knocked street prop as the other players need it (#141): how long until it stands back up, and its rigid body's
+ * state. Sent when it is knocked or kicked (so every player plays the same tumble with the same solver) and
+ * again once it comes to rest (so float differences between machines can't leave it somewhere else).
+ */
+export interface PropWire {
+  id: string;
+  remainingSec: number;
+  /** Centre of mass, speed, orientation (a unit quaternion) and spin */
+  pos: Vec3Wire;
+  vel: Vec3Wire;
+  q: { w: number; x: number; y: number; z: number };
+  ang: Vec3Wire;
+  asleep: boolean;
 }
 
 export interface PersistedPlayerRecord {
@@ -281,6 +310,8 @@ export type ClientMessage =
   | { type: 'pause'; on: boolean }
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
+  /** Everything in this player's Hideouts, when it changes and when someone arrives */
+  | { type: 'placed'; items: PlacedWire[] }
   | { type: 'crowd'; crowd: CrowdWire }
   | { type: 'crowd_hit'; hit: CrowdHitWire }
   | { type: 'crowd_act'; act: CrowdActWire }
@@ -293,7 +324,12 @@ export type ClientMessage =
   | { type: 'radio'; driverId: string; setting: string }
   | { type: 'coop_drop'; driverId: string }
   | { type: 'coop_payout'; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
+  /** Helped the friend `to` up off the ground: their game decides whether it counts */
+  | { type: 'help_up'; to: string }
   | { type: 'glass'; ids: string[] }
+  /** Street props this player knocked, kicked or saw settle, and ones the host stood back up (#141) */
+  | { type: 'props'; props: PropWire[] }
+  | { type: 'props_up'; ids: string[] }
   | { type: 'chat_event'; text: string }
   /** A line typed to the crew, and a quick call at a spot (#760). `n` tells repeats of one message apart. */
   | { type: 'crew_say'; text: string; n: number }
@@ -321,6 +357,8 @@ export type ServerMessage =
       dayNumber: number;
       blockedBridgeIds: string[];
       brokenGlassIds: string[];
+      /** Street props lying about, where they were last told of (#141). An older server leaves it out. */
+      knockedProps?: PropWire[];
       store: StoreWire | null;
       bayOwners: Record<number, string>;
       hideoutReservations: Record<string, string>;
@@ -337,6 +375,7 @@ export type ServerMessage =
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  | { type: 'placed'; peerId: string; items: PlacedWire[] }
   | { type: 'crowd'; peerId: string; crowd: CrowdWire }
   | { type: 'crowd_hit'; peerId: string; hit: CrowdHitWire }
   | { type: 'crowd_act'; peerId: string; act: CrowdActWire }
@@ -349,7 +388,10 @@ export type ServerMessage =
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
   | { type: 'coop_drop'; peerId: string; driverId: string }
   | { type: 'coop_payout'; peerId: string; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
+  | { type: 'help_up'; peerId: string; to: string }
   | { type: 'glass'; peerId: string; ids: string[] }
+  | { type: 'props'; peerId: string; props: PropWire[] }
+  | { type: 'props_up'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'crew_say'; peerId: string; text: string; n: number }
   | { type: 'crew_ping'; peerId: string; call: CrewCallWire; at: Vec3Wire; n: number }

@@ -243,8 +243,13 @@ export const securityCameraScenarios: { name: string; run: (h: AgentHarness) => 
       v.pass(beat.sec);
       expect(!v.zones(), 'nothing wrong, nobody called');
       v.cams['set'](`off:${c.id}`, CCTV.repairSec);
-      const until = (cond: () => boolean, sec: number) => { for (let t = 0; t < sec && !cond(); t += 0.25) h.wait(0.25); return cond(); };
-      expect(until(() => v.cams['staff'].get(`${DEPOT}:guard`)!.found !== null, beat.sec + 5), 'they should come across it');
+      /** Walks the round on, a second of it at a time */
+      const until = (cond: () => boolean, sec: number) => {
+        for (let t = 0; t < sec && !cond(); t++) { v.sim.townClock.timeSec++; h.wait(0.05); }
+        return cond();
+      };
+      const found = () => v.cams['staff'].get(`${DEPOT}:guard`)!.found !== null;
+      expect(until(found, beat.sec + 5), 'they should come across it');
       expect(!v.cams.calledIn(DEPOT), 'with time to stop them');
       const g = guard();
       v.stand({ x: g.pos.x - Math.sin(g.yaw) * 1.4, y: g.pos.y, z: g.pos.z - Math.cos(g.yaw) * 1.4 }, g.pos.y, g.pos);
@@ -257,11 +262,13 @@ export const securityCameraScenarios: { name: string; run: (h: AgentHarness) => 
       v.cams['marks'].delete(`gtied:${DEPOT}`);
       v.me.masked = false;
       v.stand({ x: net.centre.x, y: 0, z: net.centre.z + 40 }, 0);
-      expect(until(() => v.cams.calledIn(DEPOT), beat.sec * 2 + 10), 'left alone, they call');
+      expect(until(found, beat.sec * 2), 'back on their round, they come across it again');
+      h.wait(CCTV.coverSec + CCTV.radioSec + 0.5); // their hands stay up a moment longer
+      expect(v.cams.calledIn(DEPOT), 'left alone, they call');
       expect(h.observe().events.some((e) => e.includes('about a broken camera')), 'and say what for');
       const calls = v.sim.perception.zones.length;
       v.pass(CCTV.callAgainSec + 5);
-      expect(!until(() => v.cams.calledIn(DEPOT), beat.sec + 10) && calls === 1, 'but not about the same camera again');
+      expect(!until(found, beat.sec + 10) && calls === 1, 'but not about the same camera again');
     },
   },
   {
