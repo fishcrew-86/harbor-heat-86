@@ -366,8 +366,6 @@ export class BurnerPhone {
         <div>${entry.tip ? '<small>TEXT / NO NUMBER</small>' : ''}<h2>${text(entry.detail)}</h2>${entry.point ? '<button data-action="pin">Show on map</button>' : ''}${entry.cancel ? `<button data-action="${entry.cancel.startsWith('street-') ? entry.cancel.replace('street-', 'street-cancel-') : 'cancel-' + entry.cancel}">Cancel${entry.cost ? ` · pay ${money(entry.cost)}` : ''}</button>` : ''}</div></div>`
         : `<h2>No active work</h2><p>Jobly has freight, Taxi has riders. The hangar offices at the County Airstrip have smuggling flights.</p>`;
     }
-    this.root.classList.toggle('bp-guide', app === 'Heat' || app === 'Taxi');
-    this.root.classList.toggle('bp-wide', app === 'Journal');
     this.root.style.setProperty('--accent', accent);
     this.root.innerHTML = `<div class="bp-brand">HARBOR <b>86</b><i></i> VHF</div>
       <div class="bp-lcd"><div class="bp-status">${townWeekday(s.townClock).weekday} <span>${clock}</span> ▂▄▆</div>
