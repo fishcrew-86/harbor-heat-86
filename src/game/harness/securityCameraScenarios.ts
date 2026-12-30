@@ -154,6 +154,27 @@ export const securityCameraScenarios: { name: string; run: (h: AgentHarness) => 
     },
   },
   {
+    name: 'cameras (#801): every camera watches its own building, not the wall or the street behind it',
+    run: (h) => {
+      const v = visitor(h), bad: string[] = [];
+      for (const siteId of [CASINO, DEPOT, LOCKUP]) {
+        const net = v.net(siteId), b = v.sim.city.buildings.find((q) => q.id === siteId)!;
+        const inside = (p: Vec3, by = 0) => Math.abs(p.x - b.x) < b.width / 2 + by && Math.abs(p.z - b.z) < b.depth / 2 + by;
+        for (const cam of net.cameras) {
+          const rays = { colliders: [...net.walls], vehicles: [], agents: [], ignoreAgentId: null };
+          let seen = 0;
+          for (let x = -12; x <= 12; x++) for (let z = -12; z <= 12; z++) {
+            const p = { x: cam.pos.x + x, y: cam.pos.y > 4.5 ? 5.8 : 1.3, z: cam.pos.z + z };
+            if (inside(p) === inside(cam.pos) && v.cams.sees(cam, p, rays)) seen++;
+          }
+          const away = Math.sin(cam.yaw) * (b.x - cam.pos.x) + Math.cos(cam.yaw) * (b.z - cam.pos.z) < 0;
+          if (seen < 8 || (!inside(cam.pos, 5) && away)) bad.push(`${cam.id} sees ${seen} m2${away ? ', facing away' : ''}`);
+        }
+      }
+      expect(!bad.length, bad.join('; '));
+    },
+  },
+  {
     name: 'cameras (#801): below a camera, a door or something to pick up still gets [E] first',
     run: (h) => {
       const v = visitor(h);

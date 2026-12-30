@@ -1073,7 +1073,7 @@ export function dressArmoredDepot(group: THREE.Group): void {
   /* ---------------- what the cameras hang from (cctvFx.ts draws the cameras, at data/armoredDepot.ts camera_* nodes) ---------------- */
   // the ceiling each one hangs from (the upper floors' underside, the dock canopy), or 0 for a wall bracket only
   const UNDER = UPPER_Y - 0.25;
-  for (const [x, y, z, yaw, ceiling] of [[17.3, 3.4, -11.3, -0.75, UNDER], [11.6, 3.2, -11.3, -0.25, UNDER], [-17.3, 3.2, -1.6, 0.5, UNDER],
+  for (const [x, y, z, yaw, ceiling] of [[17.3, 3.4, -11.3, -0.25, UNDER], [11.6, 3.2, -11.3, -0.25, UNDER], [-17.3, 3.2, -1.6, 0.5, UNDER],
     [-10.6, 3.45, 1.35, -0.78, UNDER], [-17.3, 3.6, 11.3, 0.75, UNDER], [4.3, 3.6, 12.4, 0, 4.76], [-3.9, 2.6, 37.3, 1, 0], [-18.4, 3.4, -2.6, -0.5, 0],
     [18.4, 3.9, -4.2, 0.5, 0]] as const) {
     if (ceiling) {

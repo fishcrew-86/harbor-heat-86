@@ -867,7 +867,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
 
   /* ---------------- what the cameras hang from (cctvFx.ts draws the cameras, at data/evidenceLockup.ts camera_* nodes) ---------------- */
   for (const [x, y, z, yaw] of [[5.4, 3.2, 12.3, -0.75], [1.9, 3.3, 5.5, 0.25], [-4.5, 3.4, -12.3, -0.25], [-15.3, 3.4, -12.3, 0.25],
-    [-15.3, 3.2, 12.3, 0.75], [4.8, 3.8, 13.4, 0], [-16.85, 3.4, 5.6, -0.5], [3.4, 3.6, -13.4, 1], [-21.6, 2.8, -39.6, 0.75]] as const) {
+    [-15.3, 3.2, 12.3, 0.75], [4.8, 3.8, 13.4, 0], [-16.85, 3.4, 5.6, -0.5], [3.4, 3.6, -13.4, 1], [-21.6, 2.8, -39.6, 0.25]] as const) {
     const outside = Math.abs(x) > 16 || Math.abs(z) > 13;
     // Only interior cameras positioned beneath the y = 4.5 upper deck hang from ceiling poles;
     // lobby/desk cameras (under the 9 m roof) and exterior wall cameras mount on horizontal wall brackets (#194).

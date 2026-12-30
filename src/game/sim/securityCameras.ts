@@ -98,7 +98,7 @@ export class SecurityCameras {
       const walls = w.walls.filter((s) => s.maxX > centre.x - radius && s.minX < centre.x + radius && s.maxZ > centre.z - radius && s.minZ < centre.z + radius);
       // a map may say where the relay hangs; otherwise it is on the outside wall, beside the back door
       const relay = nodes.cctv_relay ? place(nodes.cctv_relay) : place(nodes.back_entry, -0.35, 2.2);
-      return [{ siteId, index, name: building.name, centre, radius, cameras, desk: place(nodes.security_office), relay, walls }];
+      return [{ siteId, index, name: building.name, centre, radius, cameras, desk: place(nodes.cctv_desk ?? nodes.security_office), relay, walls }];
     });
   }
 

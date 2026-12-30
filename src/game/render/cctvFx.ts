@@ -55,6 +55,7 @@ export class CctvFx {
         const d: Drawn = { cam, head, lamp, floor: new THREE.Mesh(floor, light()), beam: new THREE.Mesh(beam, light()), status: cameras.status(cam), brokeAt: -10, tick: 0 };
         d.floor.renderOrder = 2;
         d.beam.renderOrder = 3;
+        d.beam.material.blending = THREE.AdditiveBlending; // a shaft of light: it must not darken the room when you stand in it
         this.root.add(head, d.floor, d.beam);
         this.drawn.push(d);
       }
