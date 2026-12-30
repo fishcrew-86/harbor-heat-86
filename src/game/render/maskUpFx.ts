@@ -6,10 +6,11 @@ import type { MaskUpState } from '../data/types';
 import { playGameSfx } from '../audio/sfxPlayer';
 import { MASK_HOLD_SEC, maskHold, maskPull } from '../sim/maskUp';
 import { CREW_LOOKS, crewColor, crewLookIndex } from './crewLooks';
+import type { HoldView } from './holdRing';
 import { pullAt, track, type Key } from './maskPose';
 
 /**
- * Your own mask-up (#545): the ring while [X] is held, its sounds, and in first person the gloved hands (art/baku/maskUp.js)
+ * Your own mask-up (#545): what the hold ring says while [X] is held, its sounds, and in first person the gloved hands (art/baku/maskUp.js)
  * that show the mask, turn it round and pull it over the lens. The third-person pull is in maskPose.ts.
  */
 
@@ -36,7 +37,6 @@ const PINCH = new THREE.Vector3(0.004, -0.032, 0.09);
 const CUES: [at: number, sfx: string][] = [[0.02, 'mask_out'], [0.2, 'mask_on'], [0.86, 'mask_fit']];
 const CUES_OFF: [at: number, sfx: string][] = [[0.04, 'mask_fit'], [0.12, 'mask_on'], [0.72, 'mask_out']];
 const GLOW = 0.22;
-const RING = 2 * Math.PI * 27;
 
 /** In front of everything but itself, so hands never sink into a wall you stand against */
 function inFront(material: THREE.Material): void {
@@ -65,15 +65,16 @@ const DARK_SHADER = {
     }`,
 };
 
+/** The ring while [X] is held, before the mask moves */
+export function maskHoldView(m: MaskUpState | undefined): HoldView | null {
+  return m && maskPull(m) === null ? { part: maskHold(m), left: MASK_HOLD_SEC - m.sec, label: m.to ? 'PREPARING MASK' : 'REMOVING MASK' } : null;
+}
+
 export class MaskUpFx {
   private readonly view = new THREE.Group();
   private readonly mask = new THREE.Group();
   private readonly hands: [side: 1 | -1, hand: THREE.Group][] = [];
   private readonly sleeves: THREE.MeshStandardMaterial[] = [];
-  private readonly ring = document.createElement('div');
-  private readonly arc: SVGCircleElement;
-  private readonly left: HTMLElement;
-  private readonly label: HTMLElement;
   /** Cloth over the lens. Switched off when there is none, so it costs nothing. */
   public readonly dark = new ShaderPass(DARK_SHADER);
   /** The same cloth to blend over the picture on low quality, which has no passes */
@@ -91,29 +92,13 @@ export class MaskUpFx {
   private readonly basis = new THREE.Matrix4();
   private readonly axes = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] as const;
 
-  constructor(scene: THREE.Scene, overlayRoot: HTMLElement) {
+  constructor(scene: THREE.Scene) {
     this.view.visible = false;
     this.view.scale.setScalar(SCALE);
     this.mask.rotation.order = 'YXZ';
     this.view.add(this.mask);
     scene.add(this.view);
-    this.ring.className = 'hh-maskup';
-    this.ring.innerHTML = '<svg viewBox="0 0 64 64"><circle class="hh-mu-back" cx="32" cy="32" r="27"/><circle cx="32" cy="32" r="27"/><circle class="hh-mu-arc" cx="32" cy="32" r="27"/></svg><b></b><span></span>';
-    this.arc = this.ring.querySelector('.hh-mu-arc')!;
-    this.left = this.ring.querySelector('b')!;
-    this.label = this.ring.querySelector('span')!;
     this.dark.enabled = false;
-    const style = document.createElement('style');
-    style.textContent = `
-      .hh-maskup { position: absolute; left: 50%; top: 50%; width: 72px; height: 72px; margin: -36px 0 0 -36px; pointer-events: none; z-index: 31; display: none; color: #fff7e6; text-align: center; font: 700 15px/72px 'Bahnschrift', 'DIN Alternate', 'Arial Narrow', sans-serif; text-shadow: 0 0 3px #000, 0 1px 2px #000; will-change: transform; } /* a layer of its own: it changes every frame, the HUD does not */
-      .hh-maskup svg { position: absolute; inset: 0; transform: rotate(-90deg); }
-      .hh-maskup circle { fill: none; stroke: rgba(255,247,230,0.25); stroke-width: 4; }
-      .hh-maskup .hh-mu-back { stroke: rgba(0,0,0,0.35); stroke-width: 7; }
-      .hh-maskup .hh-mu-arc { stroke: #fff7e6; stroke-dasharray: ${RING}; }
-      .hh-maskup b { position: relative; font-variant-numeric: tabular-nums; }
-      .hh-maskup span { position: absolute; top: 80px; left: 50%; transform: translateX(-50%); font-size: 14px; line-height: 1; letter-spacing: 0.08em; white-space: nowrap; }
-    `;
-    overlayRoot.append(style, this.ring);
     new GLTFLoader().loadAsync(url).then(({ scene: model }) => this.dress(model)).catch((err) => console.warn('Could not load the mask-up hands', err));
   }
 
@@ -141,18 +126,9 @@ export class MaskUpFx {
   }
 
   /** Call after the camera has moved. `firstPerson`: the player sees through the character's eyes and has both hands free. */
-  public update(m: MaskUpState | undefined, camera: THREE.Camera, firstPerson: boolean, bay: number, overlays: boolean): void {
+  public update(m: MaskUpState | undefined, camera: THREE.Camera, firstPerson: boolean, bay: number): void {
     const pull = maskPull(m);
     this.playCues(m, pull);
-    const holding = Boolean(m) && pull === null;
-    this.ring.style.display = holding && overlays ? 'block' : 'none';
-    if (m && holding) {
-      this.arc.style.strokeDashoffset = String(RING * (1 - maskHold(m)));
-      const left = Math.max(0, MASK_HOLD_SEC - m.sec).toFixed(1);
-      const label = m.to ? 'PREPARING MASK' : 'REMOVING MASK';
-      if (this.left.textContent !== left) this.left.textContent = left;
-      if (this.label.textContent !== label) this.label.textContent = label;
-    }
     const t = pullAt(m);
     this.view.visible = Boolean(m) && firstPerson;
     this.dark.enabled = t !== null && firstPerson && t > DARK[0][0];
@@ -200,9 +176,5 @@ export class MaskUpFx {
     const now = pull ?? -1;
     if (m && now > this.lastPull) for (const [at, sfx] of m.to ? CUES : CUES_OFF) if (at > this.lastPull && at <= now) playGameSfx(sfx);
     this.lastPull = now;
-  }
-
-  public setVisible(visible: boolean): void {
-    if (!visible) this.ring.style.display = 'none';
   }
 }

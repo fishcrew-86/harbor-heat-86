@@ -153,6 +153,8 @@ export class CameraRig {
   private currentLook = new THREE.Vector3(-54, 1.2, 132);
   /** True when the local player's body should not render (first-person, or the boom is squeezed against a wall). */
   public hidesLocalBody = false;
+  /** Lying on the ground after a hit (#719): first person looks from down there */
+  public knockedDown = false;
   /** Vehicles currently between the lens and the framed player/car; the renderer ghosts them. */
   public readonly occludingVehicleIds = new Set<string>();
 
@@ -1145,7 +1147,7 @@ export class CameraRig {
       this.frameKind = 'fps';
       this.isFirstPersonInterior = true;
       this.hidesLocalBody = true;
-      const eyeY = localAgent.pos.y + (this.viewPose === 'sit' ? 1.12 : 1.56);
+      const eyeY = localAgent.pos.y + (this.knockedDown ? 0.3 : this.viewPose === 'sit' ? 1.12 : 1.56);
       const cosP = Math.cos(localAgent.pitch);
       const sinP = Math.sin(localAgent.pitch);
       targetPos.set(localAgent.pos.x, eyeY, localAgent.pos.z);
