@@ -41,6 +41,24 @@ export interface CopHitWire {
   dv: Vec3Wire;
 }
 
+/** An officer on foot after a player (#768): where they stand, which way they face, how fast they go, and whether they are down */
+export interface OfficerWire {
+  id: string;
+  pos: Vec3Wire;
+  yaw: number;
+  vx: number;
+  vz: number;
+  down?: boolean;
+}
+
+/** A friend's bullets struck one of the officers on foot after `owner` (#768), as it happened in the friend's game */
+export interface OfficerHitWire {
+  owner: string;
+  officer: string;
+  damage: number;
+  at: Vec3Wire;
+}
+
 export interface ParkedWire {
   archetype: string;
   pos: Vec3Wire;
@@ -93,6 +111,8 @@ export interface PeerStateWire {
   /** The place they are robbing, and those they finished with the seconds each stays shut */
   heist?: string;
   heistHits?: Record<string, number>;
+  /** The officers on foot after them */
+  officers?: OfficerWire[];
   /** The police cars after them */
   police?: CruiserWire[];
   /** Lying limp: each joint from `pos`, in cm */
@@ -142,6 +162,35 @@ export interface CarRamWire {
   peer: string;
   speed: number;
   at: Vec3Wire;
+}
+
+/**
+ * The town's pedestrians as the game that runs them has them (#663). `age`: how long that crowd has been going (s).
+ * Each person is a row of whole numbers, see src/game/sim/sharedCrowd.ts; each event is type, person, x, y, z, speed.
+ */
+export interface CrowdWire {
+  age: number;
+  people: number[][];
+  events: number[][];
+}
+
+/** A friend's car or bullet struck someone, as it happened in their game: `at` is from where that person stood */
+export interface CrowdHitWire {
+  id: number;
+  source: string;
+  at: Vec3Wire;
+  dv: Vec3Wire;
+  damage: number;
+  knockdown: boolean;
+  struck?: number;
+  /** How far the push spreads over their body (m) */
+  radius?: number;
+}
+
+export interface CrowdActWire {
+  act: 'hold' | 'release' | 'rob';
+  id: number;
+  from: Vec3Wire;
 }
 
 /**
@@ -241,7 +290,11 @@ export type ClientMessage =
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
   | { type: 'car_ram'; ram: CarRamWire }
+  | { type: 'crowd'; crowd: CrowdWire }
+  | { type: 'crowd_hit'; hit: CrowdHitWire }
+  | { type: 'crowd_act'; act: CrowdActWire }
   | { type: 'cop_hit'; hit: CopHitWire }
+  | { type: 'officer_hit'; hit: OfficerHitWire }
   | { type: 'elevators'; lifts: ElevatorsWire }
   | { type: 'elevator_call'; call: ElevatorCallWire }
   | { type: 'traffic'; traffic: TrafficWire }
@@ -294,7 +347,11 @@ export type ServerMessage =
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
   | { type: 'car_ram'; peerId: string; ram: CarRamWire }
+  | { type: 'crowd'; peerId: string; crowd: CrowdWire }
+  | { type: 'crowd_hit'; peerId: string; hit: CrowdHitWire }
+  | { type: 'crowd_act'; peerId: string; act: CrowdActWire }
   | { type: 'cop_hit'; peerId: string; hit: CopHitWire }
+  | { type: 'officer_hit'; peerId: string; hit: OfficerHitWire }
   | { type: 'elevators'; peerId: string; lifts: ElevatorsWire }
   | { type: 'elevator_call'; peerId: string; call: ElevatorCallWire }
   | { type: 'traffic'; peerId: string; traffic: TrafficWire }
