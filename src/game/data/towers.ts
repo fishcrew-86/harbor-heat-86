@@ -140,7 +140,7 @@ export const TOWERS: TowerSpec[] = [
     top: [
       { kind: 'bar', x: -8.6, z: 2, turn: 2, len: 5 }, { kind: 'stool', x: -10.2, z: 0.9, turn: 0 }, { kind: 'stool', x: -8.6, z: 0.9, turn: 0 }, { kind: 'stool', x: -7, z: 0.9, turn: 0 }, { kind: 'bookcase', x: -8.6, z: 4.6, turn: 2, len: 5 },
       { kind: 'piano', x: -9.4, z: -4.6, turn: 1, text: 'SHEET MUSIC: "Harbor Lights, in C. Play it like the rent is due."', action: 'Read the sheet music' },
-      { kind: 'sofa', x: 6.4, z: -5.4, turn: 0, len: 3.6, color: 0x5d4a86 }, { kind: 'sofa', x: 10.6, z: -2.6, turn: 3, len: 3, color: 0x5d4a86 }, { kind: 'table', x: 7, z: -2.8 },
+      { kind: 'sofa', x: 6.4, z: -5.4, turn: 0, len: 3.6, color: 0x5d4a86 }, { kind: 'sofa', x: 10.6, z: -3.25, turn: 3, len: 3, color: 0x5d4a86 }, { kind: 'table', x: 7, z: -2.8 },
       { kind: 'jukebox', x: 10.8, z: 5.9, turn: 2 }, { kind: 'sofa', x: 3.4, z: -2.8, turn: 1, len: 2.6, color: 0x5d4a86 }, { kind: 'floor_lamp', x: 3.4, z: -5.6 }, { kind: 'cafe', x: -4.2, z: -4.6 }, { kind: 'stool', x: -5.4, z: -4.6, turn: 1 }, { kind: 'stool', x: -3, z: -4.6, turn: 3 }, { kind: 'floor_lamp', x: -11, z: 3.4 }, { kind: 'cafe', x: 6, z: 3 }, { kind: 'stool', x: 4.8, z: 3, turn: 1 }, { kind: 'stool', x: 7.2, z: 3, turn: 3 }, { kind: 'plant', x: -11.1, z: 0 }, { kind: 'plant', x: 11.1, z: -6.1 },
     ],
     roof: [

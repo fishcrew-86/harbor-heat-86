@@ -29,7 +29,7 @@ const money = (n: number) => `$${n.toLocaleString('en-US')}`;
 
 /**
  * Street orders in the world (#3): texts arrive, the package waits at a supplier's dead-drop as a real item, and the
- * customer pays Dirty Cash for it. The package is ordinary illicit cargo, so searches, busts, trunks and raids treat it
+ * customer pays Clean Cash for it. The package is ordinary illicit cargo, so searches, busts, trunks and raids treat it
  * like any other. It carries its order's id as `freightJobId`, as contract pallets do.
  */
 export class StreetOrderRuns implements SimFeatureModule {
@@ -191,7 +191,7 @@ export class StreetOrderRuns implements SimFeatureModule {
     saveCareerToStorage(sim.career);
     if (!order) return;
     sim.sandbox.pushEvent(
-      `TEXT from ${order.buyerName}: ${order.itemLabel} to ${order.dropLabel}, ${money(streetOrderQuote(order, townHours(sim.townClock)))} dirty. Answer on your phone [P].`, 'gold');
+      `TEXT from ${order.buyerName}: ${order.itemLabel} to ${order.dropLabel}, ${money(streetOrderQuote(order, townHours(sim.townClock)))} clean. Answer on your phone [P].`, 'gold');
   }
 
   private near(pos: Vec3, order: StreetOrder): boolean {
