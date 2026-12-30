@@ -10,6 +10,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
+import { TRIM_UNIFORMS } from './farTrim';
 import type { QualityPreset } from './graphicsQuality';
 import type { CityConfig } from '../data/types';
 import { streetLayout } from '../data/streetLayout';
@@ -989,6 +990,7 @@ export function createPostFx(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
     const rw = Math.max(1, Math.round(viewW * pr));
     const rh = Math.max(1, Math.round(viewH * pr));
     atmo.setSize(rw, rh);
+    TRIM_UNIFORMS.trimView.value = rh;
     if (bloomScale > 0) {
       bloom.setSize(Math.max(1, Math.round(viewW * bloomScale)), Math.max(1, Math.round(viewH * bloomScale)));
     }

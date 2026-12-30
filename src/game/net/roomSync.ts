@@ -1,4 +1,4 @@
-import type { ClientMessage, CrewCallWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, ServerMessage, ShotWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
+import type { ClientMessage, CopHitWire, CrewCallWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, ServerMessage, ShotWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
@@ -94,6 +94,8 @@ export type RoomSyncMessage =
   | { type: 'pause'; on: boolean }
   | { type: 'host_world'; hostId: string; blockedBridgeIds: string[] }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  /** A friend rammed or shot one of the cruisers after `hit.owner` (#763) */
+  | { type: 'cop_hit'; peerId: string; hit: CopHitWire }
   /** The OTIS elevators (#779), from whichever game owns them, and a floor a rider picked */
   | { type: 'elevators'; peerId: string; lifts: ElevatorsWire }
   | { type: 'elevator_call'; peerId: string; call: ElevatorCallWire }
@@ -143,6 +145,7 @@ export interface RoomSyncCallbacks {
   onBridgeSmashed?: (bridgeId: string) => void;
   brokenPanes?: () => Iterable<string>;
   onShot?: (peerId: string, shot: ShotWire) => void;
+  onCopHit?: (peerId: string, hit: CopHitWire) => void;
   onElevators?: (peerId: string, lifts: ElevatorsWire) => void;
   onElevatorCall?: (peerId: string, call: ElevatorCallWire) => void;
   onTraffic?: (peerId: string, traffic: TrafficWire) => void;
@@ -308,6 +311,9 @@ export class RoomSyncAdapter {
       this.callbacks.onBridgeSmashed?.(msg.bridgeId);
     } else if (msg.type === 'shot') {
       if (msg.peerId !== this.peerId && this.peers.has(msg.peerId)) this.callbacks.onShot?.(msg.peerId, msg.shot);
+    } else if (msg.type === 'cop_hit') {
+      // only the game whose police they are applies it
+      if (msg.peerId !== this.peerId && this.peers.has(msg.peerId) && msg.hit?.owner === this.peerId) this.callbacks.onCopHit?.(msg.peerId, msg.hit);
     } else if (msg.type === 'elevators' || msg.type === 'elevator_call') {
       // from a friend this game knows of: their position comes first
       if (msg.peerId === this.peerId || !this.peers.has(msg.peerId)) return;
@@ -458,6 +464,10 @@ export class RoomSyncAdapter {
 
   public sendShot(shot: ShotWire): void {
     this.transmit({ type: 'shot', peerId: this.peerId, shot });
+  }
+
+  public sendCopHit(hit: CopHitWire): void {
+    this.transmit({ type: 'cop_hit', peerId: this.peerId, hit });
   }
 
   public sendElevators(lifts: ElevatorsWire): void {
