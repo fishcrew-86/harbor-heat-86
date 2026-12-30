@@ -16,15 +16,23 @@ export class FleetRun {
   private checked = false;
   private yard: Vec3;
   private destination: Vec3;
+  /** The far end of the last trip */
+  private far: Vec3;
   constructor(readonly slot: number, readonly van: VehicleState, readonly driver: AgentState,
     readonly contract: FleetContract, private city: CityConfig) {
     this.yard = resolveCityPlacementVec3(city, fleetBay(slot));
     this.seconds += (slot - 1) * 2;
-    this.destination = this.yard;
+    this.destination = this.far = this.yard;
   }
 
   get status() {
     return this.stop ?? (this.route ? FLEET_ROUTES[this.route].name : 'Return to yard');
+  }
+
+  /** How far along the van is between the yard (0) and its delivery (1). Straight lines: it drives a little further. */
+  get along(): number {
+    const out = distXZ(this.van.pos, this.yard), left = distXZ(this.van.pos, this.far);
+    return this.far === this.yard ? 0 : out / Math.max(1, out + left);
   }
 
   private wait(stop: Stop, seconds: number) {
@@ -109,7 +117,7 @@ export class FleetRun {
         return null;
       } else {
         this.route = contract.assignment;
-        this.destination = resolveCityPlacementVec3(this.city, FLEET_ROUTES[this.route].stop);
+        this.destination = this.far = resolveCityPlacementVec3(this.city, FLEET_ROUTES[this.route].stop);
         this.checked = false;
         this.stop = null;
       }

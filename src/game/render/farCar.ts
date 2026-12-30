@@ -4,6 +4,13 @@ import { packCity } from './cityPack';
 
 /** From here on nobody can see a wheel turn or into the cabin. The gap stops a car on the line from flicking back and forth. */
 const FAR = 48, NEAR = 42;
+/** Beyond the High-preset directional shadow frustum (95 m) cars do not need to cast shadows. */
+export const SHADOW_FAR = 115, SHADOW_NEAR = 105;
+
+/** Pure distance-hysteresis toggle: returns true while within `enterDist`, staying true until past `exitDist`. */
+export function stepDistanceFlag(distance: number, active: boolean, enterDist: number, exitDist: number): boolean {
+  return distance <= (active ? exitDist : enterDist);
+}
 
 /** Call every frame. `distance`: as it looks, so less through a scope. `plain`: shut, and not flashing from a hit */
 export type FarCar = (distance: number, plain: boolean) => void;
@@ -59,6 +66,7 @@ export function createFarCar(root: THREE.Object3D, body: THREE.Object3D, model: 
   body.add(car);
 
   let far = false;
+  let castsShadow = true;
   for (const o of details) {
     const update = o.updateMatrixWorld;
     o.updateMatrixWorld = (force) => { if (!far) update.call(o, force); }; // nothing to place while it isn't drawn
@@ -73,5 +81,10 @@ export function createFarCar(root: THREE.Object3D, body: THREE.Object3D, model: 
         if (!far) o.updateMatrixWorld(true);
       }
     } else if (far) for (const o of details) o.visible = false; // the hatch is shown again on every frame
+    const nextShadow = stepDistanceFlag(distance, castsShadow, SHADOW_NEAR, SHADOW_FAR);
+    if (nextShadow !== castsShadow) {
+      castsShadow = nextShadow;
+      car.castShadow = castsShadow;
+    }
   };
 }
