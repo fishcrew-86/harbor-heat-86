@@ -28,7 +28,7 @@ function walk(h: AgentHarness, walls: SolidBox[], turnAt: number, steer: number,
   for (let i = 0; i < 120; i++) rig.update(me, null, sim.vehicles[0], DT);
   const lens = rig.camera.position;
   const last = lens.clone();
-  let snap = 0, off = 0, inside = 0, hidden = 0;
+  let snap = 0, top = 0, off = 0, inside = 0, hidden = 0;
   for (let i = 0; i < seconds / DT; i++) {
     const t = i * DT, x = me.pos.x, z = me.pos.z;
     const turning = t >= turnAt && t < turnAt + Math.PI / 5;
@@ -38,15 +38,17 @@ function walk(h: AgentHarness, walls: SolidBox[], turnAt: number, steer: number,
     rig.camera.updateMatrixWorld();
     snap = Math.max(snap, lens.distanceTo(last) - Math.hypot(me.pos.x - x, me.pos.z - z));
     last.copy(lens);
+    top = Math.max(top, lens.y);
     off = Math.max(off, Math.abs(new THREE.Vector3(me.pos.x, 1, me.pos.z).project(rig.camera).x));
     if (walls.some((b) => lens.x > b.minX && lens.x < b.maxX && lens.y > b.minY && lens.y < b.maxY && lens.z > b.minZ && lens.z < b.maxZ)) inside++;
     if (rig.hidesLocalBody) hidden++;
   }
-  return { snap, off, inside, hidden };
+  return { snap, top, off, inside, hidden };
 }
 
 function check(r: ReturnType<typeof walk>, where: string): void {
   expect(r.snap < 0.45, `${where}: the lens moved ${r.snap.toFixed(2)} m in one frame`);
+  expect(r.top < 3.1, `${where}: the lens climbed to ${r.top.toFixed(2)} m, over the shop awnings`);
   expect(r.inside === 0, `${where}: the lens was inside a wall for ${r.inside} frames`);
   expect(r.off < 0.5, `${where}: the player drifted to ${r.off.toFixed(2)} of the half frame`);
   expect(r.hidden === 0, `${where}: the player vanished for ${r.hidden} frames`);

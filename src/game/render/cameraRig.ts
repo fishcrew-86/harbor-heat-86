@@ -91,6 +91,8 @@ const CATCH_LOWER = 0.65;
 const FOOT_MIN_FRAME_DIST = 4.3;
 /** How quickly (1/s) that climb starts: gently, so turning your back to a wall doesn't throw the view upward (#547) */
 const SQUEEZE_RISE = 5;
+/** The climb stops this far (metres) above the player's feet: under shop awnings, and short of a view from straight above (#547) */
+const SQUEEZE_TOP = 3;
 /** Orbit offsets (radians, tried both ways) when a parked car hides the player from behind. */
 const FOOT_ORBIT_STEPS = [0.45, 0.8, 1.15, 1.6, 2.1] as const;
 /** A car this close (metres, body gap) beside the player swings the lens off its flank. */
@@ -834,6 +836,8 @@ export class CameraRig {
     if (hx * hx + dy * dy < minFrame * minFrame) {
       lift = Math.max(0, bodyY + Math.sqrt(Math.max(0, minFrame * minFrame - hx * hx)) - this.resolvedPos.y);
     }
+    const top = SQUEEZE_TOP + this.climbFrames * 0.4; // stairs keep the full climb
+    lift = Math.min(lift, Math.max(0, agent.pos.y + top - this.resolvedPos.y));
     this.squeezeLift += (lift - this.squeezeLift) * ease(lift > this.squeezeLift ? SQUEEZE_RISE : 3, continuous && (level || lift <= this.squeezeLift));
     if (world && this.squeezeLift > 0.01) {
       this.scratch.copy(this.resolvedPos);
