@@ -6280,7 +6280,7 @@ export class GameSimulation {
 
     const friend = this.friendBeside(local);
     if (friend) {
-      const cash = this.freeToGiveCash(local) && !friend.inVehicle && !friend.riding && this.roomSync.lootLine ? this.cashGifts.hint(friend.name) : null;
+      const cash = !this.cashGifts.prompt && this.freeToGiveCash(local) && !friend.inVehicle && !friend.riding && this.roomSync.lootLine ? this.cashGifts.hint(friend.name) : null;
       return handOverPrompt(local, friend, this.items, this.sharedLoot) ?? this.friendCars.prompt(local, this.roomSync.peers) ?? cash;
     }
 

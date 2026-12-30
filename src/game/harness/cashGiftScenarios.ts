@@ -248,6 +248,7 @@ export const cashGiftScenarios: { name: string; run: () => void }[] = [
     expect(a.observe().prompt === '[F] Give cash to b', `with an empty hand it says "${a.observe().prompt}"`);
     a.press('give');
     expect(a.sim.cashGifts.prompt && me(a).slots[slot] === crate.id, 'the cash prompt, and the crate stays');
+    expect(!a.observe().prompt?.includes('[F]'), `the cash prompt says what [F] does now, not "${a.observe().prompt}"`);
     me(a).activeSlot = slot;
     c.room.tick(0.1);
     expect(!a.sim.cashGifts.prompt, 'something in your hand shuts the cash prompt: [F] is for that now');
