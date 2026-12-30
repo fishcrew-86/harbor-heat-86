@@ -33,11 +33,18 @@ export function marshTrailGate(city: CityConfig): WayfindingSpot | null {
     ? { id: 'marsh_gate', x: track.x, z: sign.pos.z, baseY: sign.baseY, yaw: sign.yaw, scale: track.width / TRAIL_GATE_SPAN } : null;
 }
 
+/** The free loaner rods (#811), one rack beside each fishing spot */
+export function rodRacks(city: CityConfig): WayfindingSpot[] {
+  return city.sites.flatMap(({ id, nodes: { rod_rack: at } }) =>
+    (at ? [{ id: `rod_rack_${id}`, x: at.x, z: at.z, baseY: at.baseY, yaw: at.yaw, scale: 1 }] : []));
+}
+
 /** Solid parts in the model's own frame: name, x, z, width, depth, height */
 type Part = [string, number, number, number, number, number];
 const BEACON: Part[] = [['mast', 0.05, 0, 0.8, 0.6, 5.4], ['crate', -1, 0.4, 1.1, 0.8, 1.2]];
 const TOTEM: Part[] = [['leg_0', -0.78, 0, 0.6, 0.6, 5.6], ['leg_1', 0.88, 0, 0.4, 0.6, 5.6]];
 const GATE: Part[] = [['foot_0', -2.14, 0, 0.43, 0.5, 3.3], ['foot_1', 2.14, 0, 0.43, 0.5, 3.3]];
+const ROD_RACK: Part[] = [['frame', 0, 0.02, 1.5, 0.5, 2.1]];
 
 function posts(spot: WayfindingSpot, parts: Part[]): PropDef[] {
   const cos = Math.cos(spot.yaw), sin = Math.sin(spot.yaw);
@@ -65,5 +72,6 @@ export function addWayfindingPosts(city: CityConfig): CityConfig {
   return { ...city, props: [...city.props,
     ...(totem ? posts(totem, TOTEM) : []),
     ...(gate ? posts(gate, GATE) : []),
+    ...rodRacks(city).flatMap((rack) => posts(rack, ROD_RACK)),
   ] };
 }

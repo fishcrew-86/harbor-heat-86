@@ -1,4 +1,4 @@
-import { fightFish, FISH, fishPrice, lbText, pickFish, rollWeight, type CaughtFish } from '../data/fishConfig';
+import { fightFish, FISH, fishPrice, lbText, LOANER_ROD, pickFish, rollWeight, type CaughtFish } from '../data/fishConfig';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, CareerEconomyState, CityConfig, PlayerInput, Vec3 } from '../data/types';
 import { saveCareerToStorage } from '../modes/economy';
@@ -104,7 +104,7 @@ export class Fishing {
     }
     const value = saleValue(c);
     const sell = value ? ` · [G] Sell all $${value.toLocaleString()} Clean` : '';
-    return (a.utilityBelt.rod ? '[E] Hold to cast · Harbor Rod' : 'Fishing · Buy a Harbor Rod at a bait shop or on your laptop') + boost + sell;
+    return (a.utilityBelt.rod ? '[E] Hold to cast · Harbor Rod' : `[E] Hold to cast · Free ${LOANER_ROD.label} (slow reel, up to ${LOANER_ROD.maxLb} lb)`) + boost + sell;
   }
 
   /** What the rest of the game may still do with the player's input while a line is out. */
@@ -126,14 +126,14 @@ export class Fishing {
     const pressed = input.interact || input.fireSidearm;
     if (l) {
       const reach = l.phase === 'fight' ? SPOT_M + ROAM_M + 1 : SPOT_M + 2;
-      if (!a.utilityBelt.rod || a.slots[a.activeSlot] || !this.holding(a, l.spot, reach)) {
+      if (a.slots[a.activeSlot] || !this.holding(a, l.spot, reach)) {
         if (l.phase !== 'show') report(l.phase === 'fight' ? 'You let go of the rod · the fish is gone' : 'Line reeled in', l.phase === 'fight' ? 'alert' : 'info');
         this.line = null;
         return false;
       }
       l.age += dt;
       if (l.phase === 'charge') this.stepCharge(l, a, held, hour, dt, report, buddyCount);
-      else if (l.phase === 'wait') this.stepWait(l, pressed, report);
+      else if (l.phase === 'wait') this.stepWait(l, a, pressed, report);
       else if (l.phase === 'fight') this.stepFight(l, a, c, held, dt, input, report);
       else if (l.age > 0.5 && (pressed || l.age > 8 || Math.abs(input.throttle) > 0.1)) this.line = null;
       return true;
@@ -152,7 +152,7 @@ export class Fishing {
       if (sup.newlyStocked && sup.message) report(sup.message, 'success');
       return true;
     }
-    if (!a.utilityBelt.rod || !pressed) return false;
+    if (!pressed) return false;
     this.line = {
       phase: 'charge', spot, age: 0, charge: 0, from: { ...a.pos }, yaw: a.yaw, distance: 0,
       fish: null, nibbles: [], take: Infinity, fight: null, record: false,
@@ -180,27 +180,27 @@ export class Fishing {
     }
     Object.assign(l, { phase: 'wait', age: 0, from: { ...a.pos }, yaw: a.yaw, distance });
     this.cue('cast');
-    this.nextBite(l, hour, FLIGHT_SEC, buddyCount);
+    this.nextBite(l, hour, FLIGHT_SEC, a.utilityBelt.rod ? Infinity : LOANER_ROD.maxLb, buddyCount);
   }
 
   /** Something new finds the bait. */
-  private nextBite(l: FishingLine, hour: number, after: number, buddyCount = 0) {
+  private nextBite(l: FishingLine, hour: number, after: number, maxLb: number, buddyCount = 0) {
     const junk = this.roll() < JUNK;
     const id = pickFish(hour, l.spot.id, this.roll);
-    l.fish = junk ? null : { fish: id, lb: rollWeight(id, this.roll) };
+    l.fish = junk ? null : { fish: id, lb: rollWeight(id, this.roll, maxLb) };
     let t = after + (2.2 + this.roll() * 5.5) * biteWaitScale(buddyCount);
     l.nibbles = (junk ? [] : FISH[id].nibbles).map(gap => (t += gap) - gap);
     l.take = t;
   }
 
-  private stepWait(l: FishingLine, pressed: boolean, report: Report) {
+  private stepWait(l: FishingLine, a: AgentState, pressed: boolean, report: Report) {
     if (l.age < FLIGHT_SEC) return;
     if (this.crossed(l, FLIGHT_SEC)) this.cue('plop');
     if (l.nibbles.some(t => this.crossed(l, t))) this.cue('nibble');
     if (this.crossed(l, l.take)) this.cue('take');
     if (pressed && this.biting) {
       const spec = l.fish ? fightFish(l.fish) : { power: 0.38, stamina: 1, moves: [], softMouth: 0.6 };
-      Object.assign(l, { phase: 'fight', age: 0, fight: new FishFight(spec, l.distance, this.roll) });
+      Object.assign(l, { phase: 'fight', age: 0, fight: new FishFight(spec, l.distance, this.roll, a.utilityBelt.rod ? 1 : LOANER_ROD.reel) });
     } else if (pressed) {
       const spooked = l.nibbles.length > 0 && l.age >= l.nibbles[0];
       report(spooked ? 'Too early · it spooked. Wait for the float to go under.' : 'Line reeled in', 'info');

@@ -1,4 +1,5 @@
-import { FISH, fightFish, fishPrice, type CaughtFish, type FishId } from '../data/fishConfig';
+import { FISH, FISH_IDS, fightFish, fishPrice, LOANER_ROD, rollWeight, type CaughtFish, type FishId } from '../data/fishConfig';
+import { rodRacks } from '../data/wayfindingPosts';
 import { migrateCareerSave } from '../modes/economy';
 import { FishFight, ROAM_M, TELL_SEC, WRAP_CLEAR_M, type FightInput, type FishMove } from '../sim/fishFight';
 import { saleValue } from '../sim/fishing';
@@ -84,6 +85,38 @@ function reelIn(h: AgentHarness) {
 }
 
 export const fishingScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
+  {
+    name: 'fishing (#811): anyone can fish at once with a free loaner rod, and the Harbor Rod is still the better one',
+    run: (h) => {
+      const { sim } = h, me = sim.getLocalAgent(), c = sim.career;
+      for (const spot of sim.fishing.spots) {
+        const rack = rodRacks(sim.city).find((r) => Math.hypot(r.x - spot.x, r.z - spot.z) < 4);
+        expect(rack && sim.city.props.some((p) => p.id.includes(rack.id) && p.solid), `${spot.id}: a rack should stand beside it`);
+      }
+      const spot = sim.fishing.spots[0];
+      h.press('enter_exit');
+      me.slots = [null, null, null];
+      h.cheatTeleport(spot.x, spot.z, spot.y, 0);
+      c.cleanCash = c.dirtyCash = c.bankCash = 0;
+      expect(!me.utilityBelt.rod && h.observe().prompt?.includes('Free Loaner Rod'), `the prompt should offer it: ${h.observe().prompt}`);
+      const fight = hook(h, 'mullet', 2);
+      reelIn(h);
+      expect(fight.end === 'landed' && c.catches.length === 1, `a mullet comes in on the loaner: ${fight.end}`);
+      expect(!me.utilityBelt.rod && c.cleanCash === 0, 'it costs nothing and is not yours to keep');
+
+      const reelSec = (reel: number) => {
+        const f = new FishFight({ power: 0.3, stamina: 4, moves: [], softMouth: 1 }, 20, () => 0.5, reel);
+        while (!f.end) f.step({ reel: true, swing: 0, drag: 0, walked: 0 }, DT);
+        return f.age;
+      };
+      expect(reelSec(LOANER_ROD.reel) > reelSec(1) * 1.3, `it should reel clearly slower: ${reelSec(LOANER_ROD.reel).toFixed(1)} s against ${reelSec(1).toFixed(1)} s`);
+      for (const fish of FISH_IDS) {
+        const weights = Array.from({ length: 200 }, (_, i) => rollWeight(fish, () => (i + 0.5) / 200, LOANER_ROD.maxLb));
+        expect(Math.max(...weights) <= LOANER_ROD.maxLb && Math.min(...weights) >= FISH[fish].lb[0], `${fish}: ${Math.min(...weights)} to ${Math.max(...weights)} lb`);
+      }
+      expect(Math.max(...Array.from({ length: 200 }, (_, i) => rollWeight('bass', () => (i + 0.5) / 200))) > 40, 'the giants still need the Harbor Rod');
+    },
+  },
   {
     name: 'fishing (#556): each move has a right answer, and ignoring it costs you',
     run: () => {
