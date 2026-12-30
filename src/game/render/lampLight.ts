@@ -27,16 +27,17 @@ export const lampFalloff = (distance: number): number => {
 };
 
 type Spot = { x: number; z: number };
-let street: readonly Spot[] = [], site: readonly Spot[] = [];
-/** Floodlights that never fall over, lit along with the street lamps */
-export function setSiteLamps(lamps: readonly Spot[]): void {
-  site = lamps;
+let street: readonly Spot[] = [];
+const sites = new Map<string, readonly Spot[]>();
+/** A place's floodlights, which never fall over, lit along with the street lamps */
+export function setSiteLamps(place: string, lamps: readonly Spot[]): void {
+  sites.set(place, lamps);
   setLamps(street);
 }
 /** Draws the map again: at the start, and when a lamp is knocked down or put back */
 export function setLamps(streetLamps: readonly Spot[]): void {
   street = streetLamps;
-  const lamps = [...street, ...site];
+  const lamps = [...street, ...[...sites.values()].flat()];
   if (!lamps.length) return;
   const x0 = Math.min(...lamps.map((l) => l.x)) - REACH - TEXEL, z0 = Math.min(...lamps.map((l) => l.z)) - REACH - TEXEL;
   const w = Math.ceil((Math.max(...lamps.map((l) => l.x)) + REACH + TEXEL - x0) / TEXEL);
@@ -81,6 +82,9 @@ export function catchesLamps<T extends THREE.MeshStandardMaterial>(material: T, 
 	vec4 lampAt = vec4(transformed, 1.0);
 	#ifdef USE_INSTANCING
 		lampAt = instanceMatrix * lampAt;
+	#endif
+	#ifdef USE_BATCHING
+		lampAt = batchingMatrix * lampAt;
 	#endif
 	vLampAt = (modelMatrix * lampAt).xyz;`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>

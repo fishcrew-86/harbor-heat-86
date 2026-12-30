@@ -162,6 +162,7 @@ export class CrewLink implements RoomTransport {
         tell({ type: 'town_time', days: townDays(msg) });
         for (const peer of msg.onlinePeers) tell({ type: 'state', payload: asPacket(peer) });
         tell({ type: 'glass', peerId: 'server', forPeer: this.peerId, ids: msg.brokenGlassIds });
+        tell({ type: 'props', peerId: 'server', forPeer: this.peerId, props: msg.knockedProps ?? [] });
         tell({ type: 'loot', items: msg.loot });
         if (msg.store) tell({ type: 'store', peerId: 'server', forPeer: this.peerId, state: msg.store as unknown as StoreState });
         tell({ type: 'homes', owners: msg.hideoutReservations, names: msg.ownerNames ?? {} });
@@ -182,12 +183,23 @@ export class CrewLink implements RoomTransport {
       case 'radio':
       case 'coop_drop':
       case 'coop_payout':
+      case 'help_up':
       case 'glass':
+      case 'props':
+      case 'props_up':
       case 'chat_event':
       case 'crew_say':
       case 'crew_ping':
       case 'bridge_smashed':
       case 'shot':
+      case 'placed':
+      case 'crowd':
+      case 'crowd_hit':
+      case 'crowd_act':
+      case 'cop_hit':
+      case 'officer_hit':
+      case 'elevators':
+      case 'elevator_call':
       case 'traffic':
       case 'traffic_bump':
       case 'till_claim':
@@ -233,6 +245,10 @@ export class CrewLink implements RoomTransport {
       }
       case 'glass': // the server tells latecomers what is broken
         return msg.forPeer === undefined ? { type: 'glass', ids: msg.ids } : null;
+      case 'props': // likewise what lies about
+        return msg.forPeer === undefined ? { type: 'props', props: msg.props } : null;
+      case 'props_up':
+        return { type: 'props_up', ids: msg.ids };
       case 'door':
         return { type: 'door', doorId: msg.doorId, holdSec: msg.holdSec };
       case 'radio':
@@ -241,6 +257,8 @@ export class CrewLink implements RoomTransport {
         return { type: 'coop_drop', driverId: msg.driverId };
       case 'coop_payout':
         return { type: 'coop_payout', toPeerId: msg.toPeerId, amount: msg.amount, currency: msg.currency, label: msg.label };
+      case 'help_up':
+        return { type: 'help_up', to: msg.to };
       case 'chat_event':
         return { type: 'chat_event', text: msg.text };
       case 'crew_say':
@@ -251,6 +269,22 @@ export class CrewLink implements RoomTransport {
         return { type: 'bridge_smashed', bridgeId: msg.bridgeId };
       case 'shot':
         return { type: 'shot', shot: msg.shot };
+      case 'placed':
+        return { type: 'placed', items: msg.items };
+      case 'crowd':
+        return { type: 'crowd', crowd: msg.crowd };
+      case 'crowd_hit':
+        return { type: 'crowd_hit', hit: msg.hit };
+      case 'crowd_act':
+        return { type: 'crowd_act', act: msg.act };
+      case 'cop_hit':
+        return { type: 'cop_hit', hit: msg.hit };
+      case 'officer_hit':
+        return { type: 'officer_hit', hit: msg.hit };
+      case 'elevators':
+        return { type: 'elevators', lifts: msg.lifts };
+      case 'elevator_call':
+        return { type: 'elevator_call', call: msg.call };
       case 'traffic':
         return { type: 'traffic', traffic: msg.traffic };
       case 'traffic_bump':
