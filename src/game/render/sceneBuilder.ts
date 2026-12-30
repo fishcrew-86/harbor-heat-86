@@ -1698,21 +1698,21 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   const dressing = buildStreetDressing(city);
   root.add(dressing.group); // sidewalks, street furniture, entrances, lots, dock clutter (#33)
-  // Knocked props (prop library): redraw the ones flying or sliding, and the ones that just landed or stood back up
+  // Knocked props (prop library): redraw every one that is somewhere else than it was drawn. The sim gives a moved prop a new `pos`.
   const layoutProps = new Map(streetLayout(city).props.map((p) => [p.id, p]));
-  const shown = new Map<string, 'standing' | 'moving' | 'resting'>();
+  const shown = new Map<string, object>();
   const pose = new THREE.Matrix4();
   const updateProps = (bodies: readonly PropFallState[]) => {
     for (const b of bodies) {
-      const state = !b.rigid ? 'standing' : b.rigid.asleep ? 'resting' : 'moving';
-      const was = shown.get(b.id) ?? 'standing';
-      if (state === was && state !== 'moving') continue;
+      const at = b.rigid?.pos;
+      if (at === shown.get(b.id)) continue;
       const p = layoutProps.get(b.id);
       if (!p) continue;
       propPose(p, b, pose);
-      if (p.asset === 'street_lamp') lighting.setLampPose(b.id, pose, state === 'standing');
+      if (p.asset === 'street_lamp') lighting.setLampPose(b.id, pose, !b.rigid);
       else dressing.props.setPose(b.id, pose);
-      shown.set(b.id, state);
+      if (at) shown.set(b.id, at);
+      else shown.delete(b.id);
     }
   };
 

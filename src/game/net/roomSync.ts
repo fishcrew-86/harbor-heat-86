@@ -2,10 +2,10 @@ import type { ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWir
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
-import type { OfficerHitWire, OfficerWire } from '../../../server/types';
+import type { OfficerHitWire, OfficerWire, PropWire } from '../../../server/types';
+import { PROPS_A_MESSAGE } from '../../../server/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { RadioSetting } from '../data/radioStations';
-import type { PropSync } from '../sim/propCollision';
 import type { StoreAct, StoreState } from '../sim/storeHeist';
 import type { Tills } from '../sim/stickUp';
 import { PeerClock, type Echoes } from './peerClock';
@@ -115,7 +115,7 @@ export type RoomSyncMessage =
   | { type: 'traffic'; peerId: string; traffic: TrafficWire }
   | { type: 'traffic_bump'; peerId: string; bump: TrafficBumpWire }
   | { type: 'glass'; peerId: string; ids: string[]; forPeer?: string }
-  | { type: 'props'; peerId: string; props: PropSync[]; forPeer?: string }
+  | { type: 'props'; peerId: string; props: PropWire[]; forPeer?: string }
   | { type: 'props_up'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
   /** Crew chat (#760): a typed line, and a quick call at a spot */
@@ -176,10 +176,13 @@ export interface RoomSyncCallbacks {
   onGlass?: (ids: string[], historical: boolean) => void;
   /** Another player pressed a door's button (#273), or released it to stay open for `holdSec` (#513) */
   onDoorPressed?: (doorId: string, holdSec?: number) => void;
-  /** Street props down right now, for a player joining (#141) */
-  knockedProps?: () => PropSync[];
-  /** Another player knocked, kicked or settled street props (#141) */
-  onProps?: (props: PropSync[]) => void;
+  /** Street props down right now, for a player joining (#141), or only those this player moved last */
+  knockedProps?: (onlyMine?: boolean) => PropWire[];
+  /**
+   * Another player knocked, kicked or settled street props (#141). `first`: this player's id comes before theirs, which
+   * decides whose word stands. `historical`: what already lay about when the two met.
+   */
+  onProps?: (props: PropWire[], first: boolean, historical: boolean) => void;
   /** The host stood street props back up (#141) */
   onPropsUp?: (ids: string[]) => void;
   /** Quick Stop tills (#564): this player's list, someone else's, and (host only) a player who has just emptied one */
@@ -330,8 +333,14 @@ export class RoomSyncAdapter {
       if (msg.peerId !== this.peerId && msg.act) this.callbacks.onStoreAct?.(msg.peerId, msg.act);
     } else if (msg.type === 'props') {
       if (msg.peerId === this.peerId || !Array.isArray(msg.props)) return;
-      if (msg.forPeer !== undefined && msg.forPeer !== this.peerId) return;
-      this.callbacks.onProps?.(msg.props);
+      const history = msg.forPeer !== undefined;
+      if (history && msg.forPeer !== this.peerId) return;
+      this.callbacks.onProps?.(msg.props, msg.peerId !== 'server' && this.peerId < msg.peerId, history);
+      if (history && this.crew) {
+        // what was knocked here while the line was down, unless it is about to stand up anyway
+        const known = new Set(msg.props.map((p) => p?.id));
+        this.sendProps((this.callbacks.knockedProps?.(true) ?? []).filter((p) => !known.has(p.id) && p.remainingSec > 1));
+      }
     } else if (msg.type === 'props_up') {
       // only the host stands props back up
       if (msg.peerId === this.peerId || !Array.isArray(msg.ids) || msg.peerId !== [this.peerId, ...this.peers.keys()].sort()[0]) return;
@@ -453,13 +462,13 @@ export class RoomSyncAdapter {
   }
 
   /** Street props this player knocked, kicked or saw settle (#141) */
-  sendProps(props: PropSync[]): void {
-    if (props.length && this.peers.size) this.transmit({ type: 'props', peerId: this.peerId, props });
+  sendProps(props: PropWire[]): void {
+    for (let i = 0; i < props.length; i += PROPS_A_MESSAGE) this.transmit({ type: 'props', peerId: this.peerId, props: props.slice(i, i + PROPS_A_MESSAGE) });
   }
 
   /** The host stood street props back up (#141) */
   sendPropsUp(ids: string[]): void {
-    if (ids.length && this.isHost && this.peers.size) this.transmit({ type: 'props_up', peerId: this.peerId, ids });
+    if (ids.length && this.isHost) this.transmit({ type: 'props_up', peerId: this.peerId, ids });
   }
 
   /** Doors that open by themselves need no message: every player works them out from where everyone is */
