@@ -716,7 +716,6 @@ export const CITY_CONFIG: CityConfig = {
     { id: 'freight_east_depot', name: 'East Freight Loading Dock', district: 'Industrial & Lab Yard', kind: 'pickup', ...resolvePlacementPosition('freight_east_depot'), radius: 6.5 },
     { id: 'freight_dock_bay', name: 'Waterfront Cargo Apron', district: 'Neon Pier Docks', kind: 'dropoff', ...resolvePlacementPosition('freight_dock_bay'), radius: 6.5 },
     { id: 'chop_outskirts', name: 'Rustvale Chop Shop Drop', district: 'Outskirts Settlement', kind: 'chop_shop', ...resolvePlacementPosition('chop_outskirts'), radius: 1.5 },
-    { id: 'recycle_outskirts', name: 'City Hall — Community Service', district: 'Outskirts Settlement', kind: 'recycling', ...resolvePlacementPosition('recycle_outskirts'), radius: 5.0 },
     { id: 'taxi_outskirts', name: 'Outskirts Cab Stand', district: 'Outskirts Settlement', kind: 'taxi_stand', ...resolvePlacementPosition('taxi_outskirts'), radius: 5.0 },
     { id: 'taxi_credit', name: 'Credit Plaza Curb', district: 'Harbor Credit Row', kind: 'taxi_stand', ...resolvePlacementPosition('taxi_credit'), radius: 5.5 },
     { id: 'taxi_docks', name: 'Harbor Ferry Terminal', district: 'Neon Pier Docks', kind: 'taxi_stand', ...resolvePlacementPosition('taxi_docks'), radius: 5.5 },
@@ -771,7 +770,7 @@ export const CITY_CONFIG: CityConfig = {
     ...garage.props,
     // Rooftop crate table
     { id: 'prop_crate_roof', kind: 'crate', x: 67.2, baseY: 8.0, z: -92, width: 1.6, height: 1.0, depth: 1.6, yaw: 0, color: 0x8b6c42, solid: true },
-    // Recycling Dumpster at Outskirts Community Service node
+    // Dumpster behind City Hall's signboard, across Outskirts Highway from it
     { id: 'prop_dumpster_outskirts', kind: 'dumpster', x: -94, baseY: 0, z: 109, width: 2.8, height: 1.5, depth: 1.6, yaw: 0, color: 0x15803d, solid: true },
     // Waterfront dock shipping containers (clear of Canal Stunt Ramp x=62!)
     { id: 'prop_cont_1', kind: 'container', x: -16, baseY: 0, z: 64, width: 6.4, height: 2.6, depth: 2.8, yaw: 0, color: 0xb93b3b, solid: true },

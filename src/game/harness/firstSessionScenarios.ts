@@ -243,9 +243,9 @@ export const firstSessionScenarios: FirstSessionScenario[] = [
     run: () => withSavedCareer(() => {
       expect(!hasPlayed(), 'nobody has played here');
       const s = loadSettings();
-      expect(s.volume === 1 && !s.muted && s.mouseSpeed === 1 && !s.invertY, 'defaults are how the game always was');
-      saveSettings({ volume: 0.3, muted: true, mouseSpeed: 1.6, invertY: true });
-      expect(JSON.stringify(loadSettings()) === JSON.stringify({ volume: 0.3, muted: true, mouseSpeed: 1.6, invertY: true }), 'kept');
+      expect(s.volume === 1 && !s.muted && s.mouseSpeed === 1 && !s.invertY && s.screenShake === 1, 'defaults are how the game always was');
+      saveSettings({ volume: 0.3, muted: true, mouseSpeed: 1.6, invertY: true, screenShake: 0.6 });
+      expect(JSON.stringify(loadSettings()) === JSON.stringify({ volume: 0.3, muted: true, mouseSpeed: 1.6, invertY: true, screenShake: 0.6 }), 'kept');
       for (const bad of ['', '{', 'null', '[]', '{"volume":"loud","mouseSpeed":null}']) {
         localStorage.setItem('hh-settings', bad);
         expect(loadSettings().volume === 1 && loadSettings().mouseSpeed === 1, `broken save: ${bad}`);

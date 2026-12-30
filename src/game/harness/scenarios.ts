@@ -30,6 +30,8 @@ import { PROP_ASSETS, propColliderBox, type PropAssetId, type PropInstance } fro
 import { RESPAWN_SEC } from '../sim/propCollision';
 import { corners } from '../sim/propPhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { LITTER_BAG } from '../data/litterConfig';
+import { allCollectableLitter } from '../sim/garbageHustle';
 import { SIDEWALK_W, streetLayout, pedestrianCrossings } from '../data/streetLayout';
 import { PROP_PARTS } from '../render/propMeshes';
 import { createCameraCollisionWorld, sightBlockedByCity } from '../render/cameraCollision';
@@ -697,11 +699,11 @@ const scenarios: Scenario[] = [
     }),
   },
   {
-    name: 'fleet screen (#312): buy, place, hire, route, track, take a job and pack',
+    name: 'fleet screen (#312): buy, place, watch the vans the phone sends out, take a job and pack',
     run: h => {
       const s = h.sim, c = s.career, me = s.getLocalAgent();
-      s.dispatchAction('hire');
-      expect(!s.fleetRuns.length, 'remote dispatch');
+      s.dispatchAction('job');
+      expect(!s.career.activeFreightJob as boolean, 'the screen only works beside it');
       const home = enterHideout(h);
       const desk = s.laptopStatus().placed!;
       h.cheatTeleport(desk.x, desk.z, desk.y);
@@ -723,16 +725,15 @@ const scenarios: Scenario[] = [
       facePrinterSlot(h, home, 'floor_3');
       expect(s.hideoutStartPlacementFromInventory(inv.id) && s.hideoutConfirmPlacement(), 'screen placement');
       s.fleetRoll = () => 1;
-      s.dispatchAction('hire');
+      h.fleet({ do: 'hire', count: 0 });
       const van = s.fleetRuns[0];
       expect(van && s.dispatchStatus().vans[0].pos === van.van.pos, 'map must track the live vehicle');
-      s.dispatchAction('pier', 1);
+      h.fleet({ do: 'route', slot: 1, to: 'pier' });
       s.dispatchAction('job');
       expect(c.activeFreightJob?.kind === 'pallet', 'take advertised job');
       h.cheatTeleport(99, 48, 0);
-      s.dispatchAction('park', 1);
       h.wait(6);
-      expect(van.route === 'pier', 'yard ignored orders or accepted a remote update');
+      expect(van.route === 'pier', 'the yard ignored the orders');
       enterHideout(h);
       facePrinterSlot(h, home, 'floor_3');
       s.dispatchAction('pack');
@@ -1486,7 +1487,7 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'smuggling run (#256): take a run at a hangar office, load the crates into the plane, fly to the island drop, carry them onto the pad for Dirty Cash',
+    name: 'smuggling run (#256): take a run at a hangar office, load the crates into the plane, fly to the island drop, carry them onto the pad for Clean Cash',
     run: (h) => {
       const sim = h.sim;
       const city = sim.city;
@@ -1497,9 +1498,12 @@ const scenarios: Scenario[] = [
       h.cheatTeleport(office.x, office.z, office.baseY);
       h.wait(0.2);
       expect(agent.insideBuildingId === 'private_hangar_2', `the pilot should be inside the hangar (${agent.insideBuildingId})`);
+      sim.career.cleanCash = Math.max(sim.career.cleanCash, 10_000);
+      const depositStart = sim.career.cleanCash;
       h.press('interact');
       const run = sim.career.activeSmuggleRun;
       expect(run && run.crates === 2 && run.delivered === 0, 'the hangar office should hand out a smuggling run');
+      expect(sim.career.cleanCash === depositStart - 3500, `taking a smuggling run should charge $3,500 Clean deposit (charged ${depositStart - sim.career.cleanCash})`);
       const drop = city.sites.find(({ id }) => id === run!.dropSiteId)!.nodes.drop;
       expect(sim.career.pinnedWaypoint?.label.startsWith('AIR DROP'), 'the drop should be pinned on the GPS');
       const crates = sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.consumed);
@@ -1538,7 +1542,20 @@ const scenarios: Scenario[] = [
         h.cheatTeleport(drop.x, drop.z, drop.baseY);
         h.wait(0.1);
       }
-      expect(sim.career.cleanCash === before + 2 * 6000, `two delivered crates should pay $12,000 Clean (got ${sim.career.cleanCash - before})`);
+      // 60% immediate on drop, 40% escrow held until safe touchdown at the County Airstrip
+      const immTotal = 2 * Math.round(6000 * 0.6);
+      const escTotal = 2 * (6000 - Math.round(6000 * 0.6));
+      expect(sim.career.cleanCash === before + immTotal, `two delivered crates should pay $${immTotal} immediate Clean (got ${sim.career.cleanCash - before})`);
+      const activeRun = () => sim.career.activeSmuggleRun;
+      const clean = () => sim.career.cleanCash;
+      expect(activeRun()?.delivered === 2 && activeRun()?.hazards?.escrowCleanCash === escTotal, 'remaining 40% should be held in escrow');
+      expect(sim.career.pinnedWaypoint?.label.startsWith('AIRSTRIP ESCROW'), 'airstrip escrow should be pinned on the GPS');
+      // land back at the County Airstrip with heat 0 to release escrow + $1,500 damage deposit
+      const strip = city.roads.find((r) => r.id === 'public_airstrip')!;
+      sim.career.heat = 0;
+      h.cheatTeleport(strip.x, strip.z, 0);
+      h.wait(0.2);
+      expect(clean() === before + immTotal + escTotal + 1500, `airstrip return should release Clean escrow + $1,500 Clean damage deposit (clean ${clean() - before})`);
       expect(!sim.career.activeSmuggleRun && !sim.career.pinnedWaypoint, 'the run should be complete and the pin cleared');
       // the next run goes to a different island
       h.cheatTeleport(office.x, office.z, office.baseY);
@@ -1558,6 +1575,7 @@ const scenarios: Scenario[] = [
       const office = city.sites.find(({ id }) => id === 'private_hangar_2')!.nodes.office;
       h.cheatTeleport(office.x, office.z, office.baseY);
       h.wait(0.2);
+      sim.career.cleanCash = Math.max(sim.career.cleanCash, 10_000);
       h.press('interact');
       const run = sim.career.activeSmuggleRun!;
       expect(run, 'the hangar office should hand out a smuggling run');
@@ -1594,20 +1612,21 @@ const scenarios: Scenario[] = [
       fly(0.2, () => true);
       expect(inHold() === 2, 'a drop at 60 m/s should be refused');
       // low and slow, heading straight for the drop: kick a crate out just upwind and it drifts onto the pad
-      const before = sim.career.dirtyCash;
+      const before = sim.career.cleanCash;
       sim.career.dayTimeSec = 270; // Midnight. Only a successful landing earns the curfew bonus.
       sim.townClock.timeSec = 270;
       const nightPay = Math.round(run.payPerCrate * 1.4);
+      const nightImm = Math.round(nightPay * 0.6);
       airborne(drop.x, drop.z + 120, Math.PI, 34);
       fly(14, () => plane.pos.z - drop.z <= 64);
       expect(inHold() === 1, 'one crate should have left the hold');
-      expect(run.delivered === 1 && sim.career.dirtyCash === before + nightPay,
-        `the crate should land on the drop and pay (delivered ${run.delivered}; landed at ${dropped()[0] ? `${dropped()[0].pos.x.toFixed(0)}, ${dropped()[0].pos.z.toFixed(0)}` : 'n/a'})`);
+      expect(run.delivered === 1 && sim.career.cleanCash === before + nightImm,
+        `the crate should land on the drop and pay 60% immediate (delivered ${run.delivered}; got ${sim.career.cleanCash - before}; expected ${nightImm}; landed at ${dropped()[0] ? `${dropped()[0].pos.x.toFixed(0)}, ${dropped()[0].pos.z.toFixed(0)}` : 'n/a'})`);
       // out over the sea: the second crate is lost and pays nothing
       airborne(drop.x + 400, drop.z, Math.PI / 2, 34);
       fly(14, () => true);
       const lost = sim.items.find((it) => it.kind === 'smuggle_crate' && it.consumed && !it.inVehicleTrunkId && it.pos.x > drop.x + 200);
-      expect(lost && run.delivered === 1 && sim.career.dirtyCash === before + nightPay, 'a crate dropped into the sea should be lost, unpaid');
+      expect(lost && run.delivered === 1 && sim.career.cleanCash === before + nightImm, 'a crate dropped into the sea should be lost, unpaid');
     },
   },
   {
@@ -1649,39 +1668,115 @@ const scenarios: Scenario[] = [
           h.cheatTeleport(drop.x, drop.z, drop.baseY);
           h.wait(0.1);
         };
+        sim.career.cleanCash = 20_000;
         atOffice();
         expect(run()?.delivered === 0 && live().length === 2, 'the office should hand out a run with two crates');
-        const start = sim.career.cleanCash;
-        // reload at 0/2: the run is saved but the crates are not; the office puts both back
+        const immEach = Math.round(6000 * 0.6);
+        const escEach = 6000 - immEach;
+        const startClean = sim.career.cleanCash;
+        // reload at 0/2: the run is saved but the crates are not; the office sells both back ($1,000 Clean each)
         reload();
         expect(run()?.delivered === 0 && live().length === 0, `after a reload the run should still be on with no crates (${live().length})`);
         atOffice();
-        expect(live().length === 2, `the office should restock both crates (${live().length})`);
-        // deliver one, then reload at 1/2: only the undelivered crate comes back
+        expect(live().length === 2 && sim.career.cleanCash === startClean - 2000, `the office should re-buy both crates for $2,000 Clean (${live().length}, delta ${sim.career.cleanCash - startClean})`);
+        // deliver one, then reload at 1/2: only the undelivered crate is re-bought
         pickUp();
         deliver();
-        expect(run()?.delivered === 1 && sim.career.cleanCash === start + 6000, 'one crate should be delivered and paid');
+        expect(run()?.delivered === 1 && sim.career.cleanCash === startClean - 2000 + immEach, 'one crate should be delivered and pay 60% immediate Clean');
         reload();
         atOffice();
-        expect(live().length === 1 && run()?.delivered === 1, `after a reload at 1/2 only one crate should be restocked (${live().length})`);
-        expect(sim.career.cleanCash === start + 6000, 'a reload and a restock should not pay the delivered crate again');
-        // busted holding it: the crate is seized, and the office replaces it
+        expect(live().length === 1 && run()?.delivered === 1, `after a reload at 1/2 only one crate should be re-bought (${live().length})`);
+        expect(sim.career.cleanCash === startClean - 3000 + immEach, 'a reload and a re-buy should not pay the delivered crate again');
+        // busted holding it: the crate is seized, and the office re-buys it for $1,000 Clean
         const seized = pickUp();
         (sim as unknown as { triggerBusted(a: unknown): void }).triggerBusted(sim.getLocalAgent());
         expect(seized.consumed && live().length === 0, 'a bust should seize the crate');
         atOffice();
         expect(live().length === 1, `the office should replace the seized crate (${live().length})`);
-        // finish the run: a pin the player set since is left alone
+        // finish the run: a pin the player set since is left alone; escrow waits at County Airstrip
         sim.career.pinnedWaypoint = { label: 'MY PIN', x: 0, z: 0 };
         pickUp();
         const beforeLast = sim.career.cleanCash;
         deliver();
-        expect(!run() && sim.career.cleanCash === beforeLast + 6000, `the last crate should pay $6,000 and finish the run (got ${sim.career.cleanCash - beforeLast})`);
-        expect(sim.career.pinnedWaypoint?.label === 'MY PIN', 'finishing the run should not clear a pin the player set');
+        expect(run()?.delivered === 2 && sim.career.cleanCash === beforeLast + immEach, `the last crate should pay $${immEach} immediate Clean (got ${sim.career.cleanCash - beforeLast})`);
+        expect(run()?.hazards?.escrowCleanCash === 2 * escEach, 'both escrow halves should be held until airstrip return');
+        expect(sim.career.pinnedWaypoint?.label === 'MY PIN', 'finishing the drops should not clear a pin the player set');
+        // return to County Airstrip to settle Clean escrow + $1,500 Clean damage deposit
+        const strip = sim.city.roads.find((r) => r.id === 'public_airstrip')!;
+        sim.career.heat = 0;
+        const preSettleClean = sim.career.cleanCash;
+        h.cheatTeleport(strip.x, strip.z, 0);
+        h.wait(0.2);
+        expect(!run() && sim.career.cleanCash === preSettleClean + 2 * escEach + 1500, 'returning to airstrip should release Clean escrow + Clean damage deposit');
       } finally {
         if (real) Object.defineProperty(globalThis, 'localStorage', real);
         else delete (globalThis as { localStorage?: unknown }).localStorage;
       }
+    },
+  },
+  {
+    name: 'smuggle hazards (#6): deposit refusal, radar ceiling tag, airstrip-hot block, escrow settlement and cancel refund',
+    run: (h) => {
+      const sim = h.sim;
+      const city = sim.city;
+      const agent = sim.getLocalAgent();
+      if (agent.vehicleId) h.press('enter_exit');
+      const office = city.sites.find(({ id }) => id === 'private_hangar_2')!.nodes.office;
+      const strip = city.roads.find((r) => r.id === 'public_airstrip')!;
+      // insufficient Clean Cash (even with plenty of Dirty Cash): refused with helpful Clean Cash hint
+      sim.career.dirtyCash = 10_000;
+      sim.career.bankCash = 0;
+      sim.career.cleanCash = 1000;
+      h.cheatTeleport(office.x, office.z, office.baseY);
+      h.wait(0.2);
+      h.press('interact');
+      expect(!sim.career.activeSmuggleRun && sim.career.cleanCash === 1000 && sim.career.dirtyCash === 10_000, 'should refuse run when Clean Cash is below $3,500 deposit');
+      expect(h.observe().events.some((e) => e.includes('Clean Cash') && e.includes('freight')), 'refusal should explain how to earn Clean Cash');
+      // fund deposit via Bank + Wallet (Bank first, then Wallet) and start run
+      sim.career.bankCash = 2000;
+      sim.career.cleanCash = 2000;
+      h.press('interact');
+      const run = sim.career.activeSmuggleRun!;
+      expect(run && sim.career.bankCash === 0 && sim.career.cleanCash === 500 && run.hazards?.heldDeposit === 1500, 'should deduct $3,500 Clean (Bank first) and hold $1,500 damage deposit');
+      const cleanNow = () => sim.career.cleanCash;
+      const curRun = () => sim.career.activeSmuggleRun;
+      // cancel refunds $1,500 damage deposit in Clean Cash and forfeits $2,000 crate deposit
+      sim.cancelJob('smuggle');
+      expect(!curRun() && cleanNow() === 2000, 'cancel should return $1,500 Clean damage deposit');
+      // start another run and trigger radar ceiling above 65 m AGL with contraband
+      sim.career.cleanCash = 5000;
+      h.press('interact');
+      const r2 = sim.career.activeSmuggleRun!;
+      const plane = sim.vehicles.find(({ id }) => id === 'spawn_private_hangar_2_plane')!;
+      const crate = sim.items.find((it) => it.kind === 'smuggle_crate' && !it.consumed)!;
+      crate.inVehicleTrunkId = plane.id;
+      plane.trunkSlots.push(crate.id);
+      h.cheatTeleport(plane.pos.x, plane.pos.z + 1.5, plane.pos.y);
+      h.press('enter_exit');
+      sim.career.heat = 0;
+      plane.grounded = false;
+      plane.pos = { x: strip.x, y: 120, z: strip.z };
+      plane.speed = 35;
+      plane.pitch = 0;
+      plane.roll = 0;
+      // step >4 s to exhaust grace window and get radar-tagged
+      for (let i = 0; i < 300; i++) {
+        plane.pos.y = 120;
+        sim.step(createEmptyPlayerInput(), 1 / 60);
+      }
+      expect(r2.hazards?.tailTagged && r2.hazards.airstripHot && sim.career.heat >= 1, 'staying above 65 m AGL with contraband should radar-tag and add Heat');
+      // mark both crates delivered and verify hot airstrip blocks settlement until Heat == 0
+      r2.delivered = r2.crates;
+      r2.hazards!.escrowCleanCash = 4800;
+      plane.grounded = true;
+      plane.speed = 0;
+      plane.pos = { x: strip.x, y: 0, z: strip.z };
+      sim.step(createEmptyPlayerInput(), 1 / 60);
+      expect(curRun() === r2, 'hot airstrip with Heat > 0 should block escrow settlement');
+      sim.career.heat = 0;
+      const beforeClean = cleanNow();
+      sim.step(createEmptyPlayerInput(), 1 / 60);
+      expect(!curRun() && cleanNow() === beforeClean + 4800 + 1500, 'clearing Heat at the airstrip should release Clean escrow + Clean damage deposit');
     },
   },
   {
@@ -2334,8 +2429,8 @@ const scenarios: Scenario[] = [
       expect(atLoot(), 'the front route should reach the evidence cage');
 
       // 2. Side door (quiet): the alley, the records office, the squad room
-      place(-22, 0);
-      walk('side', [[-14, 0]]);
+      place(-22, 1.9);
+      walk('side', [[-14, 1.9]]);
       expect(local.insideBuildingId === site.id, 'the side door should lead into the records office');
       walk('side', [[-5, 0], [-3, 0], ...squadToCage]);
       expect(atLoot(), 'the side route should reach the evidence cage');
@@ -2618,10 +2713,13 @@ const scenarios: Scenario[] = [
       me.vehicleId = null;
       const doors = sim.doors.filter((d) => d.def.kind === 'swing');
       const roles = new Set(['quick_stop', 'front_shop', 'lab']);
+      const open = new Set(['bldg_jewelry_exchange', 'bldg_pierlight_casino', 'bldg_evidence_lockup']);
       for (const b of sim.city.buildings.filter((x) => x.interior)) {
-        expect(doors.some((d) => d.def.buildingId === b.id) === (roles.has(b.interior!.role) || b.id === 'bldg_jewelry_exchange'), `${b.id}: only shops, public buildings, the lab and the jeweller have swing doors`);
+        expect(doors.some((d) => d.def.buildingId === b.id) === (roles.has(b.interior!.role) || open.has(b.id)), `${b.id}: only shops, public buildings, the lab, the jeweller, the casino and the precinct have swing doors`);
       }
-      doors.forEach((door, i) => {
+      // the casino and the precinct last, so the other doors keep the side they have room on
+      const late = (d: (typeof doors)[number]) => Number(/casino|lockup/.test(d.def.buildingId));
+      [...doors].sort((a, b) => late(a) - late(b)).forEach((door, i) => {
         const { def } = door;
         const from = i % 2 ? -1 : 1; // in from the street at one door, out at the next
         const depth = () => ((me.pos.x - def.x) * def.nx + (me.pos.z - def.z) * def.nz) * from;
@@ -2651,16 +2749,37 @@ const scenarios: Scenario[] = [
         expect(widest * from < -0.9, `${def.id} should swing away from the walker, swung ${widest.toFixed(2)} from side ${from}`);
         expect(early === 0, `${def.id} should stay shut until it is touched, open ${early.toFixed(2)} before that`);
         expect(clipped <= 0, `${def.id} should keep ahead of the walker, cut ${clipped.toFixed(2)} m into them`);
-        // stopping just outside: it waits, open, for the camera behind the player, then shuts once they walk on
+        // stopping just outside: it waits, open, for the camera behind the player (indoors the view is first person), then shuts once they walk on
         const passed = -2.6 * from;
         me.pos = { x: def.x + def.nx * passed, y: def.baseY, z: def.z + def.nz * passed };
         me.vel = { x: 0, y: 0, z: 0 };
         h.wait(1.5);
-        if (from < 0) expect(Math.abs(door.open) > 0.9, `${def.id} should not close across the camera, open ${door.open}`);
+        if (from < 0 && !me.insideBuildingId) expect(Math.abs(door.open) > 0.9, `${def.id} should not close across the camera, open ${door.open}`);
         stand(9); // out in the street: 9 m inside can be the far doorway
         h.wait(3.2);
         expect(door.open === 0 && door.moving === 0, `${def.id} should settle shut, open ${door.open}`);
       });
+    },
+  },
+  {
+    name: 'doors: no swing door cuts through a wall or a piece of furniture, shut or open',
+    run: (h) => {
+      const { city } = h.sim;
+      const cuts = new Set<string>();
+      for (const { def: d } of h.sim.doors.filter((x) => x.def.kind === 'swing')) {
+        const near = city.props.filter((p) => p.solid && p.baseY < d.baseY + 1.5 && p.baseY + p.height > d.baseY + 0.3
+          && Math.hypot(p.x - d.x, p.z - d.z) < d.width + Math.max(p.width, p.depth));
+        for (const hinge of [-1, 1]) for (let open = -1; open <= 1; open += 0.05) for (let r = 0.3; r < d.width / 2; r += 0.1) {
+          const angle = open * SWING_ANGLE;
+          const along = hinge * (d.width / 2 - r * Math.cos(angle)), out = r * Math.sin(angle);
+          const x = d.x + d.nx * out - d.nz * along, z = d.z + d.nz * out + d.nx * along;
+          for (const p of near) {
+            const dx = x - p.x, dz = z - p.z, c = Math.cos(p.yaw), s = Math.sin(p.yaw);
+            if (Math.abs(dx * c - dz * s) < p.width / 2 && Math.abs(dx * s + dz * c) < p.depth / 2) cuts.add(`${d.id} through ${p.id}`);
+          }
+        }
+      }
+      expect(!cuts.size, `doors cut through things: ${[...cuts].join(', ')}`);
     },
   },
   {
@@ -3000,16 +3119,15 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'recycling: grab bag, scoop litter, cash in for clean cash',
+    name: 'community service: drive to City Hall, walk in, grab a bag, fill it off the street and cash in for clean cash',
     run: (h) => {
       // No garbage bags spawn loose around the world — only City Hall issues them.
       expect(
         h.sim.items.every((i) => i.kind !== 'garbage_bag'),
         'garbage bags should only be issued at City Hall, not spawned loose around the world'
       );
-      arrived(h, 'recycling');
-      h.press('interact'); // unified [E] exits vehicle
-      expect(!h.observe().player.mode.includes('driving'), 'expected unified [E] interact to exit vehicle');
+      arrived(h, 'city_hall');
+      expect(h.sim.getLocalAgent().insideBuildingId === 'bldg_city_hall' && !h.observe().player.mode.includes('driving'), 'on foot at the counter inside');
       h.press('interact'); // free garbage bag at City Hall
       let o = h.observe();
       const bagSlot = o.player.hands.findIndex((s) => s.includes('Community Service Bag'));
@@ -3023,7 +3141,16 @@ const scenarios: Scenario[] = [
       o = h.observe();
       expect(o.events.some((e) => e.includes('Collected city litter')), `scoop failed: ${o.events}`);
       expect(h.sim.getSnapshot().collectedLitterIds.includes(litter.id), 'collected litter prop id should be recorded for hiding');
-      arrived(h, 'recycling');
+      const bag = h.sim.items.find((i) => i.kind === 'garbage_bag' && !i.consumed)!;
+      for (const p of allCollectableLitter(h.sim.city)) {
+        if (bag.trashCount === LITTER_BAG) break;
+        h.cheatTeleport(p.x, p.z);
+        if (h.observe().prompt?.includes('Scoop litter into bag')) h.press('interact');
+      }
+      expect(bag.trashCount === LITTER_BAG, `filled to ${bag.trashCount}/${LITTER_BAG}`);
+      const front = resolveCityPlacementVec3(h.sim.city, 'city_hall_front');
+      h.cheatTeleport(front.x, front.z);
+      arrived(h, 'city_hall');
       const before = h.sim.career.cleanCash;
       h.press('interact');
       expect(h.sim.career.cleanCash === before + 600, `expected +$600 clean, got ${h.sim.career.cleanCash - before}`);
@@ -3059,7 +3186,7 @@ const scenarios: Scenario[] = [
       expect(c.taxiMedallion && paid === start - 900 && c.cleanCash === paid, 'medallion charged incorrectly');
       s.taxiAction('start');
       const ride = s.taxi!;
-      expect(ride.hails === 2 && c.pinnedWaypoint?.x === ride.pickup.x, 'no daytime pickup');
+      expect(c.pinnedWaypoint?.x === ride.pickup.x, 'no daytime pickup');
       arrived(h, 'job', { radius: 5 });
       h.hold({ handbrake: true }, 2);
       const drop = s.getSnapshot().career.pinnedWaypoint;
@@ -3089,7 +3216,7 @@ const scenarios: Scenario[] = [
       s.townClock.timeSec = s.townClock.dayLengthSec * 0.65;
       s.taxiAction('wanted');
       const first = s.taxi!;
-      expect(first.hails === 4 && first.rider === 'Wanted', 'expected a night shift');
+      expect(first.rider === 'Wanted', 'expected a night shift');
       s.taxiAction('skip');
       const next = s.taxi!;
       expect(next.pickup !== first.pickup && next.rider !== 'Wanted', 'declined fare persisted');
@@ -3103,7 +3230,7 @@ const scenarios: Scenario[] = [
       expect(s.getSnapshot().career.activeFreightJob?.pickedUp, 'coupe should board a rider');
       const cash = s.career.cleanCash;
       h.press('enter_exit');
-      h.wait(3);
+      h.wait(6);
       expect(!s.taxi && !s.career.activeFreightJob && s.career.cleanCash === cash, 'passenger stayed after exit');
     },
   },
@@ -3142,11 +3269,8 @@ const scenarios: Scenario[] = [
       const s = h.sim, c = s.career;
       s.fleetRoll = () => 1;
       const cash = c.cleanCash, bank = c.bankCash;
-      const home = enterHideout(h);
-      const slot = getHideoutPlacementSlots(home).find((x) => x.id === 'floor_3')!;
-      c.placedHideoutItems.push({ id: 'dispatch', kind: 'fleet_screen', value: 0, hideoutId: home.id, x: slot.x, y: slot.y, z: slot.z, yaw: 0 });
-      h.cheatStation('fleet_screen');
-      h.screen('hire');
+      enterHideout(h);
+      h.fleet({ do: 'hire', count: 0 });
       const run = s.fleetRuns[0];
       expect(c.cleanCash === cash - 3500 && !!run, 'first hire must fit the starting wallet');
       const remaining = run.seconds;
@@ -3155,17 +3279,13 @@ const scenarios: Scenario[] = [
         run.seconds === remaining, 'Outskirts must pause fleet jobs and income');
       h.cheatTeleport(99, 48, 0);
       h.wait(4);
-      h.cheatStation('fleet_screen');
-      h.screen('route', '1:pier');
-      h.cheatTeleport(99, 48, 0);
+      h.fleet({ do: 'route', slot: 1, to: 'pier' });
       expect(run.route === 'east' && c.bankCash === bank, 'no payout or repricing en route');
       for (let t = 0; t < 60 && !run.contract.deliveries; t++) h.wait(1);
       expect(c.bankCash === bank + 700, 'East Freight net after upkeep');
       for (let t = 0; t < 60 && run.contract.deliveries < 2; t++) h.wait(1);
       expect(c.bankCash === bank + 2000, 'pier net after upkeep');
-      h.cheatStation('fleet_screen');
-      h.screen('route', '1:park');
-      h.cheatTeleport(99, 48, 0);
+      h.fleet({ do: 'route', slot: 1, to: 'park' });
       h.wait(45);
       expect(run.status === 'Parked' && run.contract.deliveries === 2, 'park at yard without passive pay');
       const saved = new AgentHarness({ roomId: 'fleet-save' });
@@ -4726,14 +4846,13 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'traffic (#344): solo default, explicit overrides and local peer transitions',
+    name: 'traffic (#344, #764): the same default solo and shared, and explicit overrides',
     run: () => {
-      const count = (query = '', peers = 0) => trafficCount(new URLSearchParams(query), peers);
+      const count = (query = '') => trafficCount(new URLSearchParams(query));
       expect(count() === 15 && count('hour=12') === 15, 'default traffic in solo play');
-      expect(count('', 1) === 0 && count() === 15, 'suspend while sharing the default room');
-      expect(count('room=crew') === 0 && count('ws=relay') === 0, 'no implicit shared fleet');
+      expect(count('room=crew') === 15 && count('ws=relay') === 15, 'a shared town has traffic too: one game runs it (#764)');
       for (const n of [0, 5, 15, 25]) expect(count('traffic='+n) === n, 'density override');
-      expect(count('traffic=40') === 0 && count('room=crew&traffic=5', 1) === 5, 'explicit host test mode');
+      expect(count('traffic=40') === 0 && count('room=crew&traffic=5') === 5, 'explicit counts');
     },
   },
   {

@@ -4,6 +4,8 @@ import { isBelowGround } from './belowGround';
 export interface PathOptions {
   /** Stay on the streets */
   avoidTunnels?: boolean;
+  /** Road nodes to stay away from */
+  avoidNodeIds?: ReadonlySet<string>;
   /** What a metre of tunnel counts for, so that nobody dives underground to save a few metres (1 or more) */
   tunnelCost?: number;
   /** Stairs and narrow passages too */
@@ -48,7 +50,7 @@ export function findConnectedRoadPath(
   options: PathOptions = {}
 ): RoadGraphNode[] | undefined {
   if (city.roadGraph.length === 0) return undefined;
-  const { avoidTunnels = false, tunnelCost = 1, onFoot = false } = options;
+  const { avoidTunnels = false, avoidNodeIds, tunnelCost = 1, onFoot = false } = options;
   const nodeMap = new Map<string, RoadGraphNode>(city.roadGraph.map((n) => [n.id, n]));
   const start = findNearestRoadNode(city, startPos, onFoot);
   const goal = findNearestRoadNode(city, goalPos, onFoot);
@@ -89,7 +91,7 @@ export function findConnectedRoadPath(
       const nb = nodeMap.get(nId);
       if (!nb) continue;
       if (nb.bridgeId && avoidBridgeIds.includes(nb.bridgeId)) continue;
-      if ((avoidTunnels && nb.zone === 'tunnel') || (nb.footOnly && !onFoot)) continue;
+      if ((avoidTunnels && nb.zone === 'tunnel') || avoidNodeIds?.has(nId) || (nb.footOnly && !onFoot)) continue;
 
       const stepCost = Math.hypot(nb.x - current.x, nb.z - current.z) * (nb.zone === 'tunnel' ? tunnelCost : 1);
       const tentativeG = (gScore.get(currentId) ?? Infinity) + stepCost;

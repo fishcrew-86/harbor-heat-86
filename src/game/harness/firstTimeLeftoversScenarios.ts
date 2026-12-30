@@ -1,0 +1,97 @@
+import { allCollectableLitter } from '../sim/garbageHustle';
+import { litterBagHint, nearestLitter } from '../sim/litter';
+import { MEDALLION_PRICE } from '../sim/taxi';
+import type { AgentHarness } from './agentHarness';
+
+/** The last gaps a first-time player walked into (#648) */
+
+function expect(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Error(msg);
+}
+
+const onFoot = (h: AgentHarness) => {
+  if (h.sim.getLocalAgent().vehicleId) h.press('enter_exit');
+  h.wait(0.2);
+  return h.sim.getLocalAgent();
+};
+const prompt = (h: AgentHarness) => h.sim.getSnapshot().contextPrompt ?? '';
+const events = (h: AgentHarness) => h.sim.sandbox.eventLog.map((e) => e.text);
+
+export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
+  {
+    name: 'first-time leftovers (#648): a cab stand says how to become a cabbie, and [E] in your car there starts a fare',
+    run: (h) => {
+      const { sim } = h, c = sim.career, car = sim.getLocalVehicle()!;
+      const stands = sim.city.freightNodes.filter((n) => n.kind === 'taxi_stand');
+      expect(stands.length === 4 && stands.every((n) => sim.city.wayfindingSigns!.some((s) => s.label === 'TAXI' && Math.hypot(s.pos.x - n.x, s.pos.z - n.z) < n.radius)), 'every stand needs its sign');
+      const stand = stands.find((n) => n.id === 'taxi_credit')!;
+      const park = () => { car.pos = { x: stand.x, y: stand.baseY, z: stand.z }; car.vel = { x: 0, y: 0, z: 0 }; car.speed = 0; h.wait(0.1); };
+      park();
+      expect(prompt(h).includes('Taxi app') && prompt(h).includes(`$${MEDALLION_PRICE}`), `without a license: ${prompt(h)}`);
+      h.press('interact');
+      expect(!sim.taxi && !sim.getLocalAgent().vehicleId, 'without a license [E] still gets you out');
+      sim.taxiAction('buy');
+      h.cheatTeleport(stand.x + 3.5, stand.z + 3.5, stand.baseY);
+      const me = onFoot(h);
+      car.pos.x += 30;
+      expect(prompt(h).startsWith('Cab stand · Drive up'), `on foot: ${prompt(h)}`);
+      me.vehicleId = car.id;
+      car.driverId = me.id;
+      park();
+      expect(prompt(h) === '[E] Take the nearest cab fare', `in the car: ${prompt(h)}`);
+      h.press('interact');
+      expect(sim.taxi && c.activeFreightJob?.kind === 'taxi' && me.vehicleId === car.id, 'the fare starts and you stay in the car');
+      expect(!prompt(h).includes('cab fare'), 'nothing more to start');
+    },
+  },
+  {
+    name: 'first-time leftovers (#648): a hangar says where smuggling runs come from, on foot and in the parked plane',
+    run: (h) => {
+      const { sim } = h, me = onFoot(h);
+      const hangar = sim.city.buildings.find((b) => b.interior?.role === 'hangar' && sim.city.sites.some((s) => s.id === b.id && s.nodes.office))!;
+      const nodes = sim.city.sites.find((s) => s.id === hangar.id)!.nodes;
+      h.cheatTeleport(nodes.hangar_door.x - 1.5, nodes.hangar_door.z, 0);
+      h.wait(0.2);
+      expect(prompt(h).startsWith('Smuggling flights'), `inside the door: ${prompt(h)}`);
+      h.cheatTeleport(nodes.office.x, nodes.office.z, 0);
+      h.wait(0.2);
+      expect(prompt(h).startsWith('[E] Take a smuggling run'), `at the office: ${prompt(h)}`);
+      const plane = sim.vehicles.find((v) => v.archetype === 'plane' && Math.hypot(v.pos.x - hangar.x, v.pos.z - hangar.z) < 10)!;
+      me.vehicleId = plane.id;
+      plane.driverId = me.id;
+      h.wait(0.1);
+      expect(prompt(h).endsWith('back corner first'), `in the plane: ${prompt(h)}`);
+      me.vehicleId = plane.driverId = null;
+      h.cheatTeleport(nodes.office.x, nodes.office.z, 0);
+      h.press('interact');
+      expect(sim.career.activeSmuggleRun, 'the office hands out the run');
+      h.cheatTeleport(nodes.hangar_door.x - 1.5, nodes.hangar_door.z, 0);
+      expect(!prompt(h).includes('Smuggling flights'), `with a run on, no more hint: ${prompt(h)}`);
+      sim.career.activeSmuggleRun = null;
+      const bare = sim.city.buildings.find((b) => b.interior?.role === 'hangar' && !sim.city.sites.some((s) => s.id === b.id && s.nodes.office))!;
+      h.cheatTeleport(bare.x, bare.z - bare.depth / 2 + 2, 0);
+      h.wait(0.2);
+      expect(prompt(h).endsWith('a County Airstrip hangar office'), `a hangar without an office: ${prompt(h)}`);
+    },
+  },
+  {
+    name: 'first-time leftovers (#648): the litter bag says what it pays and where the nearest litter is',
+    run: (h) => {
+      const { sim } = h, me = onFoot(h);
+      const desk = sim.city.freightNodes.find((n) => n.kind === 'community_service')!;
+      h.cheatTeleport(desk.x, desk.z, desk.baseY);
+      expect(prompt(h).startsWith('[E] Take Community Service Bag · $600'), `before you take it: ${prompt(h)}`);
+      h.press('interact');
+      expect(events(h)[0].endsWith('bring it back to this counter.'), events(h)[0]);
+      const litter = allCollectableLitter(sim.city);
+      const one = litter.find((p) => litter.every((q) => q === p || Math.hypot(q.x - p.x, q.z - p.z) > 45))!;
+      expect(nearestLitter(sim.city, { x: one.x + 20, y: 0, z: one.z }, new Set()) === '20 m west', 'west is towards smaller x');
+      expect(nearestLitter(sim.city, { x: one.x, y: 0, z: one.z + 20 }, new Set()) === '20 m north', 'north is towards smaller z');
+      expect(nearestLitter(sim.city, one as never, new Set(litter.map((p) => p.id))) === null, 'none left');
+      const bag = sim.items.find((i) => i.id === me.slots[me.activeSlot])!;
+      expect(litterBagHint(sim.city, bag, me.pos, new Set())?.startsWith('Bag 0/10 · Nearest litter '), 'with room left');
+      bag.trashCount = 10;
+      expect(litterBagHint(sim.city, bag, me.pos, new Set()) === 'Bag full · Community Service in City Hall pays $600 Clean', 'when full');
+    },
+  },
+];

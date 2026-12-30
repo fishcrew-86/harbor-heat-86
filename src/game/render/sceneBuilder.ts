@@ -1,4 +1,4 @@
-import { rampProfile } from '../sim/math';
+import { getContainingInteriorBuilding, rampProfile } from '../sim/math';
 import { frontWindowHoles, wallWithOpenings } from './shopInteriorKit';
 import { SHOP_INTERIORS } from './shopInteriors';
 import { isDressedShopProp } from '../data/exchangeShops';
@@ -22,6 +22,7 @@ import { dressWalkIn } from './walkInInterior';
 import { dressTower, dressTowerTop } from './towerInterior';
 import { holdStill } from './nearDetail';
 import { dressHideoutAreas, isDressedHideoutProp, type HideoutDressing } from './hideoutAreaDressing';
+import { dressApexPawn } from './apexPawnArt';
 import { dressLoanShark } from './loanSharkOffice';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
 import { buildBakuWayfindingProps, isReplacedByBakuWayfinding, isReplacedWayfindingProp } from './wayfindingProps';
@@ -43,7 +44,7 @@ import { lampPart, StreetArt } from './streetArt';
 import { createMakeshiftRampMesh } from './makeshiftRamps';
 import { addParkingGarageArt, litInGarage } from './parkingGarageArt';
 import { addConstructionSiteArt, drawsWorks } from './constructionSiteArt';
-import { buildGarbageBinGroups } from './garbageTruckMesh';
+import { buildGarbageBinGroups } from './garbageBins';
 import { buildAsciiBillboards } from './asciiBillboard';
 import { extractInteriorDetails, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
 import { STAIR_RAIL_HEIGHT, STAIR_RAIL_INSET } from '../sim/rampSides';
@@ -52,6 +53,7 @@ import { bakeLinearAO, bakeVerticalAO } from './vertexAO';
 import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, getSharedWindowMaterial, glowsAtNight, neonMaterial, eraGrade, radialTexture } from './atmosphere';
 import { THICK, WALL } from '../data/parkingGarage';
 import { HALL_COLUMN_ID } from '../data/cityHall';
+import { resolveCityPlacementVec3 } from '../data/sites';
 import { ROOM_SOLID_ID } from '../data/roomSolids';
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, RampDef, RoadDef, StreetGantryDef } from '../data/types';
 
@@ -1461,35 +1463,38 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   // 9. Freight / Chop Shop / Recycling / Front Business Ground Pads
   const nodeRings: THREE.Mesh[] = [];
   for (const fn of city.freightNodes) {
-    const col = fn.kind === 'chop_shop' ? 0xf97316 : fn.kind === 'recycling' ? 0x22c55e : fn.kind === 'taxi_stand' ? 0xfacc15 : 0x38bdf8;
+    const col = fn.kind === 'chop_shop' ? 0xf97316 : fn.kind === 'recycling' || fn.kind === 'community_service' ? 0x22c55e : fn.kind === 'taxi_stand' ? 0xfacc15 : 0x38bdf8;
     const ring = new THREE.Mesh(
       // A thin painted kerb line rather than a big flat neon disc: it marks the spot without shouting over the scene.
       new THREE.RingGeometry(Math.min(fn.radius, 2.2) * 0.88, Math.min(fn.radius, 2.2), 40), // a spot marker, not a zone border
-      new THREE.MeshLambertMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.45, depthWrite: false })
+      // lit from within after dark, or it is a dark smudge on the lamp-lit street
+      glowsAtNight(new THREE.MeshLambertMaterial({ color: col, emissive: col, side: THREE.DoubleSide, transparent: true, opacity: 0.45, depthWrite: false }), 'emissiveIntensity', 0, 0.3)
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(fn.x, fn.baseY + 0.04, fn.z);
     root.add(ring);
     nodeRings.push(ring);
+  }
 
-    if (fn.kind === 'recycling' && fn.id === 'recycle_outskirts') {
-      // City Hall community-service signboard on two posts
-      const postMat = flatMat(0x3f4650);
-      if (!streetArt.serviceBoard(fn.x, fn.baseY, fn.z - 3.4)) for (const side of [-1, 1]) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 4.2, 0.3), postMat);
-        post.position.set(fn.x + side * 2.6, fn.baseY + 2.1, fn.z - 3.4);
-        post.castShadow = true;
-        root.add(post);
-      }
-      const tex = createSignTexture('CITY HALL', 'COMMUNITY SERVICE', '#14532d');
-      const signMat = tex ? new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, emissive: 0x14532d, emissiveIntensity: 0.35 }) : flatMat(0x14532d);
-      const board = new THREE.Mesh(new THREE.BoxGeometry(5.8, 1.5, 0.25), signMat);
-      board.position.set(fn.x, fn.baseY + 3.9, fn.z - 3.4);
-      root.add(board);
+  {
+    // City Hall's signboard on two posts: the Community Service counter is inside, across the highway
+    const { x, y, z } = resolveCityPlacementVec3(city, 'community_service_sign');
+    const postMat = flatMat(0x3f4650);
+    if (!streetArt.serviceBoard(x, y, z - 3.4)) for (const side of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 4.2, 0.3), postMat);
+      post.position.set(x + side * 2.6, y + 2.1, z - 3.4);
+      post.castShadow = true;
+      root.add(post);
     }
+    const tex = createSignTexture('CITY HALL', 'COMMUNITY SERVICE INSIDE', '#14532d');
+    const signMat = tex ? new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, emissive: 0x14532d, emissiveIntensity: 0.35 }) : flatMat(0x14532d);
+    const board = new THREE.Mesh(new THREE.BoxGeometry(5.8, 1.5, 0.25), signMat);
+    board.position.set(x, y + 3.9, z - 3.4);
+    root.add(board);
   }
 
   for (const fb of city.frontBusinesses) {
+    if (getContainingInteriorBuilding(city, { x: fb.x, y: fb.baseY, z: fb.z })) continue; // you deal at its till, which needs no ring (#661)
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(2.2, 2.8, 20),
       new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide })
@@ -1635,7 +1640,8 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   streetArt.build(root);
   const csLitterGroups = addConstructionSiteArt(root);
-  const garbageBinGroups = buildGarbageBinGroups();
+  const { groups: garbageBinGroups, staticGroup: garbageBinsStatic } = buildGarbageBinGroups();
+  root.add(garbageBinsStatic);
   for (const g of garbageBinGroups.values()) root.add(g);
   if (tunnels) {
     addTunnelArt(root, tunnels, city);
@@ -1643,6 +1649,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   }
   const hideoutDressing = dressHideoutAreas(city);
   root.add(hideoutDressing.group);
+  root.add(dressApexPawn(city)); // the pawn shop's front, flats door and signs (#661)
   root.add(dressLoanShark(city)); // the loan shark's desk and signs (#317)
   root.add(dressHangars(city)); // the private hangars' roofs, doors, markings and bowsers (#234)
   const lighting = createStreetLighting(city, lampPart);

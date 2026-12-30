@@ -1,4 +1,4 @@
-import { RAT_FEEDS, RAT_PEN, type RatCount, type RatFeed, type RatPenState, type RatPenStatus } from '../data/ratPen';
+import { RAT_FEEDS, RAT_PEN, SHOW_RAT_EVERY, SHOW_RAT_PRICE, type RatCount, type RatFeed, type RatPenState, type RatPenStatus } from '../data/ratPen';
 import type { CareerEconomyState } from '../data/types';
 import { poweredItems } from './coolerPower';
 
@@ -12,6 +12,7 @@ export const newRatPen = (): RatPenState => ({
 });
 
 export const ratTotal = (n: RatCount): number => n.feeder + n.fancy;
+export const penGrownCount = (pen: RatPenState): number => ratTotal(pen.grown) + (pen.grownShow ?? 0);
 
 /** Clean Cash to fill the hopper: you pay for the missing part. Changing feed empties it first. */
 export function fillCost(pen: RatPenState, feed: RatFeed): number {
@@ -26,10 +27,12 @@ export function fillHopper(pen: RatPenState, feed: RatFeed): void {
 
 /** Every grown rat goes from the cages into boxes, which makes room for more. The breeding pair stays. */
 export function boxGrown(pen: RatPenState): number {
-  const n = ratTotal(pen.grown);
+  const n = penGrownCount(pen);
   pen.boxed.feeder += pen.grown.feeder;
   pen.boxed.fancy += pen.grown.fancy;
+  if (pen.grownShow) pen.boxedShow = (pen.boxedShow ?? 0) + pen.grownShow;
   pen.grown = { feeder: 0, fancy: 0 };
+  pen.grownShow = 0;
   return n;
 }
 
@@ -46,8 +49,8 @@ export function tickRatPens(state: CareerEconomyState, dt: number, pushEvent: Pu
   for (const placed of state.placedHideoutItems) {
     if (placed.kind !== 'rat_pen') continue;
     const pen = (placed.ratPen ??= newRatPen());
-    if (powered.has(placed.id)) breed(pen, dt);
-    const status: RatPenStatus = ratTotal(pen.grown) >= RAT_PEN.room ? 'full' : !powered.has(placed.id) ? 'no_power' : pen.feedSec <= EPS ? 'no_feed' : 'breeding';
+    if (powered.has(placed.id)) breed(pen, dt, pushEvent);
+    const status: RatPenStatus = penGrownCount(pen) >= RAT_PEN.room ? 'full' : !powered.has(placed.id) ? 'no_power' : pen.feedSec <= EPS ? 'no_feed' : 'breeding';
     const alert = ALERTS[status];
     // a pen you just boxed up or placed doesn't need a text about its empty hopper: you're standing there
     const news = status !== pen.status && (status !== 'no_feed' || pen.status === 'breeding');
@@ -56,9 +59,9 @@ export function tickRatPens(state: CareerEconomyState, dt: number, pushEvent: Pu
   }
 }
 
-function breed(pen: RatPenState, dt: number): void {
+function breed(pen: RatPenState, dt: number, pushEvent: PushEvent): void {
   let left = dt;
-  while (left > EPS && pen.feedSec > EPS && ratTotal(pen.grown) < RAT_PEN.room) {
+  while (left > EPS && pen.feedSec > EPS && penGrownCount(pen) < RAT_PEN.room) {
     const step = Math.min(left, pen.feedSec, RAT_PEN.litterSec - pen.litterSec);
     left -= step;
     pen.feedSec -= step;
@@ -66,7 +69,19 @@ function breed(pen: RatPenState, dt: number): void {
     if (pen.feed === 'chow') pen.litterAteChow = true;
     if (pen.litterSec < RAT_PEN.litterSec - EPS) continue;
     const kind = pen.litterAteChow ? 'feeder' : 'fancy';
-    pen.grown[kind] += Math.min(RAT_PEN.litter, RAT_PEN.room - ratTotal(pen.grown));
+    const roomLeft = RAT_PEN.room - penGrownCount(pen);
+    if (kind === 'fancy') {
+      pen.fancyLitters = (pen.fancyLitters ?? 0) + 1;
+      if (pen.fancyLitters % SHOW_RAT_EVERY === 0 && roomLeft >= 1) {
+        pen.grownShow = (pen.grownShow ?? 0) + 1;
+        pen.grown.fancy += Math.min(RAT_PEN.litter - 1, roomLeft - 1);
+        pushEvent(`PHONE: Rare Show Rat born in your Rat Pen! Worth $${SHOW_RAT_PRICE} Clean.`, 'gold');
+        pen.litterSec = 0;
+        pen.litterAteChow = false;
+        continue;
+      }
+    }
+    pen.grown[kind] += Math.min(RAT_PEN.litter, roomLeft);
     pen.litterSec = 0;
     pen.litterAteChow = false;
   }

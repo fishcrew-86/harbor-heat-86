@@ -148,8 +148,10 @@ export function footSurfaceAt(city: CityConfig, pos: Vec3): FootSurface {
 
 // ---------------------------------------------------------------- what is heard
 
-/** How loud a friend's steps are `d` metres away (1 beside you, nothing past 30 m) */
-export const heardAt = (d: number): number => Math.max(0, 1 - d / 30) / (1 + (d / 7) ** 2);
+/** A friend's steps right beside you, against your own at 1: someone else's feet, not a second pair of yours (#755) */
+export const FRIEND_LEVEL = 0.45;
+/** How loud a friend's steps are `d` metres from the ear: FRIEND_LEVEL beside you, about a tenth of that at 15 m, nothing past 30 m */
+export const heardAt = (d: number): number => (FRIEND_LEVEL * Math.max(0, 1 - d / 30)) / (1 + (d / 7) ** 2);
 
 export const stepSfx = (surface: FootSurface, gait: Gait): string => `step_${surface}_${gait}`;
 /** A landing carries its surface: steel rings, planks boom, grass gives */
