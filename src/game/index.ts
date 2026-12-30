@@ -1401,7 +1401,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         const mesh = o as THREE.Mesh;
         if (mesh.isMesh && mesh.geometry) {
           const inst = (mesh as unknown as THREE.InstancedMesh).isInstancedMesh ? (mesh as unknown as THREE.InstancedMesh) : null;
-          const copies = inst ? inst.count : 1;
+          const copies = inst ? inst.count : mesh.geometry instanceof THREE.InstancedBufferGeometry ? mesh.geometry.instanceCount : 1;
           if (copies > 0) {
             let inView = true;
             if (mesh.frustumCulled && !inst) {
