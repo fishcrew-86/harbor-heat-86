@@ -75,7 +75,7 @@ type Rect = [u0: number, u1: number, y0: number, y1: number];
 /** Deep mouldings made of thin steps */
 const STEPPED = new Set(['ex_cornice', 'ex_corbel', 'ex_coping', 'ex_gutter']);
 /** The long thin mouldings, which ease flat from afar. Not what is built in layers a few millimetres apart (number plates, lamps, windows), nor what clasps the lit roof band: eased, one layer would sink into the next */
-const LINES = new Set([...STEPPED, ...['batten', 'belt', 'rib', 'fascia', 'fin', 'pier', 'pier_head', 'pier_foot', 'pilaster', 'pilaster_cap', 'pilaster_foot', 'quoin', 'sill', 'hood', 'shoe', 'jamb', 'cap', 'dentil', 'modillion', 'conduit', 'downpipe', 'pipe_clip', 'deck_edge'].map((n) => `ex_${n}`)]);
+const LINES = new Set([...STEPPED, ...['batten', 'belt', 'rib', 'fascia', 'fin', 'pier', 'pier_head', 'pier_foot', 'pilaster', 'pilaster_cap', 'pilaster_foot', 'sill', 'hood', 'shoe', 'jamb', 'cap', 'dentil', 'modillion', 'conduit', 'downpipe', 'pipe_clip', 'deck_edge'].map((n) => `ex_${n}`)]);
 
 /** One outside wall: u runs to the viewer's right from its middle, y up from the building's base */
 class Wall {
