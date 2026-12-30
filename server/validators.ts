@@ -1,6 +1,6 @@
 import type { OfficerHitWire, OfficerWire } from './types';
-import { CREW_CALLS, CREW_SAY_MAX } from './types';
-import type { ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, LootWire, PeerStateWire, PlacedWire, ShotWire, StoreActWire, StoreWire, TillsWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
+import { CREW_CALLS, CREW_SAY_MAX, PROPS_A_MESSAGE } from './types';
+import type { ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, LootWire, PeerStateWire, PlacedWire, PropWire, ShotWire, StoreActWire, StoreWire, TillsWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -364,6 +364,22 @@ function validateTrafficBump(raw: unknown): TrafficBumpWire | null {
   return { id: b.id as number, at: { x, y, z }, speed: b.speed };
 }
 
+/** Knocked street props (#141): more than the map has */
+export const MAX_KNOCKED_PROPS = 1000;
+const MAX_PROP_DOWN_SEC = 600;
+/** Far beyond what the tumble allows (m/s and rad/s) */
+const MAX_PROP_SPEED = 1000;
+
+function validateProp(raw: unknown): PropWire | null {
+  const p = raw as Record<string, unknown> | null | undefined;
+  if (!p || !isMapId(p.id) || !isFiniteNum(p.remainingSec) || p.remainingSec < 0 || p.remainingSec > MAX_PROP_DOWN_SEC) return null;
+  if (!isVec(p.pos, 10_000) || !isVec(p.vel, MAX_PROP_SPEED) || !isVec(p.ang, MAX_PROP_SPEED) || typeof p.asleep !== 'boolean') return null;
+  const q = p.q as PropWire['q'] | null | undefined;
+  if (!q || ![q.w, q.x, q.y, q.z].every(isFiniteNum) || Math.abs(Math.hypot(q.w, q.x, q.y, q.z) - 1) > 0.01) return null;
+  const vec = ({ x, y, z }: Vec3Wire) => ({ x, y, z });
+  return { id: p.id, remainingSec: p.remainingSec, pos: vec(p.pos), vel: vec(p.vel), q: { w: q.w, x: q.x, y: q.y, z: q.z }, ang: vec(p.ang), asleep: p.asleep };
+}
+
 /** Numbers a player's messages so a copy that arrives twice is shown once */
 const isSeq = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 const isVisit = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= MAX_TILL_VISIT;
@@ -526,6 +542,20 @@ export function validateClientMessage(
         ids.push(id);
       }
       return { ok: true, msg: { type: 'glass', ids } };
+    }
+    case 'props': {
+      if (!Array.isArray(m.props) || m.props.length === 0 || m.props.length > PROPS_A_MESSAGE) return { ok: false, error: 'invalid_props' };
+      const props: PropWire[] = [];
+      for (const raw of m.props) {
+        const prop = validateProp(raw);
+        if (!prop) return { ok: false, error: 'invalid_prop' };
+        props.push(prop);
+      }
+      return { ok: true, msg: { type: 'props', props } };
+    }
+    case 'props_up': {
+      if (!Array.isArray(m.ids) || m.ids.length === 0 || m.ids.length > MAX_KNOCKED_PROPS || !m.ids.every(isMapId)) return { ok: false, error: 'invalid_prop_ids' };
+      return { ok: true, msg: { type: 'props_up', ids: [...m.ids] } };
     }
     case 'store_act': {
       const act = validateStoreAct(m.act);
