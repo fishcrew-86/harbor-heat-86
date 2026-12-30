@@ -1,7 +1,9 @@
-import type { ClientMessage, CrewCallWire, CruiserWire, LootWire, ParkedWire, ServerMessage, ShotWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
+import type { ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, PlacedWire, ServerMessage, ShotWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
+import type { OfficerHitWire, OfficerWire, PropWire } from '../../../server/types';
+import { PROPS_A_MESSAGE } from '../../../server/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { RadioSetting } from '../data/radioStations';
 import type { StoreAct, StoreState } from '../sim/storeHeist';
@@ -42,6 +44,8 @@ export interface PeerStatePacket extends HeistNews {
   labBadge?: boolean;
   /** The police cars after them (sim/sharedPolice.ts) */
   police?: CruiserWire[];
+  /** Their officers on foot (sim/friendOfficers.ts) */
+  officers?: OfficerWire[];
   /** A spot they marked on the map for the crew (#398) */
   pin?: { x: number; z: number };
   parked?: ParkedCar;
@@ -51,6 +55,8 @@ export interface PeerStatePacket extends HeistNews {
   car?: PeerCar;
   /** The radio in the vehicle they drive (#404). `sec` is their clock, so passengers hear the same moment of the song. */
   radio?: { setting: RadioSetting; sec: number };
+  /** Thrown off their feet (#719): every joint from `pos`, in cm (sim/playerKnockdown.ts) */
+  fallen?: number[];
   /** What time it is in their game (sim/townTime.ts). Missing through a crew server, which has its own clock. */
   town?: TownTimeNews;
   /** Their clock when they sent it, and the last clock they heard from each friend with how long ago (net/peerClock.ts) */
@@ -94,10 +100,23 @@ export type RoomSyncMessage =
   | { type: 'pause'; on: boolean }
   | { type: 'host_world'; hostId: string; blockedBridgeIds: string[] }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  /** The town's pedestrians (#663), from whichever game runs them, and what the others did to them */
+  | { type: 'crowd'; peerId: string; crowd: CrowdWire }
+  | { type: 'crowd_hit'; peerId: string; hit: CrowdHitWire }
+  | { type: 'crowd_act'; peerId: string; act: CrowdActWire }
+  /** A friend rammed or shot one of the cruisers after `hit.owner` (#763) */
+  | { type: 'cop_hit'; peerId: string; hit: CopHitWire }
+  /** A friend shot one of the officers on foot after `hit.owner` (#768) */
+  | { type: 'officer_hit'; peerId: string; hit: OfficerHitWire }
+  /** The OTIS elevators (#779), from whichever game owns them, and a floor a rider picked */
+  | { type: 'elevators'; peerId: string; lifts: ElevatorsWire }
+  | { type: 'elevator_call'; peerId: string; call: ElevatorCallWire }
   /** The town's traffic (#764), from whichever game runs it, and a friend's car running into it */
   | { type: 'traffic'; peerId: string; traffic: TrafficWire }
   | { type: 'traffic_bump'; peerId: string; bump: TrafficBumpWire }
   | { type: 'glass'; peerId: string; ids: string[]; forPeer?: string }
+  | { type: 'props'; peerId: string; props: PropWire[]; forPeer?: string }
+  | { type: 'props_up'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
   /** Crew chat (#760): a typed line, and a quick call at a spot */
   | { type: 'crew_say'; peerId: string; text: string; n: number }
@@ -110,8 +129,11 @@ export type RoomSyncMessage =
   | { type: 'till_claim'; peerId: string; shopId: string; visit: number }
   | { type: 'tills'; peerId: string; tills: Tills }
   | { type: 'radio'; peerId: string; driverId: string; setting: RadioSetting }
+  | { type: 'placed'; peerId: string; items: PlacedWire[] }
   | { type: 'coop_drop'; peerId: string; driverId: string }
   | { type: 'coop_payout'; peerId: string; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
+  /** Helped the friend `to` up off the ground (#753) */
+  | { type: 'help_up'; peerId: string; to: string }
   | { type: 'leave'; peerId: string };
 
 /** Carries messages to friends some other way than tabs or a relay: the crew server (net/crewLink.ts) */
@@ -140,6 +162,13 @@ export interface RoomSyncCallbacks {
   onBridgeSmashed?: (bridgeId: string) => void;
   brokenPanes?: () => Iterable<string>;
   onShot?: (peerId: string, shot: ShotWire) => void;
+  onCrowd?: (peerId: string, crowd: CrowdWire) => void;
+  onCrowdHit?: (peerId: string, hit: CrowdHitWire) => void;
+  onCrowdAct?: (peerId: string, act: CrowdActWire) => void;
+  onCopHit?: (peerId: string, hit: CopHitWire) => void;
+  onOfficerHit?: (peerId: string, hit: OfficerHitWire) => void;
+  onElevators?: (peerId: string, lifts: ElevatorsWire) => void;
+  onElevatorCall?: (peerId: string, call: ElevatorCallWire) => void;
   onTraffic?: (peerId: string, traffic: TrafficWire) => void;
   onTrafficBump?: (peerId: string, bump: TrafficBumpWire) => void;
   /** The robbery as this player knows it, for a newcomer */
@@ -149,16 +178,29 @@ export interface RoomSyncCallbacks {
   onGlass?: (ids: string[], historical: boolean) => void;
   /** Another player pressed a door's button (#273), or released it to stay open for `holdSec` (#513) */
   onDoorPressed?: (doorId: string, holdSec?: number) => void;
+  /** Street props down right now, for a player joining (#141), or only those this player moved last */
+  knockedProps?: (onlyMine?: boolean) => PropWire[];
+  /**
+   * Another player knocked, kicked or settled street props (#141). `first`: this player's id comes before theirs, which
+   * decides whose word stands. `historical`: what already lay about when the two met.
+   */
+  onProps?: (props: PropWire[], first: boolean, historical: boolean) => void;
+  /** The host stood street props back up (#141) */
+  onPropsUp?: (ids: string[]) => void;
   /** Quick Stop tills (#564): this player's list, someone else's, and (host only) a player who has just emptied one */
   tills?: () => Tills;
   onTills?: (tills: unknown) => void;
   onTillClaim?: (shopId: string, visit: number, peerId: string) => void;
   /** A passenger tuned the radio in this player's vehicle (#404) */
   onRadioTuned?: (peerId: string, setting: RadioSetting) => void;
+  /** What a friend placed in their Hideouts (#721) */
+  onPlaced?: (peerId: string, items: unknown) => void;
   /** A passenger in this pilot's plane pressed [G] to drop a crate (#733) */
   onCoopDrop?: (peerId: string) => void;
   /** A driver shared a delivery assist payout with this riding passenger (#733) */
   onCoopPayout?: (peerId: string, amount: number, currency: 'clean' | 'dirty', label: string) => void;
+  /** A friend held [E] over this player lying on the ground (#753) */
+  onHelpUp?: (peerId: string) => void;
 }
 
 /** False for a packet this game can't show, such as a vehicle only a newer version has: using it would stop the game */
@@ -261,6 +303,8 @@ export class RoomSyncAdapter {
       if (!this.peers.has(msg.payload.peerId) && this.isHost) {
         const ids = Array.from(this.callbacks.brokenPanes?.() ?? []);
         if (ids.length) this.transmit({ type: 'glass', peerId: this.peerId, forPeer: msg.payload.peerId, ids });
+        const props = this.callbacks.knockedProps?.() ?? [];
+        if (props.length) this.transmit({ type: 'props', peerId: this.peerId, forPeer: msg.payload.peerId, props });
         const state = this.callbacks.store?.();
         if (state) this.transmit({ type: 'store', peerId: this.peerId, forPeer: msg.payload.peerId, state });
         const tills = this.callbacks.tills?.() ?? {};
@@ -291,6 +335,20 @@ export class RoomSyncAdapter {
       this.callbacks.onStore?.(structuredClone(msg.state));
     } else if (msg.type === 'store_act') {
       if (msg.peerId !== this.peerId && msg.act) this.callbacks.onStoreAct?.(msg.peerId, msg.act);
+    } else if (msg.type === 'props') {
+      if (msg.peerId === this.peerId || !Array.isArray(msg.props)) return;
+      const history = msg.forPeer !== undefined;
+      if (history && msg.forPeer !== this.peerId) return;
+      this.callbacks.onProps?.(msg.props, msg.peerId !== 'server' && this.peerId < msg.peerId, history);
+      if (history && this.crew) {
+        // what was knocked here while the line was down, unless it is about to stand up anyway
+        const known = new Set(msg.props.map((p) => p?.id));
+        this.sendProps((this.callbacks.knockedProps?.(true) ?? []).filter((p) => !known.has(p.id) && p.remainingSec > 1));
+      }
+    } else if (msg.type === 'props_up') {
+      // only the host stands props back up
+      if (msg.peerId === this.peerId || !Array.isArray(msg.ids) || msg.peerId !== [this.peerId, ...this.peers.keys()].sort()[0]) return;
+      this.callbacks.onPropsUp?.(msg.ids);
     } else if (msg.type === 'chat_event') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onRemoteEvent(msg.text);
@@ -303,6 +361,22 @@ export class RoomSyncAdapter {
       this.callbacks.onBridgeSmashed?.(msg.bridgeId);
     } else if (msg.type === 'shot') {
       if (msg.peerId !== this.peerId && this.peers.has(msg.peerId)) this.callbacks.onShot?.(msg.peerId, msg.shot);
+    } else if (msg.type === 'crowd' || msg.type === 'crowd_hit' || msg.type === 'crowd_act') {
+      // from a friend this game knows of: their state comes first
+      if (msg.peerId === this.peerId || !this.peers.has(msg.peerId)) return;
+      if (msg.type === 'crowd' && msg.crowd) this.callbacks.onCrowd?.(msg.peerId, msg.crowd);
+      else if (msg.type === 'crowd_hit' && msg.hit) this.callbacks.onCrowdHit?.(msg.peerId, msg.hit);
+      else if (msg.type === 'crowd_act' && msg.act) this.callbacks.onCrowdAct?.(msg.peerId, msg.act);
+    } else if (msg.type === 'cop_hit') {
+      // only the game whose police they are applies it
+      if (msg.peerId !== this.peerId && this.peers.has(msg.peerId) && msg.hit?.owner === this.peerId) this.callbacks.onCopHit?.(msg.peerId, msg.hit);
+    } else if (msg.type === 'officer_hit') {
+      if (msg.peerId !== this.peerId && this.peers.has(msg.peerId) && msg.hit?.owner === this.peerId) this.callbacks.onOfficerHit?.(msg.peerId, msg.hit);
+    } else if (msg.type === 'elevators' || msg.type === 'elevator_call') {
+      // from a friend this game knows of: their position comes first
+      if (msg.peerId === this.peerId || !this.peers.has(msg.peerId)) return;
+      if (msg.type === 'elevators' && msg.lifts) this.callbacks.onElevators?.(msg.peerId, msg.lifts);
+      else if (msg.type === 'elevator_call' && msg.call) this.callbacks.onElevatorCall?.(msg.peerId, msg.call);
     } else if (msg.type === 'traffic' || msg.type === 'traffic_bump') {
       // from a friend this game knows of: their state comes first
       if (msg.peerId === this.peerId || !this.peers.has(msg.peerId)) return;
@@ -322,6 +396,8 @@ export class RoomSyncAdapter {
       if (msg.peerId !== this.peerId) this.callbacks.onTills?.(msg.tills);
     } else if (msg.type === 'radio') {
       if (msg.peerId !== this.peerId && msg.driverId === this.peerId) this.callbacks.onRadioTuned?.(msg.peerId, msg.setting);
+    } else if (msg.type === 'placed') {
+      if (msg.peerId !== this.peerId) this.callbacks.onPlaced?.(msg.peerId, msg.items);
     } else if (msg.type === 'coop_drop') {
       if (msg.peerId !== this.peerId && msg.driverId === this.peerId) this.callbacks.onCoopDrop?.(msg.peerId);
     } else if (msg.type === 'coop_payout') {
@@ -339,6 +415,8 @@ export class RoomSyncAdapter {
           this.callbacks.onCoopPayout?.(msg.peerId, amount, msg.currency, label);
         }
       }
+    } else if (msg.type === 'help_up') {
+      if (msg.peerId !== this.peerId && msg.to === this.peerId && this.peers.has(msg.peerId)) this.callbacks.onHelpUp?.(msg.peerId);
     } else if (msg.type === 'leave') {
       this.peers.delete(msg.peerId);
       this.clock.forget(msg.peerId);
@@ -389,6 +467,16 @@ export class RoomSyncAdapter {
     this.transmit({ type: 'store_act', peerId: this.peerId, act });
   }
 
+  /** Street props this player knocked, kicked or saw settle (#141) */
+  sendProps(props: PropWire[]): void {
+    for (let i = 0; i < props.length; i += PROPS_A_MESSAGE) this.transmit({ type: 'props', peerId: this.peerId, props: props.slice(i, i + PROPS_A_MESSAGE) });
+  }
+
+  /** The host stood street props back up (#141) */
+  sendPropsUp(ids: string[]): void {
+    if (ids.length && this.isHost) this.transmit({ type: 'props_up', peerId: this.peerId, ids });
+  }
+
   /** Doors that open by themselves need no message: every player works them out from where everyone is */
   public sendDoorPressed(doorId: string, holdSec?: number): void {
     this.transmit({ type: 'door', peerId: this.peerId, doorId, holdSec });
@@ -413,6 +501,10 @@ export class RoomSyncAdapter {
 
   public sendCoopPayout(toPeerId: string, amount: number, currency: 'clean' | 'dirty', label: string): void {
     this.transmit({ type: 'coop_payout', peerId: this.peerId, toPeerId, amount, currency, label });
+  }
+
+  public sendHelpUp(to: string): void {
+    this.transmit({ type: 'help_up', peerId: this.peerId, to });
   }
 
   /** Loot is shared through the crew server only: without one nobody could say who was first */
@@ -446,8 +538,45 @@ export class RoomSyncAdapter {
     this.crew?.send(msg);
   }
 
+  /** Messages sent now reach the others: the crew server has let this player in, the relay is connected, or neither is used */
+  get canSend(): boolean {
+    return this.crew ? this.crew.connected : !this.wsUrl || this.wsConnected;
+  }
+
+  public sendPlaced(items: PlacedWire[]): void {
+    this.transmit({ type: 'placed', peerId: this.peerId, items });
+  }
+
   public sendShot(shot: ShotWire): void {
     this.transmit({ type: 'shot', peerId: this.peerId, shot });
+  }
+
+  public sendCrowd(crowd: CrowdWire): void {
+    this.transmit({ type: 'crowd', peerId: this.peerId, crowd });
+  }
+
+  public sendCrowdHit(hit: CrowdHitWire): void {
+    this.transmit({ type: 'crowd_hit', peerId: this.peerId, hit });
+  }
+
+  public sendCrowdAct(act: CrowdActWire): void {
+    this.transmit({ type: 'crowd_act', peerId: this.peerId, act });
+  }
+
+  public sendCopHit(hit: CopHitWire): void {
+    this.transmit({ type: 'cop_hit', peerId: this.peerId, hit });
+  }
+
+  public sendOfficerHit(hit: OfficerHitWire): void {
+    this.transmit({ type: 'officer_hit', peerId: this.peerId, hit });
+  }
+
+  public sendElevators(lifts: ElevatorsWire): void {
+    this.transmit({ type: 'elevators', peerId: this.peerId, lifts });
+  }
+
+  public sendElevatorCall(call: ElevatorCallWire): void {
+    this.transmit({ type: 'elevator_call', peerId: this.peerId, call });
   }
 
   public sendTraffic(traffic: TrafficWire): void {

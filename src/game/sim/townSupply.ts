@@ -1,8 +1,10 @@
-import { FREIGHT_JOBS } from '../data/economyConfig';
+import { FREIGHT_JOBS, type FreightTemplate } from '../data/economyConfig';
+import type { CareerEconomyState, FreightJobState } from '../data/types';
 
 /**
  * Motor Town-style town supply boosts and closed-loop freight return-load chains (#732, ADR-002).
  * Pure, deterministic, zero Three.js, zero Math.random().
+ * In co-op every player has their own town supply: your deliveries lift your pay, and nobody else's goes up or down.
  */
 
 export type SupplyHubId = 'freight_east_depot' | 'freight_dock_bay' | 'freight_outskirts_yard' | 'fish_market';
@@ -13,7 +15,8 @@ export interface TownSupplyState {
 }
 
 export const RETURN_LOAD_BONUS = 1.15;
-export const RETURN_LOAD_WINDOW_SEC = 20;
+/** Long enough to park, get out or open the phone (s) */
+export const RETURN_LOAD_WINDOW_SEC = 60;
 export const FISH_SUPPLY_MIN_CLEAN = 200;
 
 const HUB_LABELS: Record<SupplyHubId, string> = {
@@ -109,7 +112,7 @@ export function supplyMultiplier(
   return 1 + (hasYard ? 0.1 : 0) + (hasFish ? 0.05 : 0);
 }
 
-/** HUD readout for supplied hubs: shows active job's real boost when on a job, or supplied hub names otherwise. */
+/** HUD readout for supplied hubs: shows the active job's boost if it has one, or supplied hub names otherwise. */
 export function formatSupplyHud(
   supply: TownSupplyState | undefined,
   day: number,
@@ -126,6 +129,7 @@ export function formatSupplyHud(
 
   if (job) {
     const pct = job.kind === 'freight' && job.illegal ? 0 : Math.round((supplyMultiplier(supply, day, job.kind) - 1) * 100);
+    if (!pct) return null; // nothing extra on this job
     const label = job.kind === 'taxi' ? 'TAXI SUPPLY' : job.kind === 'street' ? 'STREET SUPPLY' : 'FREIGHT SUPPLY';
     return { label, value: `+${pct}%`, title };
   }
@@ -134,10 +138,44 @@ export function formatSupplyHud(
   return { label: 'TOWN SUPPLY', value, title };
 }
 
-/** First unlocked legal outbound contract leaving this depot (illegal jobs never receive return-load bonuses). */
-export function findReturnLoadOffer(dropoffNodeId: string, freightCompleted: number): number | null {
+/** What a return load and today's supply do to a freight run's pay. Illegal runs get neither. */
+export function freightRate(
+  job: Pick<FreightJobState, 'offerIndex' | 'returnLoadBonus'>,
+  supply: TownSupplyState | undefined,
+  day: number
+): number {
+  if (FREIGHT_JOBS[job.offerIndex ?? 0]?.illegal) return 1;
+  return (job.returnLoadBonus ?? 1) * supplyMultiplier(supply, day, 'freight');
+}
+
+/** The open freight or cab job with today's boosts in its pay, for showing */
+export function jobPaidToday(c: Pick<CareerEconomyState, 'activeFreightJob' | 'townSupply' | 'day'>): FreightJobState | null {
+  const job = c.activeFreightJob;
+  if (!job) return null;
+  if (job.kind === 'taxi') return { ...job, payoutClean: Math.round(job.payoutClean * supplyMultiplier(c.townSupply, c.day, 'taxi')) };
+  return { ...job, payoutClean: job.payoutClean * freightRate(job, c.townSupply, c.day) };
+}
+
+/** A street order's pay with today's boost, in round tens like every order */
+export function suppliedOrderPay(quote: number, c: Pick<CareerEconomyState, 'townSupply' | 'day'>): number {
+  const mult = supplyMultiplier(c.townSupply, c.day, 'street');
+  return mult > 1 ? Math.round((quote * mult) / 10) * 10 : quote;
+}
+
+/** "+15%" for the phone, or null on a day without a boost */
+export function supplyTag(c: Pick<CareerEconomyState, 'townSupply' | 'day'>, kind: 'taxi' | 'street' | 'freight'): string | null {
+  const pct = Math.round((supplyMultiplier(c.townSupply, c.day, kind) - 1) * 100);
+  return pct > 0 ? `+${pct}%` : null;
+}
+
+/** First unlocked legal contract out of this depot that you can haul (illegal jobs never receive return-load bonuses). */
+export function findReturnLoadOffer(
+  dropoffNodeId: string,
+  freightCompleted: number,
+  canHaul: (cargo: FreightTemplate['cargo']) => boolean = () => true
+): number | null {
   const legalIdx = FREIGHT_JOBS.findIndex(
-    (offer) => offer.unlock <= freightCompleted && offer.pickupNodeId === dropoffNodeId && !offer.illegal
+    (offer) => offer.unlock <= freightCompleted && offer.pickupNodeId === dropoffNodeId && !offer.illegal && canHaul(offer.cargo)
   );
   return legalIdx >= 0 ? legalIdx : null;
 }

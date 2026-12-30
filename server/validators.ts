@@ -1,5 +1,6 @@
-import { CREW_CALLS, CREW_SAY_MAX } from './types';
-import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
+import type { OfficerHitWire, OfficerWire } from './types';
+import { CREW_CALLS, CREW_SAY_MAX, PROPS_A_MESSAGE } from './types';
+import type { ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, LootWire, PeerStateWire, PlacedWire, PropWire, ShotWire, StoreActWire, StoreWire, TillsWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -42,12 +43,50 @@ const MAX_MASK_UP_SEC = 4;
 const isColor = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 0xffffff;
 
 const MAX_CRUISERS = 4;
+/** More than any Hideout holds */
+const MAX_PLACED = 80;
+const FALLEN_JOINTS = 15;
+/** A joint of someone lying down is never this far from the ground under their hips */
+const MAX_FALLEN_CM = 400;
 function validateCruiser(raw: unknown): CruiserWire | null {
   const c = raw as Record<string, unknown> | null | undefined;
   if (!c || !isMapId(c.id) || !isVec(c.pos, 10_000)) return null;
   if (!isFiniteNum(c.yaw) || !isFiniteNum(c.pitch) || !isFiniteNum(c.roll) || !isFiniteNum(c.speed) || Math.abs(c.speed) > 250) return null;
   const { x, y, z } = c.pos;
-  return { id: c.id, pos: { x, y, z }, yaw: c.yaw, pitch: c.pitch, roll: c.roll, speed: c.speed, siren: c.siren === true };
+  return { id: c.id, pos: { x, y, z }, yaw: c.yaw, pitch: c.pitch, roll: c.roll, speed: c.speed, siren: c.siren === true, ...(c.damaged === true ? { damaged: true } : {}) };
+}
+
+/** More than the hardest ram (38) or a full shotgun blast at the wheel does */
+export const MAX_COP_HIT_DAMAGE = 200;
+const MAX_COP_SHOVE = 60;
+
+function validateCopHit(raw: unknown): CopHitWire | null {
+  const h = raw as Record<string, unknown> | null | undefined;
+  if (!h || !isValidId(h.owner) || !isMapId(h.car) || (h.kind !== 'ram' && h.kind !== 'shot')) return null;
+  if (!isFiniteNum(h.damage) || h.damage < 0 || h.damage > MAX_COP_HIT_DAMAGE || !isVec(h.at, 10_000) || !isVec(h.dv, MAX_COP_SHOVE)) return null;
+  const vec = ({ x, y, z }: Vec3Wire) => ({ x, y, z });
+  return { owner: h.owner, car: h.car, kind: h.kind, damage: h.damage, at: vec(h.at), dv: vec(h.dv) };
+}
+
+export const MAX_OFFICERS = 4;
+/** Faster than anyone runs (m/s) */
+const MAX_OFFICER_SPEED = 30;
+function validateOfficer(raw: unknown): OfficerWire | null {
+  const o = raw as Record<string, unknown> | null | undefined;
+  if (!o || !isValidId(o.id) || !isVec(o.pos, 10_000) || !isFiniteNum(o.yaw)) return null;
+  if (!isFiniteNum(o.vx) || !isFiniteNum(o.vz) || Math.hypot(o.vx, o.vz) > MAX_OFFICER_SPEED) return null;
+  const { x, y, z } = o.pos;
+  return { id: o.id, pos: { x, y, z }, yaw: o.yaw, vx: o.vx, vz: o.vz, ...(o.down === true ? { down: true } : {}) };
+}
+
+/** More than a full shotgun blast does */
+export const MAX_OFFICER_HIT_DAMAGE = 200;
+function validateOfficerHit(raw: unknown): OfficerHitWire | null {
+  const h = raw as Record<string, unknown> | null | undefined;
+  if (!h || !isValidId(h.owner) || !isValidId(h.officer) || !isVec(h.at, 10_000)) return null;
+  if (!isFiniteNum(h.damage) || h.damage <= 0 || h.damage > MAX_OFFICER_HIT_DAMAGE) return null;
+  const { x, y, z } = h.at;
+  return { owner: h.owner, officer: h.officer, damage: h.damage, at: { x, y, z } };
 }
 
 function validateParked(raw: unknown): PeerStateWire['parked'] | null {
@@ -114,11 +153,22 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
     const hits = Object.entries(p.heistHits).slice(0, MAX_HEIST_HITS).filter(([id, sec]) => isValidId(id) && isFiniteNum(sec) && sec > 0 && sec <= MAX_LOCKDOWN_SEC);
     if (hits.length) out.heistHits = Object.fromEntries(hits);
   }
+  if (Array.isArray(p.fallen) && p.fallen.length === FALLEN_JOINTS * 3 && p.fallen.every((v) => Number.isInteger(v) && Math.abs(v) <= MAX_FALLEN_CM)) {
+    out.fallen = [...p.fallen];
+  }
   if (isClock(p.sent)) out.sent = p.sent;
   const echo = validateEcho(p.echo);
   if (echo) out.echo = echo;
   const police = Array.isArray(p.police) ? p.police.slice(0, MAX_CRUISERS).flatMap((c) => validateCruiser(c) ?? []) : [];
   if (police.length) out.police = police;
+  const ids = new Set<string>();
+  const officers = Array.isArray(p.officers) ? p.officers.slice(0, MAX_OFFICERS).flatMap((o) => {
+    const ok = validateOfficer(o);
+    if (!ok || ids.has(ok.id)) return [];
+    ids.add(ok.id);
+    return [ok];
+  }) : [];
+  if (officers.length) out.officers = officers;
   return out;
 }
 
@@ -203,9 +253,80 @@ function validateShot(raw: unknown): ShotWire | null {
   const hits: ShotWire['hits'] = [];
   for (const hit of s.hits) {
     if (!isVec(hit?.to, MAX_SHOT_REACH)) return null;
-    hits.push({ to: vec(hit.to), solid: hit.solid === true });
+    hits.push({ to: vec(hit.to), solid: hit.solid === true, ...(isValidId(hit.peer) ? { peer: hit.peer } : {}) });
   }
   return { gun: s.gun, suppressed: s.suppressed, from: vec(s.from), hits };
+}
+
+/** The crowd (#663): 50 people, with room for the new ones who replace the dead */
+const MAX_CROWD = 120;
+const MAX_CROWD_EVENTS = 32;
+/** Person rows: 11 numbers, or 11 + 45 for a limp body (src/game/sim/sharedCrowd.ts) */
+const CROWD_ROW = [11, 56];
+const isWhole = (v: unknown, most: number): v is number => Number.isInteger(v) && Math.abs(v as number) <= most;
+const isRows = (v: unknown, max: number, ok: (row: unknown[]) => boolean): v is number[][] =>
+  Array.isArray(v) && v.length <= max && v.every((row) => Array.isArray(row) && ok(row));
+
+function validateCrowd(raw: unknown): CrowdWire | null {
+  const c = raw as Record<string, unknown> | null | undefined;
+  if (!c || !isFiniteNum(c.age) || c.age < 0 || c.age > 1e9) return null;
+  // cm across the map, and joints from the ground under their person: a body can be thrown high, or land on a roof
+  const person = (row: unknown[]) => CROWD_ROW.includes(row.length) && Number.isInteger(row[0]) && (row[0] as number) >= 0
+    && row.every((n, i) => isWhole(n, i < 11 ? 2_000_000 : 10_000));
+  const event = (row: unknown[]) => row.length === 6 && row.every((n) => isWhole(n, 2_000_000));
+  if (!isRows(c.people, MAX_CROWD, person) || !isRows(c.events, MAX_CROWD_EVENTS, event)) return null;
+  return { age: c.age, people: c.people, events: c.events };
+}
+
+function validateCrowdHit(raw: unknown): CrowdHitWire | null {
+  const h = raw as Record<string, unknown> | null | undefined;
+  if (!h || !isWhole(h.id, 1e9) || (h.id as number) < 0 || !isValidId(h.source) || !isVec(h.at, 10) || !isVec(h.dv, 100)) return null;
+  if (!isFiniteNum(h.damage) || h.damage < 0 || h.damage > 1000 || typeof h.knockdown !== 'boolean') return null;
+  if (h.struck !== undefined && (!isFiniteNum(h.struck) || h.struck < 0 || h.struck > 200)) return null;
+  if (h.radius !== undefined && (!isFiniteNum(h.radius) || h.radius <= 0 || h.radius > 5)) return null;
+  const vec = ({ x, y, z }: Vec3Wire) => ({ x, y, z });
+  return { id: h.id as number, source: h.source, at: vec(h.at), dv: vec(h.dv), damage: h.damage, knockdown: h.knockdown,
+    ...(h.struck !== undefined ? { struck: h.struck as number } : {}), ...(h.radius !== undefined ? { radius: h.radius as number } : {}) };
+}
+
+function validateCrowdAct(raw: unknown): CrowdActWire | null {
+  const a = raw as Record<string, unknown> | null | undefined;
+  if (!a || (a.act !== 'hold' && a.act !== 'release' && a.act !== 'rob') || !isWhole(a.id, 1e9) || (a.id as number) < 0 || !isVec(a.from, 10_000)) return null;
+  const { x, y, z } = a.from as Vec3Wire;
+  return { act: a.act, id: a.id as number, from: { x, y, z } };
+}
+
+/** OTIS elevators (#779). The server has no map, so it checks the shape: a lift id, and a stop index a tower could have. */
+const LIFT_ID_RE = /^lift_[a-z0-9_]{1,60}$/;
+const MAX_LIFTS = 32;
+const MAX_LIFT_STOPS = 16;
+const isStop = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < MAX_LIFT_STOPS;
+const isLiftId = (v: unknown): v is string => typeof v === 'string' && LIFT_ID_RE.test(v);
+
+function validateElevatorCall(raw: unknown): ElevatorCallWire | null {
+  const c = raw as Record<string, unknown> | null | undefined;
+  if (!c || !isLiftId(c.id) || !isStop(c.from) || !isStop(c.to) || c.from === c.to) return null;
+  return { id: c.id, from: c.from, to: c.to };
+}
+
+function validateElevators(raw: unknown): ElevatorsWire | null {
+  const w = raw as Record<string, unknown> | null | undefined;
+  if (!w || !isFiniteNum(w.age) || w.age < 0 || w.age > 1e9 || !Array.isArray(w.lifts) || w.lifts.length > MAX_LIFTS) return null;
+  const lifts: ElevatorLiftWire[] = [];
+  for (const raw of w.lifts as unknown[]) {
+    const l = raw as Record<string, unknown> | null | undefined;
+    if (!l || !isLiftId(l.id) || lifts.some((o) => o.id === l.id)) return null;
+    const { locked } = l;
+    if (locked !== undefined && (!Array.isArray(locked) || locked.length > MAX_LIFT_STOPS || !locked.every(isStop))) return null;
+    const r = l.ride;
+    if (r !== undefined) {
+      if (!Array.isArray(r) || r.length !== 5 || !isStop(r[0]) || !isStop(r[1]) || r[0] === r[1]) return null;
+      if (!Number.isInteger(r[2]) || r[2] < 0 || r[2] > 2 || !Number.isInteger(r[3]) || r[3] < 0 || r[3] > 60_000) return null;
+      if (!Number.isInteger(r[4]) || r[4] < 1 || r[4] > 1e9) return null;
+    }
+    lifts.push({ id: l.id, ...(r ? { ride: [...r] as ElevatorLiftWire['ride'] } : {}), ...(locked ? { locked: [...locked] as number[] } : {}) });
+  }
+  return { age: w.age, lifts };
 }
 
 /** Civilian traffic (#764): 15 cars, 25 at the most a game is asked for, and room to spare */
@@ -234,6 +355,22 @@ function validateTrafficBump(raw: unknown): TrafficBumpWire | null {
   if (!isFiniteNum(b.speed) || b.speed < 0 || b.speed > 100) return null;
   const { x, y, z } = b.at;
   return { id: b.id as number, at: { x, y, z }, speed: b.speed };
+}
+
+/** Knocked street props (#141): more than the map has */
+export const MAX_KNOCKED_PROPS = 1000;
+const MAX_PROP_DOWN_SEC = 600;
+/** Far beyond what the tumble allows (m/s and rad/s) */
+const MAX_PROP_SPEED = 1000;
+
+function validateProp(raw: unknown): PropWire | null {
+  const p = raw as Record<string, unknown> | null | undefined;
+  if (!p || !isMapId(p.id) || !isFiniteNum(p.remainingSec) || p.remainingSec < 0 || p.remainingSec > MAX_PROP_DOWN_SEC) return null;
+  if (!isVec(p.pos, 10_000) || !isVec(p.vel, MAX_PROP_SPEED) || !isVec(p.ang, MAX_PROP_SPEED) || typeof p.asleep !== 'boolean') return null;
+  const q = p.q as PropWire['q'] | null | undefined;
+  if (!q || ![q.w, q.x, q.y, q.z].every(isFiniteNum) || Math.abs(Math.hypot(q.w, q.x, q.y, q.z) - 1) > 0.01) return null;
+  const vec = ({ x, y, z }: Vec3Wire) => ({ x, y, z });
+  return { id: p.id, remainingSec: p.remainingSec, pos: vec(p.pos), vel: vec(p.vel), q: { w: q.w, x: q.x, y: q.y, z: q.z }, ang: vec(p.ang), asleep: p.asleep };
 }
 
 /** Numbers a player's messages so a copy that arrives twice is shown once */
@@ -315,9 +452,46 @@ export function validateClientMessage(
       return { ok: true, msg: { type: 'away' } };
     case 'pause':
       return { ok: true, msg: { type: 'pause', on: m.on === true } };
+    case 'placed': {
+      if (!Array.isArray(m.items) || m.items.length > MAX_PLACED) return { ok: false, error: 'invalid_placed' };
+      const items: PlacedWire[] = [];
+      for (const p of m.items as Record<string, unknown>[]) {
+        if (!p || !isValidId(p.id) || !isValidId(p.hideoutId) || !isValidId(p.kind) || !isVec(p, 10_000) || !isFiniteNum(p.yaw)) return { ok: false, error: 'invalid_placed' };
+        items.push({ id: p.id, hideoutId: p.hideoutId, kind: p.kind, x: p.x as number, y: p.y as number, z: p.z as number, yaw: p.yaw });
+      }
+      return { ok: true, msg: { type: 'placed', items } };
+    }
     case 'shot': {
       const shot = validateShot(m.shot);
       return shot ? { ok: true, msg: { type: 'shot', shot } } : { ok: false, error: 'invalid_shot' };
+    }
+    case 'crowd': {
+      const crowd = validateCrowd(m.crowd);
+      return crowd ? { ok: true, msg: { type: 'crowd', crowd } } : { ok: false, error: 'invalid_crowd' };
+    }
+    case 'crowd_hit': {
+      const hit = validateCrowdHit(m.hit);
+      return hit ? { ok: true, msg: { type: 'crowd_hit', hit } } : { ok: false, error: 'invalid_crowd_hit' };
+    }
+    case 'crowd_act': {
+      const act = validateCrowdAct(m.act);
+      return act ? { ok: true, msg: { type: 'crowd_act', act } } : { ok: false, error: 'invalid_crowd_act' };
+    }
+    case 'cop_hit': {
+      const hit = validateCopHit(m.hit);
+      return hit ? { ok: true, msg: { type: 'cop_hit', hit } } : { ok: false, error: 'invalid_cop_hit' };
+    }
+    case 'officer_hit': {
+      const hit = validateOfficerHit(m.hit);
+      return hit ? { ok: true, msg: { type: 'officer_hit', hit } } : { ok: false, error: 'invalid_officer_hit' };
+    }
+    case 'elevators': {
+      const lifts = validateElevators(m.lifts);
+      return lifts ? { ok: true, msg: { type: 'elevators', lifts } } : { ok: false, error: 'invalid_elevators' };
+    }
+    case 'elevator_call': {
+      const call = validateElevatorCall(m.call);
+      return call ? { ok: true, msg: { type: 'elevator_call', call } } : { ok: false, error: 'invalid_elevator_call' };
     }
     case 'traffic': {
       const traffic = validateTraffic(m.traffic);
@@ -347,6 +521,10 @@ export function validateClientMessage(
       const label = typeof m.label === 'string' ? m.label.slice(0, 80) : 'crew assist';
       return { ok: true, msg: { type: 'coop_payout', toPeerId: m.toPeerId, amount: Math.round(m.amount), currency: m.currency, label } };
     }
+    case 'help_up': {
+      if (!isValidId(m.to)) return { ok: false, error: 'invalid_help_up' };
+      return { ok: true, msg: { type: 'help_up', to: m.to } };
+    }
     case 'glass': {
       if (!Array.isArray(m.ids) || m.ids.length === 0 || m.ids.length > MAX_BROKEN_GLASS) {
         return { ok: false, error: 'invalid_glass_ids' };
@@ -357,6 +535,20 @@ export function validateClientMessage(
         ids.push(id);
       }
       return { ok: true, msg: { type: 'glass', ids } };
+    }
+    case 'props': {
+      if (!Array.isArray(m.props) || m.props.length === 0 || m.props.length > PROPS_A_MESSAGE) return { ok: false, error: 'invalid_props' };
+      const props: PropWire[] = [];
+      for (const raw of m.props) {
+        const prop = validateProp(raw);
+        if (!prop) return { ok: false, error: 'invalid_prop' };
+        props.push(prop);
+      }
+      return { ok: true, msg: { type: 'props', props } };
+    }
+    case 'props_up': {
+      if (!Array.isArray(m.ids) || m.ids.length === 0 || m.ids.length > MAX_KNOCKED_PROPS || !m.ids.every(isMapId)) return { ok: false, error: 'invalid_prop_ids' };
+      return { ok: true, msg: { type: 'props_up', ids: [...m.ids] } };
     }
     case 'store_act': {
       const act = validateStoreAct(m.act);
