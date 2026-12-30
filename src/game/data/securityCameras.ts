@@ -12,10 +12,10 @@ export const CCTV = {
   drainSec: 4,
   /** The next call about the same building comes no sooner */
   callAgainSec: 30,
-  /** Looping one camera: hold [E] below it without a mask */
+  /** Right below a camera, this close to its wall, it can't see you (m). That is where you loop it from, masked: hold [E] */
+  blindSpot: 1.7,
   loopHoldSec: 2.5,
   loopSec: 45,
-  loopReach: 2.4,
   /** Cutting the relay behind the building */
   cutHoldSec: 4,
   relayReach: 1.8,
@@ -26,6 +26,11 @@ export const CCTV = {
   coverSec: 4,
   tieSec: GEM.tieSec,
   operatorHealth: GEM.guardHealth,
+  /** A guard on their round who sees a broken camera, or a mask, reaches for the radio */
+  guardSight: 11,
+  radioSec: 5,
+  /** How far each camera may be turned from where it was hung (rad); which way is up to the day */
+  turns: [0, -0.24, 0.24, -0.46, 0.46],
   /** Broken cameras, cut relays and tied operators are put right after this long */
   repairSec: 600,
   /** Bullets this close to a camera hit it (m) */

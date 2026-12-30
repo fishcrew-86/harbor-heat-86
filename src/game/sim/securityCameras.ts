@@ -2,6 +2,7 @@ import { CCTV, CCTV_SITES } from '../data/securityCameras';
 import type { Site } from '../data/sites';
 import type { AgentState, CityConfig, Vec3 } from '../data/types';
 import { castRay, type RayWorld } from './ballistics';
+import { onBeat, planBeat, type Beat, type Stop } from './cctvBeat';
 import type { SolidBox } from './math';
 import { createSimRng, type TownClock } from './simClock';
 import { crewBody, member } from './storeCrew';
@@ -9,7 +10,8 @@ import { crewBody, member } from './storeCrew';
 /**
  * Watched cameras in the Big Scores (#801). A mask, a running drill or a guard on the floor in view for 2.5 s and the
  * operator calls the police. Loop one camera, shoot it, or put the whole network out where its feeds come together: at
- * the operator's desk or at a relay by the back door, which changes from day to day.
+ * the operator's desk or at a relay by the back door, which changes from day to day. So does the way each camera points,
+ * and the round of the guard, who calls in any broken camera they come across.
  *
  * Each game watches its own player (ADR-013). What anyone did to a camera is a mark: a name and the town time until which
  * it holds. Marks travel in the state every player sends, and the latest time wins, so it doesn't matter who heard first.
@@ -24,7 +26,9 @@ export interface SecurityCamera {
   id: string;
   siteId: string;
   pos: Vec3;
+  /** Where it points on this visit: one of `angles` */
   yaw: number;
+  angles: readonly number[];
 }
 
 interface Network {
@@ -37,11 +41,17 @@ interface Network {
   desk: Vec3 & { yaw: number };
   relay: Vec3 & { yaw: number };
   walls: SolidBox[];
+  /** Where the guard may start their round, and every spot worth stopping at */
+  posts: Vec3[];
+  stops: Stop[];
+  solids: SolidBox[];
 }
 
 export interface CameraHooks {
   city: CityConfig;
   walls: readonly SolidBox[];
+  /** What nobody walks through; doors, all shut when the town is built, are taken from `doors` */
+  solids: readonly SolidBox[];
   doors: () => readonly SolidBox[];
   clock: () => TownClock;
   /** What each friend's packet says about cameras */
@@ -59,6 +69,18 @@ export interface CameraHooks {
 }
 
 interface Job { key: string; label: string; sec: number; done?: () => void }
+type Role = 'operator' | 'guard';
+interface Staff {
+  role: Role;
+  body: AgentState;
+  /** Seconds into reaching the phone or radio, and how long they still have their hands up */
+  panic: number;
+  covered: number;
+  /** Seconds they are behind on their round, for having stopped */
+  late: number;
+  /** The broken camera they are looking at */
+  found: SecurityCamera | null;
+}
 
 const NEAR = 60;
 /** The day a visit began on holds until you are this far away, so midnight never moves the relay under your hands */
@@ -78,10 +100,9 @@ export class SecurityCameras {
   private readonly days = new Map<string, number>();
   private readonly levels = new Map<string, number>();
   private readonly read = new WeakSet<object>();
-  private readonly operators = new Map<string, AgentState>();
-  /** Seconds each operator has had to reach the phone, and still has their hands up */
-  private readonly panic = new Map<string, number>();
-  private readonly covered = new Map<string, number>();
+  /** `<site>:<role>` */
+  private readonly staff = new Map<string, Staff>();
+  private readonly beats = new Map<string, Beat>();
   private hold: { key: string; sec: number; need: number } | null = null;
   private lastNow: number | null = null;
   private warned = false;
@@ -92,14 +113,45 @@ export class SecurityCameras {
       const building = w.city.buildings.find((b) => b.id === siteId);
       if (!nodes?.security_office || !nodes.back_entry || !building) return [];
       const cameras = Object.entries(nodes).filter(([id]) => id.startsWith('camera_'))
-        .map(([id, n]): SecurityCamera => ({ id: `${siteId}:${id}`, siteId, pos: { x: n.x, y: n.baseY, z: n.z }, yaw: n.yaw }));
+        .map(([id, n]): SecurityCamera => ({ id: `${siteId}:${id}`, siteId, pos: { x: n.x, y: n.baseY, z: n.z }, yaw: n.yaw, angles: [n.yaw] }));
       const centre = { x: building.x, y: building.baseY, z: building.z };
       const radius = Math.max(building.width / 2, building.depth / 2, ...cameras.map((c) => flat(c.pos, centre))) + CCTV.range;
       const walls = w.walls.filter((s) => s.maxX > centre.x - radius && s.minX < centre.x + radius && s.maxZ > centre.z - radius && s.minZ < centre.z + radius);
       // a map may say where the relay hangs; otherwise it is on the outside wall, beside the back door
       const relay = nodes.cctv_relay ? place(nodes.cctv_relay) : place(nodes.back_entry, -0.35, 2.2);
-      return [{ siteId, index, name: building.name, centre, radius, cameras, desk: place(nodes.cctv_desk ?? nodes.security_office), relay, walls }];
+      for (const c of cameras) c.angles = turns(c, walls, w.city.heistNodes.map((h) => ({ x: h.x, y: h.baseY + 1, z: h.z })));
+      const posts = Object.entries(nodes).filter(([id, n]) => id.startsWith('guard_') && Math.abs(n.baseY - centre.y) < 1).map(([, n]) => ({ x: n.x, y: n.baseY, z: n.z }));
+      const near = (s: SolidBox) => s.maxX > centre.x - radius && s.minX < centre.x + radius && s.maxZ > centre.z - radius && s.minZ < centre.z + radius;
+      const stops = [
+        ...posts.map((at) => ({ at, look: centre })),
+        // a few steps out from every camera on this floor, looking up at it
+        ...cameras.filter((c) => c.pos.y - centre.y < 4.4).map((c) => ({ at: { x: c.pos.x + Math.sin(c.yaw) * 3, y: centre.y, z: c.pos.z + Math.cos(c.yaw) * 3 }, look: c.pos })),
+      ];
+      return [{ siteId, index, name: building.name, centre, radius, cameras, desk: place(nodes.cctv_desk ?? nodes.security_office), relay, walls,
+        posts, stops, solids: [...w.solids, ...w.doors()].filter(near) }];
     });
+    for (const net of this.networks) this.turn(net);
+  }
+
+  /** The town day this visit to a building began on */
+  private day(siteId: string): number { return this.days.get(siteId) ?? this.w.clock().day; }
+
+  private roll(net: Network, salt: number, of: number): number {
+    return createSimRng((net.index + 1) * 15_485_863 + salt * 32_452_843 + this.day(net.siteId) * 49_979_687).int(of);
+  }
+
+  /** Points every camera where it points today */
+  private turn(net: Network): void {
+    net.cameras.forEach((c, i) => { c.yaw = c.angles[this.roll(net, i + 1, c.angles.length)]; });
+  }
+
+  /** The guard's round today */
+  beat(net: Network): Beat | null {
+    if (!net.posts.length) return null;
+    const post = net.posts[this.roll(net, 0, net.posts.length)], key = `${net.siteId}:${post.x}:${post.z}`;
+    let beat = this.beats.get(key);
+    if (!beat) this.beats.set(key, beat = planBeat(post, net.stops, net.solids, net.radius));
+    return beat;
   }
 
   private get now(): number {
@@ -113,9 +165,7 @@ export class SecurityCameras {
     this.marks.clear();
     this.days.clear();
     this.levels.clear();
-    this.operators.clear();
-    this.panic.clear();
-    this.covered.clear();
+    this.staff.clear();
     this.hold = null;
     this.lastNow = null;
   }
@@ -123,7 +173,7 @@ export class SecurityCameras {
   /** Where this building's feeds come together on this visit, the same for everyone in it */
   hub(siteId: string): HubNode {
     const n = this.networks.find((x) => x.siteId === siteId);
-    const day = this.days.get(siteId) ?? this.w.clock().day;
+    const day = this.day(siteId);
     return createSimRng(((n?.index ?? 0) + 1) * 7919 + day * 104_729).int(2) === 0 ? 'security_office' : 'back_entry';
   }
 
@@ -146,8 +196,8 @@ export class SecurityCameras {
 
   loopLeft(cam: SecurityCamera): number { return this.left(`loop:${cam.id}`); }
 
-  /** The operators at their desks, for drawing and for bullets */
-  get people(): AgentState[] { return [...this.operators.values()]; }
+  /** The operators at their desks and the guards on their rounds, for drawing and for bullets */
+  get people(): AgentState[] { return [...this.staff.values()].map((s) => s.body); }
 
   /** What this player's packets tell their friends */
   news(): { cctv?: Record<string, number> } {
@@ -198,18 +248,20 @@ export class SecurityCameras {
       const away = flat(me.pos, net.centre) - net.radius;
       if (away > LEFT) this.days.delete(net.siteId);
       if (away > NEAR) {
-        this.operators.delete(net.siteId);
-        this.panic.delete(net.siteId);
+        this.staff.delete(`${net.siteId}:operator`);
+        this.staff.delete(`${net.siteId}:guard`);
         for (const c of net.cameras) this.levels.delete(c.id);
         continue;
       }
       if (!this.days.has(net.siteId)) {
         const theirs = friends.map((f) => f.cctv?.[`day:${net.siteId}`]).find((d) => Number.isFinite(d));
         this.days.set(net.siteId, theirs ?? this.w.clock().day);
+        this.turn(net);
       }
       const rays: RayWorld = { colliders: [...net.walls, ...this.w.doors()], ramps: [], tunnels: [], vehicles: [], agents: [], ignoreAgentId: null };
       watched = this.watch(net, me, rays, dt) || watched;
-      this.stepOperator(net, me, rays, dt);
+      this.stepStaff(net, 'operator', me, rays, dt);
+      this.stepStaff(net, 'guard', me, rays, dt);
     }
     if (watched && !this.warned) this.w.say('A camera sees your mask! Get out of its light.', 'alert');
     this.warned = watched;
@@ -220,13 +272,14 @@ export class SecurityCameras {
   sees(cam: SecurityCamera, p: Vec3, rays?: RayWorld): boolean {
     const dx = p.x - cam.pos.x, dz = p.z - cam.pos.z, d = Math.hypot(dx, dz);
     if (d > CCTV.range || p.y > cam.pos.y + 0.5 || p.y < cam.pos.y - 5) return false;
-    if (d > 0.8 && facing(cam.yaw, cam.pos, p) < Math.cos(CCTV.halfAngle)) return false;
+    if (d < CCTV.blindSpot || facing(cam.yaw, cam.pos, p) < Math.cos(CCTV.halfAngle)) return false;
     const net = this.networks.find((n) => n.siteId === cam.siteId)!;
     return clear(rays ?? { colliders: [...net.walls, ...this.w.doors()], vehicles: [], agents: [], ignoreAgentId: null }, lens(cam), p);
   }
 
   private watch(net: Network, me: AgentState, rays: RayWorld, dt: number): boolean {
-    const evidence = this.w.evidence(net.centre, net.radius);
+    const evidence = [...this.w.evidence(net.centre, net.radius)], guard = this.staff.get(`${net.siteId}:guard`)?.body;
+    if (guard && (guard.pose === 'tied' || guard.pose === 'down')) evidence.push({ ...guard.pos, y: guard.pos.y + 0.6 });
     const masked = me.masked && me.alive && !me.vehicleId;
     let watched = false;
     for (const cam of net.cameras) {
@@ -248,53 +301,78 @@ export class SecurityCameras {
     this.w.say(text, 'alert');
   }
 
-  private stepOperator(net: Network, me: AgentState, rays: RayWorld, dt: number): void {
-    const { siteId, desk } = net, pose = this.left(`down:${siteId}`) > 0 ? 'down' : this.left(`tied:${siteId}`) > 0 ? 'tied' : undefined;
-    let a = this.operators.get(siteId);
-    if (this.hub(siteId) !== 'security_office') {
-      this.operators.delete(siteId);
+  /** What was done to them, as a mark: `tied:<site>` for the operator, `gtied:<site>` for the guard */
+  private poseMark(role: Role, siteId: string, pose: 'tied' | 'down'): string { return `${role === 'guard' ? 'g' : ''}${pose}:${siteId}`; }
+
+  private stepStaff(net: Network, role: Role, me: AgentState, rays: RayWorld, dt: number): void {
+    const { siteId } = net, key = `${siteId}:${role}`, beat = role === 'guard' ? this.beat(net) : null;
+    if (role === 'guard' ? !beat : this.hub(siteId) !== 'security_office') {
+      this.staff.delete(key);
       return;
     }
-    if (!a) {
-      a = { ...crewBody(member(`cctv_${siteId}`, 'guard', desk, desk.yaw)), name: 'Camera Operator', health: CCTV.operatorHealth, botHostileToLocal: false };
-      this.operators.set(siteId, a);
+    const pose = (['down', 'tied'] as const).find((p) => this.left(this.poseMark(role, siteId, p)) > 0);
+    let s = this.staff.get(key);
+    if (!s) {
+      // someone tied up before we came lies where their round had taken them
+      const since = pose ? this.marks.get(this.poseMark(role, siteId, pose))! - CCTV.repairSec : this.now;
+      const at = beat ? onBeat(beat, since) : { pos: net.desk, yaw: net.desk.yaw };
+      const body = { ...crewBody(member(`cctv_${key}`, 'guard', at.pos, at.yaw)), name: role === 'guard' ? 'Security Guard' : 'Camera Operator', health: CCTV.operatorHealth, botHostileToLocal: false };
+      this.staff.set(key, s = { role, body, panic: 0, covered: 0, late: 0, found: null });
     }
-    const covered = Math.max(0, (this.covered.get(siteId) ?? 0) - dt);
-    this.covered.set(siteId, covered);
+    const a = s.body;
+    s.covered = Math.max(0, s.covered - dt);
     a.alive = pose !== 'down';
+    a.vel = { x: 0, y: 0, z: 0 };
     if (pose) {
       a.pose = pose;
       return;
     }
     if (a.pose === 'down') a.health = CCTV.operatorHealth;
     const eyes = { ...a.pos, y: a.pos.y + 1.6 }, chest = { ...me.pos, y: me.pos.y + 1.3 };
-    const near = me.masked && me.alive && !me.vehicleId && Math.abs(me.pos.y - a.pos.y) < 2 && flat(me.pos, a.pos) < CCTV.operatorSight && clear(rays, eyes, chest);
-    if (near && me.aiming && this.w.armed(me) && flat(me.pos, a.pos) < CCTV.coverRange && facing(me.yaw, me.pos, a.pos) > 0.94) this.covered.set(siteId, CCTV.coverSec);
-    const up = this.covered.get(siteId)! > 0;
-    a.pose = up ? 'handsUp' : undefined;
-    const before = this.panic.get(siteId) ?? 0;
-    const panic = up ? 0 : near ? before + dt : Math.max(0, before - dt);
-    this.panic.set(siteId, panic);
-    a.yaw = near || up ? Math.atan2(me.pos.x - a.pos.x, me.pos.z - a.pos.z) : desk.yaw;
-    if (near && !up && !before) this.w.say('The camera operator is reaching for the phone! Aim at them to stop it.', 'alert');
-    if (panic >= CCTV.phoneSec && !this.calledIn(siteId)) {
-      this.panic.set(siteId, 0);
-      this.call(net, `The camera operator called the police to the ${net.name}!`);
+    const ahead = (to: Vec3, cos: number) => role === 'operator' || s.panic > 0 || facing(a.yaw, a.pos, to) > cos;
+    const near = me.masked && me.alive && !me.vehicleId && Math.abs(me.pos.y - a.pos.y) < 2 && flat(me.pos, a.pos) < CCTV.operatorSight && ahead(me.pos, 0.3) && clear(rays, eyes, chest);
+    if (me.masked && me.aiming && me.alive && this.w.armed(me) && Math.abs(me.pos.y - a.pos.y) < 2 && flat(me.pos, a.pos) < CCTV.coverRange && facing(me.yaw, me.pos, a.pos) > 0.94 && clear(rays, eyes, chest)) s.covered = CCTV.coverSec;
+    const up = s.covered > 0;
+    if (role === 'guard') {
+      const fresh = (c: SecurityCamera) => this.status(c) === 'broken' && this.left(`told:${c.id}`) <= 0;
+      if (s.found && !fresh(s.found)) s.found = null;
+      s.found ??= net.cameras.find((c) => fresh(c) && flat(c.pos, a.pos) < CCTV.guardSight && facing(a.yaw, a.pos, c.pos) > 0.5 && clear(rays, eyes, lens(c))) ?? null;
     }
+    a.pose = up ? 'handsUp' : undefined;
+    const alarmed = near || s.found !== null, before = s.panic;
+    s.panic = up ? 0 : alarmed ? before + dt : Math.max(0, before - dt);
+    if (near || up || s.found) {
+      const to = near || up ? me.pos : s.found!.pos;
+      a.yaw = Math.atan2(to.x - a.pos.x, to.z - a.pos.z);
+      s.late += dt;
+    } else if (beat) {
+      s.late = Math.max(0, s.late - dt * 0.2); // a little brisker until they are back on time
+      const at = onBeat(beat, this.now - s.late);
+      Object.assign(a, { pos: at.pos, yaw: at.yaw, vel: { x: Math.sin(at.yaw) * at.speed, y: 0, z: Math.cos(at.yaw) * at.speed } });
+    } else a.yaw = net.desk.yaw;
+    if (alarmed && !up && !before && !this.calledIn(siteId)) {
+      this.w.say(role === 'operator' ? 'The camera operator is reaching for the phone! Aim at them to stop it.'
+        : `A guard has seen ${near ? 'your mask' : 'the broken camera'} and is reaching for the radio! Aim at them to stop it.`, 'alert');
+    }
+    if (s.panic < (role === 'guard' ? CCTV.radioSec : CCTV.phoneSec)) return;
+    s.panic = 0;
+    if (s.found) this.set(`told:${s.found.id}`, this.left(`off:${s.found.id}`));
+    if (!this.calledIn(siteId)) this.call(net, role === 'operator' ? `The camera operator called the police to the ${net.name}!` : `A guard called the police to the ${net.name}${s.found && !near ? ' about a broken camera' : ''}!`);
+    s.found = null;
   }
 
-  /** A bullet found an operator. Null when it is nobody of ours, else whether it dropped them. */
+  /** A bullet found an operator or a guard. Null when it is nobody of ours, else whether it dropped them. */
   hurt(target: AgentState, damage: number): boolean | null {
-    const found = [...this.operators].find(([, a]) => a.id === target.id);
+    const found = [...this.staff].find(([, s]) => s.body.id === target.id);
     if (!found) return null;
-    const [siteId, a] = found;
+    const { role, body: a } = found[1], siteId = found[0].split(':')[0];
     if (!a.alive) return false;
     a.health = Math.max(0, a.health - damage);
     if (a.health > 0) return false;
     a.alive = false;
     a.pose = 'down';
-    this.set(`down:${siteId}`, CCTV.repairSec);
-    this.w.say('The camera operator is down. Nobody is watching the cameras.', 'success');
+    this.set(this.poseMark(role, siteId, 'down'), CCTV.repairSec);
+    this.w.say(role === 'guard' ? 'The guard is down. A camera that sees them will be called in.' : 'The camera operator is down. Nobody is watching the cameras.', 'success');
     return true;
   }
 
@@ -315,12 +393,14 @@ export class SecurityCameras {
     if (!me.alive || me.vehicleId) return null;
     const net = this.networks.find((n) => flat(me.pos, n.centre) < n.radius);
     if (!net) return null;
-    const { siteId } = net, a = this.operators.get(siteId), hub = this.hub(siteId);
+    const { siteId } = net, hub = this.hub(siteId);
     const by = (at: Vec3, reach: number) => flat(me.pos, at) < reach && Math.abs(me.pos.y - at.y) < 1.5 && facing(me.yaw, me.pos, at) > 0.5;
-    if (a?.pose === 'handsUp' && by(a.pos, 1.9)) {
-      return { key: `tie:${siteId}`, label: 'Hold to tie up the operator', sec: CCTV.tieSec, done: () => {
-        this.set(`tied:${siteId}`, CCTV.repairSec);
-        this.w.say('Operator tied up. Nobody is watching the cameras.', 'success');
+    for (const role of ['operator', 'guard'] as const) {
+      const a = this.staff.get(`${siteId}:${role}`)?.body;
+      if (a?.pose !== 'handsUp' || !by(a.pos, 1.9)) continue;
+      return { key: `tie:${siteId}:${role}`, label: `Hold to tie up the ${role}`, sec: CCTV.tieSec, done: () => {
+        this.set(this.poseMark(role, siteId, 'tied'), CCTV.repairSec);
+        this.w.say(role === 'guard' ? 'Guard tied up. A camera that sees them will be called in.' : 'Operator tied up. Nobody is watching the cameras.', 'success');
       } };
     }
     if (hub === 'back_entry' && !this.blind(siteId)) {
@@ -332,11 +412,10 @@ export class SecurityCameras {
       }
       if (by(net.desk, 1.8)) return { key: 'empty', label: 'Nobody at the desk: today the feeds run through the relay by the back door', sec: 0 };
     }
-    const cam = net.cameras.filter((c) => this.status(c) === 'live' && flat(me.pos, c.pos) < CCTV.loopReach && c.pos.y - me.pos.y > 1 && c.pos.y - me.pos.y < 4.5
-      && facing(me.yaw, me.pos, c.pos) > 0.3)
+    const cam = net.cameras.filter((c) => this.status(c) === 'live' && flat(me.pos, c.pos) < CCTV.blindSpot && c.pos.y - me.pos.y > 1 && c.pos.y - me.pos.y < 4.5)
       .sort((p, q) => flat(me.pos, p.pos) - flat(me.pos, q.pos))[0];
     if (!cam || this.w.busy(me) || !this.reaches(net, me, cam)) return null;
-    if (me.masked) return { key: 'mask', label: 'Take off your mask to loop this camera', sec: 0 };
+    if (!me.masked) return { key: 'mask', label: 'Mask up to loop this camera', sec: 0 };
     return { key: `loop:${cam.id}`, label: `Hold to loop this camera for ${CCTV.loopSec} s`, sec: CCTV.loopHoldSec, done: () => {
       this.set(`loop:${cam.id}`, CCTV.loopSec);
       this.w.say(`Camera looped: ${CCTV.loopSec} s of an empty room.`, 'success');
@@ -363,6 +442,12 @@ export class SecurityCameras {
     return job.done ? `[E] ${job.label}` : job.label;
   }
 
+  /** The job [E] is held on, for the ring */
+  get holding(): { sec: number; need: number; label: string } | null {
+    const kind = this.hold?.key.split(':')[0];
+    return this.hold && { sec: this.hold.sec, need: this.hold.need, label: kind === 'tie' ? 'Tying up' : kind === 'cut' ? 'Cutting the feeds' : 'Looping the camera' };
+  }
+
   /** 0..1 while [E] is held on a job */
   get progress(): number | null { return this.hold && Math.min(1, this.hold.sec / this.hold.need); }
 
@@ -379,6 +464,26 @@ export class SecurityCameras {
 
 /** Sight starts at the lens, clear of the wall the camera hangs on */
 const lens = (cam: SecurityCamera): Vec3 => ({ x: cam.pos.x + Math.sin(cam.yaw) * 0.45, y: cam.pos.y, z: cam.pos.z + Math.cos(cam.yaw) * 0.45 });
+
+/** The ways a camera can be turned and still watch its room, and any safe or vault it was hung for */
+function turns(cam: SecurityCamera, walls: SolidBox[], loot: readonly Vec3[]): number[] {
+  const world: RayWorld = { colliders: walls, ramps: [], tunnels: [], vehicles: [], agents: [], ignoreAgentId: null };
+  const view = (yaw: number) => {
+    const from = lens({ ...cam, yaw });
+    let open = 0;
+    for (let i = -4; i <= 4; i++) {
+      const a = yaw + CCTV.halfAngle * i / 4, hit = castRay(world, { ...from, y: from.y - 1.6 }, { x: Math.sin(a), y: 0, z: Math.cos(a) }, CCTV.range);
+      open += (hit.kind === 'none' ? CCTV.range : hit.t) ** 2;
+    }
+    const kept = loot.filter((p) => flat(p, cam.pos) < CCTV.range && Math.abs(p.y - cam.pos.y) < 4 && facing(yaw, cam.pos, p) > Math.cos(CCTV.halfAngle) && clear(world, from, p));
+    return { open, kept };
+  };
+  const hung = view(cam.yaw);
+  return CCTV.turns.map((t) => cam.yaw + t).filter((yaw) => {
+    const v = view(yaw);
+    return v.open >= hung.open * 0.65 && hung.kept.every((p) => v.kept.includes(p));
+  });
+}
 
 function clear(world: RayWorld, from: Vec3, to: Vec3): boolean {
   const d = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);

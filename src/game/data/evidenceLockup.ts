@@ -209,7 +209,7 @@ const site: Site = {
     camera_lobby: node(5.4, 12.3, -Math.PI * 0.75, 3.2),
     camera_gate: node(1.9, 5.5, Math.PI * 0.25, 3.3),
     camera_cage: node(-4.5, -12.3, -Math.PI * 0.25, 3.4),
-    camera_cage_in: node(-15.3, -12.3, Math.PI * 0.25, 3.4),
+    camera_cage_in: node(-15.3, -9.2, Math.PI * 0.25, 3.4),
     camera_records: node(-15.3, 12.3, Math.PI * 0.75, 3.2),
     camera_front: node(4.8, 13.4, 0, 3.8),
     camera_side_door: node(-16.85, 5.6, -Math.PI * 0.5, 3.4),

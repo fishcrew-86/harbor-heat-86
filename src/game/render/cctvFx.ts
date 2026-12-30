@@ -17,6 +17,8 @@ const SHOW = 55;
 const RIM = 0.1;
 const RAYS = 28;
 const PITCH = 0.35;
+/** How a dead camera hangs */
+const HANG = 1.2, HANG_ROLL = 0.22;
 /** White while it only watches, amber as it notices you, red when the call is about to go out */
 const LIVE = new THREE.Color(0xeef4ff), NOTICED = new THREE.Color(0xffc861), ALERT = new THREE.Color(0xff2a1a), LOOPED = new THREE.Color(0x46e08a);
 
@@ -28,6 +30,10 @@ interface Drawn {
   beam: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   rim: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   status: CameraStatus;
+  /** Which way the light was last drawn */
+  yaw: number;
+  /** A shot camera hanging by its cable: how far it has tipped and rolled (rad), and how fast */
+  tip: number; roll: number; tipSpeed: number; rollSpeed: number;
   /** When it broke while you were there (s) */
   brokeAt: number;
   tick: number;
@@ -56,7 +62,7 @@ export class CctvFx {
         head.add(lamp);
         const light = () => new THREE.MeshBasicMaterial({ color: LIVE, transparent: true, vertexColors: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
         const { floor, beam, rim } = this.reach(cam, net.walls);
-        const d: Drawn = { cam, head, lamp, floor: new THREE.Mesh(floor, light()), beam: new THREE.Mesh(beam, light()), rim: new THREE.Mesh(rim, light()), status: cameras.status(cam), brokeAt: -10, tick: 0 };
+        const d: Drawn = { cam, head, lamp, floor: new THREE.Mesh(floor, light()), beam: new THREE.Mesh(beam, light()), rim: new THREE.Mesh(rim, light()), status: cameras.status(cam), yaw: cam.yaw, tip: PITCH, roll: 0, tipSpeed: 0, rollSpeed: 0, brokeAt: -10, tick: 0 };
         d.floor.renderOrder = 2;
         d.rim.renderOrder = 3;
         d.beam.renderOrder = 4;
@@ -102,9 +108,19 @@ export class CctvFx {
       const far = Math.max(0.3, hit.kind === 'none' ? CCTV.range - 0.5 : hit.t - 0.05);
       edge.push({ x: lens.x + dir.x * far, y, z: lens.z + dir.z * far });
     }
+    // it starts where its blind spot ends
+    const inner = edge.map((e, i) => {
+      const yaw = cam.yaw + CCTV.halfAngle * (i / RAYS * 2 - 1), far = Math.min(CCTV.blindSpot, Math.hypot(e.x - cam.pos.x, e.z - cam.pos.z));
+      return { x: cam.pos.x + Math.sin(yaw) * far, y, z: cam.pos.z + Math.cos(yaw) * far };
+    });
     const fan = (from: Vec3) => {
       const pos: number[] = [];
       for (let i = 0; i < RAYS; i++) for (const p of [from, edge[i], edge[i + 1]]) pos.push(p.x, p.y, p.z);
+      return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    };
+    const patch = () => {
+      const pos: number[] = [];
+      for (let i = 0; i < RAYS; i++) for (const p of [inner[i], edge[i], edge[i + 1], inner[i], edge[i + 1], inner[i + 1]]) pos.push(p.x, p.y, p.z);
       return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     };
     // the line round it: a strip just inside every edge
@@ -117,9 +133,12 @@ export class CctvFx {
       line.push(a.x, y + up, a.z, b.x, y + up, b.z, ...A, b.x, y + up, b.z, ...B, ...A);
     };
     const middle = edge[RAYS / 2];
-    strip(start, edge[0], middle);
-    strip(start, edge[RAYS], middle);
-    for (let i = 0; i < RAYS; i++) strip(edge[i], edge[i + 1], start);
+    strip(inner[0], edge[0], middle);
+    strip(inner[RAYS], edge[RAYS], middle);
+    for (let i = 0; i < RAYS; i++) {
+      strip(edge[i], edge[i + 1], start);
+      strip(inner[i], inner[i + 1], middle);
+    }
     // brightest at its camera and fainter further out, so where two patches cross you can tell whose is whose
     const fade = (g: THREE.BufferGeometry) => {
       const p = g.getAttribute('position'), rgba: number[] = [];
@@ -127,7 +146,17 @@ export class CctvFx {
       return g.setAttribute('color', new THREE.Float32BufferAttribute(rgba, 4));
     };
     const rim = fade(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(line, 3)));
-    return { rim, floor: fade(fan({ ...lens, y })), beam: fade(fan({ x: cam.pos.x + Math.sin(cam.yaw) * 0.55, y: cam.pos.y - 0.18, z: cam.pos.z + Math.cos(cam.yaw) * 0.55 })) };
+    return { rim, floor: fade(patch()), beam: fade(fan({ x: cam.pos.x + Math.sin(cam.yaw) * 0.55, y: cam.pos.y - 0.18, z: cam.pos.z + Math.cos(cam.yaw) * 0.55 })) };
+  }
+
+  /** Turns a camera to where it points today */
+  private point(d: Drawn): void {
+    const net = this.cameras.networks.find((n) => n.siteId === d.cam.siteId)!, shapes = this.reach(d.cam, net.walls);
+    d.yaw = d.head.rotation.y = d.cam.yaw;
+    for (const part of ['floor', 'beam', 'rim'] as const) {
+      d[part].geometry.dispose();
+      d[part].geometry = shapes[part];
+    }
   }
 
   /** `night` 0 by day to 1 after dark, when the same light looks much brighter */
@@ -143,7 +172,11 @@ export class CctvFx {
       const { cam } = d, near = Math.hypot(cam.pos.x - me.pos.x, cam.pos.z - me.pos.z) < SHOW;
       const status = this.cameras.status(cam), level = this.cameras.level(cam);
       if (status !== d.status && near) {
-        if (status === 'broken') { d.brokeAt = time; play('gem_glass', cam.pos, 40, 0.8); }
+        if (status === 'broken') {
+          // the bullet kicks it up and round, then it falls limp
+          Object.assign(d, { brokeAt: time, tip: d.head.rotation.x, roll: 0, tipSpeed: -5, rollSpeed: cam.pos.x * 7 % 2 > 1 ? 4 : -4 });
+          play('cctv_break', cam.pos, 40);
+        }
         else if (status === 'looped') play('gem_snip', cam.pos, 14);
       }
       d.status = status;
@@ -151,11 +184,19 @@ export class CctvFx {
       const watching = near && (status === 'live' || status === 'looped');
       d.floor.visible = d.beam.visible = d.rim.visible = watching;
       if (!near) continue;
-      const broken = status === 'broken';
-      const droop = broken ? 1.05 : status === 'dead' ? 0.75 : PITCH;
-      d.head.rotation.x += (droop - d.head.rotation.x) * (1 - Math.exp(-dt * 7));
-      d.head.rotation.z = broken ? 0.3 : 0;
-      d.lamp.visible = !broken && status !== 'dead' && (level > 0 ? time % (0.34 - level * 0.22) < 0.1 : true);
+      if (d.yaw !== cam.yaw) this.point(d);
+      const broken = status === 'broken', since = time - d.brokeAt;
+      if (broken) limp(d, dt);
+      else {
+        d.tip += ((status === 'dead' ? 0.75 : PITCH) - d.tip) * (1 - Math.exp(-dt * 3));
+        d.roll *= Math.exp(-dt * 3);
+      }
+      d.head.rotation.x = d.tip;
+      d.head.rotation.z = d.roll;
+      // the lamp and the light stutter out as it dies
+      const dying = broken && since < 0.7 && (since * 23) % 1 < 0.7 - since;
+      if (dying) d.floor.visible = d.rim.visible = d.beam.visible = true;
+      d.lamp.visible = dying || !broken && status !== 'dead' && (level > 0 ? time % (0.34 - level * 0.22) < 0.1 : true);
       d.lamp.material.color.copy(status === 'looped' ? LOOPED : ALERT);
       if (watching) {
         // a looped camera's patch blinks through its last five seconds
@@ -174,7 +215,7 @@ export class CctvFx {
         d.tick = time + 0.42 - level * 0.28;
         play('gem_beep', cam.pos, 30, 0.8);
       }
-      const t = time - d.brokeAt;
+      const t = since;
       for (let i = 0; broken && t < 1.1 && i < 16 && n < 48; i++) {
         const a = i * 2.4, out = (0.6 + (i % 5) * 0.35) * t;
         this.dummy.position.set(cam.pos.x + Math.cos(a) * out, cam.pos.y + (1 + (i % 4) * 0.5) * t - 4.9 * t * t, cam.pos.z + Math.sin(a) * out);
@@ -198,5 +239,16 @@ export class CctvFx {
       if (a.pose === 'tied' && this.poses.get(a.id) === 'handsUp') play('gem_tie', a.pos, 10);
       this.poses.set(a.id, a.pose);
     }
+  }
+}
+
+/** One moment of a shot camera's fall: its motor lets go, and it swings under its own weight until it hangs still */
+function limp(d: Drawn, dt: number): void {
+  for (let left = dt; left > 0; left -= 1 / 120) {
+    const h = Math.min(left, 1 / 120);
+    d.tipSpeed += ((HANG - d.tip) * 34 - d.tipSpeed * 2.6) * h;
+    d.rollSpeed += ((HANG_ROLL - d.roll) * 26 - d.rollSpeed * 2.2) * h;
+    d.tip += d.tipSpeed * h;
+    d.roll += d.rollSpeed * h;
   }
 }
