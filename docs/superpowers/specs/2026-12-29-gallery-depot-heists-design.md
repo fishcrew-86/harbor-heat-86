@@ -71,6 +71,9 @@ Each building becomes a `VaultDef` for those parts (card spots or a guard's belt
 - **Getting them out:** by the front, side or harbor door, or up through the roof hatch. A second player on the roof can take a canvas handed up, which saves the walk. Alone, you carry it.
 - **Cue:** the blade is quiet and its pitch rises with progress; a rip is loud and unmistakable.
 - The strongroom holds boxed pieces as ordinary bags, for crews that want a loud job.
+- **Ways to play it:** quiet (study frames unmasked as a visitor, then cut between rounds), controlled (tie the guards, then work the hall at leisure), loud (rip and run).
+- **Ways out:** the east van bay, the front street, and the harbor door. A boat from the harbor walk is wanted if one can moor there (builder to check).
+- **Surprise, some nights:** a late collector lets themselves in and walks the hall. A car door and a voice announce it first.
 - The frames stay visibly empty until the building resets.
 
 ## Armored Depot
@@ -80,9 +83,13 @@ Each building becomes a `VaultDef` for those parts (card spots or a guard's belt
 - One truck in the bay or yard is loaded tonight, shown at the dispatch counter.
 - **Loading:** the truck holds some duffels already. You can carry more from the vault into it. Each makes it pay more and drive heavier, and the guards keep walking while you do it.
 - **Leaving:** take the keys (spots vary), open the yard gate, drive. You choose when.
-- **The road:** once moving it pings police about every 10 s until the rear doors are cracked or a jammer is used. Each ping is heard in the cab. Gunfire never opens the doors. These match #802's rules so the two can share code.
+- **The road:** once moving it pings police about every 10 s until the rear doors are cracked or a jammer is used. Each ping is heard in the cab. Gunfire never opens the doors. The pings and the door rule match #802, so the two can share code.
 - **Goes wrong:** a hard crash can burst a rear door and drop a duffel you can stop and pick up. A wrecked truck keeps the rest, and you can crack it where it sits.
 - **Cashing:** crack the doors with the drill at a quiet spot and take the duffels home.
+- **The quiet exit:** if no alarm has rung and the driver is unmasked, the gate guard waves the truck through, and the pings start only once the depot misses it (about 60 s). This departs from #802, where taking a van means Heat 3 at once; that would make the truck loud-only.
+- **Ways to play it:** quiet (lift the keys, load, drive out waved through), controlled (tie the guards, load everything), loud (drill and go).
+- **Ways out:** the yard gate for the truck; the west side door and the front for bags on foot.
+- **Surprise, some nights:** the second truck comes back early through the gate with a fresh guard. A horn at the lane announces it.
 - A truck left behind goes back when the building resets. A reload keeps it where it was, with its ping state.
 - On foot the vault still works on its own: carry bags to your van, as at the Casino.
 
@@ -101,17 +108,35 @@ Each building becomes a `VaultDef` for those parts (card spots or a guard's belt
 
 ## Playtest predictions
 
-Each is a guess to check, with what would change our mind.
+Each is a guess to check, with another reading of the same result and what we would change.
 
-| We expect | If instead | Then |
-|---|---|---|
-| By the second run, players check a frame before cutting | They cut everything | Fakes cost too little, or the tell is unreadable |
-| After one rip, they choose clean next time | They always rip | 8 s is too long or 60% too generous |
-| Players load at least one extra bag | They drive off at once, or always fill it | Weight does not matter enough, or too much |
-| The passenger uses the jammer unprompted | They only watch | Give them a second live job |
-| Nobody asks what to do first | They wander | Add one crew text naming the first clue |
+| We expect | If instead | It might also be | Then change |
+|---|---|---|---|
+| By the second run, players check a frame before cutting | They cut everything | They did not see the tell, not that fakes are cheap | Make the tell readable first, then the price |
+| After one rip, they choose clean next time | They always rip | A guard was coming, so ripping was right | Compare runs with and without guards, then the 8 s |
+| Players load at least one extra bag | They drive off at once, or always fill it | They did not know the truck took more | Show the space in the truck, then tune weight |
+| A heavy truck is read as a heavy load | They say the car is broken | Steering lag or camera shake | Check input to the 60 Hz step and reduce shake separately |
+| The passenger uses the jammer unprompted | They only watch | They did not know they had it | Show the prompt in their seat, then add a second job |
+| Nobody asks what to do first | They wander | The clue is there but off their route | Move it, then add one crew text |
 
-Afterwards, ask what they think caused the outcome before explaining it, and repeat solo and with roles swapped.
+Start by asking what they think caused the outcome. Watch the least experienced player, repeat solo and with roles swapped, and record keep, change or drop.
+
+## Research scorecard
+
+| From the research | Here |
+|---|---|
+| Fixed building, 6 to 8 things that move per visit | Yes: card, holder, alarm, chain, guard rounds, shelves, plus forgeries or loaded truck and keys |
+| Three security rings; four entries | Yes (ADR-020) |
+| Three ways out | Added; the Gallery's boat is unverified |
+| Surprises mid-job | Added, one per building, always announced |
+| Different approaches on one map | Added. No disguises: the quiet truck exit is the closest |
+| Detection shifts the job and keeps progress | Yes (#836) |
+| Greed beyond the quota; physical loot | Yes |
+| Clean play rewarded, loud not punished | Yes (clean bonus) |
+| All eight fun principles | Yes, table above. A callback for the story uses #735 or the corkboard (#793), not new systems |
+| Limited pagers, prep favours, cameras | Not here: #808, #794, #801 |
+| Drill gauge, loot that spoils or needs cleaning | Not here: #798, #809 |
+| Secret mastery puzzle, laser grids, disguises | Not here: more scope than two buildings need |
 
 ## Later passes (ideas only, not agreed)
 
@@ -139,7 +164,7 @@ Both buildings: each room identifiable at a glance, lighting contrast between pu
 
 ## Testing
 
-Scenarios for each building: quiet run, loud run, every chained-entry and card variant, reload mid-job, two players. Gallery: clean cut against rip, progress kept, forgeries vary by seed and always match the list. Depot: load changes value and handling, drive-off, ping stops on crack and on jammer, gunfire does not open doors, crash spill, wrecked truck.
+Scenarios for each building: quiet run, loud run, every chained-entry and card variant, reload mid-job, two players. Gallery: clean cut against rip, progress kept, forgeries vary by seed and always match the list. Both: the surprise is announced and seeded. Depot: quiet exit delays the pings, load changes value and handling, drive-off, ping stops on crack and on jammer, gunfire does not open doors, crash spill, wrecked truck.
 
 ## Order
 
