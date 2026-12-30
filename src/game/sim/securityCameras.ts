@@ -2,7 +2,7 @@ import { CCTV, CCTV_SITES } from '../data/securityCameras';
 import type { Site } from '../data/sites';
 import type { AgentState, CityConfig, Vec3 } from '../data/types';
 import { castRay, type RayWorld } from './ballistics';
-import { onBeat, planBeat, type Beat, type Stop } from './cctvBeat';
+import { BEAT_PAUSE, onBeat, planBeat, type Beat, type Stop } from './cctvBeat';
 import type { SolidBox } from './math';
 import { createSimRng, type TownClock } from './simClock';
 import { crewBody, member } from './storeCrew';
@@ -11,7 +11,7 @@ import { crewBody, member } from './storeCrew';
  * Watched cameras in the Big Scores (#801). A mask, a running drill or a guard on the floor in view for 2.5 s and the
  * operator calls the police. Loop one camera, shoot it, or put the whole network out where its feeds come together: at
  * the operator's desk or at a relay by the back door, which changes from day to day. So does the way each camera points,
- * and the round of the guard, who calls in any broken camera they come across.
+ * and the round of the guard, who walks over to any broken camera they come across (?), then calls it in (! and ☎).
  *
  * Each game watches its own player (ADR-013). What anyone did to a camera is a mark: a name and the town time until which
  * it holds. Marks travel in the state every player sends, and the latest time wins, so it doesn't matter who heard first.
@@ -78,9 +78,16 @@ interface Staff {
   covered: number;
   /** Seconds they are behind on their round, for having stopped */
   late: number;
-  /** The broken camera they are looking at */
+  /** The broken camera they have noticed */
   found: SecurityCamera | null;
+  /** The walk over to it and back to their round: `t` s along, `there` when they stand by it; `sec` of `need` s of looking into it */
+  trip: { way: Beat; t: number; there: number; sec: number; need: number } | null;
+  /** They know something is wrong right now */
+  sure: boolean;
 }
+
+/** What is over somebody's head: `level` is how full its ring is */
+export interface StaffAlert { body: AgentState; label: '?' | '!' | '☎'; level: number }
 
 const NEAR = 60;
 /** The day a visit began on holds until you are this far away, so midnight never moves the relay under your hands */
@@ -198,6 +205,20 @@ export class SecurityCameras {
 
   /** The operators at their desks and the guards on their rounds, for drawing and for bullets */
   get people(): AgentState[] { return [...this.staff.values()].map((s) => s.body); }
+
+  /** The marks over their heads, the same as a witness has: ? looking into it, ! sure, ☎ calling the police */
+  get alerts(): StaffAlert[] {
+    const out: StaffAlert[] = [];
+    for (const { role, body, panic, sure, found, trip } of this.staff.values()) {
+      if (body.pose || !body.alive) continue;
+      const need = role === 'guard' ? CCTV.radioSec : CCTV.phoneSec;
+      if (sure && panic < CCTV.alertSec) out.push({ body, label: '!', level: 1 });
+      else if (sure) out.push({ body, label: '☎', level: (need - panic) / (need - CCTV.alertSec) });
+      else if (panic > 0) out.push({ body, label: '?', level: panic / need });
+      else if (found && trip) out.push({ body, label: '?', level: Math.min(1, trip.sec / trip.need) });
+    }
+    return out;
+  }
 
   /** What this player's packets tell their friends */
   news(): { cctv?: Record<string, number> } {
@@ -317,7 +338,7 @@ export class SecurityCameras {
       const since = pose ? this.marks.get(this.poseMark(role, siteId, pose))! - CCTV.repairSec : this.now;
       const at = beat ? onBeat(beat, since) : { pos: net.desk, yaw: net.desk.yaw };
       const body = { ...crewBody(member(`cctv_${key}`, 'guard', at.pos, at.yaw)), name: role === 'guard' ? 'Security Guard' : 'Camera Operator', health: CCTV.operatorHealth, botHostileToLocal: false };
-      this.staff.set(key, s = { role, body, panic: 0, covered: 0, late: 0, found: null });
+      this.staff.set(key, s = { role, body, panic: 0, covered: 0, late: 0, found: null, trip: null, sure: false });
     }
     const a = s.body;
     s.covered = Math.max(0, s.covered - dt);
@@ -336,15 +357,25 @@ export class SecurityCameras {
     if (role === 'guard') {
       const fresh = (c: SecurityCamera) => this.status(c) === 'broken' && this.left(`told:${c.id}`) <= 0;
       if (s.found && !fresh(s.found)) s.found = null;
-      s.found ??= net.cameras.find((c) => fresh(c) && flat(c.pos, a.pos) < CCTV.guardSight && facing(a.yaw, a.pos, c.pos) > 0.5 && clear(rays, eyes, lens(c))) ?? null;
+      const spotted = s.found || s.trip ? null : net.cameras.find((c) => fresh(c) && flat(c.pos, a.pos) < CCTV.guardSight && facing(a.yaw, a.pos, c.pos) > 0.5 && clear(rays, eyes, lens(c)));
+      if (spotted) Object.assign(s, { found: spotted, trip: this.lookInto(net, a.pos, spotted) });
     }
     a.pose = up ? 'handsUp' : undefined;
-    const alarmed = near || s.found !== null, before = s.panic;
+    const { trip } = s;
+    if (trip && s.found && !near && !up) trip.sec += dt;
+    const alarmed = near || (s.found !== null && !!trip && trip.sec >= trip.need), before = s.panic;
+    s.sure = alarmed && !up;
     s.panic = up ? 0 : alarmed ? before + dt : Math.max(0, before - dt);
-    if (near || up || s.found) {
-      const to = near || up ? me.pos : s.found!.pos;
-      a.yaw = Math.atan2(to.x - a.pos.x, to.z - a.pos.z);
+    if (near || up) {
+      a.yaw = Math.atan2(me.pos.x - a.pos.x, me.pos.z - a.pos.z);
       s.late += dt;
+    } else if (trip) {
+      s.late += dt;
+      trip.t = s.found ? Math.min(Math.max(trip.t, trip.there), trip.t + dt) : trip.t + dt;
+      if (trip.t < trip.way.sec) {
+        const at = onBeat(trip.way, trip.t);
+        Object.assign(a, { pos: at.pos, yaw: at.yaw, vel: { x: Math.sin(at.yaw) * at.speed, y: 0, z: Math.cos(at.yaw) * at.speed } });
+      } else s.trip = null;
     } else if (beat) {
       s.late = Math.max(0, s.late - dt * 0.2); // a little brisker until they are back on time
       const at = onBeat(beat, this.now - s.late);
@@ -356,9 +387,18 @@ export class SecurityCameras {
     }
     if (s.panic < (role === 'guard' ? CCTV.radioSec : CCTV.phoneSec)) return;
     s.panic = 0;
+    s.sure = false;
     if (s.found) this.set(`told:${s.found.id}`, this.left(`off:${s.found.id}`));
     if (!this.calledIn(siteId)) this.call(net, role === 'operator' ? `The camera operator called the police to the ${net.name}!` : `A guard called the police to the ${net.name}${s.found && !near ? ' about a broken camera' : ''}!`);
     s.found = null;
+  }
+
+  /** Over to a broken camera, to stand looking up at it, and back. From where they are if there is no way to it. */
+  private lookInto(net: Network, from: Vec3, cam: SecurityCamera): NonNullable<Staff['trip']> {
+    const stop = net.stops.find((s) => s.look === cam.pos) ?? { at: from, look: cam.pos };
+    const way = planBeat({ ...from }, [stop], net.solids, net.radius), k = way.steps.findIndex((s, i) => i > 0 && s.look);
+    const there = k > 0 ? way.times[k] : 0, t = k > 0 ? BEAT_PAUSE - CCTV.noticeSec : 0;
+    return { way, t, there, sec: 0, need: there - t + CCTV.checkSec + (k > 0 ? 0 : CCTV.noticeSec) };
   }
 
   /** A bullet found an operator or a guard. Null when it is nobody of ours, else whether it dropped them. */

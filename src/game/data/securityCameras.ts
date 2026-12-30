@@ -26,8 +26,14 @@ export const CCTV = {
   coverSec: 4,
   tieSec: GEM.tieSec,
   operatorHealth: GEM.guardHealth,
-  /** A guard on their round who sees a broken camera, or a mask, reaches for the radio */
+  /**
+   * A guard on their round who sees a broken camera stops for `noticeSec` (?), walks over and looks up at it for
+   * `checkSec`. Then, or as soon as they see a mask, they are sure for `alertSec` (!) and call it in (☎), `radioSec` in all.
+   */
   guardSight: 11,
+  noticeSec: 1,
+  checkSec: 2,
+  alertSec: 1,
   radioSec: 5,
   /** How far each camera may be turned from where it was hung (rad); which way is up to the day */
   turns: [0, -0.24, 0.24, -0.46, 0.46],

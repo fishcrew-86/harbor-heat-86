@@ -231,6 +231,29 @@ export const securityCameraScenarios: { name: string; run: (h: AgentHarness) => 
     },
   },
   {
+    name: 'cameras (#801): a guard walks over to a broken camera and back without going through a wall',
+    run: (h) => {
+      const v = visitor(h, false, true);
+      let trips = 0, close = 0;
+      for (const net of v.cams.networks) {
+        const beat = v.cams.beat(net)!;
+        for (let s = 0; s < beat.sec; s += 7) {
+          const from = onBeat(beat, s);
+          for (const cam of net.cameras.filter((k) => Math.hypot(k.pos.x - from.pos.x, k.pos.z - from.pos.z) < CCTV.guardSight && k.pos.y - from.pos.y < 4.4)) {
+            const trip = v.cams['lookInto'](net, from.pos, cam), end = onBeat(trip.way, trip.there).pos;
+            trips++;
+            if (Math.hypot(end.x - cam.pos.x, end.z - cam.pos.z) < 4) close++;
+            for (let t = trip.t; t < trip.way.sec; t += 0.25) {
+              const { pos } = onBeat(trip.way, t), hit = net.solids.find((b) => !b.ceiling && pos.x > b.minX - 0.2 && pos.x < b.maxX + 0.2 && pos.z > b.minZ - 0.2 && pos.z < b.maxZ + 0.2 && b.minY < pos.y + 1.7 && b.maxY > pos.y + 0.35);
+              expect(!hit, `${cam.id}: inside ${hit?.id} at ${t} s`);
+            }
+          }
+        }
+      }
+      expect(trips > 20 && close > trips * 0.6, `${close} of ${trips} walks end by the camera`);
+    },
+  },
+  {
     name: 'cameras (#801): a guard who sees a broken camera calls the police once, unless you stop them',
     run: (h) => {
       const v = visitor(h, false, true);
@@ -251,11 +274,28 @@ export const securityCameraScenarios: { name: string; run: (h: AgentHarness) => 
       const found = () => v.cams['staff'].get(`${DEPOT}:guard`)!.found !== null;
       expect(until(found, beat.sec + 5), 'they should come across it');
       expect(!v.cams.calledIn(DEPOT), 'with time to stop them');
+      const mark = () => v.cams.alerts.find((x) => x.body.name === 'Security Guard')?.label;
+      const far = Math.hypot(guard().pos.x - c.pos.x, guard().pos.z - c.pos.z);
+      expect(mark() === '?', `first they wonder: ${mark()}`);
+      const seen: (string | undefined)[] = [];
+      /** Until the mark over their head is `label`, noting every mark on the way */
+      const wait = (label: string | undefined, sec: number) => {
+        for (let t = 0; t < sec && mark() !== label; t += 0.25) { h.wait(0.25); if (seen.at(-1) !== mark()) seen.push(mark()); }
+        return mark() === label;
+      };
+      expect(wait('!', 14), `then they are sure: ${seen}`);
+      const by = Math.hypot(guard().pos.x - c.pos.x, guard().pos.z - c.pos.z);
+      expect(by < 4 || by < far - 1, `standing by the camera: ${by.toFixed(1)} m, from ${far.toFixed(1)} m`);
+      expect(wait('☎', 2) && !v.cams.calledIn(DEPOT), `then they call, and it can still be stopped: ${seen}`);
       const g = guard();
       v.stand({ x: g.pos.x - Math.sin(g.yaw) * 1.4, y: g.pos.y, z: g.pos.z - Math.cos(g.yaw) * 1.4 }, g.pos.y, g.pos);
+      for (const k of net.cameras) if (k !== c) v.cams['set'](`loop:${k.id}`, 30); // this is about the guard, not the cameras
       v.me.masked = true;
+      h.wait(0.1);
+      v.me.yaw = Math.atan2(g.pos.x - v.me.pos.x, g.pos.z - v.me.pos.z); // a wall may have nudged us
       v.gun();
       h.hold({ aim: true }, 0.4);
+      expect(!mark(), `no mark over raised hands: ${mark()}`);
       expect(g.pose === 'handsUp' && v.prompt().includes('tie up the guard'), `${g.pose}: ${v.prompt()}`);
       v.hold(CCTV.tieSec + 0.2);
       expect(guard().pose === 'tied' && !v.cams.blind(DEPOT) && !v.cams.calledIn(DEPOT), 'tied, and the operator still watches');
@@ -263,7 +303,7 @@ export const securityCameraScenarios: { name: string; run: (h: AgentHarness) => 
       v.me.masked = false;
       v.stand({ x: net.centre.x, y: 0, z: net.centre.z + 40 }, 0);
       expect(until(found, beat.sec * 2), 'back on their round, they come across it again');
-      h.wait(CCTV.coverSec + CCTV.radioSec + 0.5); // their hands stay up a moment longer
+      for (let t = 0; t < CCTV.coverSec + CCTV.radioSec + 16 && !v.cams.calledIn(DEPOT); t += 0.25) h.wait(0.25);
       expect(v.cams.calledIn(DEPOT), 'left alone, they call');
       expect(h.observe().events.some((e) => e.includes('about a broken camera')), 'and say what for');
       const calls = v.sim.perception.zones.length;

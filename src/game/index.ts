@@ -1025,7 +1025,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position, throughEarth)) playGameSfx(sound.id, sound.volume);
     for (const id of sim.drainSfx()) playGameSfx(id, 0.75);
     witnesses.visible = overlaysVisible;
-    if (witnesses.visible) witnesses.update(sim.perception, snap.pedestrians, snap.agents, cameraRig.camera.position);
+    if (witnesses.visible) witnesses.update(sim.perception, snap.pedestrians, snap.agents, cameraRig.camera.position, sim.cameras.alerts);
     if (traffic && sim.traffic) traffic.root.visible = trafficReady;
 
     // Sync vehicles
