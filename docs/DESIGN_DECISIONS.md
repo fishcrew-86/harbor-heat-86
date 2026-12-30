@@ -288,6 +288,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Status:** Proposed
 - **Decision:**
   - **Grand Heist Footprint Scale:** Major heist locations (Casino-Hotel, Art Gallery, Armored-Car Depot, Bank, Jewelry Exchange, Evidence Lockup) and major warehouses are scaled to occupy **50%–75% of their city block**, reserving the remaining 25%–50% for flanking alleys, loading/getaway bays, exterior fire escapes, and street cover (preserving ADR-020's four entries).
+  - **The Art Gallery goes first (#858),** ahead of the MVP: a contemporary landmark on its present lot, in smooth curved bands of pale stone like the Guggenheim, with its art kept inside, about 44×22 m with a top floor leaning out over the canal, three gallery floors and a walkable roof (Tier 4). Boats keep a clear channel past it. The other buildings keep their size until after the MVP (#242).
   - **4-Tier Verticality Ladder (`docs/VERTICALITY_SPEC.md`):**
     - **Tier 1 (`F1 + Roof`):** Quick Stops, small shops, starter bays.
     - **Tier 2 (`F1 → F2 + Roof`):** Mid-size interiors and warehouses (stairs, mezzanines/catwalks, roof hatch).
@@ -297,7 +298,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Elevators (1980s OTIS Flavor):** All in-game elevators are subtly styled as classic **OTIS** lifts (understated brass `OTIS` nameplate on the transom/panel, brass/steel bi-parting doors, floor-indicator strip, soft chime). Riding uses animated doors + a ~1.5 s floor-counter transit beat transitioning cleanly to the destination cab (zero physics clipping with carried loot or multiplayer crewmates).
   - **Heat & Lockdown Behavior:** Elevators work freely with carried loot and bulk bags at **Heat 0–2**, and enter **safety lockdown at Heat 3+**, forcing players onto stairs, fire escapes, roof hatches, or rooftop escapes during hot pursuits. Skyscrapers have no stairs, so their lockdown only stops trips **up**; the elevator always goes down.
 - **Rationale:**
-  - Current Big Scores (e.g. Pierlight Casino at 34×22 m and Tideline Art Gallery at 34×16 m) read too small for multi-stage heists, and Harbor City's skyline skyscrapers currently lack interior payoff. Dedicating 50%–75% of a block to grand heist locations and connecting F1–F4 + F10 skyscraper penthouses via OTIS elevators gives Harbor City real vertical depth and memorable skyline vistas while keeping performance clean by skipping middle skyscraper floors.
+  - Big Scores at their first sizes (e.g. Pierlight Casino at 34×22 m and the old Tideline Art Gallery at 34×16 m) read too small for multi-stage heists, and Harbor City's skyline skyscrapers currently lack interior payoff. Dedicating 50%–75% of a block to grand heist locations and connecting F1–F4 + F10 skyscraper penthouses via OTIS elevators gives Harbor City real vertical depth and memorable skyline vistas while keeping performance clean by skipping middle skyscraper floors.
   - Limiting buyable Penthouse Hideouts to 1–2 exclusive towers keeps them prestigious while freeing other skyscrapers for heist targets and public overlooks/helipads.
   - Animated-door OTIS transitions (~1.5 s chime + floor counter) avoid moving-platform physics bugs with bulk bags and networked peers while preserving tactile 1980s flavor.
 - **Considered Options:**
@@ -514,3 +515,34 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - Start with a provisional limit of 12 displayed decor pieces per Hideout, including displayed trophies. Essentials, work equipment and packed items do not count. Review the limit after profiling furnished homes.
 - **Rationale:** A player can make a place to unwind and show friends what happened in town without taking space from the equipment their hustle depends on. Floor placement keeps the first set compatible with Moving Day.
 - **Considered Options:** A playable arcade cabinet would need its own game. A purely decorative set would leave players unable to sit together or choose music.
+
+---
+
+## ADR-037: Big Score Heists: Identity, Stealth & Security Shutters
+- **Status:** Proposed (#799)
+- **Decision:**
+  - **Each Big Score is its own game on shared parts.** Shared: the alarm warning, guards, police waves, carried bags, a layout picked per visit, saves and co-op. Its own: one feeling, one main action, one way of going wrong. The Art Gallery is about a steady hand (tell real paintings from forgeries and cut them out cleanly); the Armored Depot is about greed (choose how much to load into the truck, then drive it).
+  - **Stealth bar for all seven:** armed guards on rounds, monitored cameras (#801), and a complete run from entry to getaway with no alarm. The Gallery and Depot get it first; the others follow in their own PRs.
+  - **Being seen is not failure.** It starts the alarm warning, and stealth progress carries into the loud job.
+  - **Security shutters** drop only when the alarm rings. A crowbar pries one slowly; a drill is faster, noisy and then busy. A longer way in and out always stays open.
+  - **Every vault works the same way:**
+    - **The outer door** stands open in business hours. Any alarm at the building, or a call to the police from nearby, slams it shut. After that, and outside business hours, it has to be drilled.
+    - **The inner bar door** is always locked. One guard carries its key and is only on duty some days. Without the key, drill it or burn it with **Thermite**: fast, loud and used up, where the drill is slow, reusable and heard only by guards nearby.
+    - **Caught inside:** an emergency release opens the outer door in about 20 seconds, enough to slip out while police gather, and a friend can drill it from outside. Anyone still in there once police have secured the area is flashbanged through the opening and arrested. The slam is loud and obvious, so it reads as the price of the alarm.
+  - **Loot can lose quality through the player's own hands,** never by chance: a canvas ends pristine, scuffed or slashed. Damaged loot still pays.
+  - **Solo always works.** A second player gets a useful job, never a required one.
+- **Rationale:** Seven heists on one template would play alike. A shared base keeps them learnable and cheap to build; one distinct action each makes them worth retelling. The principles come from `docs/research/`.
+- **Considered Options:** the same vault job in every building (rejected: they play alike); a separate system per heist (rejected: repeats co-op, save and police code); shutters that seal the only way out (rejected: a dead end is frustration, not tension); a vault that traps whoever is inside until police open it (rejected: a player alone could only wait); a vault that shuts itself on a timer (rejected: nothing in the building explains it).
+
+---
+
+## ADR-038: Event Nights & Town Weather
+- **Status:** Proposed (#799, #864)
+- **Decision:**
+  - **Events belong to one building,** such as an opening night at the Gallery or payroll night at the Depot. They roll with that visit's layout, on about one visit in three. Ordinary nights stay the normal case.
+  - **Weather is town-wide:** clear, fog or storm, rolled with the town's day and the same for everyone. Clear is usual.
+  - **Every special night helps one way and hurts another.** Fog hides you and the patrols. Thunder covers a noise made during the clap, and lightning lights dark rooms.
+  - **It can be known before committing,** from the radio, posters or a look around unmasked.
+  - Weather changes sight, sound and looks. It doesn't change driving.
+- **Rationale:** Repeat runs stay fresh without hiding information. A night that only punishes would teach players to wait it out.
+- **Considered Options:** events only (rejected: a storm over one building looks wrong); one town-wide roll that every job reacts to (rejected: touches every loop at once); surprises after the job starts as the main variety (rejected: less to plan around).
