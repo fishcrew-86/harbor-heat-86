@@ -174,9 +174,8 @@ export interface ShotWire {
   gun: string;
   suppressed: boolean;
   from: Vec3Wire;
-  /** The bullet, or every pellet */
   /**
-   * `peer`: the friend hit (#720); `car`: in their car, or the one they left (#750). `traffic`: the traffic car hit, and
+   * The bullet, or every pellet. `peer`: the friend hit (#720); `car`: in their car, or the one they left (#750). `traffic`: the traffic car hit, and
    * `town`: the car hit that belongs to nobody. A bullet hits one of these at most.
    */
   hits: { to: Vec3Wire; solid: boolean; peer?: string; car?: boolean; traffic?: number; town?: string }[];
