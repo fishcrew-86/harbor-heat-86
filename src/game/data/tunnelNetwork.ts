@@ -271,7 +271,7 @@ const onRamp = (foot: number, up: number, length = RAMP, top = 0) => FLOOR + ((t
 const markAt = (x: number, z: number, nx: number, nz: number, floor = FLOOR) => at(x, z, Math.atan2(nx, nz), floor);
 const CRACKER_MARKS: Record<string, ReturnType<typeof at>> = {
   // on the way down from the street, and again at the foot
-  works_ramp: markAt(-178, WAY_IN + PORTAL_WIDE / 2, 0, -1, onRamp(PORTAL_FOOT, -178)), works_foot: markAt(-159, WAY_IN + h, 0, -1),
+  works_ramp: markAt(-182.5, WAY_IN + PORTAL_WIDE / 2, 0, -1, onRamp(PORTAL_FOOT, -182.5)), works_foot: markAt(-159, WAY_IN + h, 0, -1),
   exchange_ramp: markAt(WEST + h, -155, -1, 0, onRamp(EXCHANGE_FOOT, -155)), exchange_foot: markAt(WEST + h, -134, -1, 0),
   port_ramp: markAt(PORT_X - h, 17, 1, 0, onRamp(PORT_FOOT, 17)), port_foot: markAt(PORT_X - h, -10, 1, 0),
   drain_ramp: markAt(DRAIN_FOOT + 8, DRAIN_Z - h, 0, 1, onRamp(0, 8, DRAIN_RUN, QUAY_Y)), drain_foot: markAt(DRAIN_X + h, 22, -1, 0),
