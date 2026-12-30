@@ -24,11 +24,12 @@ function furnish(room: THREE.Group) {
   const kit = createInteriorKit(room);
   const { std, glow, box } = kit;
   const mats = {
-    ceiling: glow(0xa39d92, 0xfff0dc, 0.42, 0.5), oak: std(0xbf9d76, 0.75), oakDark: std(0x8a6a4a, 0.75), stone: std(0xcfc7b8, 0.8),
+    ceiling: glow(0x67625a, 0xfff0dc, 0.62, 0.68), oak: std(0xbf9d76, 0.75), oakDark: std(0x8a6a4a, 0.75), stone: std(0xcfc7b8, 0.8),
     charcoal: std(0x35322f, 0.8), black: std(0x1d1c1b, 0.7), bronze: std(0x7a5a3c, 0.4, 0.5), plaster: std(0xf0ebe0, 0.85),
     steel: std(0x7d8688, 0.45, 0.45), paper: std(0xf4efe2, 0.9), crate: std(0xb08a58, 0.9),
     strip: glow(0xfff4e0, 0xffecd0, 0.9, 1.3), sky: glow(0xe6f0f4, 0xf4f3e8, 0.75, 0.55),
   };
+  mats.ceiling.roughness = 1;
   /** A thin sheet with rectangles left out of it */
   const sheet = (mat: THREE.Material, [x0, x1, z0, z1]: Rect, holes: Rect[], y: number, thick = 0.02) => {
     const cut = (from: number, to: number, ends: number[]) => [...new Set([from, ...ends.filter((e) => e > from && e < to), to])].sort((a, b) => a - b);
@@ -202,13 +203,15 @@ export function dressArtGallery(group: THREE.Group): void {
   for (let i = 0; i < 6; i++) { box(covers[i], 0.28, 0.05 + (i % 3) * 0.05, 0.36, -12.3 + i * 0.36, 0.98 + (i % 3) * 0.025, 1.5 + (i % 2) * 0.2); }
 
   // packing room: wrapped pictures, tape and paper
-  for (let i = 0; i < 4; i++) box(i % 2 ? m.paper : m.crate, 1.5, 1.2 + (i % 2) * 0.3, 0.07, 7.3, 0.7 + (i % 2) * 0.15, 7.2 - i * 0.14).rotation.x = -0.1;
+  for (let i = 0; i < 4; i++) box(i % 2 ? m.paper : m.crate, 0.07, 1.2 + (i % 2) * 0.3, 1.4, 6.33 + i * 0.13, 0.68 + (i % 2) * 0.15, 5.4 + i * 0.05).rotation.z = 0.08;
   cyl(m.paper, 0.16, 1.4, 10.6, 1.12, 6.6, 'x'); cyl(m.crate, 0.08, 0.06, 8.6, 0.99, 6.5); box(m.paper, 1.5, 0.03, 0.7, 9.8, 0.97, 0.9); box(m.black, 1.1, 0.05, 0.6, 9.8, 1.01, 0.9);
   // vault: canvases upright in the racks, and a case on the plinth
   const edges = [m.paper, m.black, m.oak, m.charcoal];
   const stored = (i: number) => { const h = 0.95 - ((i * 7) % 5) * 0.09, row = i % 2; return { h, y: 0.16 + row * 1.24 + h / 2, mat: edges[(i * 3 + (i >> 2)) % 4] }; };
-  for (let i = 0; i < 74; i++) { const c = stored(i); box(c.mat, 0.07, c.h, 0.05, 6.98 + (i >> 1) * 0.145, c.y, -6.68); }
-  for (let i = 0; i < 50; i++) { const c = stored(i + 3); box(c.mat, 0.05, c.h, 0.07, 7.12, c.y, -5.25 + (i >> 1) * 0.15); }
+  for (let i = 0; i < 74; i++) { const c = stored(i); box(c.mat, 0.115, c.h, 0.05, 6.98 + (i >> 1) * 0.145, c.y, -6.68); }
+  for (let i = 0; i < 50; i++) { const c = stored(i + 3); box(c.mat, 0.05, c.h, 0.12, 7.12, c.y, -5.25 + (i >> 1) * 0.15); }
+  for (const x of [6.83, 12.37]) box(m.black, 0.08, 2.5, 0.09, x, 1.3, -6.66);
+  for (const z of [-5.37, -1.43]) box(m.black, 0.09, 2.5, 0.08, 7.14, 1.3, z);
   for (const up of [0.12, 1.33, 2.54]) { box(m.black, 5.6, 0.07, 0.08, 9.6, up, -6.66); box(m.black, 0.08, 0.07, 4, 7.14, up, -3.4); }
   turned(m.bronze, 9.6, 0.95, -1.5, [[0, 0], [0.16, 0.02], [0.08, 0.14], [0.2, 0.4], [0.1, 0.62], [0, 0.66]]);
   // stencils on the shipping crates
@@ -228,17 +231,21 @@ export function dressArtGalleryFirst(group: THREE.Group): void {
   picture(0, 3.2, 2.1); picture(1, 2.3, 2.3); picture(2, 3.6, 2.2); picture(3, 3.2, 2); picture(4, 3.2, 2);
   turned(m.plaster, 21.6, y + 0.02, 4.6, [[0, 0], [0.5, 0.02], [0.62, 0.5], [0.4, 1], [0.2, 1.35], [0.34, 1.7], [0, 2]]);
 
+  face((ctx, w, h) => { fill(ctx, '#f2ede2', 0, 0, w, h); ctx.fillStyle = '#35322f'; ctx.font = `bold ${h * 0.2}px Arial`; ctx.fillText('HARBOR LIGHT', w * 0.04, h * 0.42); ctx.font = `${h * 0.1}px Arial`; ctx.fillText('New paintings, winter 1986', w * 0.04, h * 0.6); fill(ctx, '#a8402c', w * 0.04, h * 0.7, w * 0.2, h * 0.02); }, 3, 1.4, 17.815, y + 1.9, 2.6, -Math.PI / 2);
+
   // neon room: black box, and one long drawing in light that runs along the walls
   const dark: Rect = [4.65, 24.64, 7.65, 14.64], night = m.std(0x17161a, 0.95);
   sheet(night, dark, [], top); sheet(night, dark, [], y + 0.015);
   const wall = (x0: number, x1: number, z0: number, z1: number, lo = 0) => box(night, Math.max(0.03, x1 - x0), top - y - lo, Math.max(0.03, z1 - z0), (x0 + x1) / 2, (y + lo + top) / 2, (z0 + z1) / 2);
   wall(4.65, 14, 7.66, 7.66); wall(17, 24.62, 7.66, 7.66); wall(24.62, 24.62, 7.66, 14.62); wall(4.65, 11.2, 14.62, 14.62); wall(14.8, 24.62, 14.62, 14.62); wall(11.2, 14.8, 14.62, 14.62, 3); wall(4.66, 4.66, 10.15, 11.6); wall(4.66, 4.66, 13.6, 14.62);
+  for (const [z0, z1] of [[7.66, 10.15], [11.6, 13.6]]) box(m.charcoal, 0.3, top - y - 3, z1 - z0, 4.5, (y + 3 + top) / 2, (z0 + z1) / 2);
+  box(m.charcoal, 3, top - y - 3, 0.3, 15.5, (y + 3 + top) / 2, 7.5);
   const rose = m.glow(0xffb0a0, 0xff4a3c, 1.7, 2), amber = m.glow(0xffe0a8, 0xffa030, 1.6, 1.9);
   const wave = (mat: THREE.Material, from: number, to: number, z: number, lift: number, swing: number) =>
     tube(mat, Array.from({ length: 15 }, (_, i): Point => [from + ((to - from) * i) / 14, y + lift + Math.sin(i * 0.95) * swing, z]), 0.035, false, 90);
   wave(rose, 5.2, 13.6, 7.76, 2.2, 0.7); wave(amber, 5.2, 13.6, 7.76, 2.5, 0.35); wave(rose, 17.4, 24.2, 7.76, 2.1, 0.6); wave(amber, 15.2, 24.2, 14.5, 2.3, 0.8);
   ([[8.8, 10.6, -1], [18.4, 12.8, -1], [21.8, 9.4, 1]] as const).forEach(([x, z, out], i) => tube(i % 2 ? rose : amber, Array.from({ length: 24 }, (_, k): Point => [x + out * 0.03, y + 1.6 + Math.sin((k / 24) * Math.PI * 2) * 0.85, z + Math.cos((k / 24) * Math.PI * 2) * 0.95]), 0.035, true, 64));
-  light(0xff6a50, 13, 10, 9.5, y + 2.6, 9.6); light(0xffa050, 13, 10, 20, y + 2.6, 11.4);
+  light(0xff6a50, 13, 7, 9.5, y + 3, 9.8); light(0xffa050, 13, 7, 20, y + 3, 11.2);
 
   // restoration studio: a picture on the easel, lamps, jars and brushes
   sheet(m.stone, [-14.6, 4.35, 10.45, 14.64], [], y + 0.015);
@@ -248,7 +255,7 @@ export function dressArtGalleryFirst(group: THREE.Group): void {
   lean(m.oakDark, 1.5, 0.08, 0.16, -10.9, 0.85, 14); lean(m.black, 1.7, 1.2, 0.05, -10.9, 1.5, 14);
   face((ctx, w, h) => { PICTURES[8](ctx, w, h); fill(ctx, 'rgba(240,235,222,.85)', w * 0.62, 0, w * 0.38, h); }, 1.6, 1.1, -10.9, y + 1.5, 13.94, Math.PI);
   box(m.paper, 1.9, 0.02, 1, -6.9, y + 0.97, 13.4); box(m.black, 1.3, 0.05, 0.8, -6.9, y + 1, 13.4);
-  tube(m.black, [[-4.8, y + 0.95, 13.8], [-4.9, y + 1.6, 13.8], [-5.5, y + 1.75, 13.5]], 0.025); turned(m.steel, -5.55, y + 1.6, 13.5, [[0.18, 0], [0.06, 0.18]]);
+  tube(m.black, [[-4.8, y + 0.95, 13.8], [-4.9, y + 1.6, 13.8], [-5.5, y + 1.75, 13.5]], 0.025); turned(m.steel, -5.55, y + 1.6, 13.5, [[0.18, 0], [0.06, 0.18]]); cyl(m.strip, 0.15, 0.02, -5.55, y + 1.61, 13.5);
   const jars = [m.steel, m.crate, m.paper, m.std(0xa8402c, 0.5), m.std(0x2c5f8a, 0.5)];
   for (let i = 0; i < 12; i++) cyl(jars[i % 5], 0.06 + (i % 3) * 0.015, 0.16 + (i % 4) * 0.05, -1 + i * 0.25, y + 1.05 + (i % 4) * 0.025, 13.8 + (i % 2) * 0.22);
   for (let i = 0; i < 5; i++) box(m.black, 1.2, 0.02, 0.02, -15.5, y + 0.2 + i * 0.17, 13.19);
@@ -273,8 +280,8 @@ export function dressArtGallerySecond(group: THREE.Group): void {
   // director's office
   const rug = m.std(0x7d3a2c, 0.95);
   box(rug, 5, 0.02, 3.2, -4.4, y + 0.035, -5.6);
-  box(m.paper, 0.6, 0.03, 0.42, -4.5, y + 0.82, -6); box(m.black, 0.36, 0.1, 0.24, -5.4, y + 0.86, -6.1); turned(m.bronze, -3.4, y + 0.8, -6.2, [[0.12, 0], [0.12, 0.03], [0.02, 0.05], [0.02, 0.36], [0.17, 0.36], [0.1, 0.54]]);
-  box(m.charcoal, 0.7, 0.12, 0.7, -4.4, y + 0.5, -7.3); box(m.charcoal, 0.7, 0.8, 0.1, -4.4, y + 0.95, -7.62); cyl(m.steel, 0.04, 0.45, -4.4, y + 0.23, -7.3);
+  box(m.paper, 0.6, 0.03, 0.42, -4.5, y + 0.82, -6); box(m.black, 0.36, 0.1, 0.24, -5.4, y + 0.86, -6.1); turned(m.bronze, -3.4, y + 0.8, -6.2, [[0.12, 0], [0.12, 0.03], [0.02, 0.05], [0.02, 0.36], [0.02, 0.36]]); turned(m.strip, -3.4, y + 1.16, -6.2, [[0.17, 0], [0.1, 0.18]]);
+  box(m.charcoal, 0.7, 0.12, 0.7, -4.4, y + 0.5, -7.3); box(m.charcoal, 0.7, 0.8, 0.1, -4.4, y + 0.95, -7.62); cyl(m.steel, 0.04, 0.45, -4.4, y + 0.23, -7.3); cyl(m.black, 0.3, 0.05, -4.4, y + 0.05, -7.3);
   const spines = [m.charcoal, rug, m.oak, m.paper, m.std(0x274b43, 0.8)];
   for (let row = 0; row < 4; row++) for (let i = 0; i < 28; i++) { const h = 0.3 + ((i * 5 + row) % 4) * 0.03; box(spines[(i * 7 + row * 2 + (i >> 3)) % 5], 0.1, h, 0.05, -2.4 + i * 0.133, y + 0.2 + row * 0.5 + h / 2, -7.88); }
   // security room: a wall of screens over the console
@@ -286,6 +293,6 @@ export function dressArtGallerySecond(group: THREE.Group): void {
     ctx.fillStyle = '#cfe8dc'; ctx.font = `${h * 0.13}px monospace`; ctx.fillText(`CAM ${i + 1}`, 14, h * 0.16);
   }, 0.84, 0.62, -13.48, y + 1.6 + Math.floor(i / 4) * 0.7, -5.38 + (i % 4) * 0.92, Math.PI / 2, true);
   for (let i = 0; i < 3; i++) box(m.black, 0.3, 0.03, 0.6, -12.85, y + 0.97, -5.2 + i * 1.2);
-  box(m.charcoal, 0.6, 0.1, 0.6, -11.6, y + 0.5, -4); box(m.charcoal, 0.1, 0.7, 0.6, -11.3, y + 0.9, -4); cyl(m.steel, 0.04, 0.45, -11.6, y + 0.23, -4);
+  box(m.charcoal, 0.6, 0.1, 0.6, -11.6, y + 0.5, -4); box(m.charcoal, 0.1, 0.7, 0.6, -11.3, y + 0.9, -4); cyl(m.steel, 0.04, 0.45, -11.6, y + 0.23, -4); cyl(m.black, 0.3, 0.05, -11.6, y + 0.05, -4);
   mergeStatic(room);
 }

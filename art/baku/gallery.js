@@ -220,8 +220,8 @@ band('room_', w, () => S + 0.2, () => 19.4, () => -0.28, (q) => !slot(q), 1); ba
 { const v = []; for (const x of [-19.02, -18.82]) for (const [z, y] of [[3.8, S], [13, R - 0.35], [15.1, R - 0.35], [15.1, R + 1.15], [13, R + 1.15], [3.8, S + 1.2]]) v.push([x, y, z]); outward(raw('lime', v, [[0, 1, 2, 3, 4, 5], [6, 7, 8, 9, 10, 11], ...loop(6, (i) => [i, (i + 1) % 6, 6 + (i + 1) % 6, 6 + i])])); }
 
 /* one small sign to the street, one to the water */
-sign('sign_', 'TIDELINE ART GALLERY', m, Math.atan2(-10, -14.1) + TAU, F - 0.12, 0.7, (q, h) => mP(q, h) + 0.12, 0.24);
-sign('sign_', 'TIDELINE ART GALLERY', c, SO, S - 0.06, 0.7, (q, h) => cP(q, h) + 0.12, 0.24);
+sign('sign_', 'TIDELINE ART GALLERY', m, Math.atan2(-10, -14.1) + TAU, F - 0.12, 0.7, (q, h) => mP(q, h) + 0.12, 0.38);
+sign('sign_', 'TIDELINE ART GALLERY', c, SO, S - 0.06, 0.7, (q, h) => cP(q, h) + 0.12, 0.34);
 
 /* the quay: two plain round columns under the hall and one bronze */
 for (const x of [-11, 7]) lathe('lime', x, 0, 16, [[0, 0.62], ...loop(12, (i) => { const u = i / 11; return [S - 2.4 + u * 1.98, 0.62 + 0.34 * u ** 2.4]; })], 28);
@@ -235,6 +235,7 @@ for (const [y, spots] of [[F - 0.42, loop(9, (i) => [-17 + i * 4.2, 12.4])], [S 
 /* roof lights over the great hall: low plain vaults, out of sight from the ground */
 for (const z of [8.4, 11.6, 16.4, 19.4, 22.4]) {
   const v = [], f = [], k = 10;
+  outward(raw('lamp_', [[-10.3, R + 0.04, z - 1.1], [6.3, R + 0.04, z - 1.1], [6.3, R + 0.04, z + 1.1], [-10.3, R + 0.04, z + 1.1], [-10.3, R + 0.08, z - 1.1], [6.3, R + 0.08, z - 1.1], [6.3, R + 0.08, z + 1.1], [-10.3, R + 0.08, z + 1.1]], [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]));
   for (const x of [-10.4, 6.4]) for (let j = 0; j <= k; j++) { const a = (j / k) * Math.PI; v.push([x, R + Math.sin(a) * 1.3, z - Math.cos(a) * 1.2]); }
   for (let j = 0; j < k; j++) f.push([j, j + 1, k + 2 + j, k + 1 + j]);
   f.push(loop(k + 1, (j) => j), loop(k + 1, (j) => k + 1 + j)); outward(raw('glass_', v, f));
