@@ -4,7 +4,7 @@ import { inFenceBackRoom } from '../data/fenceShop';
 import { getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos, type HideoutListing } from '../data/hideoutCatalog';
 import { ITEM_TEMPLATES } from '../data/itemConfig';
 import { resolveCityPlacementVec3 } from '../data/sites';
-import type { AgentState, FrontBusinessDef, ItemEntity, ItemKind, PrinterKind } from '../data/types';
+import type { AgentState, FrontBusinessDef, ItemEntity, ItemKind, LockedCrateKind, PrinterKind } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import {
   BANK_WITHDRAWAL, FIRST_FRONT_DIRTY_MULTIPLIER, FRONT_REFUSES_AT_HEAT, IMPOUND_FEE, buyFrontBusiness, depositWallet, hiddenCashCap,
@@ -60,7 +60,7 @@ export interface ScreenView {
   vehicle?: { label: string; archetype: string; health: number; disabled: boolean; cost: number; bumper: 'fitted' | 'fits' | 'none'; driving: boolean } | null;
   goods?: { label: string; value: number }[];
   /** Locked crates in your hands, the one he opens next first */
-  crates?: { id: string; label: string }[];
+  crates?: { id: string; kind: LockedCrateKind; label: string }[];
   impounded?: { id: string; label: string; archetype: string }[];
   printer?: PrinterCard & { kind: PrinterKind };
   ratPen?: RatPenView;
@@ -366,7 +366,7 @@ export class ItemScreens {
         break;
       }
       case 'cracker': {
-        const crates = view.crates = sim.lockedCrates.held(me).map((i) => ({ id: i.id, label: ITEM_TEMPLATES[i.kind].shortLabel ?? i.label }));
+        const crates = view.crates = sim.lockedCrates.held(me).map((i) => ({ id: i.id, kind: i.kind as LockedCrateKind, label: ITEM_TEMPLATES[i.kind].shortLabel ?? i.label }));
         main('open', crates.length ? `Open the ${crates[0].label} · ${usd(CRACKER_FEE)} Clean` : `Open a crate · ${usd(CRACKER_FEE)} Clean`, sim.lockedCrates.refuses(me) ?? false, crates[0]?.id);
         break;
       }

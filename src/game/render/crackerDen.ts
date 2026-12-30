@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { findPlacement } from '../data/sites';
 import type { CityConfig, LockedCrateKind } from '../data/types';
-import { createAgentRig } from './entityMeshes';
+import { createAgentRig, type AgentRig } from './entityMeshes';
 import { createLockedCrateRig } from './lockedCrateMesh';
 import { nearOnly } from './nearDetail';
 import { litByTunnel } from './tunnelLight';
@@ -14,14 +14,9 @@ import { litByTunnel } from './tunnelLight';
 const mat = (color: number, roughness = 0.75, metalness = 0.05) => new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true });
 const TOP = 0.78;
 
-export function dressCrackerDen(city: CityConfig): THREE.Group {
-  const root = nearOnly(new THREE.Group(), 45);
-  const spot = findPlacement(city.sites, city.placements.cracker)?.node;
-  if (!spot) return root;
-  // in his own frame: he looks along +z, over the bench a metre in front of him, at the customer
-  root.position.set(spot.x, spot.baseY, spot.z);
-  root.rotation.y = spot.yaw ?? 0;
-
+/** Him and his things in his own frame: he looks along +z, over the bench a metre in front of him, at the customer */
+export function crackerAndDen(): { root: THREE.Group; man: AgentRig; bench: THREE.Group; opened: THREE.Group } {
+  const root = new THREE.Group();
   const steel = mat(0xc4ccd2, 0.5, 0.2), iron = mat(0x4c525a, 0.6, 0.2), brass = mat(0xd8bc78, 0.5, 0.2), wood = mat(0xb59a78, 0.95), dark = mat(0x6b5a48, 0.95);
   const leather = mat(0x8a7058, 0.8), red = mat(0xc85a4a, 0.5, 0.3);
   const box = (parent: THREE.Object3D, m: THREE.Material, size: [number, number, number], at: [number, number, number], turn: [number, number, number] = [0, 0, 0]) => {
@@ -117,6 +112,15 @@ export function dressCrackerDen(city: CityConfig): THREE.Group {
   }
   box(board, dark, [0.035, 0.42, 0.035], [1.15, -0.05, 0.05]); box(board, iron, [0.2, 0.08, 0.07], [1.15, 0.18, 0.06]); // a hammer
   for (let i = 0; i < 4; i++) padlock(board, 0.62 - i * 0.02 - (i % 2) * 0.16, 0.18 - Math.floor(i / 2) * 0.3, 0.05, i % 2 ? steel : brass, i > 1);
+  return { root, man, bench, opened: crate };
+}
+
+export function dressCrackerDen(city: CityConfig): THREE.Group {
+  const spot = findPlacement(city.sites, city.placements.cracker)?.node;
+  if (!spot) return new THREE.Group();
+  const root = nearOnly(crackerAndDen().root, 45);
+  root.position.set(spot.x, spot.baseY, spot.z);
+  root.rotation.y = spot.yaw ?? 0;
   // what doesn't catch the lamps by itself (he does) takes the tunnel's light, as the bench does
   const below = new Map<THREE.Material, THREE.Material>();
   const lit = (m: THREE.Material): THREE.Material => {

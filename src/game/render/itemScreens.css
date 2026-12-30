@@ -394,7 +394,6 @@
 
 /* --- the Fence's table */
 .sr-modal.is-fence { --accent: #c4a4ff; }
-.sr-modal.is-cracker { --accent: #ffd164; width: min(500px, 96vw); }
 .is-lamp { width: 130px; height: 30px; margin: 0 auto; border-radius: 65px 65px 0 0; background: #2f6b4f; box-shadow: 0 10px 40px 10px #ffd16455; }
 .is-mat { padding: 16px; border: 8px solid #543019; border-radius: 8px; background: radial-gradient(ellipse at top, #ffd16433, #0000 70%), #1f4a38; }
 .is-good { display: flex; align-items: center; gap: 12px; margin: 6px 0; padding: 8px 12px; border-radius: 7px; background: #0007; }

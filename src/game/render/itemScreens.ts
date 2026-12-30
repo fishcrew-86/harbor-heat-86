@@ -1,4 +1,3 @@
-import { CRACKER_FEE } from '../data/cracker';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { GUNS, gunAmmoText, isGun } from '../data/gunConfig';
 import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP, isPrinter } from '../data/itemConfig';
@@ -17,6 +16,7 @@ import { RAM_BUMPER_COST, type SimSnapshot } from '../sim/simulation';
 import { parcelName, parcelStep, type ParcelAt } from '../sim/storeParcel';
 import { offers, type Offer } from '../sim/storefront';
 import { baitShopScreen } from './baitShopScreen';
+import { crackerScreen } from './crackerScreen';
 import { fitToWindow } from './fitToWindow';
 import { FleetBoard } from './fleetBoard';
 import { icon } from './itemScreenIcons';
@@ -25,6 +25,7 @@ import { btn, cashChips, esc, mainBtn, usd } from './itemScreenParts';
 import './itemScreens.css';
 import { facePicture, vehiclePicture } from './portraits';
 import './baitShopScreen.css';
+import './crackerScreen.css';
 import './fleetBoard.css';
 
 /**
@@ -196,7 +197,7 @@ export class ItemScreenUI {
       case 'bank': return this.teller(s, v);
       case 'fence': return this.fence(s, v);
       case 'bait_shop': return baitShopScreen(s, v);
-      case 'cracker': return this.cracker(s, v);
+      case 'cracker': return crackerScreen(s, v);
       case 'casino': return this.casino(s, v);
       case 'precinct': return this.impound(s, v);
       case 'loan_shark': return this.loanShark(s, v);
@@ -585,14 +586,6 @@ export class ItemScreenUI {
           || '<div class="is-empty">"Got something for me?"<small>The Fence buys Tech Crates and Sample Cases. Click items on the right to sell one, or sell all below.</small></div>'}</div>
       <div class="is-scale"><i></i><div><strong>${usd(total)}</strong><span>offer, in Clean Cash</span></div></div>${mainBtn(v)}${cashChips(s)}</div>`;
     return `<div class="is-split">${left}${this.playerTray(s, v)}</div>`;
-  }
-
-  private cracker(s: SimSnapshot, v: ScreenView): string {
-    const crates = v.crates ?? [], [first, ...others] = crates;
-    return `<div class="is-lamp"></div><div class="is-mat"><div class="is-plate">THE CRACKER</div>
-        ${first ? `<div class="is-good">${icon('crate', GOLD)}<b>${esc(first.label)}</b><strong>LOCKED</strong></div>` : ''}
-        <div class="is-empty">${first ? '"I know that mark. It\'s mine."' : '"Bring me one with my mark on it."'}<small>${usd(CRACKER_FEE)} a crate, whatever is inside. It's a gamble: most crates hold less than that.</small></div></div>
-      ${mainBtn(v)}${others.map((o) => btn('open', `Open the ${esc(o.label)} instead`, { key: o.id, cls: 'is-quiet is-wide', off: !!v.main?.blocked })).join('')}${cashChips(s)}`;
   }
 
   private casino(s: SimSnapshot, v: ScreenView): string {

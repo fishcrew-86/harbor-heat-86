@@ -87,7 +87,7 @@ function vault(root: THREE.Group): void {
 
 /** The Cracker's mark in chalk, `size` metres across, a hair off the face it is on. The picture is shared by every crate. */
 let chalk: THREE.MeshBasicMaterial | undefined;
-function chalkMark(root: THREE.Group, size: number, pos: [number, number, number], rot: [number, number, number]): void {
+export function chalkMark(root: THREE.Group, size: number, pos: [number, number, number], rot: [number, number, number]): void {
   if (!chalk) {
     const N = 256, c = document.createElement('canvas');
     c.width = c.height = N;

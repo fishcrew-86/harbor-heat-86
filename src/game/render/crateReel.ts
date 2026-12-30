@@ -4,6 +4,7 @@ import type { CrateReveal } from '../sim/lockedCratesModule';
 /**
  * The Locked Crate reveal (#15): a horizontal reel of prizes that whips past a centre marker and eases onto the
  * result the sim already rolled, then flashes that rarity's colour. It only plays back `reveal`; it decides nothing.
+ * The Cracker's own screen (crackerScreen.ts) wears the same styles.
  * Driven by sim time, so paused captures and recordings land on the same frame every run.
  */
 
@@ -21,11 +22,11 @@ const FADE_SEC = REEL_FADE_SEC;
 const easeInOut = (x: number) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
 
 const CSS = `
-.hh-reel{position:absolute;left:50%;top:53%;transform:translate(-50%,-50%);width:${WINDOW_W + 48}px;padding:16px 24px 18px;
+.hh-reel{position:absolute;left:50%;top:53%;transform:translate(-50%,-50%);width:${WINDOW_W + 48}px;pointer-events:none;z-index:8;display:none}
+.hh-reel,.hh-reel-panel{padding:16px 24px 18px;
   background:linear-gradient(180deg,rgba(26,8,40,.94),rgba(10,4,20,.96));border:2px solid #ff2e88;
   box-shadow:0 0 0 2px #120518,0 0 28px rgba(255,46,136,.45),inset 0 0 40px rgba(34,228,255,.08);
-  font:700 13px/1 'Bahnschrift','DIN Alternate','Arial Narrow',sans-serif;color:#fdf3e7;letter-spacing:.12em;
-  pointer-events:none;z-index:8;display:none}
+  font:700 13px/1 'Bahnschrift','DIN Alternate','Arial Narrow',sans-serif;color:#fdf3e7;letter-spacing:.12em}
 .hh-reel-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px;text-transform:uppercase}
 .hh-reel-title{font:900 20px/1 'Arial Black',Impact,sans-serif;letter-spacing:.08em;color:#22e4ff;
   text-shadow:0 0 10px rgba(34,228,255,.7)}
@@ -56,7 +57,7 @@ const CSS = `
 .hh-reel-flash{position:absolute;inset:0;pointer-events:none;opacity:0;z-index:4;mix-blend-mode:screen}
 `;
 
-const glyph = (l: CrateLoot) => (l.kind === 'cash_dirty' ? '$' : l.kind === 'garbage_bag' ? '%' : '◆');
+export const reelGlyph = (l: CrateLoot) => (l.kind === 'cash_dirty' ? '$' : l.kind === 'garbage_bag' ? '%' : '◆');
 
 export interface CrateReel {
   update(reveal: CrateReveal | null, nowSec: number): void;
@@ -83,7 +84,7 @@ export function createCrateReel(container: HTMLElement): CrateReel {
 
   const build = (r: CrateReveal) => {
     strip.innerHTML = r.roll.strip.map((l) => `<div class="hh-reel-cell" style="--rc:${RARITY_STYLE[l.rarity].color}">
-      <div class="hh-reel-glyph">${glyph(l)}</div><div class="hh-reel-name">${l.label}</div>
+      <div class="hh-reel-glyph">${reelGlyph(l)}</div><div class="hh-reel-name">${l.label}</div>
       <div class="hh-reel-val">$${l.value.toLocaleString()}</div></div>`).join('');
     const style = RARITY_STYLE[r.roll.rarity];
     rarityEl.textContent = style.label;
