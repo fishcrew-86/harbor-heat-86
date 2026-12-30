@@ -35,6 +35,12 @@ import './fuseBoxScreen.css';
  * colours, icons and buttons. The sim owns which screen is open and what its buttons do (sim/itemScreens.ts).
  */
 const GOLD = '#ffd164', MINT = '#66efd0', RED = '#ff7989', VIOLET = '#c4a4ff', BLUE = '#6dceff';
+/** Under the RAID readout (#517): how far the police have got, and the clock while an officer is at the safe */
+function raidLine(r: { stage: string; secLeft: number; working: boolean; emptied: boolean }, inSafe: number): string {
+  if (r.emptied || !inSafe) return 'safe emptied · get away';
+  if (r.stage === 'at_safe') return r.working ? `officer at the safe · ${launderTimeLeft(r.secLeft)}` : `safe clock stopped · ${launderTimeLeft(r.secLeft)}`;
+  return r.stage === 'inside' ? `police coming in · ${usd(inSafe)} inside` : `police on the way · ${usd(inSafe)} inside`;
+}
 const pct = (n: number) => Math.round(Math.max(0, Math.min(1, n)) * 100);
 const nameOf = (kind: ItemKind) => ITEM_TEMPLATES[kind]?.shortLabel ?? ITEM_TEMPLATES[kind]?.label ?? kind;
 
@@ -532,15 +538,17 @@ export class ItemScreenUI {
     const color = { laundromat: BLUE, pawn_shop: GOLD, auto_respray: RED }[def.kind];
     const rate = pct(def.launderRate);
     const washing = Math.min(s.career.dirtyCash, f.left);
-    const display = !f.owned ? 'FOR SALE' : f.raided ? 'RAID' : f.inSafe > 0 ? usd(f.inSafe) : 'OPEN';
-    const under = !f.owned ? `${usd(def.costClean)} clean` : f.raided ? 'Hold the safe!' : f.inSafe > 0 ? `being laundered · ${launderTimeLeft(f.secLeft)} left` : 'safe is empty';
+    const display = !f.owned ? 'FOR SALE' : f.raided ? 'RAID' : f.inSafe > 0 ? usd(f.inSafe) : f.seized ? 'SEIZED' : 'OPEN';
+    const under = !f.owned ? `${usd(def.costClean)} clean` : f.raid ? raidLine(f.raid, f.inSafe) : f.inSafe > 0 ? `being laundered · ${launderTimeLeft(f.secLeft)} left`
+      : f.seized ? `police took ${usd(f.seized)}` : 'safe is empty';
+    const alarm = f.raided || (!f.inSafe && f.seized);
     const regKeys = ['7', '8', '9', '4', '5', '6', '1', '2', '3', 'CLR', '0', 'TAX'].map((k) => `<i>${k}</i>`).join('');
     const dirtyBuyBtn = !f.owned && f.dirtyPrice !== null && v.main?.key !== 'dirty'
       ? btn('buy', `Or buy with Dirty Cash · ${usd(f.dirtyPrice)}`, { key: 'dirty', cls: 'is-quiet is-wide is-dirty-opt', off: s.career.dirtyCash < f.dirtyPrice })
       : '';
     return `<div class="is-sign" style="--ink:${color}">${icon(def.kind, color)}<b>${esc(def.name)}</b></div>
       <div class="is-pole"></div>
-      <div class="is-register"><div class="is-readout ${f.raided ? 'is-alarm' : ''}"><strong>${display}</strong><span>${under}</span></div>
+      <div class="is-register"><div class="is-readout ${alarm ? 'is-alarm' : ''}"><strong>${display}</strong><span>${under}</span></div>
         <div class="is-regbody"><div class="is-regkeys">${regKeys}</div><div class="is-tape">
           ${row('You get back', f.owned && washing ? `${rate}% · ${usd(Math.round(washing * def.launderRate))}` : `${rate}%`)}${row('Raid risk', `${pct(def.raidRiskPerDrop)}% per heat`)}
           ${f.owned ? row('Room today', `${usd(f.left)} / ${usd(FRONT_DAILY_LAUNDER_CAP)}`) : row('Daily limit', usd(FRONT_DAILY_LAUNDER_CAP))}
