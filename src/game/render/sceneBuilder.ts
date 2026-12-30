@@ -5,7 +5,7 @@ import { isDressedShopProp } from '../data/exchangeShops';
 import { dressHarborBank } from './bankInterior';
 import { dressJewelryExchange } from './jewelryInterior';
 import { dressArtGallery, dressArtGalleryFirst, dressArtGallerySecond } from './galleryInterior';
-import { dressGalleryShell } from './galleryShell';
+import { dressGalleryShell, hasGalleryModel } from './galleryShell';
 import { dressCasino } from './casinoInterior';
 import { dressArmoredDepot } from './depotInterior';
 import { dressEvidenceLockup } from './lockupInterior';
@@ -1444,7 +1444,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     root.add(slab);
   }
   for (const p of city.pillars) {
-    if (drawsWorks(p.id) || p.id.startsWith('gal_quay_post')) continue; // the gallery's columns are in its model
+    if (drawsWorks(p.id) || (p.id.startsWith('gal_quay_post') && hasGalleryModel())) continue; // the gallery's columns are in its model
     const h = p.topY - p.baseY;
     const pil = new THREE.Mesh(new THREE.BoxGeometry(p.width, h, p.depth), flatMat(p.color, 0.85, 0.08));
     pil.position.set(p.x, p.baseY + h * 0.5, p.z);

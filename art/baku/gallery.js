@@ -218,6 +218,10 @@ band('room_', w, () => S + 0.2, () => 19.4, () => -0.28, (q) => !slot(q), 1); ba
 
 /* the roof stair climbs behind a solid stone balustrade */
 { const v = []; for (const x of [-19.02, -18.82]) for (const [z, y] of [[3.8, S], [13, R - 0.35], [15.1, R - 0.35], [15.1, R + 1.15], [13, R + 1.15], [3.8, S + 1.2]]) v.push([x, y, z]); outward(raw('lime', v, [[0, 1, 2, 3, 4, 5], [6, 7, 8, 9, 10, 11], ...loop(6, (i) => [i, (i + 1) % 6, 6 + (i + 1) % 6, 6 + i])])); }
+{ // and against solid stone on the hall's side, which carries its landing
+  const slab = (x0, x1, edge) => { const n = edge.length; outward(raw('lime', [x0, x1].flatMap((x) => edge.map(([z, y]) => [x, y, z])), [loop(n, (i) => i), loop(n, (i) => n + i), ...loop(n, (i) => [i, (i + 1) % n, n + (i + 1) % n, n + i])])); };
+  slab(-17.05, -15.95, [[6, S], [13, S], [13, R + 1.2], [6, S + 2.4]]); slab(-18.8, -15.95, [[13, S], [15.05, S], [15.05, R - 0.26], [13, R - 0.26]]);
+}
 
 /* one small sign to the street, one to the water */
 sign('sign_', 'TIDELINE ART GALLERY', m, Math.atan2(-10, -14.1) + TAU, F - 0.12, 0.7, (q, h) => mP(q, h) + 0.12, 0.38);

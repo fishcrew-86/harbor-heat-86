@@ -87,15 +87,27 @@ export function buildGalleryWalls(keys: Key[] = ['ground', 'first', 'second']): 
 }
 
 let model: THREE.Object3D | undefined;
-/** The shell stands in the scene before the city is batched, so it loads with the art library. Never rejects. */
-export async function loadGalleryModel(): Promise<void> {
+/** A stuck download must not keep the game from starting (artModels.ts waits as long) */
+const PATIENCE_MS = 45_000;
+const download = async (): Promise<THREE.Object3D> => {
   const url = Object.values(import.meta.glob<string>('../../assets/models/gallery.glb', { query: '?url', import: 'default', eager: true }))[0];
+  return (await new GLTFLoader().loadAsync(url)).scene;
+};
+/**
+ * The shell stands in the scene before the city is batched, so it loads with the art library. Never rejects or hangs:
+ * without it the straight walls and plain columns show, and a model that comes too late is left out.
+ */
+export async function loadGalleryModel(load = download, patience = PATIENCE_MS): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    useGalleryModel((await new GLTFLoader().loadAsync(url)).scene);
+    const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('it took too long')), patience); });
+    useGalleryModel(await Promise.race([load(), late]));
   } catch (err) {
     console.warn('Could not load the Art Gallery model', err);
   }
+  clearTimeout(timer);
 }
+export const hasGalleryModel = (): boolean => model !== undefined;
 export const useGalleryModel = (scene: THREE.Object3D): void => { model = scene; };
 
 /** How each of the model's materials is drawn: [colour, its light, by day, by night, roughness] */

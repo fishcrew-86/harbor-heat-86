@@ -148,7 +148,8 @@ const first: PropDef[] = [
   // the atrium's balcony
   railX('f_rail_n', -2.06, -9, 2.5, F), railZ('f_rail_e', 2.56, -2, 6.9, F), railZ('f_rail_w', -9.06, -2, 4.2, F), railX('f_rail_s', 6.96, -9, 2.5, F),
   // the tower stair's well
-  railX('f_well_n', -4.26, -18.64, -14.9, F),
+  // solid behind the tower stair: a strip of floor here had no way out
+  solid('f_well_n', 'partition', -16.77, -5.45, 3.74, 2.38, STOREY, WHITE, F),
   // white hall: two free-standing walls and a bench (cover)
   solid('f_panel_0', 'partition', 12.6, -3.2, 0.35, 4, 3.2, WHITE, F),
   solid('f_panel_1', 'partition', 18, 2.6, 0.35, 4, 3.2, WHITE, F),
@@ -252,7 +253,7 @@ const ramps: RampDef[] = [
     stair(`tower_${i}_up`, 'Gallery tower stair', -15.85, 0.4, 1.7, 4.8, y, y + TURN, 0, -1, BRONZE),
     stair(`tower_${i}_on`, 'Gallery tower stair', -17.75, 0.4, 1.7, 4.8, y + TURN, y + F, 0, 1, BRONZE),
   ]),
-  stair('roof_stair', 'Gallery roof stair', -17.9, 8.5, 1.6, 9, S, R, 0, 1, BRONZE),
+  stair('roof_stair', 'Gallery roof stair', -17.9, 8.5, 1.6, 9, S, R, 0, 1, BRONZE, { solidBase: true }),
 ];
 
 const pillars: PillarDef[] = [
@@ -293,6 +294,11 @@ export const SHELL_SOLIDS: ShellSolid[] = [
       return [side === 'west' ? block(`hall_w_${i}`, face, -14, z0, z1, S, R) : block(`hall_e_${i}`, 10, face, z0, z1, S, R)];
     });
   }),
+  // stone between the roof stair and the hall, higher than anyone can jump from the step beside it, and under its landing
+  ...Array.from({ length: 7 }, (_, i) => block(`stair_side_${i}`, -17.05, -16.1, 6 + i, 7 + i, S, S + ((3 + i) / 9) * (R - S) + 1.7)),
+  block('stair_landing', -18.7, -16.1, 13, 15, S, R - 0.25),
+  // beside the canal balcony's door
+  block('canal_door_w', 10, 11.2, 15, 17.4, F, F + 3.2), block('canal_door_e', 14.8, 16, 15, 17.4, F, F + 3.2),
   // the drum round the tower stair, open to the south where the stair comes out
   block('drum_w', -19, -18.7, -4.4, 2.4, S, 20), block('drum_n', -19.4, -14, -5.8, -4.4, S, 20), block('drum_e', -14.9, -14, -4.4, 2.8, S, 20),
   // parapets: the terrace, then the roof with a gap where the last flight lands

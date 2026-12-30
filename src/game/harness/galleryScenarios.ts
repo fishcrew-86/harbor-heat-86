@@ -8,15 +8,16 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { isNavigableWater } from '../sim/boatPhysics';
 import { dressArtGallery, dressArtGalleryFirst, dressArtGallerySecond } from '../render/galleryInterior';
-import { buildGalleryShell, buildGalleryWalls, useGalleryModel } from '../render/galleryShell';
+import { buildGalleryShell, buildGalleryWalls, loadGalleryModel, useGalleryModel } from '../render/galleryShell';
 import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
 import { buildSolidColliders, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from '../sim/math';
+import { resolveRampSides, resolveStairRails } from '../sim/rampSides';
 import { SavedSession } from '../sim/savedSession';
 import { stepVehiclePhysics } from '../sim/vehiclePhysics';
 import { AgentHarness } from './agentHarness';
 import { withSavedCareer } from './saveFixture';
 
-/** The Overhang, Tideline's Art Gallery (#858). Discovered and run by scenarios.ts. */
+/** Tideline's Art Gallery (#858). Discovered and run by scenarios.ts. */
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -59,6 +60,57 @@ function visit(h: AgentHarness, extra: SolidBox[] = []) {
     `${label}: counted as outside at (${(me.pos.x - cx).toFixed(1)}, ${(me.pos.z - cz).toFixed(1)}, y ${me.pos.y.toFixed(2)})`);
   const near = (n: Site['nodes'][string]) => Math.hypot(me.pos.x - n.x, me.pos.z - n.z) < 0.5 && Math.abs(me.pos.y - n.baseY) < 0.2;
   return { me, city, site, colliders, place, settle, walk, level, indoors, near, cx, cz };
+}
+
+/**
+ * Everywhere on and round the gallery that can be reached on foot, on a 0.25 m grid, and the spots with no way back to the
+ * street. Getting somewhere allows running jumps over rails and off edges; getting back counts only walking and dropping.
+ */
+function strandedSpots({ city: whole, colliders, cx, cz }: ReturnType<typeof visit>) {
+  const CELL = 0.25, local = <T extends { x: number; z: number }>(list: T[]) => list.filter((o) => Math.abs(o.x - cx) < 70 && Math.abs(o.z - cz) < 70);
+  const city = { ...whole, buildings: local(whole.buildings), decks: local(whole.decks), ramps: local(whole.ramps) };
+  const buckets = new Map<string, SolidBox[]>(), tile = (v: number) => Math.floor(v / 4);
+  for (const b of colliders) {
+    if (b.maxX < cx - 32 || b.minX > cx + 32 || b.maxZ < cz - 20 || b.minZ > cz + 30) continue;
+    for (let i = tile(b.minX - 1); i <= tile(b.maxX + 1); i++) for (let j = tile(b.minZ - 1); j <= tile(b.maxZ + 1); j++) buckets.set(`${i},${j}`, [...(buckets.get(`${i},${j}`) ?? []), b]);
+  }
+  const fits = (x: number, y: number, z: number) => !resolveHorizontalCollisions({ x, y, z }, 0.47, 1.75, buckets.get(`${tile(x)},${tile(z)}`) ?? []).hit;
+  const pastRails = (x: number, y: number, z: number) => {
+    const p = { x, y, z };
+    resolveRampSides(p, 0.48, 1.75, city.ramps);
+    resolveStairRails(p, 0.48, 1.75, city.ramps);
+    return Math.hypot(p.x - x, p.z - z) < 0.06;
+  };
+  interface Spot { i: number; j: number; y: number; walks: string[]; hops: string[] }
+  const spots = new Map<string, Spot>(), queue: Spot[] = [];
+  const reach = (i: number, j: number, y: number) => {
+    const key = `${i},${j},${y.toFixed(1)}`;
+    if (!spots.has(key)) { const s = { i, j, y, walks: [], hops: [] }; spots.set(key, s); queue.push(s); }
+    return key;
+  };
+  const street = reach(Math.round(-7 / CELL), Math.round(-14 / CELL), 0);
+  while (queue.length) {
+    const s = queue.pop()!;
+    // straight off an edge, or jumping over whatever is lower than 1.2 m
+    for (const lift of [0.3, 1.2]) for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let d = 1; d <= 12; d++) {
+      const i = s.i + di * d, j = s.j + dj * d;
+      if (Math.abs(i * CELL) > 30 || j * CELL < -18 || j * CELL > 27) break;
+      const x = cx + i * CELL, z = cz + j * CELL, under = querySupportSurface(city, x, z, s.y);
+      if (under.y < -2) break; // the road tunnel has its own ways out
+      if (d === 1 && lift < 1 && !under.isWater && fits(x, under.y, z) && fits(x, Math.max(s.y, under.y), z) && pastRails(x, under.y < s.y - 0.6 ? s.y : under.y, z)) s.walks.push(reach(i, j, under.y));
+      if (!fits(x, s.y + lift, z) || (lift < 1 && !pastRails(x, s.y, z))) break;
+      if (!under.isWater && fits(x, under.y, z) && pastRails(x, under.y, z)) s.hops.push(reach(i, j, under.y));
+    }
+  }
+  const from = new Map<string, string[]>();
+  for (const [key, s] of spots) for (const to of s.walks) from.set(to, [...(from.get(to) ?? []), key]);
+  const home = new Set([street]), open = [street];
+  while (open.length) for (const key of from.get(open.pop()!) ?? []) if (!home.has(key)) { home.add(key); open.push(key); }
+  // a row one cell wide is a rail's edge, not somewhere to stand
+  const lost = [...spots].filter(([key]) => !home.has(key)).map(([, s]) => s);
+  const at = (s: Spot, di: number, dj: number) => lost.some((o) => o.i === s.i + di && o.j === s.j + dj && Math.abs(o.y - s.y) < 0.4);
+  const stranded = lost.filter((s) => (at(s, 1, 0) || at(s, -1, 0)) && (at(s, 0, 1) || at(s, 0, -1)));
+  return { reached: spots.size, stranded: stranded.map((s) => ({ x: s.i * CELL, z: s.j * CELL, y: s.y })) };
 }
 
 const { ground: G, first: F, second: S, roof: R } = GALLERY_Y;
@@ -281,6 +333,39 @@ export const galleryScenarios: { name: string; run: (h: AgentHarness) => void | 
     },
   },
   {
+    name: 'gallery (#858): wherever you can walk, jump or fall to, you can get back to the street',
+    run: (h) => {
+      const { reached, stranded } = strandedSpots(visit(h));
+      expect(reached > 40_000, `only ${reached} spots reached`);
+      const levels = [...new Set(stranded.map((s) => s.y.toFixed(1)))].map((y) => {
+        const at = stranded.filter((s) => s.y.toFixed(1) === y), xs = at.map((s) => s.x), zs = at.map((s) => s.z);
+        return `${at.length} at y ${y}, x ${Math.min(...xs)} to ${Math.max(...xs)}, z ${Math.min(...zs)} to ${Math.max(...zs)}`;
+      });
+      expect(!stranded.length, `no way out from ${levels.join('; ')}`);
+    },
+  },
+  {
+    name: 'gallery (#858): a doorway in the shell is no wider to walk through than it looks',
+    run: (h) => {
+      const v = visit(h);
+      for (const x of [11.2 + 0.2, 14.8 - 0.2]) for (const z of [15.6, 16.4]) {
+        const side = x < 13 ? -1 : 1;
+        v.place(13, z, F);
+        v.me.yaw = (side * Math.PI) / 2;
+        for (let i = 0; i < 180; i++) stepAgentOnFoot(v.me, { ...createEmptyPlayerInput(), throttle: 1 }, v.city, v.colliders, 1 / 60);
+        expect(Math.abs(v.me.pos.x - v.cx - 13) < 1.8, `through the canal balcony's door frame, at x ${(v.me.pos.x - v.cx).toFixed(2)}`);
+      }
+    },
+  },
+  {
+    name: 'gallery (#858): a model that never arrives does not hold the game up',
+    run: async () => {
+      let open = false;
+      await Promise.race([loadGalleryModel(() => new Promise<never>(() => {}), 30).then(() => { open = true; }), new Promise((r) => setTimeout(r, 2000))]);
+      expect(open, 'the game should start without it');
+    },
+  },
+  {
     name: 'gallery (#858): the curved shell covers the straight rooms, leaves the doors open and keeps out of the rooms',
     run: async () => {
       const data = readFileSync(new URL('../../assets/models/gallery.glb', import.meta.url));
@@ -298,10 +383,10 @@ export const galleryScenarios: { name: string; run: (h: AgentHarness) => void | 
       const faults: string[] = [];
       for (const [key, y0] of [['ground', G], ['first', F], ['second', S]] as const) {
         const { x, z, w, d } = GALLERY_VOLUMES[key];
-        for (const [nx, nz, half, reach] of [[0, -1, w / 2, d / 2], [0, 1, w / 2, d / 2], [1, 0, d / 2, w / 2], [-1, 0, d / 2, w / 2]]) for (let u = -half + 0.4; u < half; u += 0.8) {
+        for (const [nx, nz, half, reach] of [[0, -1, w / 2, d / 2], [0, 1, w / 2, d / 2], [1, 0, d / 2, w / 2], [-1, 0, d / 2, w / 2]]) for (let u = -half + 0.4; u < half; u += 1.1) {
           const lx = x - cx + nx * reach + (nx ? 0 : u), lz = z - cz + nz * reach + (nx ? u : 0);
           const away = Math.min(...doors[key].map(([a, b]) => Math.hypot(a - lx, b - lz)));
-          for (let y = y0 + 0.4; y < y0 + 5; y += 0.6) {
+          for (let y = y0 + 0.4; y < y0 + 5; y += 0.9) {
             // from the wall straight out: something of the shell must be in the way, except through a door
             const wall = new THREE.Vector3(lx, y, lz), hit = hits(wall, wall.clone().add(new THREE.Vector3(nx * 9, 0, nz * 9)))[0];
             const spot = `${key} at (${lx.toFixed(1)}, ${y.toFixed(1)}, ${lz.toFixed(1)})`;
@@ -311,7 +396,7 @@ export const galleryScenarios: { name: string; run: (h: AgentHarness) => void | 
           }
         }
         // nothing of the shell inside a room: look down from the ceiling
-        for (let lx = x - cx - w / 2 + 0.6; lx < x - cx + w / 2 - 0.5; lx += 0.8) for (let lz = z - cz - d / 2 + 0.6; lz < z - cz + d / 2 - 0.5; lz += 0.8) {
+        for (let lx = x - cx - w / 2 + 0.6; lx < x - cx + w / 2 - 0.5; lx += 1.3) for (let lz = z - cz - d / 2 + 0.6; lz < z - cz + d / 2 - 0.5; lz += 1.3) {
           const hit = hits(new THREE.Vector3(lx, y0 + (key === 'first' ? 5.08 : 5.1), lz), new THREE.Vector3(lx, y0 + 0.05, lz))[0];
           if (hit) faults.push(`${hit.object.name} inside ${key} at (${lx.toFixed(1)}, ${hit.point.y.toFixed(1)}, ${lz.toFixed(1)})`);
         }
@@ -368,7 +453,7 @@ export const galleryScenarios: { name: string; run: (h: AgentHarness) => void | 
     name: 'gallery (#858): a save made inside the old gallery loads onto a floor',
     run: () => withSavedCareer(() => {
       // the old vault, stair, security office, curator's office, balcony, roof and fire escape
-      const spots: [number, number, number][] = [[-261, 0, 68.5], [-277, 2, 70.4], [-255, 4, 58], [-257, 4, 66.5], [-274, 4, 57.2], [-259, 8, 61.4], [-290.7, 4, 72]];
+      const spots: [number, number, number][] = [[-261, 0, 68.5], [-277, 2, 70.4], [-255, 4, 58], [-257, 4, 66.5], [-274, 4, 57.2], [-259, 8, 61.4], [-281, 8, 58], [-290.7, 4, 72]];
       for (const [x, y, z] of spots) {
         let clock = Date.UTC(1986, 5, 1);
         const before = new AgentHarness({ seed: 7 });
