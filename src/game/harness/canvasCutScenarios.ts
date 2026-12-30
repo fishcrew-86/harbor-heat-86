@@ -145,11 +145,12 @@ export const canvasCutScenarios: { name: string; run: (h: AgentHarness) => void 
       const heard: string[] = [];
       const report = (t: string) => { heard.push(t); };
       const input = createEmptyPlayerInput();
-      me.pos = { x: 0, y: 0, z: 3 };
+      const standAt = (out: number) => { me.pos = { ...FRAME, y: 0, z: FRAME.z + out }; };
+      standAt(3);
       expect(c.prompt(me) === null && !c.step(me, { ...input, interact: true }, DT, report), 'out of reach');
-      me.pos = { x: 0, y: 0, z: -1 };
+      standAt(-1);
       expect(c.prompt(me) === null, 'not from behind the wall');
-      me.pos = { x: 0, y: 0, z: FRAME_REACH_M - 0.3 };
+      standAt(FRAME_REACH_M - 0.3);
       expect(c.prompt(me)?.startsWith('[E]'), `prompt: ${c.prompt(me)}`);
       c.step(me, { ...input, interact: true }, DT, report);
       expect(c.active, '[E] starts');
@@ -166,10 +167,10 @@ export const canvasCutScenarios: { name: string; run: (h: AgentHarness) => void 
       c.step(me, { ...input, interact: true }, DT, report);
       expect(cutProgress((c as CanvasCutting).active!.cut) === at, 'carries on from the same place');
       // knocked down or dragged off: the cut waits as well
-      me.pos = { x: 0, y: 0, z: 5 };
+      standAt(5);
       c.step(me, input, DT, report);
       expect(!c.active && cutProgress(c.cutOf(FRAME.id)!) === at, 'moved away');
-      me.pos = { x: 0, y: 0, z: 1 };
+      standAt(1);
       c.step(me, { ...input, interact: true }, DT, report);
       for (let i = 0; i < 90; i++) c.step(me, { ...input, aim: true }, DT, report);
       expect(c.taken.length === 1 && c.taken[0].quality === 'slashed', `taken: ${JSON.stringify(c.taken)}`);

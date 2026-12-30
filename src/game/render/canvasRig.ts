@@ -14,6 +14,8 @@ const LINEN = '#cdbb98';
 const BOARD = 0x8a7355;
 const WOOD = 0x2b211a;
 const MOULD_M = 0.07;
+/** The line is never drawn nearer the wood than this, or the frame would hide it and the blade */
+const SEEN_M = 0.005;
 /** The lamp over the picture: how much of its colour it shows whatever the room's light */
 const LIT = 0.32;
 /** Hand and knife are drawn a little over life size, or the blade is lost against the picture */
@@ -46,6 +48,11 @@ function flakes(cut: CanvasCutState, i: number): [number, number, number][] {
     return [p.x + wobble(i * 2.3 + k) * 0.02, p.y + wobble(i * 1.9 + k) * 0.02, 0.004 + Math.min(0.03, deep * 0.55) * (wobble(i * 3.1 + k) + 0.6)];
   });
 }
+/** One flake, no two the same shape */
+const chip = (x: number, y: number, size: number): [Pt, Pt, Pt, Pt] => {
+  const corner = (k: number): Pt => { const a = (k + 0.7 * wobble(x * 97 + k)) * 1.57 + x * 40, far = size * (0.9 + 0.9 * wobble(y * 83 + k * 5)); return { x: x + Math.cos(a) * far, y: y + Math.sin(a) * far }; };
+  return [corner(0), corner(1), corner(2), corner(3)];
+};
 /** Half the width of the slash along its length: narrow, wide, then gone */
 const gape = (t: number) => 0.004 + 0.012 * Math.sin(Math.PI * Math.min(1, t * 1.05));
 
@@ -62,16 +69,19 @@ export function cutPiece(image: HTMLCanvasElement, cut: CanvasCutState): HTMLCan
   const px = image.width / cut.w, at = (p: Pt): [number, number] => [(p.x + cut.w / 2) * px, (cut.h / 2 - p.y) * px];
   ctx.fillStyle = LINEN;
   for (let i = 0; i < cut.line.length; i += 2) for (const [x, y, size] of flakes(cut, i)) {
-    const [cx, cy] = at({ x, y });
-    ctx.beginPath(); ctx.moveTo(cx - size * px, cy); ctx.lineTo(cx, cy - size * px * 0.8); ctx.lineTo(cx + size * px, cy); ctx.lineTo(cx, cy + size * px * 0.8); ctx.fill();
+    ctx.beginPath();
+    for (const c of chip(x, y, size)) ctx.lineTo(...at(c));
+    ctx.fill();
   }
   ctx.restore();
+  tracePath(ctx, pieceOutline(cut), cut, image);
   ctx.strokeStyle = LINEN;
   ctx.lineWidth = image.width * 0.005;
   ctx.stroke();
   const slash = slashOf(cut);
   if (slash) for (const [grow, op] of [[1.9, 'source-over'], [1, 'destination-out']] as const) {
     ctx.globalCompositeOperation = op;
+    ctx.fillStyle = LINEN;
     ctx.beginPath();
     for (const side of [1, -1]) (side === 1 ? slash : [...slash].reverse()).forEach((p, k) => {
       const t = (side === 1 ? k : slash.length - 1 - k) / (slash.length - 1), [cx, cy] = at(p);
@@ -216,12 +226,12 @@ export function createCanvasRig(scene: THREE.Scene, cutting: CanvasCutting) {
 
   /** Scores the picture along the part of the line that is new */
   function score(h: Hung, cut: CanvasCutState): void {
-    const at = (i: number) => pointAt(cut, cut.line[i], cut.line[i + 1]);
+    const at = (i: number) => pointAt(cut, cut.line[i], Math.max(SEEN_M, cut.line[i + 1]));
     for (; h.drawn < cut.line.length - 2; h.drawn += 2) {
       const a = at(h.drawn), b = at(h.drawn + 2);
       h.linen.line(a, b, 0.0055);
       h.slit.line(a, b, 0.0024);
-      for (const [x, y, r] of flakes(cut, h.drawn + 2)) h.linen.quad({ x: x - r, y }, { x, y: y + r * 0.8 }, { x: x + r, y }, { x, y: y - r * 0.8 });
+      for (const [x, y, r] of flakes(cut, h.drawn + 2)) h.linen.quad(...chip(x, y, r));
     }
     const slash = h.slashed ? null : slashOf(cut);
     if (!slash) return;
@@ -284,7 +294,7 @@ export function createCanvasRig(scene: THREE.Scene, cutting: CanvasCutting) {
   }
 
   function pose(frame: CanvasFrame, cut: CanvasCutState, taut: boolean, eye: THREE.Vector3): void {
-    const b = bladeAt(cut), side = Math.min(3, Math.floor(cut.along));
+    const b = pointAt(cut, cut.along, Math.max(SEEN_M, cut.off)), side = Math.min(3, Math.floor(cut.along));
     tip.copy(out).multiplyScalar(0.03 - (cut.cutting ? 0.004 : -0.014)).addScaledVector(across, b.x).addScaledVector(up, b.y);
     tip.x += frame.x; tip.y += frame.y; tip.z += frame.z;
     // it leans the way the canvas is about to drag it, so you can see a slip coming
@@ -391,7 +401,7 @@ export function createCanvasHud(parent: HTMLElement, cutting: CanvasCutting) {
     .canvas-hud circle { fill: none; stroke-width: 7; stroke: rgba(0,0,0,0.35); }
     .canvas-hud circle + circle { stroke: #fff7e6; stroke-width: 5; stroke-dasharray: ${RING}; }
     .canvas-hud .cc-rip span { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); font-size: 14px; letter-spacing: 0.08em; white-space: nowrap; }`;
-  root.innerHTML = `<div class="cc-panel"><span>SPEED</span><i><b></b></i><span>CUT</span><i class="cc-round"><b></b></i><em>Hold right click: rip it out</em><small hidden>A friend is holding it taut</small></div>
+  root.innerHTML = `<div class="cc-panel"><span>SPEED</span><i><b></b></i><span>CUT</span><i class="cc-round"><b></b></i><em>Hold right click: rip it out, loud and ruined</em><small hidden>A friend is holding it taut</small></div>
     <div class="cc-rip" hidden><svg width="64" height="64"><circle cx="32" cy="32" r="27"/><circle cx="32" cy="32" r="27"/></svg><span>RIPPING IT OUT</span></div>`;
   parent.append(style, root);
   const [speed, round] = root.querySelectorAll('b');
