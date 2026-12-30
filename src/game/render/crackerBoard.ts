@@ -6,6 +6,7 @@ import { findPlacement } from '../data/sites';
 import type { CityConfig, LockedCrateKind, Vec3 } from '../data/types';
 import { CRATE_LOOT, RARITIES, RARITY_STYLE, REEL_CELLS, REEL_FADE_SEC, REEL_MAIN_SHARE, REEL_SHOWN_SEC, REEL_SPIN_SEC, reelEase, type CrateLoot } from '../sim/lockedCrates';
 import type { CrateReveal } from '../sim/lockedCratesModule';
+import { createCracker, WORK_AT } from './crackerDen';
 import { createLockedCrateRig } from './lockedCrateMesh';
 
 /**
@@ -221,7 +222,8 @@ export function createCrackerBoard(city: CityConfig): CrackerBoard {
   const back = new THREE.Mesh(new THREE.BoxGeometry(W * METRES, H * METRES, 0.03), new THREE.MeshStandardMaterial({ color: 0x14081f, roughness: 0.7 }));
   back.position.z = -0.03;
   board.add(back, cards, face);
-  root.add(board);
+  const cracker = createCracker();
+  root.add(board, cracker.root);
   const crates = new Map<LockedCrateKind, THREE.Object3D>();
 
   let shown = '', loading = false, seq = -1;
@@ -240,14 +242,14 @@ export function createCrackerBoard(city: CityConfig): CrackerBoard {
     let rig = crates.get(kind);
     if (!rig) {
       const made = createLockedCrateRig(kind);
-      made.halo?.removeFromParent();
+      made.halo.removeFromParent();
       rig = made.root;
       crates.set(kind, rig);
       root.add(rig);
     }
     const shake = t < REEL_SPIN_SEC ? Math.max(0, Math.sin(t * 5)) * 0.03 : 0;
-    rig.position.set(0.5, 0.78 + 0.14, 1);
-    rig.rotation.set(0, -0.25 + Math.sin(t * 47) * shake, Math.sin(t * 39) * shake);
+    rig.position.copy(WORK_AT).y += 0.14;
+    rig.rotation.set(0, -0.15 + Math.sin(t * 47) * shake, Math.sin(t * 39) * shake);
   };
 
   return {
@@ -265,6 +267,7 @@ export function createCrackerBoard(city: CityConfig): CrackerBoard {
       }
       board.position.y = HEIGHT + Math.sin(nowSec * 1.1) * 0.015;
       const t = reveal ? nowSec - reveal.startSec : Infinity;
+      cracker.update(nowSec, eye, t >= 0 && t < REEL_SPIN_SEC);
       if (!reveal || t < 0 || t >= REEL_SHOWN_SEC - REEL_FADE_SEC) {
         if (seq !== 0) deal(RESTING);
         seq = 0;

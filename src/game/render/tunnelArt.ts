@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
-  exitKey, CABINETS, EXIT_SIGNS, exits, FLOOR, GATE, HALL, HALLS, HARBOR_TUNNELS, MURALS, pieces, QUAY_Y, ROOF, TRUCK, TUNNELS_ID, WIDE, type TunnelPiece,
+  exitKey, CABINETS, DEN, EXIT_SIGNS, exits, FLOOR, GATE, HALL, HALLS, HARBOR_TUNNELS, MURALS, pieces, QUAY_Y, ROOF, TRUCK, TUNNELS_ID, WIDE, type TunnelPiece,
 } from '../data/tunnelNetwork';
 import { crackerMarks, MARK_LINES, type CrackerMark } from '../data/cracker';
 import { MARK, tunnelSigns, type Arrow, type TunnelSign } from '../data/tunnelSigns';
@@ -263,6 +263,7 @@ export function addTunnelArt(root: THREE.Object3D, tunnels: THREE.Group, city: C
         if (p.id.includes('stairs')) above.push(streetPlace('tn_stair_rail', p.x + (alongX ? t : 0), p.height, p.z + (alongX ? 0 : t), alongX ? 0 : quarter, long / n, 1, 1));
       }
     } else if (p.y > FLOOR) above.push(streetPlace(p.model === 'sluice' ? 'tn_sluice' : 'tn_bollard', p.x, p.y, p.z, yaw));
+    else if (p.model === 'table' && p.x > DEN.x0 && p.x < DEN.x1 && p.z > DEN.z0 && p.z < DEN.z1 && hasArt('ck_den')) continue; // the Cracker's bench is his own (crackerDen.ts)
     else if (p.model === 'table') { put('tn_table', p.x, p.y, p.z, yaw); if (p.x < TRUCK.x + 2) put(p.x < TRUCK.x - 0.5 ? 'tn_goods_a' : 'tn_goods_b', p.x, p.y + 0.775, p.z, Math.PI); }
     else put({ truck: 'tn_truck', work_light: 'tn_work_light', cable_drum: 'tn_spool', drum_flat: 'tn_spool_flat', pipe_stack: 'tn_pipes', pipe_elbow: 'tn_riser', crates: 'tn_crates', column: 'tn_column' }[p.model as string] ?? 'tn_bollard', p.x, p.y, p.z, yaw);
   }
