@@ -64,17 +64,17 @@ Put eight individual starter garages on one row (the next layout replaces them a
 
 Author districts, road graphs, blocks and landmarks by hand. Generate meshes, colliders, Sites and validator input deterministically from parameterized building archetypes and authored lots. Give each elevated network a distinct destination and every jump a drop-down recovery.
 
-## Next layout: spreading the city out
+## Next layout: a dense city, further from everything else
 
 Proposed in ADR-016. Nothing in this section is built yet. The sections above describe the map as it is: 1.6 × 1.2 km with 0.8 km² of land.
 
-Target about 2 km² of land in a world of about 4 × 3 km. Move whole districts and leave their insides alone, with two exceptions (below): Downtown stays where it is but gets new streets, and the homes and garages in the Outskirts are laid out again. North is -z and east is +x. Distances are starting points to tune by driving. The 2 km² is today's 0.8 km², the desert and mountains (0.55 km²), and about 0.65 km² of farmland, coast and road corridors between the hubs.
+Target about 2 km² of land in a world of about 4 × 3 km. The city stays dense: Downtown and the west shore stay where they are, and their heists can be near each other. The districts outside the city move further away. Move them whole and leave their insides alone, with two exceptions (below): Downtown gets new streets, and the homes and garages in the Outskirts are laid out again. North is -z and east is +x. Distances are starting points to tune by driving. The 2 km² is today's 0.8 km², the desert and mountains (0.55 km²), and about 0.65 km² of farmland, coast and road corridors between the city and the places outside it.
 
 | Group | What moves with it | Move |
 | --- | --- | --- |
-| Downtown | North Exchange, Alder Point, Ring Street Works, Casting Street, the tunnels, the three exit bridges and the canal jump | Stays, with a new street plan (below) |
+| City: Downtown | North Exchange, Alder Point, Ring Street Works, Casting Street, the tunnels, the three exit bridges and the canal jump | Stays, with a new street plan (below) |
 | Outskirts | Commercial garages, chop shop, freight yard, motel annex, recycling plant, South Marsh and the county airfield | 600 m south |
-| West shore | Tideline Boardwalk, Pierlight Casino, the art gallery, Old Town west of Casting Street, and the evidence lockup | 700 m west |
+| City: west shore | Tideline Boardwalk, Pierlight Casino, the art gallery, Old Town west of Casting Street, and the evidence lockup | Stays |
 | Port | Container port and armored depot | 600 m east |
 | Islands | Lighthouse Island, Smugglers' Cay and Rocky Island | To about (1250, -700), (1550, 950) and (-1550, -950) |
 
@@ -124,7 +124,6 @@ Left out on purpose: a dirt speedway, a motocross track and a drive-in cinema.
 **Links.** Give every hub at least two ways in, so a roadblock never closes one off.
 
 - Downtown to the Outskirts: a highway from the exit bridges, and a slower back road, through farmland.
-- Downtown to the west shore: a coast road and a causeway, with a bay between them.
 - Downtown to the port: the waterfront road and an inland road. The tunnels' port exit stays at Downtown's east edge and opens onto the waterfront road.
 - The west shore and the port each get a road straight to the Outskirts. The west shore's crosses the desert.
 - The mountains join both the Outskirts and the desert, so the pass is never a dead end.
@@ -137,9 +136,11 @@ Left out on purpose: a dirt speedway, a motocross track and a drive-in cinema.
 | Outskirts home to the bank | 12 s | 38 s |
 | Outskirts home to the jewelry exchange | 20 s | 46 s |
 | Outskirts home to the armored depot | 20 s | 71 s |
-| Outskirts home to the casino | 22 s | 78 s |
-| Outskirts home to the evidence lockup | 26 s | 82 s |
-| Bank to the casino | 18 s | 48 s |
+| Outskirts home to the casino | 22 s | 48 s |
+| Outskirts home to the evidence lockup | 26 s | 52 s |
+| Bank to the casino | 18 s | 18 s |
+
+**Getaways.** Heists in the city can be a short drive apart, and distance home is only part of the getaway. After a heist the police swarm the city: the more of them there are on the streets and at the ways out, the harder it is to leave. How many come, what calls them and how a crew shakes them off still has to be designed.
 
 **Before any district moves:**
 
@@ -149,9 +150,9 @@ Left out on purpose: a dirt speedway, a motocross track and a drive-in cinema.
 - Traffic and pedestrians stay near players, so the same numbers still fill the streets.
 - One offset per district is applied while the map is built. Saves carry parked cars and dropped goods along with their district.
 
-**Order.** One pull request each: the Downtown street sample, Downtown's new streets, map-data zones, bigger-world preparation, Outskirts, west shore, port and harbor, islands, desert and mountains, then the other supply sites and landmarks. After the Outskirts move, the crew playtests the longer getaway. That tunes how far the west shore, port and islands move, not whether they do. Each move also rechecks cab, freight and smuggling pay, draw calls and frame time.
+**Order.** One pull request each: the Downtown street sample, Downtown's new streets, map-data zones, bigger-world preparation, Outskirts, port and harbor, islands, desert and mountains, then the other supply sites and landmarks. After the Outskirts move, the crew playtests the longer getaway. That tunes how far the port and islands move, not whether they do. Each move also rechecks cab, freight and smuggling pay, draw calls and frame time.
 
-Give each hub one tall landmark that shows from the next hub. New streets inside hubs stay narrow (10–12 m), and highways can be wider. Consider 4 km² only after this layout has been playtested.
+Give the city and each place outside it one tall landmark that shows from the next. New streets inside them stay narrow (10–12 m), and highways can be wider. Consider 4 km² only after this layout has been playtested.
 
 ## Vehicle vertical movement
 
