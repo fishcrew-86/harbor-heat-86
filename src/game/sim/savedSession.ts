@@ -12,6 +12,7 @@ import { cancelSmuggleRun } from './smuggleHazards';
 import { isSoundSession, takeKnownGoods } from '../modes/saveGuard';
 import { AGENT_RADIUS, bodyFits, liftAshore, nearestDryGround, PITCH_LIMIT } from './agentPhysics';
 import { pressDoor } from './doors';
+import { isRaidCrew } from './frontRaidTeam';
 import { createItem, fillTrashBag } from './itemSystem';
 import { clamp, footprintsOverlap, getContainingInteriorBuilding, querySupportSurface, resolveHorizontalCollisions } from './math';
 import type { Perception } from './perception';
@@ -20,7 +21,7 @@ import type { TaxiShift } from './taxi';
 
 /**
  * Coming back (#565, ADR-025): reloading within two real hours puts the player back where they were, with what they
- * carried and the jobs they had.
+ * carried and the jobs they had. A Front Raid doesn't wait for them, however long they are away (frontRaidTeam.ts catchUp).
  *
  * The session is written inside the career save, by every save, never on its own. So a save always holds goods and money
  * from the same moment: whichever save a reload finds, nothing in it exists twice and nothing was paid for twice.
@@ -80,6 +81,8 @@ function saveCars(sim: GameSimulation, bots: AgentState[]): SavedCar[] {
   return sim.vehicles.flatMap((car) => {
     const hire = hireSlot(sim, car);
     const mine = me.vehicleId === car.id;
+    // a Front Raid under way brings its own crew back (#517)
+    if (car.id === sim.frontRaid.carId && !mine) return [];
     const spawn = sim.city.spawns.find((s) => s.id === car.id);
     const moved = !spawn || Math.hypot(car.pos.x - spawn.x, car.pos.z - spawn.z) > 1;
     const wanted = mine || car.trunkSlots.length > 0 || car.id === sim.career.order?.carrier
@@ -95,7 +98,7 @@ function saveCars(sim: GameSimulation, bots: AgentState[]): SavedCar[] {
 function save(sim: GameSimulation, at: number, tab: string, robbedBefore: number[]): Session {
   const me = sim.getLocalAgent();
   // Resume dismounted crews in their own car so the pursuit can continue after reload.
-  const bots = sim.agents.filter((a) => a.isBot && !a.isFleetDriver).map((bot) => {
+  const bots = sim.agents.filter((a) => a.isBot && !a.isFleetDriver && !isRaidCrew(a.id)).map((bot) => {
     const carId = sim['crewOnFoot'].members.get(bot.id)?.carId;
     return carId && bot.alive && !bot.vehicleId && sim.vehicles.some(v => v.id === carId && !v.driverId)
       ? { ...bot, vehicleId: carId } : bot;
@@ -429,6 +432,7 @@ export class SavedSession {
   private due = false;
   private lastSave = 0;
   private lastHeat = 0;
+  private raidOn = false;
   private unsaved = false;
   /** From the resumed session, until the civilians have loaded */
   private robbed: number[] = [];
@@ -438,8 +442,11 @@ export class SavedSession {
 
   /** Logging in: back where you were, or in your bed. True when the session was resumed. */
   start(): boolean {
+    const away = this.awaySec(); // asked first: a session that can't be resumed is gone after trying
     const resumed = this.resume();
     if (!resumed) this.sim.wakeAtBed();
+    // resumed or not, leaving the game doesn't stop a Front Raid (#517)
+    this.sim.frontRaid.catchUp(this.sim.city, this.sim.career, away, (text, tone) => this.sim.sandbox.pushEvent(text, tone));
     this.returnGoods();
     refundDecrypterKeys(this.sim);
     this.attach();
@@ -474,6 +481,7 @@ export class SavedSession {
   attach(): void {
     this.sim.session = this;
     this.lastHeat = this.sim.career.heat;
+    this.raidOn = Boolean(this.sim.career.activeRaid);
     writeSessionWith(this.sim.career, {
       hold: () => {
         // The rest of a step may still move the goods that were just paid for, so saves wait for its end. A save from a
@@ -490,6 +498,15 @@ export class SavedSession {
         }
       },
     });
+  }
+
+  /** Real seconds since the save was written. 0 when that's unknown (no session, or an older build played on without it) or the clock was set back. */
+  private awaySec(): number {
+    const saved = readSuspendedSave(this.sim.career);
+    const session = saved?.session as Partial<Session> | null | undefined;
+    const clock = saved?.career.townClock;
+    if (typeof session?.at !== 'number' || session.clock?.timeSec !== clock?.timeSec || session.clock?.day !== clock?.day) return 0;
+    return Math.max(0, this.now() - session.at) / 1000;
   }
 
   private resume(): boolean {
@@ -534,9 +551,10 @@ export class SavedSession {
   endStep(): void {
     this.inStep = false;
     const { elapsedSec, career } = this.sim;
-    // new Heat is saved at once, so killing the tab doesn't shake the police off either
-    const save = this.due || career.heat > this.lastHeat || (elapsedSec - this.lastSave >= SESSION_SAVE_SEC && this.ownsSave());
+    // new Heat and a new Front Raid are saved at once, so killing the tab doesn't shake the police off either
+    const save = this.due || career.heat > this.lastHeat || (Boolean(career.activeRaid) && !this.raidOn) || (elapsedSec - this.lastSave >= SESSION_SAVE_SEC && this.ownsSave());
     this.lastHeat = career.heat;
+    this.raidOn = Boolean(career.activeRaid);
     if (save) this.write();
     else if (elapsedSec - this.lastSave >= SESSION_SAVE_SEC) this.lastSave = elapsedSec;
   }
