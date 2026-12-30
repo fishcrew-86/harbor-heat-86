@@ -87,7 +87,7 @@ Left out on purpose: a dirt speedway, a motocross track and a drive-in cinema.
 
 **Harbor.** The container port becomes a working harbor with a ship at the quay, cranes, a customs shed and a truck gate. Containers bring fancy cars, food, steel, lab chemicals and equipment, drugs and guns. Food goes to the food plant and steel to the steel mill. Cars go to the dealership, or to the chop shop if stolen. Lab goods go to Hideout crafting (ADR-007), and drugs and guns to the buyers who already take them.
 
-**Supply sites.** Each is a freight stop. Supplying one pays a bonus and is never required (ADR-002).
+**Supply sites.** Each is a freight stop. Supplying one pays a bonus and is never required (ADR-002): every site always has some basic output, so no chain can stall.
 
 | Site | Where | Takes in | Sends out |
 | --- | --- | --- | --- |
@@ -108,10 +108,10 @@ Left out on purpose: a dirt speedway, a motocross track and a drive-in cinema.
 **Starter apartments.** All eight players start in one small complex in the Outskirts (ADR-018).
 
 - Two storeys round a shared courtyard: four one-room flats on each floor, with outside stairs and a walkway.
-- Each flat is about 6 × 7 m, against 22 × 20 m for today's first garage. It is a Tier 1 Hideout like today's garages, with the same starter set (ADR-025), Power Limit (ADR-019) and small hidden safe (ADR-022), in less floor space.
-- One shared car park with two numbered spaces per flat, for the free sedan and box truck. Other vehicles stay on the Key Rack (ADR-028). No flat has a garage door, so cars and bulk cargo stay outside.
+- Each flat is about 6 × 7 m, against 22 × 20 m for today's first garage. It is a Tier 1 Hideout (the lowest Hideout tier), with the same starter set (ADR-025), Power Limit (ADR-019) and small hidden safe (ADR-022), as today's starter garage, in far less floor space.
+- One shared car park with two numbered spaces per flat, for the free sedan and box truck. Other vehicles stay on the Key Rack (ADR-028). No flat has a garage door, so cars and freight pallets stay outside; anything carried by hand, printers included, goes in by the stairs.
 - A player who buys a bigger Hideout moves out (ADR-022), and the empty flat stays reserved for new players.
-- Today's eight garages become Hideouts to buy. A player whose save already lives in one keeps it.
+- Today's eight garages become Hideouts to buy, a step up with room to drive in and work on bulk cargo. A player whose save already lives in one keeps it.
 
 **Links.** Give every hub at least two ways in, so a roadblock never closes one off.
 
@@ -141,7 +141,7 @@ Left out on purpose: a dirt speedway, a motocross track and a drive-in cinema.
 - Traffic and pedestrians stay near players, so the same numbers still fill the streets.
 - One offset per district is applied while the map is built. Saves carry parked cars and dropped goods along with their district.
 
-**Order.** One pull request each: map-data zones, bigger-world preparation, Outskirts, west shore, port and harbor, islands, desert and mountains, then the other supply sites and landmarks. After the Outskirts move, the crew playtests the longer getaway, and the west shore, port and islands move only if it likes it. The working harbor, desert, mountains and supply sites are built either way. Each move also rechecks cab, freight and smuggling pay, draw calls and frame time.
+**Order.** One pull request each: map-data zones, bigger-world preparation, Outskirts, west shore, port and harbor, islands, desert and mountains, then the other supply sites and landmarks. After the Outskirts move, the crew playtests the longer getaway. That tunes how far the west shore, port and islands move, not whether they do. Each move also rechecks cab, freight and smuggling pay, draw calls and frame time.
 
 Give each hub one tall landmark that shows from the next hub. New streets inside hubs stay narrow (10–12 m), and highways can be wider. Consider 4 km² only after this layout has been playtested.
 
