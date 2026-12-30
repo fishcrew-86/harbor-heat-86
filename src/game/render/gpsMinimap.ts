@@ -1,7 +1,7 @@
 import { GpsDirectory, detailLevel, drawBadge, morePlaces, type PlaceKind } from './gpsDirectory';
 import { clampToEdge, crewDestinations, type CrewMarker } from './crewMarkers';
 import { PING_SEC, type CrewPing } from '../sim/crewChat';
-import { drawCrewPing, pingSpot } from './crewPingMark';
+import { drawCrewPing, PING_EDGE_PX, pingSpot } from './crewPingMark';
 import { drawOwnIcon, freeSpot, OWN_LEGEND, type OwnMarker, type OwnMarkerKind, type Spot } from './ownMarkers';
 import { fishingSpots } from '../sim/fishing';
 import { isInsideRoad } from '../data/streetLamps';
@@ -1017,7 +1017,7 @@ export class GpsMinimap {
     // the crew's quick calls stand off any arrow, so neither hides the other; name tags keep clear of them and of your arrow (#775)
     const size = this.open ? 0.9 : 0.85;
     const friends = this.crew.flatMap(({ pos }) => spot(pos, 16) ?? []);
-    const pings = this.placePings(spot, me, size, friends);
+    const pings = this.placePings(spot, me, size, friends, { width, height });
     for (const { mark } of pings) taken.push({ left: mark.x - 16 * size, top: mark.y - 16 * size, right: mark.x + 16 * size, bottom: mark.y + 16 * size });
     taken.push({ left: me.x - 11, top: me.y - 11, right: me.x + 11, bottom: me.y + 11 });
     ctx.strokeStyle = '#141127';
@@ -1122,11 +1122,11 @@ export class GpsMinimap {
 
   /** Where each of the crew's quick calls goes on the map (#775): on its spot, unless that would cover your own arrow, a friend's arrow or another call */
   private placePings(spot: (p: { x: number; z: number }, inset: number) => { x: number; y: number } | null, me: { x: number; y: number },
-    size: number, friends: readonly { x: number; y: number }[]): { ping: CrewPing; at: { x: number; y: number }; mark: ReturnType<typeof pingSpot> }[] {
+    size: number, friends: readonly { x: number; y: number }[], map: { width: number; height: number }): { ping: CrewPing; at: { x: number; y: number }; mark: ReturnType<typeof pingSpot> }[] {
     const out: { ping: CrewPing; at: { x: number; y: number }; mark: ReturnType<typeof pingSpot> }[] = [];
     for (const ping of this.crewPings) {
-      const at = spot(ping.at, 18);
-      if (at) out.push({ ping, at, mark: pingSpot(at, me, size, [...friends, ...out.map((o) => o.mark)]) });
+      const at = spot(ping.at, this.open ? 18 : PING_EDGE_PX * size);
+      if (at) out.push({ ping, at, mark: pingSpot(at, me, size, [...friends, ...out.map((o) => o.mark)], map) });
     }
     return out;
   }

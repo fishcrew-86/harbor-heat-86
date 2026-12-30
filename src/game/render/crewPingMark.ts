@@ -5,21 +5,25 @@ const INK = '#141127';
 
 /** How far a call's mark keeps from your own arrow on the map, in map pixels at size 1 */
 export const PING_CLEAR_PX = 26;
+/** How far a mark's widest ring reaches from its middle, in map pixels at size 1: marks keep this far inside the map */
+export const PING_EDGE_PX = 25;
 
 /**
  * Where a call's mark goes on the map (#775). It sits on its spot unless that would cover your own arrow or a call
- * already placed; then it stands off nearby, preferring the side away from you, and a leader line runs back to the spot.
+ * already placed, or run off the map; then it stands off nearby, preferring the side away from you, and a leader line runs back to the spot.
  */
 export function pingSpot(at: { x: number; y: number }, me: { x: number; y: number }, size = 1,
-  placed: readonly { x: number; y: number }[] = []): { x: number; y: number; lifted: boolean } {
-  const clear = PING_CLEAR_PX * size;
-  const free = (x: number, y: number) => Math.hypot(x - me.x, y - me.y) >= clear - 1e-6 && placed.every((o) => Math.hypot(x - o.x, y - o.y) >= clear);
+  placed: readonly { x: number; y: number }[] = [], map?: { width: number; height: number }): { x: number; y: number; lifted: boolean } {
+  const clear = PING_CLEAR_PX * size, edge = PING_EDGE_PX * size;
+  const inside = (x: number, y: number) => !map || (x >= edge - 1e-6 && x <= map.width - edge + 1e-6 && y >= edge - 1e-6 && y <= map.height - edge + 1e-6);
+  const free = (x: number, y: number) => inside(x, y) && Math.hypot(x - me.x, y - me.y) >= clear - 1e-6
+    && placed.every((o) => Math.hypot(x - o.x, y - o.y) >= clear - 1e-6);
   if (free(at.x, at.y)) return { x: at.x, y: at.y, lifted: false };
-  // first straight away from your arrow (straight up when it is on you), then around the spot, further out each time
+  // a call on you goes straight away from your arrow (straight up when it is right on you); any other stays by its own spot
   const dx = at.x - me.x, dy = at.y - me.y, d = Math.hypot(dx, dy);
   const away = d > 0.5 ? Math.atan2(dy, dx) : -Math.PI / 2;
   const onRing = { x: me.x + Math.cos(away) * clear, y: me.y + Math.sin(away) * clear };
-  if (free(onRing.x, onRing.y)) return { ...onRing, lifted: true };
+  if (d < clear && free(onRing.x, onRing.y)) return { ...onRing, lifted: true };
   for (let ring = 1; ring <= 3; ring++) {
     for (let k = 0; k < 8; k++) {
       const turn = away + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 4);
@@ -27,7 +31,10 @@ export function pingSpot(at: { x: number; y: number }, me: { x: number; y: numbe
       if (free(x, y)) return { x, y, lifted: true };
     }
   }
-  return { ...onRing, lifted: true };
+  // nowhere is free: overlap something by its own spot rather than leave the map
+  const near = d < clear ? onRing : at;
+  const hold = (v: number, span?: number) => (span === undefined ? v : Math.min(span - edge, Math.max(edge, v)));
+  return { x: hold(near.x, map?.width), y: hold(near.y, map?.height), lifted: true };
 }
 
 /**
@@ -137,6 +144,7 @@ function drawCallMark(ctx: CanvasRenderingContext2D, call: CrewCall, tint: strin
     ctx.fill();
     ctx.beginPath();
     ctx.arc(-4.2, 3.4, 2.4, 0, Math.PI * 2);
+    ctx.moveTo(4.2 + 2.4, 3.4); // or the outline joins the two wheels
     ctx.arc(4.2, 3.4, 2.4, 0, Math.PI * 2);
     ctx.fillStyle = INK;
     ctx.fill();
