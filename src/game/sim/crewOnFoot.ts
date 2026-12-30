@@ -2,6 +2,7 @@ import type { AgentState, PlayerInput, Vec3, VehicleState } from '../data/types'
 import { HEAT } from '../data/heatRules';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { RayWorld } from './ballistics';
+import { isRaidCrew } from './frontRaidTeam';
 import { canSee, type SearchZone } from './perception';
 import { createOnFootGuard, stepOnFootGuard, type OnFootDecision, type OnFootGuardState } from './onFootAI';
 
@@ -282,7 +283,7 @@ export class CrewOnFoot {
       else m.outSec += dt;
     }
     for (const bot of agents) {
-      if (!bot.isBot || bot.isFleetDriver || (!bot.isPolice && !bot.gang)) continue;
+      if (!bot.isBot || bot.isFleetDriver || (!bot.isPolice && !bot.gang) || isRaidCrew(bot.id)) continue; // a raid crew is there for the safe (#517)
       const m = this.members.get(bot.id);
       if (!m) {
         if (!bot.vehicleId) continue;

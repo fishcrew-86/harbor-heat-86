@@ -34,6 +34,8 @@ export class CriticalHud {
       .hh-critical.hh-cr-cuffs .hh-cr-card strong { color: #9ccbff; }
       .hh-critical.hh-cr-cuffs .hh-cr-bar i { background: #6fb1ff; }
       .hh-cr-card span { display: block; }
+      .hh-cr-card span[hidden] { display: none; }
+      .hh-cr-card:has(span[hidden]) .hh-cr-bar { margin-bottom: 0; }
     `;
     overlayRoot.append(style, this.root);
   }
@@ -48,6 +50,7 @@ export class CriticalHud {
     set(this.title, cuffed ? 'BEING CUFFED' : 'CRITICALLY INJURED');
     set(this.left, `${Math.ceil(cuffed ? Math.min(c.left, (1 - c.cuffs!) * CRITICAL.cuffSec) : c.left)}s`);
     this.bar.style.width = `${((cuffed ? c.cuffs! : c.part) * 100).toFixed(1)}%`;
+    this.note.hidden = !cuffed; // lying there, the title and the clock say enough
     set(this.note, friends ? `A friend can help you up. If nobody does, ${ENDS[c.end]}.` : `When time runs out, ${ENDS[c.end]}.`);
   }
 }
