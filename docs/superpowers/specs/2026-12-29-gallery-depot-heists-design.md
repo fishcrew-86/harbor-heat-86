@@ -81,30 +81,23 @@ Hold [E], masks, the alarm warning, police waves, bags that fill your hands, the
 
 ### The building
 
-A new, much larger gallery on the Tideline waterfront, replacing the 34 × 16 m box. About 68 × 40 m if the ground allows, partly on piers over the harbor (the builder verifies the lot; #242 covers the enlargement).
+"The Overhang": a new, much larger gallery on today's lot, replacing the 34 × 16 m box with about three times its floor space. The land there is only about 20 m deep and 46 m wide (the canal is south, the tunnel drain east), so it grows upwards and out over the water.
 
-The look is 1980s contemporary art museum: stacked white volumes set askew, one wing cantilevered over the water, a sawtooth roof of skylights, blocks of hard colour, neon sculpture in an open court. Unmistakable from the parkway and the harbor, day and night.
+The look is 1980s contemporary art museum: three white volumes stacked askew, a sawtooth roof of skylights, a red stair tower, blocks of cobalt and yellow, neon sculpture on the quay. Unmistakable from the parkway and the canal, day and night.
 
-```
-                      parkway
-   +----------+---------------------+-----------+
-   | entrance |     ATRIUM (3 storeys,          |
-   | + shop   |     hanging sculpture)| staff + |
-   +----------+-----------+----------+ loading  |  -> van bay
-   | SCULPTURE | NEON     | WHITE    | restore  |
-   | COURT     | ROOM     | HALL     | studio   |
-   | (open)    | (dark)   | (bright) | VAULT    |
-   +-----------+----------+----------+----------+
-        cantilevered wing over the water + pier
-                      harbor
-   upper floors: balconies round the atrium, director's office,
-   security room. roof: sawtooth skylights and a hatch.
-```
+| Level | Size (about) | Holds |
+|---|---|---|
+| Ground | 42 × 16 m | Entrance and shop, sculpture court, loading to the van bay, vault |
+| First | 44 × 22 m | White hall (bright), neon room (dark), restoration studio |
+| Second | 24 × 34 m | The great hall over the water, director's office, security room |
+| Roof | on the second | Sawtooth skylights and a hatch |
+
+An atrium joins the floors, watched from balconies. Outside, a quay runs along the water under the overhang. The top floor reaches about 17 m over the canal and leaves at least 15 m clear beyond it; boats also fit underneath.
 
 - **Levels:** three gallery floors and the roof (Tier 4), by grand stair, service stair and elevator.
 - **Rooms that play differently:** the dark neon room hides you but hides the guards too; the white hall is bright and long-sighted; the atrium is watched from every balcony.
 - **Skylights:** open one and drop to the top balcony. Canvases can be handed up through it.
-- **Shutters:** they close off the atrium from the halls and the halls from the vault. The balconies, the court and the pier are the long ways round.
+- **Shutters:** they close off the atrium from the halls and the halls from the vault. The balconies, the stair tower and the quay are the long ways round.
 
 ### Cutting a canvas (minigame)
 
@@ -120,7 +113,7 @@ The look is 1980s contemporary art museum: stacked white volumes set askew, one 
 - Some paintings are forgeries, and which changes each visit. The director's list is certain; a small tell on each frame is learnable. A forgery pays almost nothing, and you find out at the Hideout.
 - The vault holds boxed pieces as ordinary bags, for crews that want a loud job.
 - **Ways to play it:** quiet (study frames unmasked, then mask up and cut between rounds), controlled (tie the guards), loud (rip, pry, run).
-- **Ways out:** van bay, front street, pier. A boat at the pier is wanted.
+- **Ways out:** van bay, front street, and a boat at the quay.
 - **Surprise, some nights:** a late collector lets themselves in. A car door and a voice announce it.
 
 ## Armored Depot
@@ -235,6 +228,7 @@ Nights: the same seed gives the same night, each effect applies only on its nigh
 | Build on #836's robbery system, with mechanics of their own | #836 as it is; a separate build from `main` |
 | Every heist is unique on shared mechanics, checked against all the research docs | One signature move as a side bonus |
 | The Gallery becomes a much larger, artsy contemporary building with a skylight | Polishing the 34 × 16 m one |
+| Its shape is "the Overhang", chosen from two massings on the real lot | "The Bridge", spanning the canal to both banks |
 | A cutting minigame that can lower the loot's quality | A timed hold |
 | Security doors shut when it goes loud, to pry or drill | Police waves as the only loud obstacle |
 | Every location has armed guards, cameras and a full stealth option | Cameras left for later |
@@ -252,9 +246,9 @@ Nights: the same seed gives the same night, each effect applies only on its nigh
 - Police roadblocks, pagers, disguises, prep favours and laser grids left out.
 - All numbers, including payouts.
 
-**Corrected while documenting:** the truck's quiet exit first had the driver unmask at the gate, which ADR-027 rules out.
+**Corrected while documenting:** the truck's quiet exit first had the driver unmask at the gate, which ADR-027 rules out. The Gallery was first drawn at 68 × 40 m, which the lot can't hold.
 
-**Unverified:** that the lot fits the new Gallery, that a boat can moor at its pier, and the frame rate with it.
+**Unverified:** that a boat can moor at the quay, and the frame rate with the new building.
 
 ## Left to the builder
 

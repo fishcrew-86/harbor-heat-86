@@ -287,7 +287,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Status:** Proposed
 - **Decision:**
   - **Grand Heist Footprint Scale:** Major heist locations (Casino-Hotel, Art Gallery, Armored-Car Depot, Bank, Jewelry Exchange, Evidence Lockup) and major warehouses are scaled to occupy **50%–75% of their city block**, reserving the remaining 25%–50% for flanking alleys, loading/getaway bays, exterior fire escapes, and street cover (preserving ADR-020's four entries).
-  - **The Art Gallery goes first (#858),** ahead of the MVP: a contemporary landmark of about 68×40 m, partly on piers, with three gallery floors and a walkable roof (Tier 4). The other buildings keep their size until after the MVP (#242).
+  - **The Art Gallery goes first (#858),** ahead of the MVP: a contemporary landmark of stacked, twisted volumes on its present lot, about 44×22 m with a top floor leaning out over the canal, three gallery floors and a walkable roof (Tier 4). Boats keep a clear channel past it. The other buildings keep their size until after the MVP (#242).
   - **4-Tier Verticality Ladder (`docs/VERTICALITY_SPEC.md`):**
     - **Tier 1 (`F1 + Roof`):** Quick Stops, small shops, starter bays.
     - **Tier 2 (`F1 → F2 + Roof`):** Mid-size interiors and warehouses (stairs, mezzanines/catwalks, roof hatch).
