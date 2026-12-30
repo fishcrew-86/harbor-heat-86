@@ -104,7 +104,7 @@ export class Fishing {
     }
     const value = saleValue(c);
     const sell = value ? ` · [G] Sell all $${value.toLocaleString()} Clean` : '';
-    return (a.utilityBelt.rod ? '[E] Hold to cast · Harbor Rod' : 'Fishing · Order a Harbor Rod on your laptop') + boost + sell;
+    return (a.utilityBelt.rod ? '[E] Hold to cast · Harbor Rod' : 'Fishing · Buy a Harbor Rod at a bait shop or on your laptop') + boost + sell;
   }
 
   /** What the rest of the game may still do with the player's input while a line is out. */
