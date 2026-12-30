@@ -126,7 +126,7 @@ export class Roulette {
   prompt(a: AgentState): string | null {
     if (this.seat) {
       if (this.tables[this.seat.table].spin) return '';
-      return this.bets?.chips.length ? '[E] Spin' : '[E] Step away';
+      return this.bets?.chips.length ? '[E] Spin · [Right click] Take back' : '[E] Step away';
     }
     const i = this.near(a, 0.9);
     return i >= 0 && this.faces(a, this.tables[i]) ? '[E] Roulette' : null;

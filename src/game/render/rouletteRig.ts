@@ -19,7 +19,7 @@ const CHIP_H = 0.0095;
 const CHIP_COLOURS = [0x2c62b8, 0xd8861c, 0x6d3a9c];
 const CHIP_TEXT = ['250', '1K', '2.5K'];
 /** The middle of a chip's face: yours, then each friend's */
-const FACES = [0xfff6e2, 0x9fe0ff, 0xffb3c7, 0xc9f0a2, 0xe2c4ff];
+const FACES = [0xfff6e2, 0x0a8fd0, 0xf0407c, 0x5fb81f, 0x9a5cf0];
 const MOST_DRAWN = 260;
 const RED = '#b3261e', BLACK = '#17151a', GREEN = '#1f7a45', CREAM = '#f3e8cf', GOLD = '#e0b04c';
 const SWEEP_SEC = LAND_SEC + 1.1;
@@ -85,8 +85,9 @@ function drawSign(g: CanvasRenderingContext2D, left: number, high: boolean): voi
   g.fillStyle = high ? GOLD : '#2a1017'; g.fillRect(0, 0, 512, 288);
   g.strokeStyle = high ? '#7a1f3a' : GOLD; g.lineWidth = 10; g.strokeRect(14, 14, 484, 260);
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillStyle = high ? '#5a1228' : GOLD; g.font = `bold 50px ${FONT}`; g.fillText(high ? 'HIGH ROLLER' : 'LIMIT', 256, 76);
-  g.fillStyle = high ? '#2a0a14' : CREAM; g.font = `bold 118px ${FONT}`; g.fillText(`$${left.toLocaleString('en-US')}`, 256, 184, 450);
+  g.fillStyle = high ? '#5a1228' : GOLD; g.font = `bold 50px ${FONT}`; g.fillText(high ? 'HIGH ROLLER' : 'PIERLIGHT', 256, 58);
+  g.fillStyle = high ? '#2a0a14' : CREAM; g.font = `bold 112px ${FONT}`; g.fillText(`$${left.toLocaleString('en-US')}`, 256, 146, 450);
+  g.font = `bold 44px ${FONT}`; g.fillText('LEFT TO BET TODAY', 256, 232, 450);
 }
 
 /** Fewest chips that make this much, biggest first */
@@ -130,7 +131,7 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
     rotor.add(ring);
     const ball = model('roulette_ball');
     const marker = model('roulette_marker');
-    marker.scale.setScalar(1.3);
+    marker.scale.set(0.8, 0.7, 0.8);
     const print = new THREE.Mesh(flat(PRINT.x1 - PRINT.x0, PRINT.z1 - PRINT.z0), printMat);
     print.position.set((PRINT.x0 + PRINT.x1) / 2, FELT + 0.003, (PRINT.z0 + PRINT.z1) / 2);
     const glowMat = own(new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0, depthWrite: false }));
@@ -208,7 +209,7 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
       const wide = spot.w > 0.3;
       // ten to a stack, then the next stack beside it
       const beside = (Math.floor(n / 10) - (wide ? 1 : 0)) * 0.08 * (wide ? 1 : 0.35);
-      let to: Laid = { x: spot.x + beside + jitter(i + n) * 0.006, y: FELT + 0.004 + (n % 10) * CHIP_H, z: spot.z + jitter(i * 3 + n) * 0.006 };
+      let to: Laid = { x: spot.x + beside + jitter(i + n) * 0.006, y: FELT + 0.004 + (n % 10) * CHIP_H, z: spot.z + 0.012 - (n % 10) * 0.007 };
       if (spin && !won && sec > SWEEP_SEC) to = { x: 0.5 + jitter(i) * 0.3, y: FELT + 0.02, z: -0.47 };
       if (won && sec > HOME_SEC) to = { x: home.x, y: FELT + 0.004 + (i % 10) * CHIP_H, z: home.z };
       const key = `${who}|${i}`;
@@ -303,7 +304,7 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
       }
       if (won) {
         const pile = high.get(won.id) ?? 0;
-        s.marker.position.set(won.x, FELT + 0.004 + Math.min(10, pile) * CHIP_H + 0.1 * (1 - ease((spin!.sec - LAND_SEC - 0.5) / 0.3)), won.z);
+        s.marker.position.set(won.x + 0.036, FELT + 0.004 + Math.min(10, pile) * CHIP_H + 0.1 * (1 - ease((spin!.sec - LAND_SEC - 0.5) / 0.3)), won.z + 0.04);
       }
 
       if (here && seat) {
