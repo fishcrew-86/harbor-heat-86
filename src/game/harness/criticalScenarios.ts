@@ -156,7 +156,7 @@ export const criticalScenarios: { name: string; run: (h: AgentHarness) => void }
       h.sim.injure(me(h), 'gang', { gang: 'Pier Rats' });
       h.sim.career.cleanCash = 300;
       h.wait(CRITICAL.giveUpSec + 0.2);
-      expect(h.sim.getSnapshot().contextPrompt?.includes('Give up'), `offered: ${h.sim.getSnapshot().contextPrompt}`);
+      expect(h.sim.getSnapshot().contextPrompt === '[E] Give up', `offered: ${h.sim.getSnapshot().contextPrompt}`);
       h.press('interact');
       h.wait(1);
       expect(!h.sim.career.critical && atHospital(h) && h.sim.career.cleanCash === 0, 'at the hospital, and the gang has your Wallet');

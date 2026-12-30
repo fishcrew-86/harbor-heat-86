@@ -6168,7 +6168,7 @@ export class GameSimulation {
   }
 
   private computeContextPrompt(local: AgentState): string | null {
-    if (this.career.critical) return criticalPrompt(this.career.critical);
+    if (this.career.critical) return criticalPrompt(this.career.critical, this.bleedOut.view(this.career.critical).cuffs !== null);
     if (this.screens.open || this.knockdown.down) return null;
     const cargo = getActiveItem(local, this.items);
     if (cargo?.movingOwner === local.id && !local.vehicleId && local.insideBuildingId && local.insideBuildingId === this.career.activeHideoutId) {

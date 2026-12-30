@@ -59,12 +59,6 @@ export function savedInjury(raw: unknown): CriticalInjury | null {
   };
 }
 
-const PROMPT: Record<CriticalEnd, string> = {
-  bust: '[E] Give up and be arrested',
-  hospital: '[E] Give up and wake at the hospital',
-  free: '[E] Give up and wake at the hospital (no bill)',
-};
-
 /** What the HUD shows while you lie there (render/criticalHud.ts) */
 export interface CriticalView {
   /** Seconds left */
@@ -129,7 +123,9 @@ export class BleedOut {
 }
 
 export const mayGiveUp = (c: CriticalInjury): boolean => c.sec >= CRITICAL.giveUpSec;
-export const criticalPrompt = (c: CriticalInjury): string | null => (mayGiveUp(c) ? PROMPT[endOf(c)] : null);
+/** Not what giving up leads to, before it happens; with the cuffs going on, that is plain */
+export const criticalPrompt = (c: CriticalInjury, cuffing: boolean): string | null =>
+  (mayGiveUp(c) ? (cuffing ? '[E] Give up and be arrested' : '[E] Give up') : null);
 
 /** A friend's critical state from their packet. A relay passes on anything, so one that makes no sense is no news. */
 export function friendCritical(p: Pick<PeerStatePacket, 'critical' | 'fallen'>): { left: number; cuffs: number | null } | null {
