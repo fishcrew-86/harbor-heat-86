@@ -154,6 +154,22 @@ export const securityCameraScenarios: { name: string; run: (h: AgentHarness) => 
     },
   },
   {
+    name: 'cameras (#801): below a camera, a door or something to pick up still gets [E] first',
+    run: (h) => {
+      const v = visitor(h);
+      v.before(DOCK, 1.2);
+      expect(v.prompt().includes('loop this camera'), `prompt: ${v.prompt()}`);
+      const box = createItem('cyber_stash', { ...v.me.pos });
+      Object.assign(box, { grounded: true });
+      v.sim.items.push(box);
+      h.wait(0.05);
+      expect(!v.prompt().includes('loop'), `with something at your feet: ${v.prompt()}`);
+      h.press('interact');
+      expect(v.me.slots.includes(box.id), 'it should be picked up');
+      expect(v.prompt().includes('loop this camera'), `and then the camera again: ${v.prompt()}`);
+    },
+  },
+  {
     name: 'cameras (#801): a bullet breaks a camera for good, and the sparks are heard',
     run: (h) => {
       const v = visitor(h, true), c = v.before(DOCK, 5);

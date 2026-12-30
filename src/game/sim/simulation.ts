@@ -810,6 +810,7 @@ export class GameSimulation {
     this.cameras = new SecurityCameras({
       city: this.city, walls: this.shotColliders, doors: () => this.doorColliders, clock: () => this.townClock,
       friends: () => this.roomSync.peers.values(), armed: (a) => this.armedOnFoot(a),
+      busy: (a) => Boolean(doorInReach(this.doors, this.localDoorUser(a)) || this.nearestLoose(a) || this.city.heistNodes.some((n) => Math.abs(a.pos.y - n.baseY) < 2 && distXZ(a.pos, { x: n.x, y: n.baseY, z: n.z }) < 4.5)),
       evidence: (at, radius) => this.heistEvidence(at, radius), alarm: (at) => this.perception.alarm(at),
       noise: (at) => { if (this.roomSync.isHost) this.perception.notice('glass', at); }, say: (text, tone) => this.sandbox.pushEvent(text, tone),
     });

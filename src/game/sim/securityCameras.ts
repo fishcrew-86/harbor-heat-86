@@ -47,6 +47,8 @@ export interface CameraHooks {
   /** What each friend's packet says about cameras */
   friends: () => Iterable<{ cctv?: Record<string, number> }>;
   armed: (a: AgentState) => boolean;
+  /** Something else here wants [E], such as the door below a camera */
+  busy: (a: AgentState) => boolean;
   /** Other things a camera should not see, near `at`: a drill at work, someone tied up or on the floor */
   evidence: (at: Vec3, radius: number) => readonly Vec3[];
   /** The police are told about this place */
@@ -333,7 +335,7 @@ export class SecurityCameras {
     const cam = net.cameras.filter((c) => this.status(c) === 'live' && flat(me.pos, c.pos) < CCTV.loopReach && c.pos.y - me.pos.y > 1 && c.pos.y - me.pos.y < 4.5
       && facing(me.yaw, me.pos, c.pos) > 0.3)
       .sort((p, q) => flat(me.pos, p.pos) - flat(me.pos, q.pos))[0];
-    if (!cam || !this.reaches(net, me, cam)) return null;
+    if (!cam || this.w.busy(me) || !this.reaches(net, me, cam)) return null;
     if (me.masked) return { key: 'mask', label: 'Take off your mask to loop this camera', sec: 0 };
     return { key: `loop:${cam.id}`, label: `Hold to loop this camera for ${CCTV.loopSec} s`, sec: CCTV.loopHoldSec, done: () => {
       this.set(`loop:${cam.id}`, CCTV.loopSec);
