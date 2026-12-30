@@ -1130,17 +1130,40 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
 
   const watchBlue = new THREE.Color(0x36329c);
   const lampSky = new THREE.Color(0xffcf9a), lampGround = new THREE.Color(0x6b5138);
+  let lastHour = Number.NaN;
+  let lastCover = Number.NaN;
+  let lastLit = Number.NaN;
+  let lastFx = Number.NaN;
+  let lastFz = Number.NaN;
+  let dirtyQuality = true;
   /** `cover` 0..1: how far under the street the camera is (#643). Down there the tunnel's lamps light people and cars, day and night. */
   const update = (hour: number, focus: THREE.Vector3, cover = 0) => {
     const lit = cover > 0 ? lampLevel(focus.x, focus.z) : 0;
-    const k = sampleKeys(hour);
-    const { a, b, t } = k;
-    sunDirection(hour, dir);
     // snap the shadow frustum to texels so shadows do not shimmer while moving
     const fx = Math.round(focus.x / texel) * texel;
     const fz = Math.round(focus.z / texel) * texel;
-    sun.target.position.set(fx, 0, fz);
-    sun.position.set(fx + dir.x * 200, dir.y * 200, fz + dir.z * 200);
+    const lightChanged =
+      dirtyQuality ||
+      !Number.isFinite(lastHour) ||
+      Math.abs(hour - lastHour) >= 1e-4 ||
+      Math.abs(cover - lastCover) >= 1e-3 ||
+      Math.abs(lit - lastLit) >= 1e-3;
+    const focusMoved = fx !== lastFx || fz !== lastFz;
+    if (!lightChanged && !focusMoved) return;
+    if (focusMoved || lightChanged) {
+      sunDirection(hour, dir);
+      sun.target.position.set(fx, 0, fz);
+      sun.position.set(fx + dir.x * 200, dir.y * 200, fz + dir.z * 200);
+      lastFx = fx;
+      lastFz = fz;
+    }
+    if (!lightChanged) return;
+    dirtyQuality = false;
+    lastHour = hour;
+    lastCover = cover;
+    lastLit = lit;
+    const k = sampleKeys(hour);
+    const { a, b, t } = k;
     sun.color.copy(lerpHex(a.sun, b.sun, t, c));
     sun.intensity = k.sunI * Math.min(1, Math.max(0.15, dir.y * 3));
     hemi.color.copy(lerpHex(a.hemiSky, b.hemiSky, t, c));
@@ -1183,6 +1206,7 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
     skyU.cloudDetail.value = preset.skyCloudDetail;
     fogDensityScale = preset.fogDensityScale;
     isDirect = preset.postFxMode === 'direct';
+    dirtyQuality = true;
     scene.fog = fog;
     shadowD = preset.shadowFrustumHalf;
     shadowMapSize = preset.shadowMapSize;
