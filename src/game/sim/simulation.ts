@@ -5794,6 +5794,11 @@ export class GameSimulation {
   private freightLastIntegrity: Map<string, number> = new Map();
   private lastSpotterPinKey = '';
 
+  /** Queues a one-shot sound for a job module, such as a taxi fare or a street order (#792) */
+  public cue(id: string): void {
+    this.pendingSfx.push(id);
+  }
+
   /** Drain one-shot SFX ids queued during simulation steps (played by the render loop). */
   public drainSfx(): string[] {
     if (!this.pendingSfx.length) return [];

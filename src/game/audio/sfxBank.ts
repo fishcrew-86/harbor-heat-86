@@ -402,6 +402,45 @@ export const SFX_BANK: Record<string, SfxDef> = {
       }
     }, 0.8),
   },
+  taxi_jolt: {
+    description: 'A cab passenger jolted: the seat springs knock, then two muted notes fall',
+    durationSec: 0.45,
+    render: (ctx, out, t0) => {
+      const seat = tone(ctx, out, 'sine', 150, t0, 0.003, 0.55, 0.12);
+      seat.frequency.exponentialRampToValueAtTime(62, t0 + 0.1);
+      noise(ctx, out, t0, 0.05, 'bandpass', 700, 0.3, 1.2);
+      // A4 down to E flat 4, an uneasy interval
+      for (const [at, f, g] of [[0.05, 440, 0.34], [0.17, 311.1, 0.38]]) {
+        const note = tone(ctx, out, 'triangle', f, t0 + at, 0.004, g, 0.15);
+        note.frequency.exponentialRampToValueAtTime(f * 0.94, t0 + at + 0.13);
+        tone(ctx, out, 'sine', f * 2, t0 + at, 0.003, g * 0.25, 0.07);
+      }
+    },
+  },
+  taxi_smooth_fare: {
+    description: 'A comfortable fare paid: a warm electric-piano run up to a held, ringing top note',
+    durationSec: 1.3,
+    render: (ctx, out, t0) => {
+      // F4 A4 C5 F5 over a soft low F
+      tone(ctx, out, 'sine', 174.6, t0, 0.02, 0.24, 0.8);
+      for (const [at, f, g, tail] of [[0, 349.2, 0.25, 0.45], [0.09, 440, 0.25, 0.5], [0.18, 523.25, 0.25, 0.6], [0.29, 698.5, 0.31, 0.85]]) {
+        tone(ctx, out, 'sine', f, t0 + at, 0.006, g, tail);
+        tone(ctx, out, 'triangle', f * 2, t0 + at, 0.004, g * 0.22, tail * 0.45);
+        tone(ctx, out, 'sine', f * 4, t0 + at, 0.002, g * 0.1, 0.09); // the tine being struck
+      }
+    },
+  },
+  order_handoff: {
+    description: 'A street order handed over: a latch click and two crisp pager pips',
+    durationSec: 0.4,
+    render: (ctx, out, t0) => {
+      noise(ctx, out, t0, 0.018, 'highpass', 2400, 0.3, 0.8);
+      for (const [at, f, tail] of [[0.05, 1567.98, 0.055], [0.15, 2093, 0.14]]) {
+        tone(ctx, out, 'triangle', f, t0 + at, 0.002, 0.38, tail);
+        tone(ctx, out, 'sine', f * 2, t0 + at, 0.002, 0.08, tail * 0.7);
+      }
+    },
+  },
 };
 
 /** Play a registered sound live (for gameplay wiring) */
