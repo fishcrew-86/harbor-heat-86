@@ -51,6 +51,8 @@ export interface PeerStatePacket extends HeistNews {
   car?: PeerCar;
   /** The radio in the vehicle they drive (#404). `sec` is their clock, so passengers hear the same moment of the song. */
   radio?: { setting: RadioSetting; sec: number };
+  /** Thrown off their feet (#719): every joint from `pos`, in cm (sim/playerKnockdown.ts) */
+  fallen?: number[];
   /** What time it is in their game (sim/townTime.ts). Missing through a crew server, which has its own clock. */
   town?: TownTimeNews;
   /** Their clock when they sent it, and the last clock they heard from each friend with how long ago (net/peerClock.ts) */

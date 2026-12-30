@@ -43,6 +43,7 @@ import { SharedCrowd } from './sharedCrowd';
 import { SharedTraffic } from './sharedTraffic';
 import { CrewHomes } from './crewHomes';
 import { FriendCars } from './friendCars';
+import { FriendPoses } from './friendPoses';
 import { applyCopHit, FriendCruisers } from './friendCruisers';
 import { friendInReach, handOver, handOverPrompt } from './friendHandOver';
 import { Elevators, type ElevatorEvent } from './elevators';
@@ -100,6 +101,7 @@ import type {
 import { CIVILIAN_TUNING, HOLD_UP, walletCash } from '../data/civilianConfig';
 import { BotBodies, type BotBody } from './botBodies';
 import { strikeCivilians } from './civilianHits';
+import { fallenPose, onTheGround, PlayerKnockdown, type Knockdown } from './playerKnockdown';
 import { StickUps, readTills, type Gunman, type Tills } from './stickUp';
 import { type CivilianEvent, type CivilianHit, type Pedestrian, type PedestrianPopulation, type TrafficBody } from './pedestrians';
 import type { RagdollWorld } from './ragdoll';
@@ -269,6 +271,8 @@ export interface SimSnapshot {
   civilianEvents: readonly CivilianEvent[];
   /** Killed officers, gang members and guards (#676) */
   botBodies: readonly BotBody[];
+  /** You, thrown off your feet (#719) */
+  knockdown: Knockdown | null;
   vehicles: VehicleState[];
   agents: AgentState[];
   items: ItemEntity[];
@@ -573,6 +577,8 @@ export class GameSimulation {
   public agents: AgentState[] = [];
   public population?: PedestrianPopulation;
   public readonly botBodies = new BotBodies();
+  /** Thrown off your feet by a vehicle (#719) */
+  public readonly knockdown = new PlayerKnockdown();
   /** Cars the local player is driving, or jumped out of and that haven't stopped since */
   private setRolling = new Set<string>();
   /** Structures by area, for the many ground lookups of falling people */
@@ -630,6 +636,7 @@ export class GameSimulation {
   readonly sharedLoot: SharedLoot;
   readonly crewHomes: CrewHomes;
   readonly friendCars = new FriendCars();
+  private readonly friendPoses = new FriendPoses();
   /** The police chasing friends, solid here (#763) */
   readonly friendCruisers = new FriendCruisers();
   private policeRespawnTimers: Map<string, number> = new Map();
@@ -3270,6 +3277,7 @@ export class GameSimulation {
     this.nextShiftCheck = 0;
     this.crewOnFoot.clear();
     this.botBodies.clear();
+    this.knockdown.clear();
     this.policeFleet.clear();
     this.policeRespawnTimers.clear();
     this.vehicles = [];
@@ -3437,6 +3445,12 @@ export class GameSimulation {
     this.sandbox.tick(dt);
 
     const local = this.getLocalAgent();
+    this.friendPoses.step(this.roomSync.peers, dt, this.city);
+    if (local.vehicleId || this.rideAlong.ride) this.knockdown.stand(local); // put in a seat
+    if (this.knockdown.down) {
+      input = onTheGround(input);
+      if (this.policeStop) this.policeStop.pushed = true; // thrown out of a stop isn't running from it
+    }
     // before anything below lists the cars: a Key Rack adds and removes them
     this.screens.step(local);
     if (input.interact && this.screens.open) {
@@ -3813,6 +3827,8 @@ export class GameSimulation {
       }
     }
 
+    this.strikeLocal(local, dt);
+
     // 4. Sync agent positions / step on-foot WASD + Mouse-Look (update insideBuildingId even when driving into Hideout Bay 1!)
     const holdingBulk = local.slots.some((sid) => sid && this.items.find((i) => i.id === sid)?.category === 'bulk');
     for (const a of this.agents) {
@@ -3829,6 +3845,8 @@ export class GameSimulation {
         }
       } else if (this.crewOnFoot.isOut(a.id)) {
         this.stepCrewOnFoot(a, local, footColliders, dt);
+      } else if (a.isLocal && this.knockdown.down) {
+        if (this.knockdown.step(a, this.ragdollWorld(footColliders), dt)) this.sandbox.pushEvent(`Back on your feet. (${Math.round(a.health)} HP)`, 'info');
       } else if (a.isLocal) {
         const before = { ...a.pos };
         stepAgentOnFoot(a, input, this.city, footColliders, dt, holdingBulk ? 0.78 : 1.0);
@@ -4081,6 +4099,7 @@ export class GameSimulation {
         car: lv ? { color: lv.color, accent: lv.accentColor, ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, damaged: lv.disabled || lv.health < lv.maxHealth * SMOKES_BELOW, ...(hasCrate ? { hasCrate: true } : {}) } : undefined,
         radio: lv ? this.carRadio.now() ?? undefined : undefined,
         town: this.townTime.news(this.townClock),
+        fallen: this.knockdown.state && !this.knockdown.state.rise ? fallenPose(this.knockdown.state.ragdoll, local.pos) : undefined,
       },
       this.career.blockedBridgeIds,
       dt
@@ -4437,6 +4456,29 @@ export class GameSimulation {
       const spec = VEHICLE_ARCHETYPES[v.archetype];
       return { id: v.id, pos: v.pos, vel: v.vel, yaw: v.yaw, width: spec.width, length: spec.length, height: spec.height, mass: spec.mass * VEHICLE_KG };
     });
+  }
+
+  /** Every vehicle moving near you on foot, friends' included, may knock you down (#719) */
+  private strikeLocal(local: AgentState, dt: number): void {
+    if (local.vehicleId || this.rideAlong.ride) return;
+    // as long as the car that keeps you out of it (solidCars), or a longer one would push you along instead
+    const traffic = this.traffic?.cars.map((c) => {
+      const { width, length, height, mass } = VEHICLE_ARCHETYPES[trafficKind(c.id)];
+      return { id: `traffic_${c.id}`, pos: c.pos, vel: c.vel, yaw: c.yaw, width, length, height, mass: mass * VEHICLE_KG };
+    }) ?? [];
+    const friends = [...this.roomSync.peers.values()].filter((p) => p.inVehicle && !p.riding && Math.abs(p.speed) > 1).map((p) => {
+      const spec = VEHICLE_ARCHETYPES[p.archetype], { pos, yaw } = this.friendPoses.of(p); // where you see it
+      return { id: `friend_${p.peerId}`, pos, vel: { x: Math.sin(yaw) * p.speed, y: 0, z: Math.cos(yaw) * p.speed }, yaw,
+        width: spec.width, length: spec.length, height: spec.height, mass: spec.mass * VEHICLE_KG };
+    });
+    const hit = this.knockdown.strike(local, [...this.carBodies(), ...traffic, ...friends], dt);
+    if (!hit) return;
+    const peer = hit.by.startsWith('friend_') ? this.roomSync.peers.get(hit.by.slice(7)) : undefined;
+    const who = peer ? `${peer.name}'s car` : this.vehicles.find((v) => v.id === hit.by)?.label ?? 'a car';
+    if (local.health <= 0) this.sandbox.pushEvent(`Knocked out by ${who}!`, 'alert');
+    else this.sandbox.pushEvent(`HIT by ${who}! (${Math.round(local.health)} HP)`, 'alert');
+    local.hurts = (local.hurts ?? 0) + 1;
+    local.hurtFrom = hit.from;
   }
 
   /** What a limp body falls on and is hit by */
@@ -5402,6 +5444,7 @@ export class GameSimulation {
   private triggerBusted(local: AgentState): void {
     let parcel: string | null = null;
     this.policeStop = null;
+    this.knockdown.stand(local); // or the body on the road would pull you back to it (#719)
     // #44 (ADR-015): confiscate only Illicit Goods on you and in your car; legit job cargo stays and the job carries on
     const seized: ItemKind[] = [];
     let seizedBundles = 0;
@@ -5869,7 +5912,7 @@ export class GameSimulation {
   }
 
   private computeContextPrompt(local: AgentState): string | null {
-    if (this.screens.open) return null;
+    if (this.screens.open || this.knockdown.down) return null;
     const cargo = getActiveItem(local, this.items);
     if (cargo?.movingOwner === local.id && !local.vehicleId && local.insideBuildingId && local.insideBuildingId === this.career.activeHideoutId) {
       return `[E] Unpack ${cargo.label} into Placeable Inventory and Hidden Storage`;
@@ -6166,6 +6209,7 @@ export class GameSimulation {
       pedestrians: [...(this.population?.people ?? []), ...this.stickUps.people()],
       civilianEvents: this.population?.events ?? [],
       botBodies: this.botBodies.bodies,
+      knockdown: this.knockdown.state,
       vehicles: this.vehicles,
       agents: this.agents,
       items: this.items,

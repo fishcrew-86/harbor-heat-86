@@ -42,6 +42,9 @@ const MAX_MASK_UP_SEC = 4;
 const isColor = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 0xffffff;
 
 const MAX_CRUISERS = 4;
+const FALLEN_JOINTS = 15;
+/** A joint of someone lying down is never this far from the ground under their hips */
+const MAX_FALLEN_CM = 400;
 function validateCruiser(raw: unknown): CruiserWire | null {
   const c = raw as Record<string, unknown> | null | undefined;
   if (!c || !isMapId(c.id) || !isVec(c.pos, 10_000)) return null;
@@ -125,6 +128,9 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (p.heistHits && typeof p.heistHits === 'object') {
     const hits = Object.entries(p.heistHits).slice(0, MAX_HEIST_HITS).filter(([id, sec]) => isValidId(id) && isFiniteNum(sec) && sec > 0 && sec <= MAX_LOCKDOWN_SEC);
     if (hits.length) out.heistHits = Object.fromEntries(hits);
+  }
+  if (Array.isArray(p.fallen) && p.fallen.length === FALLEN_JOINTS * 3 && p.fallen.every((v) => Number.isInteger(v) && Math.abs(v) <= MAX_FALLEN_CM)) {
+    out.fallen = [...p.fallen];
   }
   if (isClock(p.sent)) out.sent = p.sent;
   const echo = validateEcho(p.echo);
