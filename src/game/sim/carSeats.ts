@@ -1,4 +1,4 @@
-import { DRIVER_EYE, HELM_SEAT, ROAD_LAYOUT, type DriverEye, type RoadKind } from '../data/roadLayout';
+import { cabinOf, DRIVER_EYE, HELM_SEAT, type DriverEye } from '../data/roadLayout';
 import type { Vec3, VehicleArchetypeId } from '../data/types';
 import { getSeatSpecs } from './passengerSeats';
 
@@ -29,11 +29,11 @@ export function fitSeat(seatY: number, roof: number): SeatFit {
 
 /** Seat 0.. are the passengers'; 'driver' is at the wheel, across from the front passenger. Null where nobody can be seen. */
 export function carSeat(kind: VehicleArchetypeId, seat: number | 'driver'): (Vec3 & { roof: number }) | null {
-  const layout = ROAD_LAYOUT[kind as RoadKind];
+  const cabin = cabinOf(kind);
   const spec = getSeatSpecs(kind)[seat === 'driver' ? 0 : seat];
-  if (!layout || !spec || spec.id.startsWith('cargo')) return null; // the van's hold has no windows
+  if (!cabin || !spec || spec.id.startsWith('cargo')) return null; // the van's hold has no windows
   const { x, y, z } = spec.localOffset;
-  return { x: seat === 'driver' ? -x : x, y, z, roof: spec.id.startsWith('rear_') && kind !== 'truck' ? layout.cabin.rearRoof ?? layout.cabin.roof : layout.cabin.roof };
+  return { x: seat === 'driver' ? -x : x, y, z, roof: spec.id.startsWith('rear_') && kind !== 'truck' ? cabin.rearRoof ?? cabin.roof : cabin.roof };
 }
 
 /** Where a passenger's eyes are: the driver's, moved across to their own seat */
@@ -68,7 +68,7 @@ export function seatedPose(kind: VehicleArchetypeId, seat: number | 'driver', fo
   const recline = upright ? -DRIVER_LEAN : fit.recline;
   const hipZ = at.z + forward - BACKREST + HALF_BODY + 0.5 * scale * Math.sin(Math.max(0, recline));
   // low cars leave no room to hang the shins, so the feet go forward
-  const drop = (at.y + 0.07 * scale - ROAD_LAYOUT[kind as RoadKind].cabin.floor) / (SHIN * scale);
+  const drop = (at.y + 0.07 * scale - cabinOf(kind)!.floor) / (SHIN * scale);
   return {
     recline, scale,
     root: { x: at.x, y: at.y - scale * HIP * Math.cos(recline), z: hipZ + scale * HIP * Math.sin(recline) },

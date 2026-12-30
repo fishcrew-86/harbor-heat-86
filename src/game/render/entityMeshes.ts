@@ -16,6 +16,7 @@ import { poseMaskUp } from './maskPose';
 import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, walkPose, wristsAt, STRAP, STAND, FIST_ON_HIP, ARM_SWING_SEC, easeStance, plantedFoot, stepRound, type BulkHold, type Feet, type Hands, type Stance } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
 import { createFleetScreen } from './fleetScreenMesh';
+import { createCorkboard } from './corkboardMesh';
 import { createKeyRack } from './keyRackMesh';
 import { dressNpc } from './npcMeshes';
 import { createLocker } from './lockerMesh';
@@ -42,7 +43,9 @@ export interface VehicleRig {
   sprungWheels?: { group: THREE.Group; pivots: THREE.Group[]; restY: number };
   frontWheelPivots: THREE.Group[];
   wheelMeshes: THREE.Object3D[];
-  smokeMesh: THREE.Mesh;
+  smokeMesh: THREE.Object3D;
+  /** Moves the smoke of a damaged engine, when the vehicle has its own column of it (#771) */
+  smoke?: (v: VehicleState, elapsed: number) => void;
   trunkPivot: THREE.Group;
   /** The 4x4's rear window, which is out of the way while its tailgate is down */
   hatch?: THREE.Object3D;
@@ -169,7 +172,8 @@ export function moveVehicleParts(rig: VehicleRig, v: VehicleState, elapsed: numb
   if (v.alarmSec && v.alarmSec > 0) {
     v.impactFlash = Math.sin(elapsed * Math.PI * 8) > 0 ? 0.65 : 0;
   }
-  if (rig.smokeMesh.visible) {
+  if (rig.smokeMesh.visible && rig.smoke) rig.smoke(v, elapsed);
+  else if (rig.smokeMesh.visible) {
     rig.smokeMesh.position.y = 1.2 + ((elapsed * 1.4) % 0.8);
     const s = 0.7 + ((elapsed * 1.4) % 0.8);
     rig.smokeMesh.scale.set(s, s, s);
@@ -839,6 +843,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
   if (item.kind === 'moving_box' || item.kind === 'moving_crate') return movingRig(item.kind);
   if (item.kind === 'fleet_screen') return createFleetScreen();
   if (item.kind === 'key_rack') return createKeyRack();
+  if (item.kind === 'corkboard') return createCorkboard();
   if (item.kind === 'power_cooler') return createCooler();
   if (item.kind === 'jewelry_bag') return createJewelryBag();
   if (item.kind === 'tool_locker') return createLocker();

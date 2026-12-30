@@ -35,6 +35,7 @@ export type ItemKind =
   | 'fleet_screen'
   | 'key_rack'
   | 'tool_locker'
+  | 'corkboard'
   | 'laptop'
   | 'moving_box'
   | 'moving_crate'
@@ -62,7 +63,9 @@ export interface InteriorDef {
   /** A side's own door size, e.g. a truck-sized loading dock; other sides use doorWidth x doorHeight */
   doorSizes?: Partial<Record<DoorSide, { width: number; height: number }>>;
   /** Swing doors up on the roof, over a hatch */
-  roofDoors?: { id: string; x: number; z: number; baseY: number; nx: number; nz: number; width: number; height: number; wallThickness: number }[];
+  roofDoors?: IndoorDoorDef[];
+  /** Push-through staff doors between rooms, in their own paint (#660) */
+  innerDoors?: (IndoorDoorDef & { accent: number })[];
   /** A side whose opening is a loading dock: it gets a roll-up door that anyone can open with its button */
   dockSide?: DoorSide;
   detailedBank?: boolean;
@@ -75,6 +78,9 @@ export interface InteriorDef {
   role: 'hideout' | 'bank_vault' | 'fence' | 'lab' | 'front_shop' | 'quick_stop' | 'big_score' | 'hangar';
   label: string;
 }
+
+/** A door that is not in an outside wall: its centre at floor level, and the way it faces */
+export interface IndoorDoorDef { id: string; x: number; z: number; baseY: number; nx: number; nz: number; width: number; height: number; wallThickness: number }
 
 export interface BuildingDef {
   id: string;
@@ -235,7 +241,7 @@ export interface FreightNodeDef {
   id: string;
   name: string;
   district: string;
-  kind: 'pickup' | 'dropoff' | 'chop_shop' | 'recycling' | 'taxi_stand';
+  kind: 'pickup' | 'dropoff' | 'chop_shop' | 'recycling' | 'community_service' | 'taxi_stand';
   x: number;
   baseY: number;
   z: number;
@@ -486,7 +492,7 @@ export interface ItemEntity {
   ammo?: number;
   spareAmmo?: number;
   suppressor?: 'fitted' | 'off';
-  /** For garbage bag: collected litter pieces (0..5) */
+  /** For garbage bag: collected litter pieces (0..LITTER_BAG) */
   trashCount?: number;
   /** For freight pallet: destination freight node ID & integrity 0..100 */
   freightTargetNodeId?: string;
@@ -726,7 +732,7 @@ export interface PlacementPreviewState {
   rangeRadiusM: number | null;
 }
 
-export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'tool_locker' | 'rat_pen'
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'tool_locker' | 'rat_pen' | 'corkboard'
   | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
 
 export interface StoreOrder {
@@ -747,6 +753,8 @@ export interface StoreOrder {
 export type FleetRoute = 'east' | 'pier' | 'rats' | 'fronts';
 export interface FleetContract {
   assignment: FleetRoute | 'park';
+  /** Which van this is: letting one go leaves the others their numbers. Missing in older saves, which number them in order. */
+  slot?: number;
   deliveries: number;
   earnings: number;
   expenses: number;
@@ -763,8 +771,8 @@ export interface MovingPackage {
 }
 
 export interface CareerEconomyState {
-  /** The Gem Exchange robbery as it stood (#558), so a reload can't restock it, and whether the drill on the safe is yours */
-  gemExchange?: { state: import('../sim/storeHeist').StoreState; drill: boolean };
+  /** The Gem Exchange robbery as it stood (#558), so a reload can't restock it, whether the drill on the safe is yours, and whether you took any of it (#793) */
+  gemExchange?: { state: import('../sim/storeHeist').StoreState; drill: boolean; took?: boolean };
   schemaVersion?: number;
   nextIdSeq?: number;
   /** What another version of the game saved and this one doesn't know, by where it was (modes/saveGuard.ts) */
@@ -775,6 +783,8 @@ export interface CareerEconomyState {
   maskOn?: boolean;
   /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
   paidSecretIds?: string[];
+  /** Secret ways found so far, which the map may show: tunnel ways in and bends, and the canal jump (#803) */
+  foundShortcutIds?: string[];
   takenSecretCrateIds?: string[];
   /** The work day each secret stash was last emptied, counted from the start of the career (#23) */
   secretEmptied?: Record<string, number>;
@@ -838,6 +848,8 @@ export interface CareerEconomyState {
   powerUsed: number;
   aiFleetCount: number;
   fleetContracts: FleetContract[];
+  /** Apps downloaded on the burner phone (#648) */
+  phoneApps: string[];
   heat: number; // 0..5
   /** How much the police can tie crimes to you personally: seizures raise it (#362; decay and raids in #45) */
   exposure: number;
@@ -853,6 +865,8 @@ export interface CareerEconomyState {
   activeRaid: ActiveRaidState | null;
   taxiMedallion?: boolean;
   taxiFares?: number;
+  /** Good fares behind you, which is what VIPs go by (fareModes.ts) */
+  taxiStanding?: number;
   /** The first-job texts on the phone (#563): phone opened yet, and the last one read. Missing means none are due. */
   welcome?: { opened: boolean; read: number };
   freightCompleted: number;
@@ -861,6 +875,8 @@ export interface CareerEconomyState {
   activeSmuggleRun?: SmuggleRunState | null;
   /** Texts and open street orders on the burner phone (#3) */
   streetOrders?: import('../sim/streetOrders').StreetOrderInbox;
+  /** Getaway driver (#810): tonight's jobs and the one you are on */
+  getaway?: import('../sim/getaway').GetawayLog;
   /** Motor Town-style daily stocked supply hubs (#732) */
   townSupply?: import('../sim/townSupply').TownSupplyState;
   /** Lightweight world memory & radio dispatch stings (#735) */

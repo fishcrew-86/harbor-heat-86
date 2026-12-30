@@ -14,6 +14,8 @@ import {
 } from './math';
 
 export const AGENT_RADIUS = 0.48;
+/** How far the walk cycle (`walkPhase`) runs a metre walked; a friend's drawn walk and footsteps run at the same rate */
+export const WALK_PHASE_PER_M = 2.2;
 const AGENT_HEIGHT = 1.75;
 const WALK_SPEED = 5.4;
 const SPRINT_SPEED = 8.6;
@@ -171,7 +173,7 @@ export function stepAgentOnFoot(
   agent.insideBuildingId = inside ? inside.id : null;
 
   const horiz = Math.hypot(agent.vel.x, agent.vel.z);
-  if (horiz > 0.3 && agent.grounded) agent.walkPhase += horiz * dt * 2.2;
+  if (horiz > 0.3 && agent.grounded) agent.walkPhase += horiz * dt * WALK_PHASE_PER_M;
 }
 
 /** What a body on foot bumps into: a player's or bot's car, or one in the traffic */
@@ -214,7 +216,11 @@ export function pushAgentOutOfVehicles(agent: AgentState, vehicles: readonly Car
       agent.pos.z += fz * penZ * s;
     }
   }
-  // A car never shoves anyone into or through a wall (#485): stop at the last clear step
+  stopAtWalls(agent, from, r, walls);
+}
+
+/** Nothing ever shoves anyone into or through a wall (#485): on the way from `from`, they stop at the last clear step */
+export function stopAtWalls(agent: AgentState, from: Vec3, r: number, walls: SolidBox[]): void {
   const dx = agent.pos.x - from.x;
   const dz = agent.pos.z - from.z;
   const steps = Math.ceil(Math.hypot(dx, dz) / 0.1);

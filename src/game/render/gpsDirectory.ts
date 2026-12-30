@@ -3,6 +3,7 @@ import type { CityConfig } from '../data/types';
 import { HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { GpsPlace, Waypoint } from './gpsMinimap';
+import type { CrewDestination } from './crewMarkers';
 
 // Color, directory title and line art in a 16-unit square. The icon survives even at corner-map size.
 export const GPS_KEYS = {
@@ -90,13 +91,36 @@ export function drawBadge(ctx: CanvasRenderingContext2D, kind: PlaceKind, x: num
   ctx.restore();
 }
 
+/** A friend's row: a map pin in their colour, like the one on the map */
+function drawCrewBadge(ctx: CanvasRenderingContext2D, color: string, x: number, y: number, radius: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(radius / 10, radius / 10);
+  ctx.lineWidth = 1.9;
+  ctx.strokeStyle = '#120f27';
+  ctx.beginPath();
+  ctx.arc(0, -3, 6.5, Math.PI * 0.85, Math.PI * 2.15);
+  ctx.lineTo(0, 9);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, -3, 2.4, 0, Math.PI * 2);
+  ctx.fillStyle = '#120f27';
+  ctx.fill();
+  ctx.restore();
+}
+
 export class GpsDirectory {
   readonly root = document.createElement('aside');
   private readonly input = document.createElement('input');
   private readonly results = document.createElement('div');
   private readonly destination = document.createElement('strong');
-  private kind?: PlaceKind;
+  private kind?: PlaceKind | 'crew';
   private matches?: Set<GpsPlace>;
+  private crew: readonly CrewDestination[] = [];
+  private crewKey = '';
 
   constructor(private places: GpsPlace[], private select: (p: Waypoint) => void) {
     this.root.className = 'gps-directory';
@@ -117,9 +141,24 @@ export class GpsDirectory {
     this.refresh();
   }
 
+  setPlaces(places: GpsPlace[]) {
+    this.places = places;
+    this.refresh();
+  }
+
   sync(pin: Waypoint | null) {
     const text = pin?.label || 'Choose a destination';
     if (this.destination.textContent !== text) this.destination.textContent = text;
+  }
+
+  /** Friends' pins and where friends are (#398). The list is rebuilt only when someone joins, leaves or pins. */
+  setCrew(crew: readonly CrewDestination[]) {
+    this.crew = crew;
+    const key = crew.map(c => c.label + c.color).join('|');
+    if (key === this.crewKey) return;
+    this.crewKey = key;
+    if (!crew.length && this.kind === 'crew') this.kind = undefined;
+    this.refresh();
   }
 
   get filtered(): boolean {
@@ -139,29 +178,47 @@ export class GpsDirectory {
   private refresh() {
     const query = this.input.value.trim().toLowerCase();
     this.results.replaceChildren();
-    const row = (label: string, action: () => void, kind?: PlaceKind) => {
+    const row = (label: string, action: () => void, kind?: PlaceKind | string) => {
       const el = document.createElement('button');
       el.type = 'button';
       if (kind) {
         const icon = document.createElement('canvas');
         icon.width = icon.height = 40;
-        drawBadge(icon.getContext('2d')!, kind, 20, 20, 18);
+        if (kind in GPS_KEYS) drawBadge(icon.getContext('2d')!, kind as PlaceKind, 20, 20, 18);
+        else drawCrewBadge(icon.getContext('2d')!, kind, 20, 20, 18);
         el.append(icon);
       }
       el.append(label);
       el.onclick = action;
       this.results.append(el);
     };
+    // the latest spot for that name: friends move after the list is drawn
+    const goTo = (label: string) => () => {
+      const c = this.crew.find(c => c.label === label);
+      this.input.blur();
+      if (c) this.select({ label: c.label, x: c.x, z: c.z });
+      this.reset();
+    };
     if (!this.kind && !query) {
       this.matches = undefined;
+      if (this.crew.length) row('Crew', () => {
+        this.kind = 'crew';
+        this.refresh();
+      }, this.crew[0].color);
       for (const kind of Object.keys(GPS_KEYS) as PlaceKind[]) {
         if (this.places.some(p => p.kind === kind)) row(GPS_KEYS[kind][1], () => {
           this.kind = kind;
           this.refresh();
         }, kind);
       }
+    } else if (this.kind === 'crew') {
+      row('‹ All categories', () => this.reset());
+      this.matches = undefined;
+      for (const c of this.crew) if (c.label.toLowerCase().includes(query)) row(c.label, goTo(c.label), c.color);
+      if (this.results.childElementCount === 1) this.results.append('No matches');
     } else {
       if (this.kind) row('‹ All categories', () => this.reset());
+      if (!this.kind) for (const c of this.crew) if ((c.label + ' crew friend').toLowerCase().includes(query)) row(c.label, goTo(c.label), c.color);
       this.matches = new Set(this.places.filter(p => (!this.kind || p.kind === this.kind) &&
         (p.label + ' ' + GPS_KEYS[p.kind][1]).toLowerCase().includes(query)));
       for (const p of this.matches) row(p.label, () => {
@@ -169,7 +226,7 @@ export class GpsDirectory {
         this.select(p);
         this.reset();
       }, p.kind);
-      if (!this.matches.size) this.results.append('No matches');
+      if (this.results.childElementCount === (this.kind ? 1 : 0)) this.results.append('No matches');
     }
     this.results.scrollTop = 0;
   }
