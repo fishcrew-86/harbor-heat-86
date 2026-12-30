@@ -1213,7 +1213,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     gunFx.playFriendShots(sim.elapsedSec, cameraRig.camera, (id) => peerMeshes.get(id)?.hands.held ?? null);
 
     friendTags.visible = overlaysVisible;
-    if (overlaysVisible) friendTags.update(snap.peers, (id) => peerMeshes.get(id)?.motion.pos, cameraRig.camera.position);
+    if (overlaysVisible) friendTags.update(snap.peers, (id) => peerMeshes.get(id)?.tagSpot, cameraRig.camera.position);
     // Footsteps (#593): yours, and friends' faded by distance
     const walkers = [localWalker(snap.localAgent, Boolean(sim.rideAlong.ride))];
     for (const p of snap.peers) {
