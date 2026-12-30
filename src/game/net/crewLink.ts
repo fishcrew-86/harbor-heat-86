@@ -193,6 +193,7 @@ export class CrewLink implements RoomTransport {
       case 'crowd_hit':
       case 'crowd_act':
       case 'cop_hit':
+      case 'officer_hit':
       case 'elevators':
       case 'elevator_call':
       case 'traffic':
@@ -268,6 +269,8 @@ export class CrewLink implements RoomTransport {
         return { type: 'crowd_act', act: msg.act };
       case 'cop_hit':
         return { type: 'cop_hit', hit: msg.hit };
+      case 'officer_hit':
+        return { type: 'officer_hit', hit: msg.hit };
       case 'elevators':
         return { type: 'elevators', lifts: msg.lifts };
       case 'elevator_call':

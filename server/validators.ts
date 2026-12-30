@@ -1,3 +1,4 @@
+import type { OfficerHitWire, OfficerWire } from './types';
 import { CREW_CALLS, CREW_SAY_MAX } from './types';
 import type { ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, LootWire, PeerStateWire, PlacedWire, ShotWire, StoreActWire, StoreWire, TillsWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
 
@@ -44,6 +45,9 @@ const isColor = (v: unknown): v is number => Number.isInteger(v) && (v as number
 const MAX_CRUISERS = 4;
 /** More than any Hideout holds */
 const MAX_PLACED = 80;
+const FALLEN_JOINTS = 15;
+/** A joint of someone lying down is never this far from the ground under their hips */
+const MAX_FALLEN_CM = 400;
 function validateCruiser(raw: unknown): CruiserWire | null {
   const c = raw as Record<string, unknown> | null | undefined;
   if (!c || !isMapId(c.id) || !isVec(c.pos, 10_000)) return null;
@@ -62,6 +66,27 @@ function validateCopHit(raw: unknown): CopHitWire | null {
   if (!isFiniteNum(h.damage) || h.damage < 0 || h.damage > MAX_COP_HIT_DAMAGE || !isVec(h.at, 10_000) || !isVec(h.dv, MAX_COP_SHOVE)) return null;
   const vec = ({ x, y, z }: Vec3Wire) => ({ x, y, z });
   return { owner: h.owner, car: h.car, kind: h.kind, damage: h.damage, at: vec(h.at), dv: vec(h.dv) };
+}
+
+export const MAX_OFFICERS = 4;
+/** Faster than anyone runs (m/s) */
+const MAX_OFFICER_SPEED = 30;
+function validateOfficer(raw: unknown): OfficerWire | null {
+  const o = raw as Record<string, unknown> | null | undefined;
+  if (!o || !isValidId(o.id) || !isVec(o.pos, 10_000) || !isFiniteNum(o.yaw)) return null;
+  if (!isFiniteNum(o.vx) || !isFiniteNum(o.vz) || Math.hypot(o.vx, o.vz) > MAX_OFFICER_SPEED) return null;
+  const { x, y, z } = o.pos;
+  return { id: o.id, pos: { x, y, z }, yaw: o.yaw, vx: o.vx, vz: o.vz, ...(o.down === true ? { down: true } : {}) };
+}
+
+/** More than a full shotgun blast does */
+export const MAX_OFFICER_HIT_DAMAGE = 200;
+function validateOfficerHit(raw: unknown): OfficerHitWire | null {
+  const h = raw as Record<string, unknown> | null | undefined;
+  if (!h || !isValidId(h.owner) || !isValidId(h.officer) || !isVec(h.at, 10_000)) return null;
+  if (!isFiniteNum(h.damage) || h.damage <= 0 || h.damage > MAX_OFFICER_HIT_DAMAGE) return null;
+  const { x, y, z } = h.at;
+  return { owner: h.owner, officer: h.officer, damage: h.damage, at: { x, y, z } };
 }
 
 function validateParked(raw: unknown): PeerStateWire['parked'] | null {
@@ -128,11 +153,22 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
     const hits = Object.entries(p.heistHits).slice(0, MAX_HEIST_HITS).filter(([id, sec]) => isValidId(id) && isFiniteNum(sec) && sec > 0 && sec <= MAX_LOCKDOWN_SEC);
     if (hits.length) out.heistHits = Object.fromEntries(hits);
   }
+  if (Array.isArray(p.fallen) && p.fallen.length === FALLEN_JOINTS * 3 && p.fallen.every((v) => Number.isInteger(v) && Math.abs(v) <= MAX_FALLEN_CM)) {
+    out.fallen = [...p.fallen];
+  }
   if (isClock(p.sent)) out.sent = p.sent;
   const echo = validateEcho(p.echo);
   if (echo) out.echo = echo;
   const police = Array.isArray(p.police) ? p.police.slice(0, MAX_CRUISERS).flatMap((c) => validateCruiser(c) ?? []) : [];
   if (police.length) out.police = police;
+  const ids = new Set<string>();
+  const officers = Array.isArray(p.officers) ? p.officers.slice(0, MAX_OFFICERS).flatMap((o) => {
+    const ok = validateOfficer(o);
+    if (!ok || ids.has(ok.id)) return [];
+    ids.add(ok.id);
+    return [ok];
+  }) : [];
+  if (officers.length) out.officers = officers;
   return out;
 }
 
@@ -428,6 +464,10 @@ export function validateClientMessage(
     case 'cop_hit': {
       const hit = validateCopHit(m.hit);
       return hit ? { ok: true, msg: { type: 'cop_hit', hit } } : { ok: false, error: 'invalid_cop_hit' };
+    }
+    case 'officer_hit': {
+      const hit = validateOfficerHit(m.hit);
+      return hit ? { ok: true, msg: { type: 'officer_hit', hit } } : { ok: false, error: 'invalid_officer_hit' };
     }
     case 'elevators': {
       const lifts = validateElevators(m.lifts);
