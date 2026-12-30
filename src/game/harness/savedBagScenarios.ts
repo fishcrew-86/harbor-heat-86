@@ -55,6 +55,7 @@ export const savedBagScenarios: { name: string; run: () => void }[] = [
     run: () => withSavedCareer(() => {
       let h = new AgentHarness({ seed: 4 });
       fillBag(h);
+      const { label } = bags(h)[0];
       goHome(h);
       h.press('drop');
       h.wait(1.5);
@@ -64,7 +65,7 @@ export const savedBagScenarios: { name: string; run: () => void }[] = [
       goHome(h);
       const [bag, ...rest] = bags(h);
       expect(bag && !rest.length, `one bag should be waiting, got ${bags(h).length}`);
-      expect(bag.trashCount === 5 && bag.label.includes('5/5'), `the bag came back as "${bag.label}" with ${bag.trashCount}/5`);
+      expect(bag.trashCount === 5 && bag.label === label, `"${label}" came back as "${bag.label}" with ${bag.trashCount}/5`);
       expect(cashIn(h, bag) === 3000, 'a full bag should pay $3,000');
       expect(!bags(new AgentHarness({ seed: 6 })).length, 'the bag came back after it was paid for');
     }),
