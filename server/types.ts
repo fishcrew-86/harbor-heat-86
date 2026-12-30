@@ -304,6 +304,8 @@ export type ClientMessage =
   | { type: 'radio'; driverId: string; setting: string }
   | { type: 'coop_drop'; driverId: string }
   | { type: 'coop_payout'; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
+  /** Helped the friend `to` up off the ground: their game decides whether it counts */
+  | { type: 'help_up'; to: string }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
   /** A line typed to the crew, and a quick call at a spot (#760). `n` tells repeats of one message apart. */
@@ -361,6 +363,7 @@ export type ServerMessage =
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
   | { type: 'coop_drop'; peerId: string; driverId: string }
   | { type: 'coop_payout'; peerId: string; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
+  | { type: 'help_up'; peerId: string; to: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'crew_say'; peerId: string; text: string; n: number }

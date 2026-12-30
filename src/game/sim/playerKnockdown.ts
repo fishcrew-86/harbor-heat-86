@@ -75,6 +75,16 @@ export class PlayerKnockdown {
     this.state = null;
   }
 
+  /** Starts getting up now, on at least `health` (a friend's hand, #753). False when not lying there. */
+  getUp(a: AgentState, health: number): boolean {
+    const s = this.state;
+    if (!s || s.rise > 0) return false;
+    a.health = Math.max(a.health, health);
+    s.rise = Number.EPSILON;
+    a.lastGroundY = a.pos.y;
+    return true;
+  }
+
   /** Throws `a` limp with a shove `dv` at `point` (m/s). A second blow while down shoves the same body. */
   knock(a: AgentState, point: Vec3, dv: Vec3, out: boolean): void {
     if (!this.state || this.state.rise > 0) {

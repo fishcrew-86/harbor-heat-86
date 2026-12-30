@@ -129,6 +129,8 @@ export type RoomSyncMessage =
   | { type: 'placed'; peerId: string; items: PlacedWire[] }
   | { type: 'coop_drop'; peerId: string; driverId: string }
   | { type: 'coop_payout'; peerId: string; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
+  /** Helped the friend `to` up off the ground (#753) */
+  | { type: 'help_up'; peerId: string; to: string }
   | { type: 'leave'; peerId: string };
 
 /** Carries messages to friends some other way than tabs or a relay: the crew server (net/crewLink.ts) */
@@ -185,6 +187,8 @@ export interface RoomSyncCallbacks {
   onCoopDrop?: (peerId: string) => void;
   /** A driver shared a delivery assist payout with this riding passenger (#733) */
   onCoopPayout?: (peerId: string, amount: number, currency: 'clean' | 'dirty', label: string) => void;
+  /** A friend held [E] over this player lying on the ground (#753) */
+  onHelpUp?: (peerId: string) => void;
 }
 
 /** False for a packet this game can't show, such as a vehicle only a newer version has: using it would stop the game */
@@ -383,6 +387,8 @@ export class RoomSyncAdapter {
           this.callbacks.onCoopPayout?.(msg.peerId, amount, msg.currency, label);
         }
       }
+    } else if (msg.type === 'help_up') {
+      if (msg.peerId !== this.peerId && msg.to === this.peerId && this.peers.has(msg.peerId)) this.callbacks.onHelpUp?.(msg.peerId);
     } else if (msg.type === 'leave') {
       this.peers.delete(msg.peerId);
       this.clock.forget(msg.peerId);
@@ -457,6 +463,10 @@ export class RoomSyncAdapter {
 
   public sendCoopPayout(toPeerId: string, amount: number, currency: 'clean' | 'dirty', label: string): void {
     this.transmit({ type: 'coop_payout', peerId: this.peerId, toPeerId, amount, currency, label });
+  }
+
+  public sendHelpUp(to: string): void {
+    this.transmit({ type: 'help_up', peerId: this.peerId, to });
   }
 
   /** Loot is shared through the crew server only: without one nobody could say who was first */
