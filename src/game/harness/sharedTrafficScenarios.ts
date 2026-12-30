@@ -20,7 +20,7 @@ function expect(cond: unknown, msg: string): asserts cond {
 const gap = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z);
 
 /** Each game's town gets its people and its traffic, as every browser starts them once the street data has loaded */
-function startTraffic(...hs: AgentHarness[]): void {
+export function startTraffic(...hs: AgentHarness[]): void {
   const nav = JSON.parse(readFileSync(navFile, 'utf8'));
   for (const h of hs) {
     const crossings = pedestrianCrossings(h.sim.city);

@@ -4368,7 +4368,11 @@ export class GameSimulation {
   /** Every vehicle moving near you on foot, friends' included, may knock you down (#719) */
   private strikeLocal(local: AgentState, dt: number): void {
     if (local.vehicleId || this.rideAlong.ride) return;
-    const traffic = this.traffic?.cars.map((c) => ({ id: `traffic_${c.id}`, pos: c.pos, vel: c.vel, yaw: c.yaw, width: 1.9, length: 4.4, height: 1.4, mass: VEHICLE_KG })) ?? [];
+    // as long as the car that keeps you out of it (solidCars), or a longer one would push you along instead
+    const traffic = this.traffic?.cars.map((c) => {
+      const { width, length, height, mass } = VEHICLE_ARCHETYPES[trafficKind(c.id)];
+      return { id: `traffic_${c.id}`, pos: c.pos, vel: c.vel, yaw: c.yaw, width, length, height, mass: mass * VEHICLE_KG };
+    }) ?? [];
     const friends = [...this.roomSync.peers.values()].filter((p) => p.inVehicle && !p.riding && Math.abs(p.speed) > 1).map((p) => {
       const spec = VEHICLE_ARCHETYPES[p.archetype], { pos, yaw } = this.friendPoses.of(p); // where you see it
       return { id: `friend_${p.peerId}`, pos, vel: { x: Math.sin(yaw) * p.speed, y: 0, z: Math.cos(yaw) * p.speed }, yaw,
