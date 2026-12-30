@@ -30,6 +30,8 @@ import { PROP_ASSETS, propColliderBox, type PropAssetId, type PropInstance } fro
 import { RESPAWN_SEC } from '../sim/propCollision';
 import { corners } from '../sim/propPhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { LITTER_BAG } from '../data/litterConfig';
+import { allCollectableLitter } from '../sim/garbageHustle';
 import { SIDEWALK_W, streetLayout, pedestrianCrossings } from '../data/streetLayout';
 import { PROP_PARTS } from '../render/propMeshes';
 import { createCameraCollisionWorld, sightBlockedByCity } from '../render/cameraCollision';
@@ -697,11 +699,11 @@ const scenarios: Scenario[] = [
     }),
   },
   {
-    name: 'fleet screen (#312): buy, place, hire, route, track, take a job and pack',
+    name: 'fleet screen (#312): buy, place, watch the vans the phone sends out, take a job and pack',
     run: h => {
       const s = h.sim, c = s.career, me = s.getLocalAgent();
-      s.dispatchAction('hire');
-      expect(!s.fleetRuns.length, 'remote dispatch');
+      s.dispatchAction('job');
+      expect(!s.career.activeFreightJob as boolean, 'the screen only works beside it');
       const home = enterHideout(h);
       const desk = s.laptopStatus().placed!;
       h.cheatTeleport(desk.x, desk.z, desk.y);
@@ -723,16 +725,15 @@ const scenarios: Scenario[] = [
       facePrinterSlot(h, home, 'floor_3');
       expect(s.hideoutStartPlacementFromInventory(inv.id) && s.hideoutConfirmPlacement(), 'screen placement');
       s.fleetRoll = () => 1;
-      s.dispatchAction('hire');
+      h.fleet({ do: 'hire', count: 0 });
       const van = s.fleetRuns[0];
       expect(van && s.dispatchStatus().vans[0].pos === van.van.pos, 'map must track the live vehicle');
-      s.dispatchAction('pier', 1);
+      h.fleet({ do: 'route', slot: 1, to: 'pier' });
       s.dispatchAction('job');
       expect(c.activeFreightJob?.kind === 'pallet', 'take advertised job');
       h.cheatTeleport(99, 48, 0);
-      s.dispatchAction('park', 1);
       h.wait(6);
-      expect(van.route === 'pier', 'yard ignored orders or accepted a remote update');
+      expect(van.route === 'pier', 'the yard ignored the orders');
       enterHideout(h);
       facePrinterSlot(h, home, 'floor_3');
       s.dispatchAction('pack');
@@ -2428,8 +2429,8 @@ const scenarios: Scenario[] = [
       expect(atLoot(), 'the front route should reach the evidence cage');
 
       // 2. Side door (quiet): the alley, the records office, the squad room
-      place(-22, 0);
-      walk('side', [[-14, 0]]);
+      place(-22, 1.9);
+      walk('side', [[-14, 1.9]]);
       expect(local.insideBuildingId === site.id, 'the side door should lead into the records office');
       walk('side', [[-5, 0], [-3, 0], ...squadToCage]);
       expect(atLoot(), 'the side route should reach the evidence cage');
@@ -2712,10 +2713,13 @@ const scenarios: Scenario[] = [
       me.vehicleId = null;
       const doors = sim.doors.filter((d) => d.def.kind === 'swing');
       const roles = new Set(['quick_stop', 'front_shop', 'lab']);
+      const open = new Set(['bldg_jewelry_exchange', 'bldg_pierlight_casino', 'bldg_evidence_lockup']);
       for (const b of sim.city.buildings.filter((x) => x.interior)) {
-        expect(doors.some((d) => d.def.buildingId === b.id) === (roles.has(b.interior!.role) || b.id === 'bldg_jewelry_exchange'), `${b.id}: only shops, public buildings, the lab and the jeweller have swing doors`);
+        expect(doors.some((d) => d.def.buildingId === b.id) === (roles.has(b.interior!.role) || open.has(b.id)), `${b.id}: only shops, public buildings, the lab, the jeweller, the casino and the precinct have swing doors`);
       }
-      doors.forEach((door, i) => {
+      // the casino and the precinct last, so the other doors keep the side they have room on
+      const late = (d: (typeof doors)[number]) => Number(/casino|lockup/.test(d.def.buildingId));
+      [...doors].sort((a, b) => late(a) - late(b)).forEach((door, i) => {
         const { def } = door;
         const from = i % 2 ? -1 : 1; // in from the street at one door, out at the next
         const depth = () => ((me.pos.x - def.x) * def.nx + (me.pos.z - def.z) * def.nz) * from;
@@ -2745,16 +2749,37 @@ const scenarios: Scenario[] = [
         expect(widest * from < -0.9, `${def.id} should swing away from the walker, swung ${widest.toFixed(2)} from side ${from}`);
         expect(early === 0, `${def.id} should stay shut until it is touched, open ${early.toFixed(2)} before that`);
         expect(clipped <= 0, `${def.id} should keep ahead of the walker, cut ${clipped.toFixed(2)} m into them`);
-        // stopping just outside: it waits, open, for the camera behind the player, then shuts once they walk on
+        // stopping just outside: it waits, open, for the camera behind the player (indoors the view is first person), then shuts once they walk on
         const passed = -2.6 * from;
         me.pos = { x: def.x + def.nx * passed, y: def.baseY, z: def.z + def.nz * passed };
         me.vel = { x: 0, y: 0, z: 0 };
         h.wait(1.5);
-        if (from < 0) expect(Math.abs(door.open) > 0.9, `${def.id} should not close across the camera, open ${door.open}`);
+        if (from < 0 && !me.insideBuildingId) expect(Math.abs(door.open) > 0.9, `${def.id} should not close across the camera, open ${door.open}`);
         stand(9); // out in the street: 9 m inside can be the far doorway
         h.wait(3.2);
         expect(door.open === 0 && door.moving === 0, `${def.id} should settle shut, open ${door.open}`);
       });
+    },
+  },
+  {
+    name: 'doors: no swing door cuts through a wall or a piece of furniture, shut or open',
+    run: (h) => {
+      const { city } = h.sim;
+      const cuts = new Set<string>();
+      for (const { def: d } of h.sim.doors.filter((x) => x.def.kind === 'swing')) {
+        const near = city.props.filter((p) => p.solid && p.baseY < d.baseY + 1.5 && p.baseY + p.height > d.baseY + 0.3
+          && Math.hypot(p.x - d.x, p.z - d.z) < d.width + Math.max(p.width, p.depth));
+        for (const hinge of [-1, 1]) for (let open = -1; open <= 1; open += 0.05) for (let r = 0.3; r < d.width / 2; r += 0.1) {
+          const angle = open * SWING_ANGLE;
+          const along = hinge * (d.width / 2 - r * Math.cos(angle)), out = r * Math.sin(angle);
+          const x = d.x + d.nx * out - d.nz * along, z = d.z + d.nz * out + d.nx * along;
+          for (const p of near) {
+            const dx = x - p.x, dz = z - p.z, c = Math.cos(p.yaw), s = Math.sin(p.yaw);
+            if (Math.abs(dx * c - dz * s) < p.width / 2 && Math.abs(dx * s + dz * c) < p.depth / 2) cuts.add(`${d.id} through ${p.id}`);
+          }
+        }
+      }
+      expect(!cuts.size, `doors cut through things: ${[...cuts].join(', ')}`);
     },
   },
   {
@@ -3094,16 +3119,15 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'recycling: grab bag, scoop litter, cash in for clean cash',
+    name: 'community service: drive to City Hall, walk in, grab a bag, fill it off the street and cash in for clean cash',
     run: (h) => {
       // No garbage bags spawn loose around the world — only City Hall issues them.
       expect(
         h.sim.items.every((i) => i.kind !== 'garbage_bag'),
         'garbage bags should only be issued at City Hall, not spawned loose around the world'
       );
-      arrived(h, 'recycling');
-      h.press('interact'); // unified [E] exits vehicle
-      expect(!h.observe().player.mode.includes('driving'), 'expected unified [E] interact to exit vehicle');
+      arrived(h, 'city_hall');
+      expect(h.sim.getLocalAgent().insideBuildingId === 'bldg_city_hall' && !h.observe().player.mode.includes('driving'), 'on foot at the counter inside');
       h.press('interact'); // free garbage bag at City Hall
       let o = h.observe();
       const bagSlot = o.player.hands.findIndex((s) => s.includes('Community Service Bag'));
@@ -3117,7 +3141,16 @@ const scenarios: Scenario[] = [
       o = h.observe();
       expect(o.events.some((e) => e.includes('Collected city litter')), `scoop failed: ${o.events}`);
       expect(h.sim.getSnapshot().collectedLitterIds.includes(litter.id), 'collected litter prop id should be recorded for hiding');
-      arrived(h, 'recycling');
+      const bag = h.sim.items.find((i) => i.kind === 'garbage_bag' && !i.consumed)!;
+      for (const p of allCollectableLitter(h.sim.city)) {
+        if (bag.trashCount === LITTER_BAG) break;
+        h.cheatTeleport(p.x, p.z);
+        if (h.observe().prompt?.includes('Scoop litter into bag')) h.press('interact');
+      }
+      expect(bag.trashCount === LITTER_BAG, `filled to ${bag.trashCount}/${LITTER_BAG}`);
+      const front = resolveCityPlacementVec3(h.sim.city, 'city_hall_front');
+      h.cheatTeleport(front.x, front.z);
+      arrived(h, 'city_hall');
       const before = h.sim.career.cleanCash;
       h.press('interact');
       expect(h.sim.career.cleanCash === before + 600, `expected +$600 clean, got ${h.sim.career.cleanCash - before}`);
@@ -3153,7 +3186,7 @@ const scenarios: Scenario[] = [
       expect(c.taxiMedallion && paid === start - 900 && c.cleanCash === paid, 'medallion charged incorrectly');
       s.taxiAction('start');
       const ride = s.taxi!;
-      expect(ride.hails === 2 && c.pinnedWaypoint?.x === ride.pickup.x, 'no daytime pickup');
+      expect(c.pinnedWaypoint?.x === ride.pickup.x, 'no daytime pickup');
       arrived(h, 'job', { radius: 5 });
       h.hold({ handbrake: true }, 2);
       const drop = s.getSnapshot().career.pinnedWaypoint;
@@ -3183,7 +3216,7 @@ const scenarios: Scenario[] = [
       s.townClock.timeSec = s.townClock.dayLengthSec * 0.65;
       s.taxiAction('wanted');
       const first = s.taxi!;
-      expect(first.hails === 4 && first.rider === 'Wanted', 'expected a night shift');
+      expect(first.rider === 'Wanted', 'expected a night shift');
       s.taxiAction('skip');
       const next = s.taxi!;
       expect(next.pickup !== first.pickup && next.rider !== 'Wanted', 'declined fare persisted');
@@ -3236,11 +3269,8 @@ const scenarios: Scenario[] = [
       const s = h.sim, c = s.career;
       s.fleetRoll = () => 1;
       const cash = c.cleanCash, bank = c.bankCash;
-      const home = enterHideout(h);
-      const slot = getHideoutPlacementSlots(home).find((x) => x.id === 'floor_3')!;
-      c.placedHideoutItems.push({ id: 'dispatch', kind: 'fleet_screen', value: 0, hideoutId: home.id, x: slot.x, y: slot.y, z: slot.z, yaw: 0 });
-      h.cheatStation('fleet_screen');
-      h.screen('hire');
+      enterHideout(h);
+      h.fleet({ do: 'hire', count: 0 });
       const run = s.fleetRuns[0];
       expect(c.cleanCash === cash - 3500 && !!run, 'first hire must fit the starting wallet');
       const remaining = run.seconds;
@@ -3249,17 +3279,13 @@ const scenarios: Scenario[] = [
         run.seconds === remaining, 'Outskirts must pause fleet jobs and income');
       h.cheatTeleport(99, 48, 0);
       h.wait(4);
-      h.cheatStation('fleet_screen');
-      h.screen('route', '1:pier');
-      h.cheatTeleport(99, 48, 0);
+      h.fleet({ do: 'route', slot: 1, to: 'pier' });
       expect(run.route === 'east' && c.bankCash === bank, 'no payout or repricing en route');
       for (let t = 0; t < 60 && !run.contract.deliveries; t++) h.wait(1);
       expect(c.bankCash === bank + 700, 'East Freight net after upkeep');
       for (let t = 0; t < 60 && run.contract.deliveries < 2; t++) h.wait(1);
       expect(c.bankCash === bank + 2000, 'pier net after upkeep');
-      h.cheatStation('fleet_screen');
-      h.screen('route', '1:park');
-      h.cheatTeleport(99, 48, 0);
+      h.fleet({ do: 'route', slot: 1, to: 'park' });
       h.wait(45);
       expect(run.status === 'Parked' && run.contract.deliveries === 2, 'park at yard without passive pay');
       const saved = new AgentHarness({ roomId: 'fleet-save' });

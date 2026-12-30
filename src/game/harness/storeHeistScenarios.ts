@@ -5,11 +5,12 @@ import { equippedTools, migrateCareerSave } from '../modes/economy';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { GameSimulation } from '../sim/simulation';
 import { member } from '../sim/storeCrew';
-import { newStore, type StoreAct } from '../sim/storeHeist';
+import { newStore, type StoreAct, type StoreState } from '../sim/storeHeist';
 import { CrewRoom } from '../../../server/crewRoom';
 import type { ServerMessage } from '../../../server/types';
 import { validateClientMessage } from '../../../server/validators';
 import type { AgentHarness } from './agentHarness';
+import { CoopRoom, type Link } from './coopRoom';
 import { deliverFixture } from './storeFixture';
 
 /** Robbing the Harbor Gem Exchange (#558) */
@@ -596,6 +597,143 @@ storeHeistScenarios.push(
     },
   },
 );
+
+/** Robs through the store itself, as `who`: everything that is loose in the first `n` cases */
+function rob(sim: GameSimulation, n: number, who = sim.roomSync.peerId): void {
+  const { store } = sim.robbery;
+  store.state.crew = [];
+  store.state.empty = -1000; // nobody stands in it here, and it must not close
+  store.act(who, { do: 'cut' });
+  for (let i = 0; i < n; i++) for (const act of ['smash', 'small', 'tray'] as const) store.act(who, { do: act, i });
+}
+
+/** What the browser of the third player holds after robbing the store alone */
+function soloSave(name: string, from?: Map<string, string>, visits = 0): Map<string, string> {
+  const alone = new CoopRoom('relay');
+  try {
+    const h = alone.join(name, { bay: 3, storage: from ?? new Map() });
+    alone.tick(0.2);
+    for (let i = 0; i < visits; i++) h.sim.robbery.store.restock();
+    expect(!from || h.sim.robbery.state.visit > visits, 'the old robbery goes on');
+    rob(h.sim, 6);
+    alone.tick(1);
+    return alone.leave(h);
+  } finally {
+    alone.close();
+  }
+}
+
+const gone = (sim: GameSimulation) => sim.robbery.state.cases.map((c) => (c.broken ? 'x' : '-') + (c.small ? 's' : '-') + (c.tray ? 't' : '-')).join(' ');
+
+for (const link of ['tabs', 'server'] as Link[]) {
+  // 'zoe' joins as a guest, 'abe' as the new host
+  for (const name of ['zoe', 'abe']) storeHeistScenarios.push({
+    name: `jewelry robbery: ${name === 'abe' ? 'a new host' : 'a guest'} who robbed it alone before takes the room's robbery, pays nobody twice (${link})`,
+    run: () => {
+      const own = soloSave(name);
+      const room = new CoopRoom(link);
+      try {
+        const host = room.join('bea', { storage: new Map() }), guest = room.join('cal', { storage: new Map() });
+        room.tick(4);
+        rob(host.sim, 2);
+        host.sim.robbery.store.act('test', { do: 'drop', pos: host.sim.robbery.store.places!.safe, value: 4000 });
+        room.tick(1);
+        const { epoch } = host.sim.robbery.state, was = gone(host.sim);
+        expect(gone(guest.sim) === was && guest.sim.robbery.state.epoch === epoch, 'the two share one robbery');
+        const held = (h: AgentHarness) => `${h.sim.career.dirtyCash} ${h.sim.items.filter((i) => i.kind === 'jewelry_bag' && !i.consumed).length}`;
+        const before = [host, guest].map(held);
+        const late = room.join(name, { storage: own });
+        const mine = held(late);
+        if (link === 'tabs') expect(gone(late.sim) === 'x-- x-- x-- x-- x-- x--', `they robbed it alone: ${gone(late.sim)}`);
+        room.tick(3);
+        for (const h of [host, guest, late]) {
+          const { state } = h.sim.robbery, who = room.player(h).name;
+          expect(state.epoch === epoch && gone(h.sim) === was, `${who} should be in the room's robbery (${was}), not ${gone(h.sim)}`);
+          expect(state.bags.length === 1, `${who} sees ${state.bags.length} loose bags, not 1`);
+        }
+        expect([host, guest].map(held).join() === before.join() && held(late) === mine, `nobody is paid by joining: ${before} -> ${[host, guest].map(held)}, ${mine} -> ${held(late)}`);
+        // and it goes on for all three
+        late.sim.robbery.state.crew = [];
+        (late.sim.robbery as unknown as { ask(a: StoreAct): void }).ask({ do: 'smash', i: 4 });
+        room.tick(0.5);
+        for (const h of [host, guest, late]) expect(h.sim.robbery.state.cases[4].broken, 'they carry on together');
+      } finally {
+        room.close();
+      }
+    },
+  });
+  storeHeistScenarios.push({
+    name: `jewelry robbery: a friend who went on alone with the room's old robbery does not bring it back (${link})`,
+    run: () => {
+      const first = new CoopRoom(link);
+      let saves: Map<string, string>[];
+      try {
+        const all = ['bea', 'cal', 'zoe'].map((n) => first.join(n, { storage: new Map() }));
+        first.tick(4);
+        saves = all.map((h) => first.leave(h));
+      } finally {
+        first.close();
+      }
+      const alone = soloSave('zoe', saves[2], 3);
+      const room = new CoopRoom(link);
+      try {
+        const host = room.join('bea', { storage: saves[0] }), guest = room.join('cal', { storage: saves[1] });
+        room.tick(4);
+        rob(host.sim, 2);
+        room.tick(1);
+        const { visit, epoch } = host.sim.robbery.state, was = gone(host.sim);
+        const late = room.join('zoe', { storage: alone });
+        room.tick(3);
+        for (const h of [host, guest, late]) {
+          const { state } = h.sim.robbery;
+          expect(state.epoch === epoch && state.visit === visit && gone(h.sim) === was, `${room.player(h).name} should be on visit ${visit} (${was}), not ${state.visit} (${gone(h.sim)})`);
+        }
+        // the old one had counted further, which must not cost them their share
+        const cash = late.sim.career.dirtyCash;
+        for (const act of [{ do: 'smash', i: 4 }, { do: 'small', i: 4 }] as StoreAct[]) (late.sim.robbery as unknown as { ask(a: StoreAct): void }).ask(act);
+        room.tick(0.5);
+        expect(late.sim.career.dirtyCash === cash + 900, `paid once: ${late.sim.career.dirtyCash - cash}`);
+      } finally {
+        room.close();
+      }
+    },
+  });
+}
+
+storeHeistScenarios.push({
+  name: "jewelry robbery: the crew server keeps the room's store when a newcomer sends theirs",
+  run: () => {
+    const crew = new CrewRoom('GEMS-86', { load: () => null, save: () => {} } as never);
+    const client = (id: string) => ({ sessionId: id, sent: [] as ServerMessage[], send(m: ServerMessage) { this.sent.push(m); } });
+    const [a, b, c] = ['a', 'b', 'c'].map(client);
+    const kept = () => { const d = client('d'); crew.onJoin(d, 'dan', 'Dan'); crew.onLeave(d); return d.sent.flatMap((m) => m.type === 'welcome' ? [m.store?.epoch] : [])[0]; };
+    crew.onJoin(a, 'anna', 'Anna');
+    crew.onJoin(b, 'ben', 'Ben');
+    // the newcomer's reaches the server first, before it has heard of the robbery in progress
+    crew.onMessage(b, { type: 'store', state: { ...newStore(9), rev: 90 }, forPeer: 'anna' });
+    const ours = { ...newStore(7), rev: 5, shared: true };
+    crew.onMessage(a, { type: 'store', state: ours });
+    expect(b.sent.some((m) => m.type === 'store' && m.state.epoch === 7) && kept() === 7, "the room's replaces it");
+    crew.onJoin(c, 'cy', 'Cy');
+    crew.onMessage(c, { type: 'store', state: { ...newStore(9), rev: 900 } });
+    expect(!a.sent.some((m) => m.type === 'store' && m.state.rev === 900) && kept() === 7, "a newcomer's does not replace the room's");
+    for (const gone of [b, c]) crew.onLeave(gone);
+    crew.onJoin(b, 'ben', 'Ben');
+    expect(b.sent.some((m) => m.type === 'welcome' && m.store?.epoch === 7 && m.store.shared === false), 'once one player is left it is theirs, not the room\'s');
+  },
+});
+
+storeHeistScenarios.push({
+  name: 'jewelry robbery: robberies from saves made before they could be told apart get their own number',
+  run: (h: AgentHarness) => {
+    const { store } = h.sim.robbery, { shared: _, ...old } = structuredClone(store.state);
+    const epochs = [1, 2].map(() => { store.restore({ ...old, epoch: 970581365 } as StoreState, 'me', false); return store.state.epoch; });
+    expect(!epochs.includes(970581365) && epochs[0] !== epochs[1], `${epochs}`);
+    const now = structuredClone(store.state);
+    store.restore(now, 'me', false);
+    expect(store.state.epoch === epochs[1] && !store.state.shared, 'and keep it from then on');
+  },
+});
 
 /** Two or more real games in one room, on a shared in-memory channel */
 function channelRoom() {
