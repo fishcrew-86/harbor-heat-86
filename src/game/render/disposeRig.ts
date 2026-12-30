@@ -10,5 +10,6 @@ export function removeRig(root: THREE.Object3D): void {
     const { geometry } = o as Partial<THREE.Mesh>;
     // model files and merged parts load as plain BufferGeometry; boxes, planes and the like are made per rig, and `perRig` marks a copy of a model's shape
     if (geometry && (geometry.type !== 'BufferGeometry' || geometry.userData.perRig)) geometry.dispose();
+    if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose(); // its list of copies is always its own
   });
 }

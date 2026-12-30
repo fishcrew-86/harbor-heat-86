@@ -894,7 +894,8 @@ class AtmospherePass extends Pass {
           return clamp(c, vec3(0.0), vec3(HDR_MAX));
         }
         void main(){
-          vec3 col = finite(texture2D(tColor, vUv).rgb);
+          vec4 seen = texture2D(tColor, vUv);
+          vec3 col = finite(seen.rgb);
           float d = texture2D(tDepth, vUv).x;
           if (d >= 0.999999) { gl_FragColor = vec4(col, 1.0); return; }
           vec3 P = worldAt(vUv, d);
@@ -906,7 +907,8 @@ class AtmospherePass extends Pass {
           float k = b * rd.y * dist;
           float integ = abs(b * rd.y) < 1e-4 ? dist : (1. - exp(-k)) / (b * rd.y);
           float od = a * exp(-b * camPos.y) * integ + 0.00045 * density * dist;
-          float f = 1. - exp(-od);
+          // alpha: how much of this distance shows past the smoke in front of it (damageSmoke.ts), 1 everywhere else
+          float f = (1. - exp(-od)) * clamp(seen.a, 0.0, 1.0);
           float sunUp = smoothstep(-0.1, 0.08, sunDir.y);
           float scatter = pow(max(dot(rd, normalize(sunDir)), 0.0), 8.0) * sunUp;
           vec3 fogC = fogCol + sunCol * scatter * 0.55;
