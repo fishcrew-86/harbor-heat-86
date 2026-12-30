@@ -1,4 +1,5 @@
 import { loadArtModels } from '../../render/artModels';
+import { loadGalleryModel } from '../../render/galleryShell';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { crewModelsSettled } from '../../render/crewMeshes';
@@ -188,7 +189,7 @@ async function loadGltf(base64: string): Promise<THREE.Object3D> {
 }
 
 async function model(spec: string | { name: string; gltfBase64: string }): Promise<ModelStats> {
-  await loadArtModels();
+  await Promise.all([loadArtModels(), loadGalleryModel()]);
   const id = typeof spec === 'string' ? spec : spec.name;
   const obj = typeof spec === 'string' ? await buildModel(spec) : await loadGltf(spec.gltfBase64);
   await Promise.all([printerBodiesSettled(), ratPenSettled(), gunModelsSettled(), crewModelsSettled(), vehicleModelsSettled()]);

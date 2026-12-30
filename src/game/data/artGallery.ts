@@ -4,16 +4,16 @@ import type { BuildingDef, CityConfig, DeckSlabDef, DoorSide, ElevatorDef, Pilla
 type SiteNode = Site['nodes'][string];
 
 /**
- * Tideline Art Gallery, "the Overhang" (#858, ADR-023, ADR-037): three stacked volumes on the Tideline waterfront, the
- * top one leaning out over the canal. Authored in local metres around the ground floor's middle (east = +x, south = +z,
+ * Tideline Art Gallery, "the Overhang" (#858, ADR-023, ADR-037): three floors on the Tideline waterfront inside
+ * smooth stone bands that widen as they rise, the top floor out over the canal. Authored in local metres around the ground floor's middle (east = +x, south = +z,
  * the canal is south).
  *
- * Everything you can touch is axis-aligned. The twist is a drawn skin around the straight rooms (render/galleryShell.ts),
- * so doors out of the upper floors are deep: SKIN_FILL keeps people out of the gap between the two.
+ * Everything you can touch is axis-aligned. The curves are a drawn shell around the straight rooms, modelled in
+ * art/baku/gallery.js and loaded by render/galleryShell.ts, so doors are deep: SHELL_SOLIDS keeps people out of the gap.
  *
  * Ground: entrance and sculpture court (front door, and a door to the quay), and a staff wing whose vault, loading room
  * and van bay lie on one straight line. First: the white hall, the neon room and the restoration studio around the
- * atrium. Second: the great hall over the water, the director's office and the security room. The red tower's stair
+ * atrium. Second: the great hall over the water, the director's office and the security room. The drum's stair
  * climbs from the street to the terrace, where a last flight reaches the roof and its skylight.
  */
 export const GALLERY_ID = 'bldg_art_gallery';
@@ -21,11 +21,11 @@ export const GALLERY_FIRST_ID = 'bldg_art_gallery_first';
 export const GALLERY_SECOND_ID = 'bldg_art_gallery_second';
 /** What you stand on at each level */
 export const GALLERY_Y = { ground: 0, first: 5.6, second: 11.2, roof: 16.6 } as const;
-/** World middle and size of each volume's straight rooms, and how far its skin is turned */
-export const GALLERY_VOLUMES: Record<'ground' | 'first' | 'second', { x: number; z: number; w: number; d: number; yaw: number }> = {
-  ground: { x: -264, z: 64, w: 42, d: 16, yaw: 0 },
-  first: { x: -261, z: 68, w: 44, d: 22, yaw: 0.07 },
-  second: { x: -266, z: 72, w: 24, d: 34, yaw: -0.14 },
+/** World middle and size of each floor's straight rooms */
+export const GALLERY_VOLUMES: Record<'ground' | 'first' | 'second', { x: number; z: number; w: number; d: number }> = {
+  ground: { x: -264, z: 64, w: 42, d: 16 },
+  first: { x: -261, z: 68, w: 44, d: 22 },
+  second: { x: -266, z: 72, w: 24, d: 34 },
 };
 
 const { first: F, second: S, roof: R } = GALLERY_Y;
@@ -191,25 +191,11 @@ const second: PropDef[] = [
 ];
 
 const outside: PropDef[] = [
-  // the terrace: a parapet round the first floor's roof, and a rail at the tower stair's well
-  solid('t_parapet_w', 'partition', -18.85, 4, 0.3, 22, 1.1, WHITE, S),
-  solid('t_parapet_e', 'partition', 24.85, 4, 0.3, 22, 1.1, WHITE, S),
-  solid('t_parapet_nw', 'partition', -16.35, -6.85, 4.7, 0.3, 1.1, WHITE, S),
-  solid('t_parapet_ne', 'partition', 17.35, -6.85, 14.7, 0.3, 1.1, WHITE, S),
-  solid('t_parapet_sw', 'partition', -16.35, 14.85, 4.7, 0.3, 1.1, WHITE, S),
-  solid('t_parapet_se', 'partition', 17.35, 14.85, 14.7, 0.3, 1.1, WHITE, S),
+  // the rails at the tower stair's well on the terrace
   railX('t_well_s', 2.86, -16.8, -14.9, S), railX('t_well_n', -4.26, -18.64, -14.9, S),
-  solid('t_cobalt', 'partition', 20, 10, 4.4, 4.4, 4.2, COBALT, S),
-  // the roof: a parapet with a gap where the last flight lands, and the great hall's skylights
-  solid('r_parapet_n', 'partition', -2, -8.85, 24, 0.3, 1.1, WHITE, R),
-  solid('r_parapet_s', 'partition', -2, 24.85, 24, 0.3, 1.1, WHITE, R),
-  solid('r_parapet_e', 'partition', 9.85, 8, 0.3, 34, 1.1, WHITE, R),
-  solid('r_parapet_wn', 'partition', -13.85, 2, 0.3, 22, 1.1, WHITE, R),
-  solid('r_parapet_ws', 'partition', -13.85, 20, 0.3, 10, 1.1, WHITE, R),
+  // the roof: rails where the last flight lands
   railX('r_landing_n', 13.06, -17.1, -14, R), railX('r_landing_s', 14.94, -18.7, -14, R), railZ('r_landing_w', -18.64, 13, 15, R),
   solid('r_unit', 'crate', 0, 5, 2.6, 2, 1.4, 0xc4c9c6, R),
-  // the plinth of the neon rings
-  solid('q_neon', 'counter', 10.5, 13, 2.6, 1.6, 0.7, 0x2b2e33, QUAY_Y),
   // the quay: its face down into the water, so no boat slides under it, and a rail with a gap at the pontoon
   solid('q_face_s', 'partition', -3.5, 17.35, 41, 0.3, 1.86, CONCRETE, QUAY_Y - 1.86),
   railX('q_rail_s', 17.2, -24, 17, QUAY_Y), railZ('q_rail_w', -23.9, 8.6, 17.3, QUAY_Y),
@@ -268,34 +254,50 @@ const pillars: PillarDef[] = [
   ...[[-9.3, -2.4], [2.9, -2.4]].map(([lx, lz], i): PillarDef => ({ id: `gal_court_post_${i}`, ...at(lx, lz), baseY: 0, topY: F - FLOOR, width: 0.5, depth: 0.5, color: WHITE })),
 ];
 
-/** Where the top volume's turned skin stands on the terrace, as x at a given z: west face and east face */
-const SKIN = (() => {
-  const { w, d, yaw } = GALLERY_VOLUMES.second;
-  const half = (w / 2 * Math.cos(yaw) + d / 2 * Math.abs(Math.sin(yaw))) / Math.cos(yaw);
-  return { west: (lz: number) => -2 - half + Math.tan(yaw) * (lz - 8), east: (lz: number) => -2 + half + Math.tan(yaw) * (lz - 8) };
-})();
+/** How far out the great hall's shell stands on the terrace at a given z: the outline in art/baku/gallery.js */
+const hallFace = (side: 'west' | 'east', lz: number) => {
+  const [reach, n] = lz < 8 ? [19.8, 5] : [23.8, 3];
+  const half = 14.2 * (1 - (Math.abs(lz - 8) / reach) ** n) ** (1 / n);
+  return side === 'west' ? -2 - half - 0.1 : -2 + half + 0.35;
+};
+interface ShellSolid { name: string; x: number; z: number; w: number; d: number; y0: number; y1: number }
+const block = (name: string, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number): ShellSolid =>
+  ({ name, x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, y0, y1 });
+/** Middles of the roof lights over the great hall, north to south */
+const ROOF_LIGHTS = [8.4, 11.6, 16.4, 19.4, 22.4];
 /**
- * The gap between the straight walls and the turned skin on the terrace, in 1 m steps, so nobody walks into it. The two
- * doors are left out: they are deep openings through it. Never drawn (addRoomSolids): the skin hides it.
+ * What the drawn shell needs people and cars to bump into. Never drawn itself (addRoomSolids). The space between the
+ * straight walls and the curved shell is filled, and the doors are left open as deep ways through it.
  */
-export const SKIN_FILL: { side: 'west' | 'east'; x0: number; x1: number; z0: number; z1: number }[] = (['west', 'east'] as const).flatMap((side) => {
-  const door: [number, number] = side === 'west' ? [3.6, 5.6] : [-1.8, 1.8];
-  const cuts = [...new Set([...Array.from({ length: 23 }, (_, i) => i - 7), ...door])].sort((a, b) => a - b);
-  return cuts.slice(1).flatMap((z1, i) => {
-    const z0 = cuts[i];
-    if (z0 >= door[0] && z1 <= door[1]) return [];
-    const face = SKIN[side]((z0 + z1) / 2);
-    return [side === 'west' ? { side, x0: face, x1: -14, z0, z1 } : { side, x0: 10, x1: face, z0, z1 }];
-  });
-});
-
-/** Middles of the roof's sawtooth skylights, north to south */
-export const SAWTEETH = [8.4, 11.6, 16.4, 19.4, 22.4];
-/** What galleryShell.ts draws in a shape of its own: the sawtooth skylights and the red tower's half drum */
-export const SHELL_SOLIDS: { name: string; x: number; z: number; w: number; d: number; y0: number; y1: number }[] = [
-  ...SAWTEETH.map((z, i) => ({ name: `sawtooth_${i}`, x: -2, z, w: 18, d: 2.4, y0: R, y1: R + 3 })),
-  { name: 'tower', x: -21.35, z: -1, w: 0.7, d: 5, y0: 0, y1: F },
-  { name: 'tower_back', x: -18.95, z: -1, w: 0.3, d: 8, y0: S, y1: 20 },
+export const SHELL_SOLIDS: ShellSolid[] = [
+  // round the ground floor
+  block('north_w', -20.6, -8.9, -8.9, -8, 0, F), block('north_e', -5.1, 20.6, -8.9, -8, 0, F),
+  block('south_w', -20.6, 1.7, 8, 8.9, QUAY_Y, F), block('south_e', 5.5, 20.6, 8, 8.9, QUAY_Y, F),
+  block('west_n', -22.35, -21, -7.6, 3.3, 0, F), block('west_s', -22.35, -21, 7.1, 7.6, QUAY_Y, F),
+  block('east_n', 21, 22.35, -7.6, -5.9, 0, F), block('east_s', 21, 22.35, -2.1, 7.6, 0, F),
+  // round the great hall on the terrace, in 1 m steps
+  ...(['west', 'east'] as const).flatMap((side) => {
+    const door: [number, number] = side === 'west' ? [3.6, 5.6] : [-1.8, 1.8];
+    const cuts = [...new Set([...Array.from({ length: 23 }, (_, i) => i - 7), ...door])].sort((a, b) => a - b);
+    return cuts.slice(1).flatMap((z1, i) => {
+      const z0 = cuts[i], face = hallFace(side, (z0 + z1) / 2);
+      if (z0 >= door[0] && z1 <= door[1]) return [];
+      // the drum stands here instead
+      if (side === 'west' && z0 < 3.6) return [];
+      return [side === 'west' ? block(`hall_w_${i}`, face, -14, z0, z1, S, R) : block(`hall_e_${i}`, 10, face, z0, z1, S, R)];
+    });
+  }),
+  // the drum round the tower stair, open to the south where the stair comes out
+  block('drum_w', -19, -18.7, -4.4, 2.4, S, 20), block('drum_n', -19.4, -14, -5.8, -4.4, S, 20), block('drum_e', -14.9, -14, -4.4, 2.8, S, 20),
+  // parapets: the terrace, then the roof with a gap where the last flight lands
+  block('terrace_w', -19, -18.7, 2.8, 15, S, S + 1.1), block('terrace_e', 24.7, 25, -7, 15, S, S + 1.1),
+  block('terrace_nw', -18.7, -14, -7, -6.7, S, S + 1.1), block('terrace_ne', 10, 24.7, -7, -6.7, S, S + 1.1),
+  block('terrace_sw', -18.7, -14, 14.7, 15, S, S + 1.1), block('terrace_se', 10, 24.7, 14.7, 15, S, S + 1.1),
+  block('roof_n', -14, 10, -9, -8.7, R, R + 1.1), block('roof_s', -14, 10, 24.7, 25, R, R + 1.1), block('roof_e', 9.7, 10, -8.7, 24.7, R, R + 1.1),
+  block('roof_wn', -14, -13.7, -8.7, 13, R, R + 1.1), block('roof_ws', -14, -13.7, 15, 24.7, R, R + 1.1),
+  ...ROOF_LIGHTS.map((z, i) => block(`roof_light_${i}`, -10.4, 6.4, z - 1.2, z + 1.2, R, R + 1.3)),
+  // the bronze on the quay
+  block('sculpture', 9.3, 11.7, 11.8, 14.2, QUAY_Y, 1.2),
 ];
 
 // Routes from the road, walked step by step by the spatial validator: every entry and the carry-out route.
@@ -313,7 +315,7 @@ const site: Site = {
   nodes: {
     front_entry: node(-7, -8, 0, 0, { roadNodeId: ROAD, via: [p3(-7, -16)] }),
     back_entry: node(21, -4, W, 0, { roadNodeId: ROAD, via: yard }),
-    side_entry: node(3.6, 8, N, 0, { roadNodeId: ROAD, via: [...west, p3(-22.5, 9.2), p3(3.6, 9.2)] }),
+    side_entry: node(3.6, 8, N, 0, { roadNodeId: ROAD, via: [...west, p3(-22.5, 9.5), p3(3.6, 9.5)] }),
     tower_entry: node(-21, 5.2, E, 0, { roadNodeId: ROAD, via: [...west, p3(-23, 5.2)] }),
     roof_entry: node(4.6, 1, E, R, { roadNodeId: ROAD, via: roofPath }),
     getaway: node(24.5, -4, N, 0, { roadNodeId: ROAD, via: [yard[0]] }),

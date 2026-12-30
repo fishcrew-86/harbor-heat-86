@@ -1,11 +1,13 @@
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { GALLERY_ELEVATOR, GALLERY_FIRST_ID, GALLERY_ID, GALLERY_SECOND_ID, GALLERY_VOLUMES, GALLERY_Y } from '../data/artGallery';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { Site } from '../data/sites';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { isNavigableWater } from '../sim/boatPhysics';
-import { buildGalleryShell } from '../render/galleryShell';
+import { buildGalleryShell, useGalleryModel } from '../render/galleryShell';
 import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
 import { buildSolidColliders, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from '../sim/math';
 import { SavedSession } from '../sim/savedSession';
@@ -67,7 +69,7 @@ const TOWER_STOREY: Path = [[-15.85, 3.6], [-15.85, -3.1], [-17.75, -3.1], [-17.
 /** From the hall through the packing and loading rooms to the vault */
 const HALL_TO_VAULT: Path = [[4, 3.2], [7.5, 3.2], [15, 3.4], [15.2, -4], [9.5, -4]];
 
-export const galleryScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
+export const galleryScenarios: { name: string; run: (h: AgentHarness) => void | Promise<void> }[] = [
   {
     name: 'gallery (#858): three floors stand on the lot and boats pass under the overhang',
     run: (h) => {
@@ -278,45 +280,47 @@ export const galleryScenarios: { name: string; run: (h: AgentHarness) => void }[
     },
   },
   {
-    name: 'gallery (#858): the twisted skins hide the straight walls and leave no gap',
-    run: () => {
-      const { x: cx, z: cz } = GALLERY_VOLUMES.ground;
-      const ray = new THREE.Raycaster();
-      const down = new THREE.Vector3(0, -1, 0), up = new THREE.Vector3(0, 1, 0);
-      for (const [key, y0, y1] of [['first', F, S], ['second', S, R]] as const) {
+    name: 'gallery (#858): the curved shell covers the straight rooms, leaves the doors open and keeps out of the rooms',
+    run: async () => {
+      const data = readFileSync(new URL('../../assets/models/gallery.glb', import.meta.url));
+      const { scene } = await new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer, '');
+      useGalleryModel(scene);
+      const shell = new THREE.Group();
+      shell.add(...buildGalleryShell());
+      for (const m of shell.children) ((m as THREE.Mesh).material as THREE.Material).side = THREE.DoubleSide;
+      shell.updateMatrixWorld(true);
+      const triangles = shell.children.reduce((n, m) => { const g = (m as THREE.Mesh).geometry; return n + (g.index ?? g.getAttribute('position')).count / 3; }, 0);
+      expect(triangles < 90_000, `the shell has ${triangles} triangles`);
+      const { x: cx, z: cz } = GALLERY_VOLUMES.ground, ray = new THREE.Raycaster();
+      const hits = (from: THREE.Vector3, to: THREE.Vector3) => { ray.set(from, to.clone().sub(from).normalize()); ray.far = from.distanceTo(to); return ray.intersectObject(shell, true); };
+      const doors = { ground: [[-7, -8], [21, -4], [3.6, 8], [-21, 5.2]], first: [[13, 15]], second: [[-14, 4.6], [10, 0]] } as const;
+      const faults: string[] = [];
+      for (const [key, y0] of [['ground', G], ['first', F], ['second', S]] as const) {
         const { x, z, w, d } = GALLERY_VOLUMES[key];
-        const shell = new THREE.Group();
-        shell.add(...buildGalleryShell([key]));
-        shell.updateMatrixWorld(true);
-        /** The first thing hit, unless it's further off than `reach` */
-        const cast = (from: THREE.Vector3, dir: THREE.Vector3, reach = Infinity) => {
-          ray.set(from, dir.normalize());
-          const hit = ray.intersectObject(shell, true)[0];
-          return hit && hit.distance < reach ? hit.object.name : undefined;
-        };
-        const seen = { skin: 0, glass: 0, reveal: 0, door: 0 };
-        for (const [nx, nz, half, reach] of [[0, -1, w / 2, d / 2], [0, 1, w / 2, d / 2], [1, 0, d / 2, w / 2], [-1, 0, d / 2, w / 2]]) {
-          for (let u = -half + 0.5; u < half; u++) for (let y = y0 + 0.5; y < y1 - 0.4; y++) for (const slant of [-0.6, 0, 0.6]) {
-            // a spot on the straight wall, seen from 14 m outside
-            const spot = new THREE.Vector3(x - cx + nx * reach + (nx ? 0 : u), y, z - cz + nz * reach + (nx ? u : 0));
-            const from = spot.clone().add(new THREE.Vector3(nx * 14 + (nx ? 0 : slant * 14), 0, nz * 14 + (nx ? slant * 14 : 0)));
-            const hit = cast(from, spot.clone().sub(from), from.distanceTo(spot) + 1) ?? 'door'; // on into the room, through a doorway
-            expect(hit in seen, `${key}: ${hit} shows from outside at (${spot.x.toFixed(1)}, ${y.toFixed(1)}, ${spot.z.toFixed(1)}), slant ${slant}`);
-            seen[hit as keyof typeof seen]++;
+        for (const [nx, nz, half, reach] of [[0, -1, w / 2, d / 2], [0, 1, w / 2, d / 2], [1, 0, d / 2, w / 2], [-1, 0, d / 2, w / 2]]) for (let u = -half + 0.4; u < half; u += 0.8) {
+          const lx = x - cx + nx * reach + (nx ? 0 : u), lz = z - cz + nz * reach + (nx ? u : 0);
+          const away = Math.min(...doors[key].map(([a, b]) => Math.hypot(a - lx, b - lz)));
+          for (let y = y0 + 0.4; y < y0 + 5; y += 0.6) {
+            // from the wall straight out: something of the shell must be in the way, except through a door
+            const wall = new THREE.Vector3(lx, y, lz), hit = hits(wall, wall.clone().add(new THREE.Vector3(nx * 9, 0, nz * 9)))[0];
+            const spot = `${key} at (${lx.toFixed(1)}, ${y.toFixed(1)}, ${lz.toFixed(1)})`;
+            const inner = key === 'second' && nx < 0 && lz < 4; // the drum's stair is on the other side of this wall
+            if (!hit && away > 2.6 && !inner) faults.push(`bare wall, ${spot}`);
+            if (hit && hit.distance < 3 && away < (key === 'second' && nx < 0 ? 0.8 : 1.5) && y < y0 + 2.4) faults.push(`${hit.object.name} across a door, ${spot}`);
           }
         }
-        expect(seen.glass > 40, `${key} should have windows: ${JSON.stringify(seen)}`);
-        const total = Object.values(seen).reduce((a, b) => a + b);
-        expect(seen.door < total * 0.05, `${key} is open in ${seen.door} of ${total} places`);
-        // from above and from below, the space between wall and skin is closed
-        for (let u = 0; u < 1; u += 0.01) for (const [nx, nz] of [[0, -1], [0, 1], [1, 0], [-1, 0]]) {
-          const px = x - cx + (nx ? nx * (w / 2 + 0.06) : (u - 0.5) * w), pz = z - cz + (nx ? (u - 0.5) * d : nz * (d / 2 + 0.06));
-          for (const [from, dir] of [[40, down], [-5, up]] as const) {
-            const hit = cast(new THREE.Vector3(px, from, pz), dir.clone());
-            expect(hit === 'skin', `${key}: ${hit ?? 'daylight'} from ${from > 0 ? 'above' : 'below'} at (${px.toFixed(1)}, ${pz.toFixed(1)})`);
-          }
+        // nothing of the shell inside a room: look down from the ceiling
+        for (let lx = x - cx - w / 2 + 0.6; lx < x - cx + w / 2 - 0.5; lx += 0.8) for (let lz = z - cz - d / 2 + 0.6; lz < z - cz + d / 2 - 0.5; lz += 0.8) {
+          const hit = hits(new THREE.Vector3(lx, y0 + 5.1, lz), new THREE.Vector3(lx, y0 + 0.05, lz))[0];
+          if (hit) faults.push(`${hit.object.name} inside ${key} at (${lx.toFixed(1)}, ${hit.point.y.toFixed(1)}, ${lz.toFixed(1)})`);
         }
       }
+      // the drum's stair, the way out of it and the last flight are clear
+      for (const [a, b] of [[[-15.85, S + 1.5, -3], [-15.85, S + 1.5, 2.5]], [[-17.75, S + 1.5, -3], [-17.75, S + 1.5, 6]], [[-17.9, R + 1, 14], [-12, R + 1, 14]]]) {
+        const hit = hits(new THREE.Vector3(...(a as [number, number, number])), new THREE.Vector3(...(b as [number, number, number])))[0];
+        if (hit) faults.push(`${hit.object.name} across the tower stair at ${hit.point.toArray().map((n) => n.toFixed(1))}`);
+      }
+      expect(!faults.length, `${faults.length} faults: ${faults.slice(0, 14).join('; ')}`);
     },
   },
   {
