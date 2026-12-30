@@ -599,6 +599,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   const vehicleRigs = new Map<string, VehicleRig>();
   const agentRigs = new Map<string, AgentRig>();
+  const friendItemRigs = new Map<string, { rig: ItemRig; item: Parameters<typeof createItemRig>[0] }>();
   const botBodyMeshes = new BotBodyMeshes(scene);
   const limpRigs = new LimpRigs();
   const itemRigs = new Map<string, ItemRig>();
@@ -1157,6 +1158,27 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       if (rig.syncDispatch && snap.localAgent.insideBuildingId === snap.career.activeHideoutId) rig.syncDispatch(snap.fleetRuns.map(r => `#${r.slot}  ${r.status}`));
       rig.syncKeys?.(snap.career.roadKey);
       rig.syncLocker?.(snap.screen?.id === 'tool_locker' && snap.screen.ref === item.placedHideoutItemId, dt);
+    }
+    // What friends placed in their Hideouts (#721): drawn where they put it, and nothing more
+    const friendKinds = new Map(snap.friendPlaced.map((i) => [i.id, i.kind]));
+    for (const [id, had] of friendItemRigs) {
+      if (friendKinds.get(id) === had.item.kind) continue; // an id can come back as something else, from an older save
+      removeRig(had.rig.root);
+      friendItemRigs.delete(id);
+    }
+    for (const item of snap.friendPlaced) {
+      let had = friendItemRigs.get(item.id);
+      if (!had) {
+        had = { rig: createItemRig(item), item };
+        scene.add(had.rig.root);
+        friendItemRigs.set(item.id, had);
+        syncItemRig(had.rig, item, [item]);
+      } else if (had.item !== item) {
+        had.item = item; // their list changed: it may stand somewhere else now
+        syncItemRig(had.rig, item, [item]);
+      }
+      had.rig.syncLaptop?.(false, dt); // its model stands open until told otherwise
+      had.rig.root.visible = Math.hypot(item.pos.x - camPos.x, item.pos.y - camPos.y, item.pos.z - camPos.z) <= 130;
     }
     gunFx.placeHeldGuns(snap, sim.elapsedSec, itemRigs, agentRigs);
     // Carry / trunk placement, pickup + load cues, payout popup, exhaust and tyre puffs

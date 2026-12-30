@@ -102,6 +102,7 @@ import type {
 import { CIVILIAN_TUNING, HOLD_UP, walletCash } from '../data/civilianConfig';
 import { BotBodies, type BotBody } from './botBodies';
 import { strikeCivilians } from './civilianHits';
+import { SharedPlaced } from './sharedPlaced';
 import { fallenPose, onTheGround, PlayerKnockdown, type Knockdown } from './playerKnockdown';
 import { StickUps, readTills, type Gunman, type Tills } from './stickUp';
 import { type CivilianEvent, type CivilianHit, type Pedestrian, type PedestrianPopulation, type TrafficBody } from './pedestrians';
@@ -272,6 +273,8 @@ export interface SimSnapshot {
   civilianEvents: readonly CivilianEvent[];
   /** Killed officers, gang members and guards (#676) */
   botBodies: readonly BotBody[];
+  /** What friends placed in their Hideouts (#721): only to be seen */
+  friendPlaced: readonly ItemEntity[];
   /** You, thrown off your feet (#719) */
   knockdown: Knockdown | null;
   vehicles: VehicleState[];
@@ -588,6 +591,8 @@ export class GameSimulation {
   public agents: AgentState[] = [];
   public population?: PedestrianPopulation;
   public readonly botBodies = new BotBodies();
+  /** What friends placed in their Hideouts (#721) */
+  public readonly sharedPlaced = new SharedPlaced();
   /** Thrown off your feet by a vehicle (#719) */
   public readonly knockdown = new PlayerKnockdown();
   /** Cars the local player is driving, or jumped out of and that haven't stopped since */
@@ -783,6 +788,7 @@ export class GameSimulation {
         onTills: (tills) => this.stickUps.merge(this.tills, tills),
         onTillClaim: (shopId, visit, peerId) => this.stickUps.grant(this.tills, shopId, visit, peerId),
         onRadioTuned: (peerId, setting) => this.carRadio.tunedBy(peerId, setting),
+        onPlaced: (peerId, items) => this.sharedPlaced.hear(peerId, items),
         onCrewSay: (peerId, text, n) => this.crewChat.hearSay(peerId, text, n),
         onCrewPing: (peerId, call, at, n) => this.crewChat.hearPing(peerId, call, at, n),
         onCoopDrop: (peerId) => {
@@ -3868,7 +3874,7 @@ export class GameSimulation {
         stepAgentOnFoot(a, input, this.city, footColliders, dt, holdingBulk ? 0.78 : 1.0);
         a.insideBuildingId ??= this.elevators.cabOf(a)?.e.def.buildingId ?? null; // a rooftop cab stands outside its building
         this.tower.step(a, input);
-        if (a.insideBuildingId) blockPrinters(a, this.career.placedHideoutItems);
+        if (a.insideBuildingId) blockPrinters(a, [...this.career.placedHideoutItems, ...this.sharedPlaced.placed()]);
         this.policeRamCooldownSec = Math.max(0, this.policeRamCooldownSec - dt);
         pushAgentOutOfVehicles(a, [...this.solidCars(), ...this.friendCars.cars, ...this.friendCruisers.cars], footColliders, car => {
           if (car.archetype !== 'police') return;
@@ -4081,6 +4087,10 @@ export class GameSimulation {
     const lv = this.getLocalVehicle();
     // a gun stays under the coat until the mask is on
     const shown = activeItem && (local.masked || !isGun(activeItem.kind)) ? activeItem : null;
+    this.sharedPlaced.keep(this.roomSync.peers.keys());
+    if (!this.roomSync.canSend) this.sharedPlaced.lineLost();
+    const placed = this.roomSync.peers.size && this.roomSync.canSend ? this.sharedPlaced.news(this.career.placedHideoutItems, this.roomSync.peers.keys(), dt) : null;
+    if (placed) this.roomSync.sendPlaced(placed);
     const hasCrate = Boolean(
       lv &&
         VEHICLE_ARCHETYPES[lv.archetype].air &&
@@ -6268,6 +6278,7 @@ export class GameSimulation {
       pedestrians: [...(this.population?.people ?? []), ...this.stickUps.people()],
       civilianEvents: this.population?.events ?? [],
       botBodies: this.botBodies.bodies,
+      friendPlaced: this.sharedPlaced.items(),
       knockdown: this.knockdown.state,
       vehicles: this.vehicles,
       agents: this.agents,

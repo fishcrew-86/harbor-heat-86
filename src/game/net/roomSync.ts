@@ -1,4 +1,4 @@
-import type { ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, ServerMessage, ShotWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
+import type { ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, PlacedWire, ServerMessage, ShotWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
@@ -126,6 +126,7 @@ export type RoomSyncMessage =
   | { type: 'till_claim'; peerId: string; shopId: string; visit: number }
   | { type: 'tills'; peerId: string; tills: Tills }
   | { type: 'radio'; peerId: string; driverId: string; setting: RadioSetting }
+  | { type: 'placed'; peerId: string; items: PlacedWire[] }
   | { type: 'coop_drop'; peerId: string; driverId: string }
   | { type: 'coop_payout'; peerId: string; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   | { type: 'leave'; peerId: string };
@@ -178,6 +179,8 @@ export interface RoomSyncCallbacks {
   onTillClaim?: (shopId: string, visit: number, peerId: string) => void;
   /** A passenger tuned the radio in this player's vehicle (#404) */
   onRadioTuned?: (peerId: string, setting: RadioSetting) => void;
+  /** What a friend placed in their Hideouts (#721) */
+  onPlaced?: (peerId: string, items: unknown) => void;
   /** A passenger in this pilot's plane pressed [G] to drop a crate (#733) */
   onCoopDrop?: (peerId: string) => void;
   /** A driver shared a delivery assist payout with this riding passenger (#733) */
@@ -361,6 +364,8 @@ export class RoomSyncAdapter {
       if (msg.peerId !== this.peerId) this.callbacks.onTills?.(msg.tills);
     } else if (msg.type === 'radio') {
       if (msg.peerId !== this.peerId && msg.driverId === this.peerId) this.callbacks.onRadioTuned?.(msg.peerId, msg.setting);
+    } else if (msg.type === 'placed') {
+      if (msg.peerId !== this.peerId) this.callbacks.onPlaced?.(msg.peerId, msg.items);
     } else if (msg.type === 'coop_drop') {
       if (msg.peerId !== this.peerId && msg.driverId === this.peerId) this.callbacks.onCoopDrop?.(msg.peerId);
     } else if (msg.type === 'coop_payout') {
@@ -483,6 +488,15 @@ export class RoomSyncAdapter {
 
   public sendHome(msg: HomeMessage): void {
     this.crew?.send(msg);
+  }
+
+  /** Messages sent now reach the others: the crew server has let this player in, the relay is connected, or neither is used */
+  get canSend(): boolean {
+    return this.crew ? this.crew.connected : !this.wsUrl || this.wsConnected;
+  }
+
+  public sendPlaced(items: PlacedWire[]): void {
+    this.transmit({ type: 'placed', peerId: this.peerId, items });
   }
 
   public sendShot(shot: ShotWire): void {
