@@ -1045,6 +1045,68 @@ async function heat(d: Driver): Promise<string[]> {
 }
 
 /**
+ * Critically injured (#47): run over by a car with nobody to help; a friend lying there; and an officer walking over
+ * with the cuffs. The first two run on a build without the state as well, for a "before". Run it with --hour=13 and --hour=22.
+ */
+async function critical(d: Driver): Promise<string[]> {
+  const log: string[] = [];
+  const road = HARBOR_CITY.roads.find((r) => r.id === 'road_central_blvd_n')!;
+  const x = road.x + 4, z = road.z + 18;
+  const player = async () => (await d.run({ cmd: 'observe' })).obs!.player;
+  const beside = (p: { x: number; z: number }, off: number, y: number) => [p.x - off, y, p.z + off * 0.4, p.x, 0.5, p.z];
+
+  await d.run({ cmd: 'cheat', teleport: { x, z, yaw: 0 }, rollCar: 22 });
+  d.rec(true);
+  let hit = -1;
+  for (let t = 0; t < 12; t += d.slice) {
+    await d.wait(d.slice);
+    if (hit < 0 && (await player()).health < 100) hit = t;
+    if (hit >= 0 && Math.abs(t - hit - 3) < d.slice / 2) await d.still('runover_3s');
+    if (hit >= 0 && t - hit > 4) break;
+  }
+  log.push(`hit at ${hit.toFixed(2)} s`);
+
+  d.rec(false);
+  await d.run({ cmd: 'reset' });
+  await d.run({ cmd: 'wait', seconds: 0.5 });
+  await d.run({ cmd: 'press', button: 'enter_exit' });
+  await d.run({ cmd: 'wait', seconds: 0.5 });
+  await d.run({ cmd: 'cheat', teleport: { x: x + 9, z, yaw: 0 }, downedFriend: 'Sam' }); // on the pavement
+  await d.run({ cmd: 'cheat', teleport: { x: x + 9, z, yaw: 0.8 } }); // so you don't stand in front of them
+  d.rec(true);
+  await d.wait(1);
+  await d.still('friend');
+  if ((await player()).critical === undefined) return log; // a build without it
+
+  d.rec(false);
+  await d.run({ cmd: 'reset' });
+  await d.run({ cmd: 'wait', seconds: 0.5 });
+  await d.run({ cmd: 'press', button: 'enter_exit' });
+  await d.run({ cmd: 'wait', seconds: 0.5 });
+  await d.run({ cmd: 'cheat', teleport: { x: x + 10, z: z + 14, yaw: 0 }, summon: 'police', heat: 3 }); // off the road: traffic shoves an officer aside
+  await d.run({ cmd: 'cheat', injured: 'police' });
+  d.rec(true);
+  await d.wait(1.5);
+  await d.still('police_coming');
+  for (let t = 0; t < 20 && !(await player()).critical?.cuffs; t += d.slice) await d.wait(d.slice);
+  const at = (await player()).pos;
+  await d.wait(1.5);
+  await d.still('cuffing_hud');
+  await d.hud(false);
+  for (const [view, off, y] of [['side', 3.2, 1.3], ['far', -3.2, 1.3], ['low', 2.6, 0.4], ['above', 4.5, 4.5]] as const) {
+    await d.freeCam(beside(at, off, y));
+    await d.wait(0.05);
+    await d.still(`cuffing_${view}`);
+  }
+  log.push(`cuffs ${JSON.stringify((await player()).critical)}`);
+  await d.freeCam(null);
+  await d.hud(true);
+  await d.wait(5);
+  await d.still('after_cuffs');
+  return log;
+}
+
+/**
  * Camera framing (#30), each beat staged the same way on any build so before/after captures match. pole: a
  * street lamp on the lens-to-player line, standing and walking past it; wall: walking along a building face;
  * pickup: walking up to a freight pallet and lifting it; trunk: loading it into the van's open doors; drive: the
@@ -1401,7 +1463,7 @@ async function smoke(d: Driver): Promise<string[]> {
   return log;
 }
 
-const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { heat, friendcops, camera, curfew, smoke, freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews, night_checkpoint: nightCheckpoint,
+const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { critical, heat, friendcops, camera, curfew, smoke, freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews, night_checkpoint: nightCheckpoint,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
   ...Object.fromEntries((['chase', 'side', 'low', 'close', 'overview'] as const).map((v) => [`knockdown-${v}`, (d: Driver) => knockdown(d, v)])),
   fishing: (d) => fishing(d, 'behind', ['bass:20', 'catfish:24', 'butterfly:0.8']), 'fishing-side': (d) => fishing(d, 'side', ['bass:14']), 'fishing-low': (d) => fishing(d, 'low', ['catfish:16']),

@@ -56,7 +56,7 @@ import { FpsGun } from './render/fpsGun';
 import { showsFpsGun } from './render/fpsGunView';
 import { HoldRing } from './render/holdRing';
 import { CriticalHud } from './render/criticalHud';
-import { cuffingOfficers } from './sim/critical';
+import { cuffingOfficers, kneelBeside, wristsBehind } from './sim/critical';
 import { maskHoldView, MaskUpFx } from './render/maskUpFx';
 import { handsOnMask } from './sim/maskUp';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
@@ -1073,7 +1073,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
     // Sync agents, and the officers on foot chasing friends (#768), where their games have them
     const drawnAgents = sim.friendOfficers.people.length ? [...snap.agents, ...sim.friendOfficers.people] : snap.agents;
-    const cuffing = cuffingOfficers(snap.critical, snap.peers, sim.friendOfficers.people);
+    const cuffing = gunFx.holstered = cuffingOfficers(snap.critical, snap.peers, sim.friendOfficers.people);
     activeAgentIds.clear();
     for (let i = 0; i < drawnAgents.length; i++) activeAgentIds.add(drawnAgents[i].id);
     for (const [id, rig] of agentRigs) {
@@ -1104,11 +1104,16 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       const heldRig = held !== null && bulkIds.has(held) ? itemRigs.get(held) : undefined;
       const bulk = held !== null && bulkIds.has(held) && (heldRig ? itemHold(heldRig) : true);
       if (!a.vehicleId && !sim.rideAlong.ride) lightForCabin(rig, false);
-      const limp = a.isLocal && snap.knockdown && !snap.knockdown.rise ? snap.knockdown.ragdoll : null;
+      const lying = a.isLocal && snap.knockdown && !snap.knockdown.rise ? snap.knockdown.ragdoll : null;
+      const limp = lying && snap.critical?.cuffs != null ? wristsBehind(lying) : lying;
       if (a.isLocal) limpRigs.before(rig, limp);
-      const kneels = cuffing.has(a.id);
-      const drawn = poses.agent(a, a.isLocal);
-      syncAgentRig(rig, kneels ? { ...drawn, pose: 'cuffing' } : drawn, cameraRig.hidesLocalBody, bulk, kneels ? 'none' : gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
+      let drawn = poses.agent(a, a.isLocal);
+      const cuffed = cuffing.get(a.id);
+      if (cuffed !== undefined) {
+        const body = cuffed === null ? snap.knockdown?.ragdoll : peerMeshes.get(cuffed)?.fallen?.body;
+        drawn = { ...drawn, vel: { x: 0, y: 0, z: 0 }, pose: 'cuffing', ...(body ? kneelBeside(body, drawn.pos) : {}) };
+      }
+      syncAgentRig(rig, drawn, cameraRig.hidesLocalBody, bulk, gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
       // Apply visible seated posture when using Inn / tower sit furniture (#713)
       if (a.isLocal && sim.tower.pose?.kind === 'sit' && !a.vehicleId && !cameraRig.hidesLocalBody) {
         rig.body.position.y = -0.38;

@@ -611,6 +611,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   if (a.pose === 'cuffing') poseCuffing(rig, time);
   else if (a.pose) poseBeaten(rig, a.pose);
   showZipTie(rig, a.pose === 'tied');
+  showCuffs(rig, a.pose === 'cuffing');
 }
 
 const ZIP_TIE = new THREE.BoxGeometry(0.27, 0.032, 0.14);
@@ -626,6 +627,29 @@ function showZipTie(rig: AgentRig, on: boolean): void {
     rig.body.add(tie);
   }
   tie.visible = on;
+}
+
+const CUFF = new THREE.TorusGeometry(0.085, 0.024, 6, 14);
+const CUFF_LINK = new THREE.BoxGeometry(0.07, 0.022, 0.022);
+const CUFF_MAT = new THREE.MeshStandardMaterial({ color: 0xe4e9f0, roughness: 0.3, metalness: 0.5, emissive: 0x9fb4cc, emissiveIntensity: 0.25 });
+
+/** Steel handcuffs between an officer's hands (#47), made the first time they cuff someone */
+function showCuffs(rig: AgentRig, on: boolean): void {
+  let cuffs = rig.body.userData.cuffs as THREE.Group | undefined;
+  if (!cuffs) {
+    if (!on) return;
+    cuffs = rig.body.userData.cuffs = new THREE.Group();
+    for (const side of [1, -1]) {
+      const ring = new THREE.Mesh(CUFF, CUFF_MAT);
+      ring.position.x = side * 0.105;
+      cuffs.add(ring);
+    }
+    cuffs.add(new THREE.Mesh(CUFF_LINK, CUFF_MAT));
+    cuffs.position.set(0, 1.2, 0.5); // on the wrists behind the back (critical.ts)
+    cuffs.rotation.x = 0.9;
+    rig.body.add(cuffs);
+  }
+  cuffs.visible = on;
 }
 
 /** An officer on one knee over someone on the ground, both hands down at their wrists (#47) */

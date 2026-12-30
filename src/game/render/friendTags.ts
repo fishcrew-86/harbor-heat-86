@@ -7,6 +7,8 @@ import { crewMarkers } from './crewMarkers';
 /** Friends further off than this have no name; it fades over the last stretch (m) */
 export const TAG_RANGE = 70;
 const FADE = 15;
+/** A critically injured friend's tag shows through things from this close to the camera (m) */
+const NEAR = 7;
 const FONT = '700 44px system-ui, sans-serif';
 const HEIGHT = 72;
 
@@ -75,6 +77,7 @@ export class FriendTags extends THREE.Group {
       // it writes depth, or the haze behind it washes it out; the same size on screen from a few metres on, so it can still be read across the street
       const size = Math.min(2.4, Math.max(0.24, range * 0.036));
       sprite.visible = true;
+      sprite.material.depthTest = !(hurt && range < NEAR); // whoever stands over them to help would hide it
       sprite.material.opacity = tagStrength(range);
       sprite.scale.set(size * aspect, size, 1);
       sprite.position.set(pos.x, pos.y + up + size / 2, pos.z);

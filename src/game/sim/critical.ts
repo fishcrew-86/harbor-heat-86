@@ -2,6 +2,7 @@ import type { AgentState, Vec3 } from '../data/types';
 import { HEAT } from '../data/heatRules';
 import type { PeerStatePacket } from '../net/roomSync';
 import { distXZ } from './math';
+import { hipCentre, JOINTS, type Ragdoll } from './ragdoll';
 
 /**
  * Critically injured (#47, ADR-032): any hit that leaves you at 0 health. You lie limp where you fell (the body is
@@ -15,10 +16,14 @@ export const CRITICAL = {
   giveUpSec: 2.5,
   /** An officer cuffs you from this close (m), and it takes this long (s) */
   cuffReach: 1.7,
+  cuffLoseM: 3.5,
   cuffSec: 5,
   /** Shot or run over by a friend at this Heat or more, you are arrested all the same */
   friendBustHeat: HEAT.shoot,
 } as const;
+
+/** From the officer's knees to the middle of the back, so the hands reach it (m) */
+const KNEEL_M = 0.95;
 
 export type CriticalCause = 'police' | 'gang' | 'friend' | 'accident';
 /** `free`: the hospital, with no bill and nothing lost */
@@ -103,7 +108,9 @@ export class BleedOut {
         this.cuffSec = 0;
       }
       const beside = cop && distXZ(cop.pos, me.pos) <= CRITICAL.cuffReach && Math.abs(cop.pos.y - me.pos.y) < 1.5 && reaches(cop);
-      this.cuffSec = beside ? this.cuffSec + dt : 0;
+      // shoved aside by a car, they carry on; further off they start again
+      if (beside) this.cuffSec += dt;
+      else if (!cop || distXZ(cop.pos, me.pos) > CRITICAL.cuffLoseM) this.cuffSec = 0;
     }
     return c.sec >= CRITICAL.bleedSec || this.cuffSec >= CRITICAL.cuffSec;
   }
@@ -150,16 +157,45 @@ export class FriendsInTrouble {
   }
 }
 
-/** The officers who kneel over someone to cuff them: yours, and each friend's as their game has it */
-export function cuffingOfficers(own: CriticalView | null, peers: Iterable<PeerStatePacket>, friendCops: readonly AgentState[]): Set<string> {
-  const out = new Set<string>();
-  if (own?.officer && own.cuffs !== null) out.add(own.officer);
+/** The officers who kneel over someone to cuff them, and whom (a friend's peerId, null for you): yours, and each friend's as their game has it */
+export function cuffingOfficers(own: CriticalView | null, peers: Iterable<PeerStatePacket>, friendCops: readonly AgentState[]): Map<string, string | null> {
+  const out = new Map<string, string | null>();
+  if (own?.officer && own.cuffs !== null) out.set(own.officer, null);
   for (const p of peers) {
     if (friendCritical(p)?.cuffs == null) continue;
     const near = friendCops.filter((o) => o.alive && distXZ(o.pos, p.pos) < CRITICAL.cuffReach + 1).sort((a, b) => distXZ(a.pos, p.pos) - distXZ(b.pos, p.pos))[0];
-    if (near) out.add(near.id);
+    if (near) out.set(near.id, p.peerId);
   }
   return out;
+}
+
+/** Where the officer is drawn kneeling: beside the small of the back, on the side they came from, facing across it */
+export function kneelBeside(body: Ragdoll, from: Vec3): { pos: Vec3; yaw: number } {
+  const hips = hipCentre(body), neck = body.points[JOINTS.indexOf('neck')];
+  const x = hips.x + (neck.x - hips.x) * 0.3, z = hips.z + (neck.z - hips.z) * 0.3;
+  const len = Math.hypot(neck.x - hips.x, neck.z - hips.z) || 1;
+  let ax = (neck.z - hips.z) / len, az = -(neck.x - hips.x) / len;
+  if ((from.x - x) * ax + (from.z - z) * az < 0) [ax, az] = [-ax, -az];
+  return { pos: { x: x + ax * KNEEL_M, y: from.y, z: z + az * KNEEL_M }, yaw: Math.atan2(-ax, -az) };
+}
+
+/** The same body as it is drawn while the cuffs go on: both wrists together on the small of the back */
+export function wristsBehind(body: Ragdoll): Ragdoll {
+  const pose = (points: readonly Vec3[]): Vec3[] => {
+    const out = points.map((p) => ({ ...p })), at = (j: (typeof JOINTS)[number]) => out[JOINTS.indexOf(j)];
+    const hips = { x: (at('hipL').x + at('hipR').x) / 2, z: (at('hipL').z + at('hipR').z) / 2 }, neck = at('neck');
+    const ax = neck.x - hips.x, az = neck.z - hips.z, len = Math.hypot(ax, az) || 1;
+    const back = { x: hips.x + ax * 0.3, y: Math.max(at('chest').y, at('hipL').y, at('hipR').y) + 0.2, z: hips.z + az * 0.3 };
+    for (const side of ['L', 'R'] as const) {
+      const shoulder = at(`shoulder${side}`);
+      const out1 = (shoulder.x - neck.x) * (az / len) - (shoulder.z - neck.z) * (ax / len) < 0 ? -1 : 1;
+      const px = (az / len) * out1, pz = (-ax / len) * out1; // square to the spine, on this arm's side
+      Object.assign(at(`hand${side}`), { x: back.x + px * 0.07, y: back.y, z: back.z + pz * 0.07 });
+      Object.assign(at(`elbow${side}`), { x: (shoulder.x + back.x) / 2 + px * 0.2, y: back.y - 0.04, z: (shoulder.z + back.z) / 2 + pz * 0.2 });
+    }
+    return out;
+  };
+  return { ...body, points: pose(body.points), prev: pose(body.prev) };
 }
 
 /** Straight away from whatever hit you, for the fall (m/s) */

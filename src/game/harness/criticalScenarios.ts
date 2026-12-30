@@ -4,7 +4,7 @@ import { HEAT } from '../data/heatRules';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState } from '../data/types';
 import { createHeatLadderVisuals } from '../render/heatLadderVisuals';
-import { CRITICAL, endOf, friendCritical, type CriticalCause } from '../sim/critical';
+import { BleedOut, CRITICAL, endOf, friendCritical, type CriticalCause, type CriticalInjury } from '../sim/critical';
 import { HELP_UP } from '../sim/helpUp';
 import { HOSPITAL_BILL } from '../sim/hospital';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
@@ -130,7 +130,7 @@ export const criticalScenarios: { name: string; run: (h: AgentHarness) => void }
       const gun = loaded(h);
       const car = h.sim.vehicles.find((v) => v.archetype !== 'police' && !v.driverId)!;
       Object.assign(car, { pos: { ...me(h).pos, z: me(h).pos.z - 14 }, yaw: 0 });
-      expect(until(alone(h), 3, () => Boolean(h.sim.career.critical), () => Object.assign(car, { vel: { x: 0, y: 0, z: 22 }, speed: 22 })), 'the car should take all your health');
+      expect(until(alone(h), 3, () => Boolean(h.sim.career.critical), () => Object.assign(car, { vel: { x: 0, y: 0, z: 22 }, speed: 22 })), 'the car should take all your health'); // synthetic fixture
       expect(h.sim.career.critical!.cause === 'accident', JSON.stringify(h.sim.career.critical));
       Object.assign(car, { vel: { x: 0, y: 0, z: 0 }, speed: 0 });
       h.press('interact');
@@ -305,7 +305,7 @@ export const criticalScenarios: { name: string; run: (h: AgentHarness) => void }
       me(b).health = 20;
       Object.assign(car, { pos: { ...me(b).pos, z: me(b).pos.z - 14 }, yaw: 0 });
       for (const x of a.sim.agents) if (x.isBot && !x.isFleetDriver) x.alive = false;
-      const drive = () => Object.assign(car, { vel: { x: 0, y: 0, z: 18 }, speed: 18 });
+      const drive = () => Object.assign(car, { vel: { x: 0, y: 0, z: 18 }, speed: 18 }); // synthetic fixture
       expect(until(room, 3, () => Boolean(b.sim.career.critical), drive), 'a runs b over');
       expect(b.sim.career.critical!.cause === 'friend', JSON.stringify(b.sim.career.critical));
       Object.assign(car, { vel: { x: 0, y: 0, z: 0 }, speed: 0 });
@@ -387,6 +387,58 @@ export const criticalScenarios: { name: string; run: (h: AgentHarness) => void }
       const under = { x: (slab.minX + slab.maxX) / 2, y: slab.minY - 2.8, z: (slab.minZ + slab.maxZ) / 2 };
       expect(underCover(city, under, solids), 'under a deck');
       expect(!underCover(city, { ...under, y: slab.maxY }, solids.filter((b) => b === slab)), 'on top of it you are in the open');
+    },
+  },
+  {
+    name: 'critical (#47): an officer shoved a step aside carries on with the cuffs, and one carried off starts again',
+    run: (h) => {
+      const cop = cruiserBy(h, 60), bleed = new BleedOut(), c: CriticalInjury = { cause: 'police', heat: 3, sec: 0 };
+      const step = (gap: number, sec: number) => {
+        cop.pos = { ...me(h).pos, x: me(h).pos.x + gap };
+        for (let t = 0; t < sec; t += 0.1) bleed.step(c, me(h), [cop], () => true, 0.1);
+        return bleed.view(c).cuffs;
+      };
+      const begun = step(1, 2)!;
+      expect(begun > 0.3 && step(2.5, 0.5) === begun, 'a step aside loses nothing');
+      expect(step(6, 0.1) === null, 'further off he starts again');
+    },
+  },
+  {
+    name: 'heat ladder (#47): in play, the helicopter loses you under a deck',
+    run: (h) => {
+      onFoot(h);
+      h.cheatHeat(HEAT.lockdown);
+      const hold = () => (h.sim.career.heat = HEAT.lockdown);
+      expect(until(alone(h), 30, () => h.sim.helicopter.spotting, hold), 'it finds you in the street');
+      const deck = { id: 'deck', minX: me(h).pos.x - 5, maxX: me(h).pos.x + 5, minY: 5, maxY: 5.4, minZ: me(h).pos.z - 5, maxZ: me(h).pos.z + 5 };
+      Object.defineProperty(h.sim, 'shotColliders', { value: [...h.sim['shotColliders'], deck] }); // the city's own list is shared by every game
+      h.wait(0.3);
+      expect(!h.sim.helicopter.spotting && !h.sim.helicopter.lightOn, 'and loses you with a deck over your head');
+    },
+  },
+  {
+    name: 'heat ladder (#47): roadblocks go when someone else starts to host',
+    run: coop('server', (room) => {
+      const b = room.join('b');
+      room.tick(0.3);
+      expect(b.sim.roomSync.isHost, 'b hosts alone');
+      b.sim.policeResponse.roadblocks = [{ id: '1', kind: 'blockade', x: 0, z: 0, half: 5, axis: 'x', untilSec: 1e9 } as Roadblock]; // synthetic fixture
+      b.sim.career.heat = HEAT.citywide; // or cooling off clears them
+      room.tick(0.1);
+      expect(b.sim.policeResponse.roadblocks.length === 1, 'it stands while b hosts');
+      room.join('a');
+      room.tick(1);
+      expect(!b.sim.roomSync.isHost && !b.sim.policeResponse.roadblocks.length, 'or that barrier would stand in the road for good');
+    }),
+  },
+  {
+    name: 'heat ladder (#47): your AI van does not crawl for good after it drives over a spike strip',
+    run: (h) => {
+      h.fleet({ do: 'hire', count: 0 });
+      const { van } = h.sim.fleetRuns[0];
+      h.sim.policeResponse.flats.add(van.id);
+      h.wait(0.1);
+      expect(!h.sim.policeResponse.flats.has(van.id), 'its driver has a spare: nobody could drive it to a garage');
     },
   },
   {
