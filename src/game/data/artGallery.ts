@@ -44,9 +44,9 @@ const PONTOON_Y = -0.75;
 
 const WHITE = 0xf2efe8;
 const WARM = 0xd9d4c8;
-const RED = 0x5b4532;
-const COBALT = 0x1f4fc4;
-const YELLOW = 0xf2b51d;
+const BRONZE = 0x5b4532;
+const OAK = 0xa88460;
+const CHARCOAL = 0x35322f;
 const STEEL = 0x6d777a;
 const CONCRETE = 0xa8a196;
 
@@ -57,7 +57,7 @@ const volume = (key: keyof typeof GALLERY_VOLUMES, id: string, name: string, bas
   interior: Partial<NonNullable<BuildingDef['interior']>> & { doorSide: DoorSide; label: string }): BuildingDef => {
   const { x, z, w, d } = GALLERY_VOLUMES[key];
   return {
-    id, name, district: DISTRICT, x, z, baseY, width: w, depth: d, height, color, accentColor: COBALT, noNeonSign: true, noRoofBeacon: true,
+    id, name, district: DISTRICT, x, z, baseY, width: w, depth: d, height, color, accentColor: 0xffe2b8, noNeonSign: true, noRoofBeacon: true,
     interior: { doorWidth: 3.6, doorHeight: 3, wallThickness: T, floorColor: 0x8a8378, role: 'big_score', ...interior },
   };
 };
@@ -120,9 +120,9 @@ const ground: PropDef[] = [
   ...wallZ('g_vault_e', 13.15, [[-7.64, -5.2], [-2.8, -0.65]], 0, STOREY, STEEL),
   ...wallZ('g_packing_e', 13.15, [[-0.35, 2.2], [4.6, 7.64]]),
   // the shop's desk and shelves, and sculpture on plinths in the court (cover)
-  solid('reception', 'counter', -11, -3.6, 1.1, 3.6, 1.1, COBALT),
-  solid('shop_shelf_n', 'partition', -13.9, -3, 0.7, 5, 2.1, WHITE),
-  solid('shop_table', 'counter', -11.4, 1.6, 2.4, 1.2, 0.95, WARM),
+  solid('reception', 'counter', -11, -3.6, 1.1, 3.6, 1.1, OAK),
+  solid('shop_shelf_n', 'partition', -13.9, -3, 0.7, 5, 2.1, OAK),
+  solid('shop_table', 'counter', -11.4, 1.6, 2.4, 1.2, 0.95, OAK),
   solid('plinth_court_0', 'counter', -3.6, -4.4, 1.6, 1.6, 0.9, WHITE),
   solid('plinth_court_1', 'counter', -3.2, 1.2, 1.4, 1.4, 1.1, WHITE),
   solid('plinth_court_2', 'counter', 0.6, -5.4, 1.2, 1.2, 1.1, WHITE),
@@ -152,7 +152,7 @@ const first: PropDef[] = [
   // white hall: two free-standing walls and a bench (cover)
   solid('f_panel_0', 'partition', 12.6, -3.2, 0.35, 4, 3.2, WHITE, F),
   solid('f_panel_1', 'partition', 18, 2.6, 0.35, 4, 3.2, WHITE, F),
-  solid('f_bench', 'counter', 15.4, -3.4, 0.8, 2.6, 0.55, COBALT, F),
+  solid('f_bench', 'counter', 15.4, -3.4, 0.8, 2.6, 0.55, CHARCOAL, F),
   // neon room: baffles to slip between
   solid('f_baffle_0', 'partition', 9, 10.6, 0.3, 2.8, 2.8, 0x23252b, F),
   solid('f_baffle_1', 'partition', 18.6, 12.8, 0.3, 3.4, 2.8, 0x23252b, F),
@@ -186,8 +186,8 @@ const second: PropDef[] = [
   solid('s_panel_0', 'partition', -6.5, 15.4, 5, 0.4, 3.4, WHITE, S),
   solid('s_panel_1', 'partition', 0.4, 19.4, 5, 0.4, 3.4, WHITE, S),
   solid('s_plinth', 'counter', -4.4, 20.6, 1.8, 1.8, 0.9, WHITE, S),
-  solid('s_bench_0', 'counter', 6.6, 16.4, 0.8, 2.8, 0.55, COBALT, S),
-  solid('s_bench_1', 'counter', -9.6, 19.6, 0.8, 2.8, 0.55, COBALT, S),
+  solid('s_bench_0', 'counter', 6.6, 16.4, 0.8, 2.8, 0.55, CHARCOAL, S),
+  solid('s_bench_1', 'counter', -9.6, 19.6, 0.8, 2.8, 0.55, CHARCOAL, S),
 ];
 
 const outside: PropDef[] = [
@@ -218,15 +218,21 @@ const floorWith = (id: string, label: string, [x0, x1, z0, z1]: Rect, wells: Rec
 };
 const TOWER_WELL: Rect = [-18.64, -14.9, -4.2, 2.8];
 const STAIR_WELL: Rect = [-10, 0, 7.5, 9.9];
+const HATCH: Rect = [5.5, 8.5, 1.8, 4.6];
+const ATRIUM: Record<'first' | 'second', Rect> = { first: [-9, 2.5, -2, 6.9], second: [-7, 2.5, -1, 5] };
+/** The holes in each floor: x from and to, z from and to, in local metres */
+export const GALLERY_WELLS: Record<'first' | 'second' | 'roof', Rect[]> = {
+  first: [TOWER_WELL, ATRIUM.first], second: [TOWER_WELL, ATRIUM.second, STAIR_WELL], roof: [HATCH],
+};
 const decks: DeckSlabDef[] = [
-  ...floorWith('first', 'Gallery first floor', [-19, 25, -7, 15], [TOWER_WELL, [-9, 2.5, -2, 6.9]], F),
-  ...floorWith('second', 'Gallery top floor', [-19, 25, -7, 15], [TOWER_WELL, [-7, 2.5, -1, 5], STAIR_WELL], S),
+  ...floorWith('first', 'Gallery first floor', [-19, 25, -7, 15], GALLERY_WELLS.first, F),
+  ...floorWith('second', 'Gallery top floor', [-19, 25, -7, 15], GALLERY_WELLS.second, S),
   slab('second_north', 'Gallery top floor', -14, 10, -9, -7, S),
   slab('second_overhang', 'Gallery great hall', -14, 10, 15, 25, S),
-  ...floorWith('roof', 'Gallery roof', [-14, 10, -9, 25], [[5.5, 8.5, 1.8, 4.6]], R),
-  slab('roof_landing', 'Gallery roof stair', -18.7, -14, 13, 15, R, 0.25, RED),
-  slab('turn_low', 'Gallery tower stair', -18.64, -14.9, -4.2, -2, TURN, 0.2, RED),
-  slab('turn_high', 'Gallery tower stair', -18.64, -14.9, -4.2, -2, F + TURN, 0.2, RED),
+  ...floorWith('roof', 'Gallery roof', [-14, 10, -9, 25], GALLERY_WELLS.roof, R),
+  slab('roof_landing', 'Gallery roof stair', -18.7, -14, 13, 15, R, 0.25, BRONZE),
+  slab('turn_low', 'Gallery tower stair', -18.64, -14.9, -4.2, -2, TURN, 0.2, BRONZE),
+  slab('turn_high', 'Gallery tower stair', -18.64, -14.9, -4.2, -2, F + TURN, 0.2, BRONZE),
   slab('canal_balcony', 'Gallery canal balcony', 10, 16, 15, 17.9, F),
   slab('quay_link', 'Gallery quay', -24, -21, 3, 17.5, QUAY_Y, 0.4, CONCRETE),
   slab('quay_west', 'Gallery quay', -21, 17, 8, 17.5, QUAY_Y, 0.4, CONCRETE),
@@ -237,16 +243,16 @@ const decks: DeckSlabDef[] = [
 const stair = (id: string, name: string, lx: number, lz: number, width: number, length: number, baseY: number, topY: number,
   dirX: number, dirZ: number, color: number, more: Partial<RampDef> = {}): RampDef => ({
   id: `gal_${id}`, name, category: 'return', ...at(lx, lz), width, length, baseY, topY, dirX, dirZ, solidBase: false, stairs: true,
-  color, stripeColor: YELLOW, approachClearance: 1.9, ...more,
+  color, stripeColor: OAK, approachClearance: 1.9, ...more,
 });
 const ramps: RampDef[] = [
   stair('grand_stair', 'Gallery grand stair', -4, 5.6, 2.6, 10, 0, F, -1, 0, WHITE, { solidBase: true }),
   stair('second_stair', 'Gallery hall stair', -5, 8.7, 2.4, 10, F, S, 1, 0, WHITE),
   ...[0, F].flatMap((y, i) => [
-    stair(`tower_${i}_up`, 'Gallery tower stair', -15.85, 0.4, 1.7, 4.8, y, y + TURN, 0, -1, RED),
-    stair(`tower_${i}_on`, 'Gallery tower stair', -17.75, 0.4, 1.7, 4.8, y + TURN, y + F, 0, 1, RED),
+    stair(`tower_${i}_up`, 'Gallery tower stair', -15.85, 0.4, 1.7, 4.8, y, y + TURN, 0, -1, BRONZE),
+    stair(`tower_${i}_on`, 'Gallery tower stair', -17.75, 0.4, 1.7, 4.8, y + TURN, y + F, 0, 1, BRONZE),
   ]),
-  stair('roof_stair', 'Gallery roof stair', -17.9, 8.5, 1.6, 9, S, R, 0, 1, RED),
+  stair('roof_stair', 'Gallery roof stair', -17.9, 8.5, 1.6, 9, S, R, 0, 1, BRONZE),
 ];
 
 const pillars: PillarDef[] = [
@@ -310,12 +316,12 @@ const roofPath = [...west, p3(-23, 5.2), p3(-19.4, 5.2), p3(-15.85, 5), ...tower
 const node = (lx: number, lz: number, yaw: number, baseY = 0, approach?: SiteNode['approach']): SiteNode =>
   ({ ...at(lx, lz), baseY, yaw, ...(approach ? { approach } : {}) });
 const N = Math.PI, E = Math.PI / 2, W = -Math.PI / 2;
-const site: Site = {
+export const GALLERY_SITE: Site = {
   id: GALLERY_ID, district: DISTRICT, tierHint: 'full_interior',
   nodes: {
     front_entry: node(-7, -8, 0, 0, { roadNodeId: ROAD, via: [p3(-7, -16)] }),
     back_entry: node(21, -4, W, 0, { roadNodeId: ROAD, via: yard }),
-    side_entry: node(3.6, 8, N, 0, { roadNodeId: ROAD, via: [...west, p3(-22.5, 9.5), p3(3.6, 9.5)] }),
+    side_entry: node(3.6, 8, N, 0, { roadNodeId: ROAD, via: [...west, p3(-23, 9.5), p3(3.6, 9.5)] }),
     tower_entry: node(-21, 5.2, E, 0, { roadNodeId: ROAD, via: [...west, p3(-23, 5.2)] }),
     roof_entry: node(4.6, 1, E, R, { roadNodeId: ROAD, via: roofPath }),
     getaway: node(24.5, -4, N, 0, { roadNodeId: ROAD, via: [yard[0]] }),
@@ -368,7 +374,7 @@ export function addArtGallery(city: CityConfig): CityConfig {
   return {
     ...city,
     buildings: [...city.buildings, ...buildings],
-    sites: [...city.sites, site],
+    sites: [...city.sites, GALLERY_SITE],
     placements: {
       ...city.placements,
       gallery_counter: { siteId: GALLERY_ID, nodeId: 'counter' },

@@ -77,7 +77,8 @@ export function buildGalleryWalls(keys: Key[] = ['ground', 'first', 'second']): 
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Array((pos.length / 3) * 2).fill(0), 2));
   geometry.computeVertexNormals();
-  const mat = createInteriorKit(new THREE.Group()).std(0xf0ede6, 0.9);
+  const mat = createInteriorKit(new THREE.Group()).glow(0xf0ede6, 0xfff0dc, 0.1, 0.2);
+  mat.roughness = 0.9;
   mat.side = THREE.DoubleSide;
   const mesh = new THREE.Mesh(geometry, mat);
   mesh.name = 'wall';

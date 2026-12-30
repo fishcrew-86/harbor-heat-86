@@ -4,6 +4,7 @@ import { SHOP_INTERIORS } from './shopInteriors';
 import { isDressedShopProp } from '../data/exchangeShops';
 import { dressHarborBank } from './bankInterior';
 import { dressJewelryExchange } from './jewelryInterior';
+import { dressArtGallery, dressArtGalleryFirst, dressArtGallerySecond } from './galleryInterior';
 import { dressGalleryShell } from './galleryShell';
 import { dressCasino } from './casinoInterior';
 import { dressArmoredDepot } from './depotInterior';
@@ -257,8 +258,13 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
   // hand-dressed interiors bring their own roof (walkable decks), signage and lighting
   const detailed = intr.detailedBank || intr.dressing !== undefined;
 
-  // the Art Gallery's upper floors: walkable decks and one shell, drawn with the ground floor
-  if (intr.dressing === 'art_gallery_first' || intr.dressing === 'art_gallery_second') return group;
+  // the Art Gallery's upper floors: walkable decks inside one shell, which is drawn with the ground floor
+  if (intr.dressing === 'art_gallery_first' || intr.dressing === 'art_gallery_second') {
+    (intr.dressing === 'art_gallery_first' ? dressArtGalleryFirst : dressArtGallerySecond)(group);
+    const vol = extractInteriorDetails(group, b, 0);
+    if (vol) interiorVolumes.push(vol);
+    return group;
+  }
 
   // Interior floor slab flush at y = 0.03
   const floor = new THREE.Mesh(new THREE.BoxGeometry(b.width - t, 0.06, b.depth - t), flatMat(intr.floorColor, 0.9, 0.05));
@@ -268,6 +274,10 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
 
   if (intr.dressing === 'art_gallery') {
     dressGalleryShell(group);
+    const shell = group.children.length;
+    dressArtGallery(group);
+    const vol = extractInteriorDetails(group, b, shell);
+    if (vol) interiorVolumes.push(vol);
     return group;
   }
 

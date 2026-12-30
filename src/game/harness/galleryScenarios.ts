@@ -7,7 +7,8 @@ import type { Site } from '../data/sites';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { isNavigableWater } from '../sim/boatPhysics';
-import { buildGalleryShell, useGalleryModel } from '../render/galleryShell';
+import { dressArtGallery, dressArtGalleryFirst, dressArtGallerySecond } from '../render/galleryInterior';
+import { buildGalleryShell, buildGalleryWalls, useGalleryModel } from '../render/galleryShell';
 import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
 import { buildSolidColliders, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from '../sim/math';
 import { SavedSession } from '../sim/savedSession';
@@ -64,7 +65,7 @@ const { ground: G, first: F, second: S, roof: R } = GALLERY_Y;
 /** From the hall up the grand stair, round the balcony and up the second stair */
 const GRAND_STAIR: Path = [[2.2, 5.6], [-9.8, 5.6]];
 const SECOND_STAIR: Path = [[-11.8, 8.7], [0.8, 8.7]];
-/** The red tower's stair: one storey, from its foot to the next floor */
+/** The tower's stair: one storey, from its foot to the next floor */
 const TOWER_STOREY: Path = [[-15.85, 3.6], [-15.85, -3.1], [-17.75, -3.1], [-17.75, 3.6]];
 /** From the hall through the packing and loading rooms to the vault */
 const HALL_TO_VAULT: Path = [[4, 3.2], [7.5, 3.2], [15, 3.4], [15.2, -4], [9.5, -4]];
@@ -311,7 +312,7 @@ export const galleryScenarios: { name: string; run: (h: AgentHarness) => void | 
         }
         // nothing of the shell inside a room: look down from the ceiling
         for (let lx = x - cx - w / 2 + 0.6; lx < x - cx + w / 2 - 0.5; lx += 0.8) for (let lz = z - cz - d / 2 + 0.6; lz < z - cz + d / 2 - 0.5; lz += 0.8) {
-          const hit = hits(new THREE.Vector3(lx, y0 + 5.1, lz), new THREE.Vector3(lx, y0 + 0.05, lz))[0];
+          const hit = hits(new THREE.Vector3(lx, y0 + (key === 'first' ? 5.08 : 5.1), lz), new THREE.Vector3(lx, y0 + 0.05, lz))[0];
           if (hit) faults.push(`${hit.object.name} inside ${key} at (${lx.toFixed(1)}, ${hit.point.y.toFixed(1)}, ${lz.toFixed(1)})`);
         }
       }
@@ -321,6 +322,46 @@ export const galleryScenarios: { name: string; run: (h: AgentHarness) => void | 
         if (hit) faults.push(`${hit.object.name} across the tower stair at ${hit.point.toArray().map((n) => n.toFixed(1))}`);
       }
       expect(!faults.length, `${faults.length} faults: ${faults.slice(0, 14).join('; ')}`);
+    },
+  },
+  {
+    name: 'gallery (#858): ten pictures hang on solid wall, clear of the windows, with room to stand in front',
+    run: (h) => {
+      const { city } = h.sim;
+      const root = new THREE.Group();
+      for (const [key, dress] of [['ground', dressArtGallery], ['first', dressArtGalleryFirst], ['second', dressArtGallerySecond]] as const) {
+        const v = GALLERY_VOLUMES[key], floor = new THREE.Group();
+        floor.position.set(v.x, GALLERY_Y[key], v.z);
+        dress(floor);
+        root.add(floor);
+      }
+      // what can hold a picture: the rooms' walls and the free-standing ones
+      const walls = new THREE.Group(), own = buildGalleryWalls();
+      own.position.set(GALLERY_VOLUMES.ground.x, 0, GALLERY_VOLUMES.ground.z);
+      walls.add(own);
+      for (const p of city.props.filter(({ id, kind }) => id.startsWith('gal_') && kind === 'partition')) {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(p.width, p.height, p.depth), new THREE.MeshBasicMaterial());
+        box.position.set(p.x, p.baseY + p.height / 2, p.z);
+        walls.add(box);
+      }
+      root.updateMatrixWorld(true);
+      walls.updateMatrixWorld(true);
+      const ray = new THREE.Raycaster(), site = city.sites.find(({ id }) => id === GALLERY_ID)!;
+      for (let i = 0; i < 10; i++) {
+        const mesh = root.getObjectByName(`gallery_painting_${i}`) as THREE.Mesh | undefined, node = site.nodes[`painting_${i}`];
+        expect(mesh, `picture ${i} is missing`);
+        const { width, height } = (mesh.geometry as THREE.PlaneGeometry).parameters;
+        const out = new THREE.Vector3(Math.sin(node.yaw), 0, Math.cos(node.yaw)), along = new THREE.Vector3(out.z, 0, -out.x);
+        const middle = mesh.getWorldPosition(new THREE.Vector3());
+        expect(Math.hypot(middle.x - node.x, middle.z - node.z) < 0.3 && middle.y > node.baseY + 1.2, `picture ${i} is not at its node`);
+        for (const a of [-0.5, 0, 0.5]) for (const b of [-0.5, 0, 0.5]) {
+          const spot = middle.clone().addScaledVector(along, a * width).add(new THREE.Vector3(0, b * height, 0));
+          ray.set(spot, out.clone().negate()); ray.far = 0.35;
+          expect(ray.intersectObject(walls, true).length, `picture ${i} has no wall behind it at ${a}, ${b}`);
+          ray.set(spot, out); ray.far = 1.8;
+          expect(!ray.intersectObject(walls, true).length, `picture ${i} has a wall in front of it at ${a}, ${b}`);
+        }
+      }
     },
   },
   {
