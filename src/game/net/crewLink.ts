@@ -191,6 +191,8 @@ export class CrewLink implements RoomTransport {
       case 'crowd':
       case 'crowd_hit':
       case 'crowd_act':
+      case 'traffic':
+      case 'traffic_bump':
       case 'till_claim':
       case 'tills':
       case 'store':
@@ -258,6 +260,10 @@ export class CrewLink implements RoomTransport {
         return { type: 'crowd_hit', hit: msg.hit };
       case 'crowd_act':
         return { type: 'crowd_act', act: msg.act };
+      case 'traffic':
+        return { type: 'traffic', traffic: msg.traffic };
+      case 'traffic_bump':
+        return { type: 'traffic_bump', bump: msg.bump };
       case 'till_claim':
         return { type: 'till_claim', shopId: msg.shopId, visit: msg.visit };
       case 'tills':

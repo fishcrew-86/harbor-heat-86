@@ -52,7 +52,8 @@ let officers = 0;
 /** No two officers in a row look like the same person */
 const OFFICERS: readonly Tint[] = [{}, { skin: 0x8a5a3c, hair: 0x17120f, iris: 0x3a2616 }, { skin: 0xefc3a2, hair: 0xa8682e }, { skin: 0xb97a52, hair: 0x1f1712, iris: 0x3a2616 }];
 
-function lookFor(jacket: number, shirt: number): Look {
+/** The outfit and paints that go with a jacket and shirt colour */
+export function lookFor(jacket: number, shirt: number): Look {
   const outfit = BY_JACKET.get(jacket) ?? 'civ';
   let own: Tint = {};
   if (outfit === 'cop') own = OFFICERS[officers++ % OFFICERS.length];

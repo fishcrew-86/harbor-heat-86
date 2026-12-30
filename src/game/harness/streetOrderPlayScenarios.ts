@@ -1,3 +1,4 @@
+import { journal } from '../render/burnerPhone';
 import { CURFEW_BONUS } from '../data/curfew';
 import { DEAD_DROPS } from '../data/placements';
 import { resolveCityPlacementVec3 } from '../data/sites';
@@ -54,11 +55,14 @@ export const streetOrderPlayScenarios = [
       h.wait(50);
       const [order] = orders(h);
       expect(order?.status === 'pending' && log(h).includes(`TEXT from ${order.buyerName}`), 'a new player gets a text within a minute');
+      expect(/ clean\. Answer/.test(log(h)), 'the text names the money you will get');
       expect(!c.pinnedWaypoint && !h.sim.items.some((i) => i.kind === 'street_package'), 'a text changes nothing until it is answered');
       const clean = c.cleanCash;
       const start = h.sim.elapsedSec;
       h.menu('text:accept');
       expect(pinned(h) === `STREET PICKUP: ${order.supplierLabel}`, 'the dead-drop is pinned');
+      const entry = journal(h.sim.getSnapshot(), h.sim.city).find((e) => e.title.startsWith('Order:'))?.detail;
+      expect(entry?.endsWith(' clean'), `the Journal says so too: ${entry}`);
       // walking all the way, no sprint
       expect(h.goto('waypoint').status === 'arrived', 'walk to the dead-drop');
       expect(h.observe().prompt?.includes(`Collect ${order.itemLabel}`), `prompt: ${h.observe().prompt}`);

@@ -5,12 +5,13 @@ import { pedestrianCrossings } from '../data/streetLayout';
 import type { PlayerInput, Vec3 } from '../data/types';
 import { castRay } from '../sim/ballistics';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
-import { createPopulation, type Pedestrian } from '../sim/pedestrians';
+import { createPopulation, PedestrianPopulation, type Pedestrian } from '../sim/pedestrians';
 import { crowdWire } from '../sim/sharedCrowd';
 import { validateClientMessage } from '../../../server/validators';
 import type { AgentHarness } from './agentHarness';
 import { navFile } from './bakeNav';
 import { coop, type CoopRoom } from './coopRoom';
+import { parked, pavement, streets, touches } from './pedestrianScenarios';
 
 /**
  * One crowd for the whole town (#663): the game that has run its crowd longest tells the others, who show it as told.
@@ -550,6 +551,53 @@ export const sharedCrowdScenarios: { name: string; run: (h: AgentHarness) => voi
       }
       const stuck = popB.people.filter((q) => start.has(q.id) && !moved.has(q.id));
       expect(!stuck.length, `stuck for 25 s: ${stuck.map((q) => `${q.id} (${q.state}${q.id === off ? ', off the pavement' : ''})`).join()}`);
+    }),
+  },
+  {
+    name: 'shared crowd (#663): someone a guest lets go runs round a car parked there since, not through it',
+    run: (h) => {
+      const { nav, crossings } = streets(h);
+      const { x, z, side, y } = pavement(h, nav)[0];
+      const start = { x: x + side * 1.25, y, z: z - 3.4 }, goal = { x: x + side * 1.25, y, z: z + 10 }, gun = { ...start, z: start.z - 2 };
+      const pop = new PedestrianPopulation({ ...nav, randomReachablePoint: () => goal }, crossings, [start]);
+      const [p] = pop.people, car = parked({ x: x + side * 0.6, y, z }, 0);
+      const told = () => pop.follow([{ id: p.id, pos: start, yaw: 0, speed: 0, state: 'idle', health: 100, fade: 1, robbed: false, indoors: false, faceUp: false, rise: 0 }], 1);
+      told();
+      for (let t = 0; t < 30; t++) pop.stepFollowing(1 / 60, [start], [], []);
+      pop.stepFollowing(1 / 60, [start], [], [car]);
+      expect(pop.holdUp(p.id, gun) === 'heldUp', 'they put their hands up');
+      pop.release(p.id);
+      for (let t = 0; t < 28; t++) {
+        pop.stepFollowing(1 / 60, [start], [], [car]);
+        expect(!touches(car, p.pos), `they ran into the car after ${t} ticks`);
+      }
+      expect(gap(p.pos, start) > 1, `they should be off at a run, but went ${gap(p.pos, start).toFixed(2)} m`);
+    },
+  },
+  {
+    name: "shared crowd (#663): people walk round a guest's stopped car with the guest in it, in both games",
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      const { nav, crossings } = streets(a);
+      const { x, z, side, y } = pavement(a, nav)[0];
+      const start = { x: x + side * 1.25, y, z: z - 8 }, goal = { x: x + side * 1.25, y, z: z + 8 };
+      for (const h of [a, b]) {
+        h.sim.population = new PedestrianPopulation({ ...nav, randomReachablePoint: () => goal }, crossings, [start]);
+        const own = h.sim.getLocalVehicle();
+        h.sim.vehicles = h.sim.vehicles.filter((v) => v === own || gap(v.pos, { x, y, z }) > 25);
+      }
+      a.sim.population!.place(0, start, 2);
+      const car = b.sim.getLocalVehicle()!;
+      Object.assign(car, { pos: { x: x + side * 0.6, y, z }, yaw: 0, speed: 0, vel: { x: 0, y: 0, z: 0 } });
+      Object.assign(b.sim.getLocalAgent(), { pos: { ...car.pos }, yaw: 0 });
+      room.tick(1);
+      expect(leaderOf(b) === 'a', 'a runs the crowd');
+      for (let t = 0; t < 25 && gap(personIn(a, 0)!.pos, goal) > 1; t += 0.25) {
+        room.tick(0.25);
+        for (const h of [a, b]) expect(!touches(parked(car.pos, car.yaw), personIn(h, 0)!.pos), 'nobody walks through the car');
+      }
+      expect(gap(car.pos, { x: x + side * 0.6, y, z }) < 0.5, 'the car stood still');
+      for (const h of [a, b]) expect(gap(personIn(h, 0)!.pos, goal) < 1.5, `they should be past the car, not ${(personIn(h, 0)!.pos.z - z).toFixed(1)} m from it`);
     }),
   },
 ];
