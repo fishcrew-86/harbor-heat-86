@@ -62,7 +62,7 @@ export const cameraWallGlideScenarios: WallGlideScenario[] = [
       const rig = new CameraRig(16 / 9);
       rig.setCollisionWorld(worldOf([]));
       rig.focusPoint = new THREE.Vector3(0, 0, 0);
-      const me = { ...sim.getLocalAgent(), pos: { x: 0, y: 0, z: -14 }, vel: { x: 0, y: 0, z: 0 }, vehicleId: null, insideBuildingId: null, pitch: 0, yaw: 0, aiming: false };
+      const me = { ...sim.getLocalAgent(), pos: { x: 0, y: 0, z: -14 }, vel: { x: 0, y: 0, z: 0 }, vehicleId: null, insideBuildingId: null, pitch: 0, yaw: 0, aiming: false }; // synthetic fixture
       rig.update(me, null, sim.vehicles[0], DT);
       const last = rig.camera.position.clone();
       let jolt = 0;
