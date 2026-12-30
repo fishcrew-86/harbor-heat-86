@@ -64,6 +64,51 @@ Put eight individual starter garages on one row. Provide three to four neighbour
 
 Author districts, road graphs, blocks and landmarks by hand. Generate meshes, colliders, Sites and validator input deterministically from parameterized building archetypes and authored lots. Give each elevated network a distinct destination and every jump a drop-down recovery.
 
+## Next layout: spreading the city out
+
+Proposed in ADR-016. Nothing in this section is built yet. The sections above describe the map as it is: 1.6 × 1.2 km with 0.8 km² of land.
+
+Target about 2 km² of land in a world of about 4 × 3 km. Move whole districts and leave their insides alone. North is -z and east is +x. Distances are starting points to tune by driving.
+
+| Group | What moves with it | Move |
+| --- | --- | --- |
+| Downtown | North Exchange, Alder Point, Ring Street Works, the tunnels, the three exit bridges and the canal jump | Stays |
+| Outskirts | Starter garages, chop shop, freight yard, motel annex, recycling plant, South Marsh and the county airfield | 600 m south |
+| West shore | Tideline Boardwalk, Pierlight Casino, the art gallery, Old Town and the evidence lockup | 700 m west |
+| Port | Container port and armored depot | 600 m east |
+| Islands | Lighthouse Island, Smugglers' Cay and Rocky Island | To about (1250, -700), (1550, 950) and (-1550, -950) |
+
+**Links.** Give every hub at least two ways in, so a roadblock never closes one off.
+
+- Downtown to the Outskirts: a highway from the exit bridges, and a slower back road, through farmland.
+- Downtown to the west shore: a coast road and a causeway, with a bay between them.
+- Downtown to the port: the waterfront road and an inland road. The tunnels' port exit stays at Downtown's east edge and opens onto the waterfront road.
+- The west shore and the port each get a road straight to the Outskirts.
+- Lighthouse Island keeps a road causeway. The other two islands stay boat and plane only.
+
+**Drive times** at a sedan's top speed (23.5 m/s), measured on today's road graph and again with the moves applied. The straight roads to the Outskirts are not counted, and corners and traffic add time.
+
+| Drive | Today | After |
+| --- | --- | --- |
+| Starter garage to the bank | 12 s | 38 s |
+| Starter garage to the jewelry exchange | 20 s | 46 s |
+| Starter garage to the armored depot | 20 s | 71 s |
+| Starter garage to the casino | 22 s | 78 s |
+| Starter garage to the evidence lockup | 26 s | 82 s |
+| Bank to the casino | 18 s | 48 s |
+
+**Before any district moves:**
+
+- The Outskirts safe zone, the canal and the coastline become map data. Today `isInOutskirts` counts everything south of the canal as safe.
+- Movers look up nearby walls instead of checking all of them (about 4,700 boxes).
+- Open sea draws no terrain, far hubs show as silhouettes, and the skyline ring stays inside the draw distance.
+- Traffic and pedestrians stay near players, so the same numbers still fill the streets.
+- One offset per district is applied while the map is built. Saves carry parked cars and dropped goods along with their district.
+
+**Order.** One pull request each: map-data zones, bigger-world preparation, Outskirts, west shore, port, islands, then landmarks. After the Outskirts move, the crew playtests the longer getaway before anything else moves. Each move also rechecks cab, freight and smuggling pay, draw calls and frame time.
+
+Give each hub one tall landmark that shows from the next hub. New streets inside hubs stay narrow (10–12 m), and highways can be wider. Consider 4 km² only after this layout has been playtested.
+
 ## Vehicle vertical movement
 
 Cars follow real gravity (9.8 m/s², ADR-021) and their bodies ride on four springs. Where ordinary ground falls away at the top of a drive-up ramp, a crest or a deck edge, the car is held down while its wheels still reach the road, so only a fast car flies. A stunt ramp throws the car along its lip. Design every slope, crest and jump against these rules:

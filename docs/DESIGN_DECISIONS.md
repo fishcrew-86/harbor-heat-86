@@ -21,6 +21,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ## ADR-003: Harbor City Map Layout
 - **Status:** Locked (the art style is ADR-012)
 - **Decision:**
+  - **Spread-out hubs:** Downtown, the west shore, the container port and the Outskirts are separate hubs with water or farmland between them, so getting home from a heist is a real drive (sizes in ADR-016).
   - **South (Outskirts Settlement):** up to **8 personal Garage/Hideout Bays**, Chop Shop, E-Waste/Scrap Recycling Yard, Neon Freight Depot, and **Harbor Smuggler Airstrip/Pier**.
   - **Center (Harbor Canal & Crossings):** 3 City Exit Bridges with skyline Green/Red Lockdown Gantries + 1 Secret Canal Stunt Crossing.
   - **North (City Core):** **Neon Pier**, **Chrome Alley / Laundromat Row**, **Harbor Credit Bank**, **Scrapyard & Auto District**, and the **Multi-Level Parking Garage → Yellow Scaffolding Bridge → Rooftop Sky-Ramp**.
@@ -155,7 +156,10 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ## ADR-016: Map Rebuild & Site/Placement
 - **Status:** Proposed
 - **Decision:** Rebuild Harbor City from hand-authored terrain, roads, blocks and landmarks. Expand parameterized building archetypes deterministically into meshes, colliders, Sites and validation data. Bind gameplay features explicitly to named nodes on Sites. Migrate the current map first, preserving feature locations and behavior. Prototype block scale and one complete vertical route together. See [Map Spec](MAP_SPEC.md).
-- **Rationale:** Explicit placement keeps game systems portable between layouts. Testing streets and elevated routes together lets the player experience determine their scale.
+  - **Size:** grow to about 2 km² of land in a world of about 4 × 3 km by moving whole districts 600–700 m away from Downtown, which stays put. Districts keep their streets, interiors, jumps and Sites.
+  - **Order:** the Outskirts move first. The other moves follow only if a crew playtest likes the longer getaway.
+- **Rationale:** Explicit placement keeps game systems portable between layouts. Testing streets and elevated routes together lets the player experience determine their scale. Today every Big Score is 26 seconds or less from the starter garages at a sedan's top speed, too short for a chase (#399), and towing and car delivery wait for longer roads (#797). Moving districts adds that distance and keeps the interiors already built.
+- **Considered Options:** 4 km² or more of land now (rejected: five times today's land, thin for 2–3 players online, and it needs whole new districts; look again after the 2 km² map is playtested). Keeping today's size and adding detail only (rejected: getaways stay too short).
 
 ---
 
