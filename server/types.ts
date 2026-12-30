@@ -183,6 +183,18 @@ export interface ShotWire {
   hits: { to: Vec3Wire; solid: boolean; peer?: string; car?: boolean; traffic?: number; town?: string }[];
 }
 
+/**
+ * A bullet from a police or gang member of the sender's game that hit a car another game runs (#750). Always a pistol's.
+ * `peer`: a friend's car, or with `cop` the cruiser of that id chasing them; or `traffic`: the traffic car hit.
+ */
+export interface BotBulletWire {
+  from: Vec3Wire;
+  to: Vec3Wire;
+  peer?: string;
+  cop?: string;
+  traffic?: number;
+}
+
 /** A friend's car rammed (#750): whose, how fast the two closed (m/s), and where they met */
 export interface CarRamWire {
   peer: string;
@@ -334,6 +346,7 @@ export type ClientMessage =
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
   | { type: 'car_ram'; ram: CarRamWire }
+  | { type: 'bot_bullet'; bullet: BotBulletWire }
   /** Everything in this player's Hideouts, when it changes and when someone arrives */
   | { type: 'placed'; items: PlacedWire[] }
   | { type: 'crowd'; crowd: CrowdWire }
@@ -400,6 +413,7 @@ export type ServerMessage =
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
   | { type: 'car_ram'; peerId: string; ram: CarRamWire }
+  | { type: 'bot_bullet'; peerId: string; bullet: BotBulletWire }
   | { type: 'placed'; peerId: string; items: PlacedWire[] }
   | { type: 'crowd'; peerId: string; crowd: CrowdWire }
   | { type: 'crowd_hit'; peerId: string; hit: CrowdHitWire }

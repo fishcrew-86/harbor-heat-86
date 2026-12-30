@@ -212,6 +212,7 @@ export class CrewRoom {
       }
       case 'shot':
       case 'car_ram':
+      case 'bot_bullet':
       case 'crowd':
       case 'crowd_hit':
       case 'crowd_act':

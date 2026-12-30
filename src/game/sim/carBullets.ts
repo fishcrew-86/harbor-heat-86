@@ -39,6 +39,12 @@ export function shootCars(hits: readonly RayHit[], damage: number, vehicles: rea
   }
 }
 
+/** Whether a bullet that another game says hit this car landed on it here, give or take `slack` m */
+export function landsOn(to: Vec3, car: { archetype: VehicleArchetypeId; pos: Vec3 }, slack: number): boolean {
+  const body = VEHICLE_ARCHETYPES[car.archetype];
+  return distXZ(to, car.pos) < body.length / 2 + slack && to.y > car.pos.y - 0.5 && to.y < car.pos.y + body.height + 1;
+}
+
 /**
  * What a friend's shot would cost a person, over all its bullets that `struck` this car. 0 unless it was fired from where
  * they stand, within the gun's reach, and landed on the car as this game has it.
@@ -49,9 +55,7 @@ export function friendBullets(
   const spec = Object.hasOwn(GUNS, shot.gun) ? GUNS[shot.gun as GunItemKind] : null;
   if (!shooter || !spec) return 0;
   if (distXZ(shot.from, shooter.pos) > CAR_BULLETS.fromSlack || distXZ(shot.from, car.pos) > spec.range + CAR_BULLETS.fromSlack) return 0;
-  const body = VEHICLE_ARCHETYPES[car.archetype];
-  const bullets = shot.hits.slice(0, spec.pellets).filter((h) => struck(h) && distXZ(h.to, car.pos) < body.length / 2 + CAR_BULLETS.hitSlack
-    && h.to.y > car.pos.y - 0.5 && h.to.y < car.pos.y + body.height + 1).length;
+  const bullets = shot.hits.slice(0, spec.pellets).filter((h) => struck(h) && landsOn(h.to, car, CAR_BULLETS.hitSlack)).length;
   return bullets * bulletDamage(shot.gun as GunItemKind, shot.suppressed);
 }
 

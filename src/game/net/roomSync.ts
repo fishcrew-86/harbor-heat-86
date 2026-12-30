@@ -1,4 +1,4 @@
-import type { CarRamWire, ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, PlacedWire, ServerMessage, ShotWire, TownCarWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
+import type { BotBulletWire, CarRamWire, ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, PlacedWire, ServerMessage, ShotWire, TownCarWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
@@ -105,6 +105,7 @@ export type RoomSyncMessage =
   | { type: 'host_world'; hostId: string; blockedBridgeIds: string[] }
   | { type: 'shot'; peerId: string; shot: ShotWire }
   | { type: 'car_ram'; peerId: string; ram: CarRamWire }
+  | { type: 'bot_bullet'; peerId: string; bullet: BotBulletWire }
   /** The town's pedestrians (#663), from whichever game runs them, and what the others did to them */
   | { type: 'crowd'; peerId: string; crowd: CrowdWire }
   | { type: 'crowd_hit'; peerId: string; hit: CrowdHitWire }
@@ -169,6 +170,7 @@ export interface RoomSyncCallbacks {
   onShot?: (peerId: string, shot: ShotWire) => void;
   /** A friend rammed your car (#750) */
   onCarRam?: (peerId: string, ram: CarRamWire) => void;
+  onBotBullet?: (peerId: string, bullet: BotBulletWire) => void;
   onCrowd?: (peerId: string, crowd: CrowdWire) => void;
   onCrowdHit?: (peerId: string, hit: CrowdHitWire) => void;
   onCrowdAct?: (peerId: string, act: CrowdActWire) => void;
@@ -370,6 +372,8 @@ export class RoomSyncAdapter {
       if (msg.peerId !== this.peerId && this.peers.has(msg.peerId)) this.callbacks.onShot?.(msg.peerId, msg.shot);
     } else if (msg.type === 'car_ram') {
       if (msg.peerId !== this.peerId && msg.ram?.peer === this.peerId && this.peers.has(msg.peerId)) this.callbacks.onCarRam?.(msg.peerId, msg.ram);
+    } else if (msg.type === 'bot_bullet') {
+      if (msg.peerId !== this.peerId && msg.bullet && this.peers.has(msg.peerId)) this.callbacks.onBotBullet?.(msg.peerId, msg.bullet);
     } else if (msg.type === 'crowd' || msg.type === 'crowd_hit' || msg.type === 'crowd_act') {
       // from a friend this game knows of: their state comes first
       if (msg.peerId === this.peerId || !this.peers.has(msg.peerId)) return;
@@ -563,6 +567,11 @@ export class RoomSyncAdapter {
   /** You rammed a friend's car (#750): their game decides what it costs */
   public sendCarRam(ram: CarRamWire): void {
     this.transmit({ type: 'car_ram', peerId: this.peerId, ram });
+  }
+
+  /** A police or gang bullet of this game's in a car another game runs (#750) */
+  public sendBotBullet(bullet: BotBulletWire): void {
+    this.transmit({ type: 'bot_bullet', peerId: this.peerId, bullet });
   }
 
   public sendCrowd(crowd: CrowdWire): void {

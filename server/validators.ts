@@ -1,6 +1,6 @@
 import type { OfficerHitWire, OfficerWire } from './types';
 import { CREW_CALLS, CREW_SAY_MAX, PROPS_A_MESSAGE } from './types';
-import type { CarRamWire, ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, LootWire, PeerStateWire, PlacedWire, PropWire, ShotWire, StoreActWire, StoreWire, TillsWire, TownCarWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
+import type { BotBulletWire, CarRamWire, ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, LootWire, PeerStateWire, PlacedWire, PropWire, ShotWire, StoreActWire, StoreWire, TillsWire, TownCarWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -432,6 +432,16 @@ function validateCarRam(raw: unknown): CarRamWire | null {
   return { peer: r.peer, speed: r.speed, at: { x, y, z } };
 }
 
+function validateBotBullet(raw: unknown): BotBulletWire | null {
+  const b = raw as Record<string, unknown> | null | undefined;
+  if (!b || !isVec(b.from, 10_000) || !isVec(b.to, 10_000)) return null;
+  const vec = ({ x, y, z }: Vec3Wire) => ({ x, y, z });
+  const ends = { from: vec(b.from), to: vec(b.to) };
+  if (b.peer === undefined) return isWhole(b.traffic, TRAFFIC_MOST[0]) && b.traffic >= 0 && b.cop === undefined ? { ...ends, traffic: b.traffic } : null;
+  if (!isValidId(b.peer) || b.traffic !== undefined || (b.cop !== undefined && !isMapId(b.cop))) return null;
+  return { ...ends, peer: b.peer, ...(b.cop === undefined ? {} : { cop: b.cop }) };
+}
+
 const MAX_STORE_BYTES = 16_000;
 const MAX_LOOT = 50_000;
 const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
@@ -510,6 +520,10 @@ export function validateClientMessage(
     case 'car_ram': {
       const ram = validateCarRam(m.ram);
       return ram ? { ok: true, msg: { type: 'car_ram', ram } } : { ok: false, error: 'invalid_car_ram' };
+    }
+    case 'bot_bullet': {
+      const bullet = validateBotBullet(m.bullet);
+      return bullet ? { ok: true, msg: { type: 'bot_bullet', bullet } } : { ok: false, error: 'invalid_bot_bullet' };
     }
     case 'crowd': {
       const crowd = validateCrowd(m.crowd);
