@@ -10,6 +10,7 @@ import { HEAT } from '../data/heatRules';
 import { formatNotorietyLines } from '../sim/worldMemory';
 import { DEBT_DAILY_GROWTH, hideoutRaidChance } from '../modes/economy';
 import { cashInFrontSafes, launderTimeLeft } from '../modes/frontSafe';
+import { raidStatus } from '../modes/frontRaid';
 import { CHOP_PIN, chopPay } from '../sim/carTheft';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import { cashAdvice, lootEntries } from '../sim/lootAdvice';
@@ -297,7 +298,7 @@ export class BurnerPhone {
     const orders = c.streetOrders?.offers ?? [];
     const hauling = !!s.localVehicle && hauls(s.localVehicle);
     const onAir = app === 'Radio' && s.radio ? radioLabel(s.radio) : null;
-    const sig = [app, app === 'Fleet' ? this.fleet.sig(s) : hasFleetApp(c), textStage(c), hauling, ...orders.map(o => o.id + o.status + o.pickedUp), onAir?.station, onAir?.track, radioVolume(), inCurfew(townHours(s.townClock)), c.taxiMedallion, app === 'Taxi' && cabAppSig(s), isGetawayHour(townHours(s.townClock)), c.getaway?.taken.length, s.getaway?.stage, s.getaway?.pay, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
+    const sig = [app, app === 'Fleet' ? this.fleet.sig(s) : hasFleetApp(c), textStage(c), hauling, ...orders.map(o => o.id + o.status + o.pickedUp), onAir?.station, onAir?.track, radioVolume(), inCurfew(townHours(s.townClock)), c.taxiMedallion, app === 'Taxi' && cabAppSig(s), isGetawayHour(townHours(s.townClock)), c.getaway?.taken.length, s.getaway?.stage, s.getaway?.pay, s.townClock.day, c.heat, raid && raidStatus(raid, c),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, cashInFrontSafes(c), c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       c.week, c.day, c.paidSecretIds?.length, Object.values(c.secretEmptied ?? {}).join(), s.returnLoadIndex, c.townSupply?.day, c.townSupply?.stocked.length,
@@ -363,7 +364,7 @@ export class BurnerPhone {
       const raidPct = Math.round(hideoutRaidChance(c) * 100);
       const memRows = formatNotorietyLines(c).filter((l) => l.value !== '—' && l.value !== '0').map((l) => `<div class="bp-row">${text(l.label)}<b>${text(l.value)}</b></div>`).join('');
       const lastDispatch = c.notoriety?.dispatches.at(-1);
-      body = (raid ? `<div class="bp-raid">RAID · ${text(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : '')
+      body = (raid ? `<div class="bp-raid">${text(raidStatus(raid, c))}</div>` : '')
         + Array.from({ length: HEAT.max + 1 }, (_, i) =>
           `<div class="bp-risk" aria-current="${i === c.heat}"><b>${i}</b>${risk(i)}</div>`).join('')
         + '<p>Heat makes laundering riskier. Lose it in the Outskirts.</p>'
