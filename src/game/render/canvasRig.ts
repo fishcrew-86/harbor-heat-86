@@ -164,14 +164,19 @@ export function createCanvasRig(scene: THREE.Scene, cutting: CanvasCutting) {
       let sleeve: THREE.Material | undefined;
       forearm.traverse((o) => { const mat = (o as THREE.Mesh).material as THREE.Material | undefined; if (mat?.name === 'sleeve') sleeve = mat; });
       // the upper arm, one metre long until it is stretched from the elbow to the shoulder
-      arm.add(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.082, 1, 14).rotateX(Math.PI / 2).translate(0, 0, 0.5), sleeve));
-      arm.add(new THREE.Mesh(new THREE.SphereGeometry(0.083, 14, 10), sleeve));
+      arm.add(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.094, 1, 16).rotateX(Math.PI / 2).translate(0, 0, 0.5), sleeve));
+      arm.add(new THREE.Mesh(new THREE.SphereGeometry(0.096, 16, 12), sleeve));
       for (const part of [tool, hand, forearm]) part.traverse((o) => {
         const mat = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
         if (!mat) return;
         // a little light of its own, or it is a black shape in a dark gallery
         mat.emissive.copy(mat.color);
         mat.emissiveIntensity = 0.16;
+        // the tip is in the canvas and beside the frame's lip: drawn a little nearer, you still see where it cuts
+        if (mat.name === 'steel' || mat.name === 'brass') {
+          mat.polygonOffset = true;
+          mat.polygonOffsetUnits = mat.name === 'steel' ? -40000 : -45000;
+        }
       });
     }).catch((err) => console.warn('Could not load the canvas knife', err));
   };
@@ -300,20 +305,25 @@ export function createCanvasRig(scene: THREE.Scene, cutting: CanvasCutting) {
     tip.copy(out).multiplyScalar(0.03 - (cut.cutting ? 0.004 : -0.014)).addScaledVector(across, b.x).addScaledVector(up, b.y);
     tip.x += frame.x; tip.y += frame.y; tip.z += frame.z;
     // it leans the way the canvas is about to drag it, so you can see a slip coming
-    const lean = cut.cutting ? pull(cut, taut) * 5 : 0;
+    const lean = cut.cutting ? THREE.MathUtils.clamp(pull(cut, taut) * 5, -0.22, 0.22) : 0;
     const [tx, ty] = [[1, 0], [0, -1], [-1, 0], [0, 1]][side], [ix, iy] = [[0, -1], [-1, 0], [0, 1], [1, 0]][side];
-    handle.copy(out).multiplyScalar(0.62).addScaledVector(across, 0.6 - tx * 0.2 - ix * lean).addScaledVector(up, -0.85 - ty * 0.2 - iy * lean).normalize();
+    tip.addScaledVector(across, tx * -0.007).addScaledVector(up, ty * -0.007); // right at the end of the cut
+    // always seen from its side, wherever it is from your eye; steeper where it has to clear the frame
+    third.subVectors(eye, tip).normalize().multiplyScalar(0.55);
+    const level = Math.min(0.02, third.y), turn = third.dot(across);
+    handle.copy(out).multiplyScalar(side === 1 ? 1 : side === 2 ? 0.85 : 0.6);
+    handle.addScaledVector(across, 0.8 + turn - ix * lean).addScaledVector(up, Math.min(-0.3, (side === 1 ? -0.55 : -0.32) + level - iy * lean)).normalize();
     edge.copy(across).multiplyScalar(tx).addScaledVector(up, ty).addScaledVector(handle, -(edge.dot(handle)));
     edge.addScaledVector(handle, -edge.dot(handle)).normalize();
     tool.position.copy(tip);
     tool.quaternion.setFromRotationMatrix(basis.makeBasis(edge, handle, third.crossVectors(edge, handle)));
     // the fist is closed round the handle and turned about it until its wrist points at the shoulder
-    shoulder.copy(eye).addScaledVector(across, 0.42).addScaledVector(up, -0.95).addScaledVector(out, 0.02);
+    shoulder.copy(eye).addScaledVector(across, 0.4).addScaledVector(up, -0.9).addScaledVector(out, 0.02);
     edge.subVectors(shoulder, tip).addScaledVector(handle, -handle.dot(edge)).normalize();
-    hand.position.copy(tip);
+    hand.position.copy(tip).addScaledVector(handle, 0.022 * BIG);
     hand.quaternion.setFromRotationMatrix(basis.makeBasis(edge, handle, third.crossVectors(edge, handle)));
     // the forearm carries on from the wrist, bent a little towards the shoulder
-    wrist.copy(WRIST).multiplyScalar(BIG).applyQuaternion(hand.quaternion).add(tip);
+    wrist.copy(WRIST).multiplyScalar(BIG).applyQuaternion(hand.quaternion).add(hand.position);
     grip.copy(edge).multiplyScalar(0.74).addScaledVector(handle, 0.67);
     third.subVectors(shoulder, wrist).normalize().add(grip).normalize();
     elbow.copy(wrist).addScaledVector(third, FOREARM_M);
