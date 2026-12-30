@@ -98,7 +98,7 @@ export class DrillRig {
     this.shake.position.x = running ? Math.sin(time * 90) * 0.003 : 0;
     this.shake.position.y = running ? Math.sin(time * 71) * 0.003 : 0;
     const flash = !running && time % 0.8 < 0.4; // black on red, then red on black, so it always says why it stopped
-    this.readout.write(running ? `0:${String(left).padStart(2, '0')}`.replace('0:60', '1:00') : 'JAMMED', running ? '#7dff9b' : flash ? '#10181a' : '#ff5040', flash ? '#ff5040' : '#10181a');
+    this.readout.write(running ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'JAMMED', running ? '#7dff9b' : flash ? '#10181a' : '#ff5040', flash ? '#ff5040' : '#10181a');
     this.sparks.visible = running;
     if (running) for (let i = 0; i < 28; i++) {
       const t = (time * 2.2 + i * 0.37) % 1, a = i * 2.4 + Math.floor(time * 2.2 + i * 0.37), out = 0.35 + (i % 5) * 0.12;

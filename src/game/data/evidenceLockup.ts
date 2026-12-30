@@ -181,7 +181,7 @@ const roofPath = [
 ];
 const node = (lx: number, lz: number, yaw: number, baseY = 0, approach?: SiteNode['approach']): SiteNode =>
   ({ ...at(lx, lz), baseY, yaw, ...(approach ? { approach } : {}) });
-/** The evidence racks' gaps, where tonight's bags stand (which of the nine places along it, and which shelf from the floor) */
+/** The evidence racks' gaps, where the bags stand (which of the nine places along it, and which shelf from the floor) */
 export const EVIDENCE_GAPS = [{ place: 2, row: 1 }, { place: 4, row: 2 }, { place: 6, row: 1 }];
 export const EVIDENCE_PLACE = (i: number) => -14.3 + i * 0.72;
 /** What the evidence heist needs to know the place of (data/vaultHeist.ts): `walk_*` is where guards and officers walk */

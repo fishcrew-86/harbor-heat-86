@@ -53,7 +53,7 @@ const keysShape = () => join([
 ]);
 /** The emergency release: a red lever in a striped housing. The lever's own origin is its pivot. */
 const releaseBox = () => join([
-  block(DARK, 0.62, 0.84, 0.06, 0, 0, 0.03), block(YELLOW, 0.5, 0.72, 0.05, 0, 0, 0.055),
+  block(DARK, 0.62, 0.84, 0.06, 0, 0, 0.03), block(DARK, 0.62, 0.14, 0.06, 0, -0.51, 0.03), block(YELLOW, 0.5, 0.72, 0.05, 0, 0, 0.055),
   ...[-0.24, -0.08, 0.08, 0.24].map((y) => tinted(new THREE.BoxGeometry(0.52, 0.055, 0.012).rotateZ(0.5).scale(0.92, 1, 1).translate(0, y, 0.082), 0x20262a)),
   block(0x2b3236, 0.2, 0.5, 0.06, 0, 0, 0.1), cyl(STEEL, 0.05, 0.16, 0, 0.12, 0.15, 'x', 14),
 ]);
@@ -153,18 +153,18 @@ export class VaultHeistFx {
       const { release } = places;
       if (release) {
         const box = new THREE.Group();
-        box.position.set(release.x, release.y, release.z);
+        box.position.set(release.x, release.y + 1.35, release.z);
         box.rotation.y = release.yaw;
         this.lever = mesh(releaseLever());
         this.lever.position.set(0, 0.12, 0.17);
         for (let i = 0; i < 5; i++) {
           const dot = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.02), new THREE.MeshBasicMaterial());
-          dot.position.set(-0.18 + i * 0.09, -0.33, 0.085);
+          dot.position.set(-0.2 + i * 0.1, -0.51, 0.075);
           this.dots.push(dot);
         }
         const label = board(0.86, 0.3, 256);
         label.write('EMERGENCY RELEASE\nPULL TO OPEN FROM INSIDE', '#fff6e0', '#b3201a');
-        label.mesh.position.set(0, 0.62, 0.03);
+        label.mesh.position.set(0, 0.8, 0.075);
         box.add(mesh(releaseBox()), this.lever, label.mesh, ...this.dots);
         this.root.add(box);
       }

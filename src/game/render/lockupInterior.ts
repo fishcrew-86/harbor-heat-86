@@ -757,7 +757,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
     for (let row = 0; row < 4; row++) {
       box(shelf, 7, 0.05, 0.95, -11.4, 0.33 + row * 0.6, z);
       for (let i = 0; i < 9; i++) {
-        if (EVIDENCE_GAPS.some((gap) => gap.row === row && gap.place === i)) continue; // where tonight's bags stand
+        if (EVIDENCE_GAPS.some((gap) => gap.row === row && gap.place === i)) continue; // where the bags stand
         const x = EVIDENCE_PLACE(i);
         const kind = (i + row) % 4;
         if (kind === 0) box(tagged(0x9a7a52), 0.5, 0.36, 0.45, x, 0.55 + row * 0.6, z);

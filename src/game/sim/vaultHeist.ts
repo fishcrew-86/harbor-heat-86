@@ -293,7 +293,7 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
 
   nextStop(n: CrewMember): string {
     const round = this.def.rounds[this.state.plan.round][Number(n.id.slice(-1)) - 1];
-    // there and back again, from wherever on it tonight starts them
+    // there and back again, from wherever on it they start
     const lap = [...round, ...round.slice(1, -1).reverse()];
     const { nodes } = this.places!.walk;
     const nearest = () => lap.reduce((best, id, i) => (dist(nodes[id], n.pos) < dist(nodes[lap[best]], n.pos) ? i : best), 0);
@@ -575,7 +575,7 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
     if (outer && places.release && this.outerShut && this.inVault(me.pos)) offer(places.release, 1.9, true, () => outer.release === null
       ? { key: 'release', label: 'Hold to pull the emergency release', sec: VAULT.pullReleaseSec, act: { do: 'release' } }
       : { key: 'releasing', label: `The door opens in ${this.releaseLeft} s`, sec: 0 });
-    if (outer && places.locks.outer && this.outerShut) offer(places.locks.outer, 2, true, () => drill('outer', `${this.def.room} door`)
+    if (outer && places.locks.outer && this.outerShut) offer(places.locks.outer, 2.4, true, () => drill('outer', `${this.def.room} door`)
       ?? { key: 'locked', label: outer.slam !== null ? 'Slammed shut: only a Thermal Vault Drill opens it from here' : `Shut until ${clock12(this.def.outer!.opens)}: come back then, or bring a Thermal Vault Drill`, sec: 0 });
     if (!gate.open) offer(places.locks.gate, 2, true, () => (s.drill?.on !== 'gate' && s.key
       ? masked({ key: 'open', label: 'Hold to unlock the bar door', sec: VAULT.openSec, act: { do: 'open' } })

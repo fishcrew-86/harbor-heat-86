@@ -69,7 +69,7 @@ export interface VaultDef {
   alarms: { node: string; where: string }[];
   chains: Record<WayIn, { doorId: string | null; name: string }>;
   walks: string[];
-  /** Rounds each of the two guards can be on tonight */
+  /** Rounds each of the two guards can be on */
   rounds: [string[], string[]][];
   loot: LootDef[];
   shelves: number;

@@ -186,7 +186,7 @@ const roofPath = [
 ];
 const node = (lx: number, lz: number, yaw: number, baseY = 0, approach?: SiteNode['approach']): SiteNode =>
   ({ ...at(lx, lz), baseY, yaw, ...(approach ? { approach } : {}) });
-/** The vault racks' gaps, where tonight's bags stand (lz, and which shelf from the floor): both racks alike */
+/** The vault racks' gaps, where the bags stand (lz, and which shelf from the floor): both racks alike */
 export const VAULT_GAPS = [{ lz: 5.8, row: 2 }, { lz: 6.5, row: 1 }, { lz: 8.2, row: 2 }];
 /** The bar door behind the blast door, in a run of fixed bars that closes off the vault's entrance (lx VAULT_BARS.x0..x1, lz 1..GATE_Z) */
 export const GATE_X = -14.2, GATE_Z = 3.5;

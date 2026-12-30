@@ -240,13 +240,17 @@ _Avoid_: Spawn point (for anything that isn't a spawn), tag
 A **Site** with a full walkable interior in three zones (public, staff and secure), front, side, rear and roof access, and a secure room such as a vault or strongroom. See ADR-020.
 _Avoid_: Heist building, big job
 
-**Vault Keycard**:
-The one card that opens tonight's vault or evidence cage quietly. It is in a different place on every visit, sometimes on a guard's belt.
-_Avoid_: Key, access card
+**Vault Door**:
+The thick outer door of a vault. It stands open in business hours until an alarm or a call to the police slams it shut.
+_Avoid_: Blast door, time lock
 
-**Time Lock**:
-The clock that shuts an open vault door once the alarm has rung. The door always opens from inside.
-_Avoid_: Lockdown (that is the bridges), door timer
+**Bar Door**:
+The barred gate in front of the loot in a vault or evidence cage. It is always locked.
+_Avoid_: Day gate, cage door
+
+**Key Guard**:
+The one guard who carries the key to a **Bar Door**. They are on duty only on some days.
+_Avoid_: Keycard guard, manager
 
 **Clean Job**:
 A vault robbery whose alarm has never rung. Its bags pay 20% more when they are cashed in.
