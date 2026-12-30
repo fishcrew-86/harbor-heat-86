@@ -72,7 +72,7 @@ export const coopLeftoversScenarios: { name: string; run: () => void }[] = [
   ...(['relay', 'server'] as const).map((link) => scenario(`a robbed place stays shut for newcomers after the robber left for good, and then opens (${link})`, (room, earned) => {
     const a = room.join('a', { delayMs: 40 }), b = room.join('b', { delayMs: 40 });
     room.tick(0.5);
-    const node = heistAt(b, 'heist_shop_extort');
+    const node = heistAt(b, 'heist_apt_breach');
     b.press('interact');
     room.tick(node.durationSec + 0.5);
     earned(b, node.rewardValue);

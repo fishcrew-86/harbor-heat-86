@@ -41,7 +41,7 @@ export const crewHeistScenarios: { name: string; run: () => void }[] = [
       const session = room.click(a, (sim) => new SavedSession(sim));
       room.click(a, () => session.start());
       room.recount(a);
-      const node = rob(room, a, 'heist_shop_extort');
+      const node = rob(room, a, 'heist_apt_breach');
       earned(a, node.rewardValue);
       room.click(a, () => session.leave());
       const storage = room.leave(a);
@@ -65,7 +65,7 @@ export const crewHeistScenarios: { name: string; run: () => void }[] = [
     run: coop('server', (room, earned) => {
       const a = room.join('a', { delayMs: 40 }), b = room.join('b', { delayMs: 40 }), c = room.join('c', { delayMs: 40 });
       room.tick(0.3);
-      const node = rob(room, a, 'heist_shop_extort');
+      const node = rob(room, a, 'heist_apt_breach');
       earned(a, node.rewardValue);
       room.tick(0.5);
       const same = (when: string) => {

@@ -81,32 +81,21 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     }),
   },
   {
-    name: 'apex pawn: a front is never a heist target, so the shakedown is at Canal Flowers',
+    name: 'apex pawn: a front is never a heist target, and nobody can shake it down',
     run: (h) => {
       const { city } = h.sim, front = frontOf(h), me = h.sim.getLocalAgent();
-      const errors = (c: typeof city) => validateCitySpatialInvariants(c).issues.filter((i) => i.code === 'FRONT_IS_TARGET').map((i) => i.entityId).join();
-      const florist = city.placements.heist_shop_extort.siteId;
-      const bought = { ...city, frontBusinesses: [...city.frontBusinesses, { ...front, id: 'front_flowers', buildingId: florist }] };
-      const refused = errors(bought);
-      expect(refused === 'front_flowers', `the map check should refuse only a front in the shaken-down shop, got "${refused}"`);
+      const flats = city.placements.heist_apt_breach.siteId;
+      const bought = { ...city, frontBusinesses: [...city.frontBusinesses, { ...front, id: 'front_flats', buildingId: flats }] };
+      const refused = validateCitySpatialInvariants(bought).issues.filter((i) => i.code === 'FRONT_IS_TARGET').map((i) => i.entityId).join();
+      expect(refused === 'front_flats', `the map check should refuse only a front in a building you can rob, got "${refused}"`);
 
       if (h.sim.getLocalVehicle()) h.press('enter_exit');
-      const node = city.heistNodes.find((n) => n.id === 'heist_shop_extort')!;
       me.masked = true;
       const spot = pavement(city.buildings.find((b) => b.id === front.buildingId)!);
       h.cheatTeleport(spot.x, spot.z);
+      expect(!/shakedown|\[E\] Start/i.test(h.observe().prompt ?? ''), `prompt outside: ${h.observe().prompt}`);
       h.press('interact');
-      const robbing = () => h.sim.activeHeist?.nodeId;
-      expect(!robbing(), 'nothing to shake down outside Apex Pawn');
-      h.cheatTeleport(node.x, node.z + 9); // across the pavement, in the road
-      const trip = h.goto(node.id, { timeoutSec: 120 });
-      expect(trip.status === 'arrived', `should walk up to the florist: ${JSON.stringify(trip)}`);
-      me.masked = true;
-      const before = h.sim.career.dirtyCash;
-      h.press('interact');
-      expect(robbing() === node.id, `the shakedown should start: ${h.observe().prompt}`);
-      h.wait(node.durationSec + 0.3);
-      expect(h.sim.career.dirtyCash === before + node.rewardValue, `paid ${h.sim.career.dirtyCash - before}`);
+      expect(!h.sim.activeHeist, 'nothing to rob outside Apex Pawn');
     },
   },
 ];

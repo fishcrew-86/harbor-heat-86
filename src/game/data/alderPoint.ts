@@ -125,10 +125,6 @@ const infill: BuildingDef[] = [
   { id: 'link_dispatch_office', name: 'West Exchange Dispatch', district: 'Harbor Credit Row', x: -54, z: -248, baseY: 0, width: 25, depth: 20, height: 13, color: 0x99a49e, accentColor: 0x6d9e99, hasRoofDetails: true },
 ];
 
-/** The Protection Shakedown's shop: a florist nobody can buy, because a front is never a heist target */
-const florist = infill.find((b) => b.id === 'link_plant_shop')!;
-const shakedown = { x: florist.x, z: florist.z + florist.depth / 2 + 2, baseY: 0, yaw: Math.PI };
-
 const cornerWalks: DeckSlabDef[] = [
   [-208, -214, 37, 2.2],
   [-208, -268, 37, 2.2],
@@ -213,7 +209,6 @@ export function addAlderPoint(city: CityConfig): CityConfig {
         },
       };
     }
-    if (b === florist) return { id: b.id, district: b.district, tierHint: 'quick_stop' as const, nodes: { shakedown } };
     return { id: b.id, district: b.district, tierHint: 'exterior' as const, nodes: {} };
   });
   return {
@@ -225,26 +220,9 @@ export function addAlderPoint(city: CityConfig): CityConfig {
     }],
     placements: {
       ...city.placements,
-      heist_shop_extort: { siteId: florist.id, nodeId: 'shakedown' },
       alder_linden_sedan: { siteId: parking.id, nodeId: 'linden' },
       alder_myrtle_coupe: { siteId: parking.id, nodeId: 'myrtle' },
     },
-    heistNodes: [...city.heistNodes, {
-      id: 'heist_shop_extort',
-      name: `${florist.name} Protection Shakedown`,
-      district: florist.district,
-      tier: 1,
-      kind: 'shop_extort',
-      x: shakedown.x,
-      z: shakedown.z,
-      baseY: shakedown.baseY,
-      requiredTool: null,
-      jammerSupported: false,
-      durationSec: 3.5,
-      rewardKind: 'dirty_cash',
-      rewardValue: 3200,
-      heatGain: 1,
-    }],
     roads: [...city.roads, ...roads],
     roadGraph: [
       ...city.roadGraph.map((node) => {
