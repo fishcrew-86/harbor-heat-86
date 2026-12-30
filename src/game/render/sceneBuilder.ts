@@ -4,7 +4,7 @@ import { SHOP_INTERIORS } from './shopInteriors';
 import { isDressedShopProp } from '../data/exchangeShops';
 import { dressHarborBank } from './bankInterior';
 import { dressJewelryExchange } from './jewelryInterior';
-import { dressArtGallery } from './galleryInterior';
+import { dressGalleryShell } from './galleryShell';
 import { dressCasino } from './casinoInterior';
 import { dressArmoredDepot } from './depotInterior';
 import { dressEvidenceLockup } from './lockupInterior';
@@ -257,11 +257,19 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
   // hand-dressed interiors bring their own roof (walkable decks), signage and lighting
   const detailed = intr.detailedBank || intr.dressing !== undefined;
 
+  // the Art Gallery's upper floors: walkable decks and one shell, drawn with the ground floor
+  if (intr.dressing === 'art_gallery_first' || intr.dressing === 'art_gallery_second') return group;
+
   // Interior floor slab flush at y = 0.03
   const floor = new THREE.Mesh(new THREE.BoxGeometry(b.width - t, 0.06, b.depth - t), flatMat(intr.floorColor, 0.9, 0.05));
   floor.position.y = 0.03;
   floor.receiveShadow = true;
   group.add(floor);
+
+  if (intr.dressing === 'art_gallery') {
+    dressGalleryShell(group);
+    return group;
+  }
 
   // a tower draws its own walls: glass at the street and round the top, windowed storeys between
   if (intr.dressing === 'credit_tower') {
@@ -525,8 +533,6 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
     dressHarborBank(group);
   } else if (intr.dressing === 'jewelry_exchange') {
     dressJewelryExchange(group);
-  } else if (intr.dressing === 'art_gallery') {
-    dressArtGallery(group);
   } else if (intr.dressing === 'casino') {
     dressCasino(group);
   } else if (intr.dressing === 'armored_depot') {

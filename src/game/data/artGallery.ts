@@ -207,8 +207,9 @@ const outside: PropDef[] = [
   solid('r_parapet_wn', 'partition', -13.85, 2, 0.3, 22, 1.1, WHITE, R),
   solid('r_parapet_ws', 'partition', -13.85, 20, 0.3, 10, 1.1, WHITE, R),
   railX('r_landing_n', 13.06, -17.1, -14, R), railX('r_landing_s', 14.94, -18.7, -14, R), railZ('r_landing_w', -18.64, 13, 15, R),
-  ...[16.4, 19.4, 22.4].map((z, i) => solid(`r_monitor_${i}`, 'partition', -2, z, 18, 1.8, 2, WHITE, R)),
   solid('r_unit', 'crate', 0, 5, 2.6, 2, 1.4, 0xc4c9c6, R),
+  // the plinth of the neon rings
+  solid('q_neon', 'counter', 10.5, 13, 2.6, 1.6, 0.7, 0x2b2e33, QUAY_Y),
   // the quay: its face down into the water, so no boat slides under it, and a rail with a gap at the pontoon
   solid('q_face_s', 'partition', -3.5, 17.35, 41, 0.3, 1.86, CONCRETE, QUAY_Y - 1.86),
   railX('q_rail_s', 17.2, -24, 17, QUAY_Y), railZ('q_rail_w', -23.9, 8.6, 17.3, QUAY_Y),
@@ -287,6 +288,15 @@ export const SKIN_FILL: { side: 'west' | 'east'; x0: number; x1: number; z0: num
     return [side === 'west' ? { side, x0: face, x1: -14, z0, z1 } : { side, x0: 10, x1: face, z0, z1 }];
   });
 });
+
+/** Middles of the roof's sawtooth skylights, north to south */
+export const SAWTEETH = [8.4, 11.6, 16.4, 19.4, 22.4];
+/** What galleryShell.ts draws in a shape of its own: the sawtooth skylights and the red tower's half drum */
+export const SHELL_SOLIDS: { name: string; x: number; z: number; w: number; d: number; y0: number; y1: number }[] = [
+  ...SAWTEETH.map((z, i) => ({ name: `sawtooth_${i}`, x: -2, z, w: 18, d: 2.4, y0: R, y1: R + 3 })),
+  { name: 'tower', x: -21.35, z: -1, w: 0.7, d: 5, y0: 0, y1: F },
+  { name: 'tower_back', x: -18.95, z: -1, w: 0.3, d: 8, y0: S, y1: 20 },
+];
 
 // Routes from the road, walked step by step by the spatial validator: every entry and the carry-out route.
 const west = [p3(-23, -16), p3(-23, 2)];

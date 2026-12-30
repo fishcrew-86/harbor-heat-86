@@ -1,9 +1,11 @@
+import * as THREE from 'three';
 import { GALLERY_ELEVATOR, GALLERY_FIRST_ID, GALLERY_ID, GALLERY_SECOND_ID, GALLERY_VOLUMES, GALLERY_Y } from '../data/artGallery';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { Site } from '../data/sites';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { isNavigableWater } from '../sim/boatPhysics';
+import { buildGalleryShell } from '../render/galleryShell';
 import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
 import { buildSolidColliders, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from '../sim/math';
 import { SavedSession } from '../sim/savedSession';
@@ -271,6 +273,48 @@ export const galleryScenarios: { name: string; run: (h: AgentHarness) => void }[
             best = Math.max(best, Math.hypot(v.me.pos.x - p.x, v.me.pos.z - p.z));
           }
           expect(best >= 1, `${spot}, boxed in`);
+        }
+      }
+    },
+  },
+  {
+    name: 'gallery (#858): the twisted skins hide the straight walls and leave no gap',
+    run: () => {
+      const { x: cx, z: cz } = GALLERY_VOLUMES.ground;
+      const ray = new THREE.Raycaster();
+      const down = new THREE.Vector3(0, -1, 0), up = new THREE.Vector3(0, 1, 0);
+      for (const [key, y0, y1] of [['first', F, S], ['second', S, R]] as const) {
+        const { x, z, w, d } = GALLERY_VOLUMES[key];
+        const shell = new THREE.Group();
+        shell.add(...buildGalleryShell([key]));
+        shell.updateMatrixWorld(true);
+        /** The first thing hit, unless it's further off than `reach` */
+        const cast = (from: THREE.Vector3, dir: THREE.Vector3, reach = Infinity) => {
+          ray.set(from, dir.normalize());
+          const hit = ray.intersectObject(shell, true)[0];
+          return hit && hit.distance < reach ? hit.object.name : undefined;
+        };
+        const seen = { skin: 0, glass: 0, reveal: 0, door: 0 };
+        for (const [nx, nz, half, reach] of [[0, -1, w / 2, d / 2], [0, 1, w / 2, d / 2], [1, 0, d / 2, w / 2], [-1, 0, d / 2, w / 2]]) {
+          for (let u = -half + 0.5; u < half; u++) for (let y = y0 + 0.5; y < y1 - 0.4; y++) for (const slant of [-0.6, 0, 0.6]) {
+            // a spot on the straight wall, seen from 14 m outside
+            const spot = new THREE.Vector3(x - cx + nx * reach + (nx ? 0 : u), y, z - cz + nz * reach + (nx ? u : 0));
+            const from = spot.clone().add(new THREE.Vector3(nx * 14 + (nx ? 0 : slant * 14), 0, nz * 14 + (nx ? slant * 14 : 0)));
+            const hit = cast(from, spot.clone().sub(from), from.distanceTo(spot) + 1) ?? 'door'; // on into the room, through a doorway
+            expect(hit in seen, `${key}: ${hit} shows from outside at (${spot.x.toFixed(1)}, ${y.toFixed(1)}, ${spot.z.toFixed(1)}), slant ${slant}`);
+            seen[hit as keyof typeof seen]++;
+          }
+        }
+        expect(seen.glass > 40, `${key} should have windows: ${JSON.stringify(seen)}`);
+        const total = Object.values(seen).reduce((a, b) => a + b);
+        expect(seen.door < total * 0.05, `${key} is open in ${seen.door} of ${total} places`);
+        // from above and from below, the space between wall and skin is closed
+        for (let u = 0; u < 1; u += 0.01) for (const [nx, nz] of [[0, -1], [0, 1], [1, 0], [-1, 0]]) {
+          const px = x - cx + (nx ? nx * (w / 2 + 0.06) : (u - 0.5) * w), pz = z - cz + (nx ? (u - 0.5) * d : nz * (d / 2 + 0.06));
+          for (const [from, dir] of [[40, down], [-5, up]] as const) {
+            const hit = cast(new THREE.Vector3(px, from, pz), dir.clone());
+            expect(hit === 'skin', `${key}: ${hit ?? 'daylight'} from ${from > 0 ? 'above' : 'below'} at (${px.toFixed(1)}, ${pz.toFixed(1)})`);
+          }
         }
       }
     },

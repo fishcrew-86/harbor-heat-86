@@ -1,4 +1,4 @@
-import { GALLERY_ID, GALLERY_VOLUMES, GALLERY_Y, SKIN_FILL } from './artGallery';
+import { GALLERY_ID, GALLERY_VOLUMES, GALLERY_Y, SHELL_SOLIDS, SKIN_FILL } from './artGallery';
 import type { CityConfig, PropDef } from './types';
 
 /**
@@ -93,5 +93,8 @@ export function addRoomSolids(city: CityConfig): CityConfig {
     id: `${OUTSIDE_SOLID_ID}${GALLERY_ID}_skin_${side}_${z0}`, kind: 'partition', x: g.x + (x0 + x1) / 2, z: g.z + (z0 + z1) / 2, baseY: GALLERY_Y.second,
     width: x1 - x0, depth: z1 - z0, height: GALLERY_Y.roof - GALLERY_Y.second, yaw: 0, color: 0, solid: true,
   }));
-  return { ...city, props: [...city.props, ...place(ROOM_SOLID_ID, ROOMS), ...place(OUTSIDE_SOLID_ID, OUTSIDE), ...skin] };
+  const shell = SHELL_SOLIDS.map(({ name, x, z, w, d, y0, y1 }): PropDef => ({
+    id: `${OUTSIDE_SOLID_ID}${GALLERY_ID}_${name}`, kind: 'partition', x: g.x + x, z: g.z + z, baseY: y0, width: w, depth: d, height: y1 - y0, yaw: 0, color: 0, solid: true,
+  }));
+  return { ...city, props: [...city.props, ...place(ROOM_SOLID_ID, ROOMS), ...place(OUTSIDE_SOLID_ID, OUTSIDE), ...skin, ...shell] };
 }
