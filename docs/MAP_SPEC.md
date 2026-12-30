@@ -68,15 +68,23 @@ Author districts, road graphs, blocks and landmarks by hand. Generate meshes, co
 
 Proposed in ADR-016. Nothing in this section is built yet. The sections above describe the map as it is: 1.6 × 1.2 km with 0.8 km² of land.
 
-Target about 2 km² of land in a world of about 4 × 3 km. Move whole districts and leave their insides alone; the Outskirts are the exception, because their homes and garages are laid out again (below). North is -z and east is +x. Distances are starting points to tune by driving. The 2 km² is today's 0.8 km², the desert and mountains (0.55 km²), and about 0.65 km² of farmland, coast and road corridors between the hubs.
+Target about 2 km² of land in a world of about 4 × 3 km. Move whole districts and leave their insides alone, with two exceptions (below): Downtown stays where it is but gets new streets, and the homes and garages in the Outskirts are laid out again. North is -z and east is +x. Distances are starting points to tune by driving. The 2 km² is today's 0.8 km², the desert and mountains (0.55 km²), and about 0.65 km² of farmland, coast and road corridors between the hubs.
 
 | Group | What moves with it | Move |
 | --- | --- | --- |
-| Downtown | North Exchange, Alder Point, Ring Street Works, Casting Street, the tunnels, the three exit bridges and the canal jump | Stays |
+| Downtown | North Exchange, Alder Point, Ring Street Works, Casting Street, the tunnels, the three exit bridges and the canal jump | Stays, with a new street plan (below) |
 | Outskirts | Commercial garages, chop shop, freight yard, motel annex, recycling plant, South Marsh and the county airfield | 600 m south |
 | West shore | Tideline Boardwalk, Pierlight Casino, the art gallery, Old Town west of Casting Street, and the evidence lockup | 700 m west |
 | Port | Container port and armored depot | 600 m east |
 | Islands | Lighthouse Island, Smugglers' Cay and Rocky Island | To about (1250, -700), (1550, 950) and (-1550, -950) |
+
+**Downtown's new streets.** Today three streets run dead straight across Downtown's full 396 m, which a sedan covers in 17 s at top speed, and nearly every road on the map is a straight piece on a grid.
+
+- **Targets:** about 40 s across Downtown and 2–3 minutes across the whole map, in a sedan driven well.
+- **How:** Y forks, angled blocks, offset corners and streets that end at a landmark. As a starting point, no street inside Downtown runs straight for more than about 120 m.
+- **Sample first:** a plain grey-box of the new streets that can be driven, before any building moves. It passes when a crossing takes about 40 s, players brake and pick different routes, and they want to drive it again. If they only feel stuck, open it up.
+- **What moves with it:** buildings and their interiors, the garage, tunnels, canal jump, bridges' approaches, and cars and goods in saves. The Harbor Credit Bank heist is rebuilt after this, not before.
+- **What has to learn angled streets:** traffic, police routes, the GPS and police roadblocks (#602 only finds straight north–south and east–west streets).
 
 **New ground.** Both areas join the Outskirts and fit inside the 2 km² of land. Neither is a safe zone: Heat cools only in the Outskirts.
 
@@ -141,7 +149,7 @@ Left out on purpose: a dirt speedway, a motocross track and a drive-in cinema.
 - Traffic and pedestrians stay near players, so the same numbers still fill the streets.
 - One offset per district is applied while the map is built. Saves carry parked cars and dropped goods along with their district.
 
-**Order.** One pull request each: map-data zones, bigger-world preparation, Outskirts, west shore, port and harbor, islands, desert and mountains, then the other supply sites and landmarks. After the Outskirts move, the crew playtests the longer getaway. That tunes how far the west shore, port and islands move, not whether they do. Each move also rechecks cab, freight and smuggling pay, draw calls and frame time.
+**Order.** One pull request each: the Downtown street sample, Downtown's new streets, map-data zones, bigger-world preparation, Outskirts, west shore, port and harbor, islands, desert and mountains, then the other supply sites and landmarks. After the Outskirts move, the crew playtests the longer getaway. That tunes how far the west shore, port and islands move, not whether they do. Each move also rechecks cab, freight and smuggling pay, draw calls and frame time.
 
 Give each hub one tall landmark that shows from the next hub. New streets inside hubs stay narrow (10–12 m), and highways can be wider. Consider 4 km² only after this layout has been playtested.
 
