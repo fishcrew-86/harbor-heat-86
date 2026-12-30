@@ -93,6 +93,7 @@ import type {
   UtilityToolId,
   VehicleArchetypeId,
   VehicleState,
+  HeistNodeDef,
 } from '../data/types';
 import { CIVILIAN_TUNING, HOLD_UP, walletCash } from '../data/civilianConfig';
 import { BotBodies, type BotBody } from './botBodies';
@@ -4552,9 +4553,13 @@ export class GameSimulation {
       ?? (this.nearFriendsDoor(local) ? this.rideAlong.offer(local, this.carsInReach(local)) : null);
     // at home a car is often parked right beside the furniture: whatever you look at wins
     if (car && !(station.home && station.aim > 0.75 && station.d < distXZ(local.pos, car))) return null;
-    const heist = !this.activeHeist && !this.looseLoot(local) && this.city.heistNodes.some((hn) =>
-      Math.abs(local.pos.y - hn.baseY) < 2 && Math.hypot(local.pos.x - hn.x, local.pos.z - hn.z) < 4.5);
+    const heist = !this.activeHeist && !this.looseLoot(local) && this.city.heistNodes.some((hn) => this.atHeist(local, hn));
     return heist ? null : station;
+  }
+
+  /** Close enough to rob it, and not with a wall in between */
+  private atHeist(local: AgentState, hn: HeistNodeDef): boolean {
+    return Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5 && !walledOff(local.pos, hn, this.solidColliders);
   }
 
   /** Why the home at this For Sale Keypad can't be bought, or null when it can */
@@ -4866,7 +4871,7 @@ export class GameSimulation {
     // Loot you can carry comes first, or the heist spot would keep it out of reach (#483)
     if (!local.vehicleId && !this.activeHeist && !this.looseLoot(local)) {
       for (const hn of this.city.heistNodes) {
-        if (Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
+        if (this.atHeist(local, hn)) {
           if (!local.masked) {
             this.sandbox.pushEvent('Hold [X] to put on your mask and start a heist.', 'info');
             return;
@@ -6008,7 +6013,7 @@ export class GameSimulation {
         }
       }
       for (const hn of this.city.heistNodes) {
-        if (!this.activeHeist && Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
+        if (!this.activeHeist && this.atHeist(local, hn)) {
           const robber = this.sharedHeists.robber(hn.id);
           if (robber) return `${robber} is robbing ${hn.name}`;
           const cd = this.sharedHeists.lockdown(hn.id);
