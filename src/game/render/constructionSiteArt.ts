@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import {
   BEAM, COLUMN_X, COLUMN_Z, CRANE, decks, fence, FENCE, FLOOR, FRAME, GATES, HAUL_RAMP, KICKER, LITTER, pieces, PODIUM, PORTAL, RAIL_X, rails, SLAB, stairs, TOP_LAMP, TOP_X, WORKS_ID,
 } from '../data/constructionSite';
-import { hasArt, type ArtPlacement } from './artModels';
+import { artParts, hasArt, type ArtPlacement } from './artModels';
 import { SIDEWALK_TOP } from '../data/streetLayout';
 import { glowsAtNight, radialTexture } from './atmosphere';
 import { setSiteLamps } from './lampLight';
-import { mergeStreetArt, streetPlace } from './streetArt';
+import { mergeStreetArt, streetMaterial, streetPlace } from './streetArt';
 
 /**
  * Draws the Ring Street building site (#643) with the models of art/baku/construction.js, on the spots laid out in
@@ -25,8 +25,9 @@ const TALL = new Set(['tank', 'silo', 'tower', 'digger', 'culverts', 'cabin', 'f
 const BULBS = [0, 1, 2].flatMap((floor) => [0, 2, 4].flatMap((bay) => [0, 1, 2].filter((row) => (row > 0 || floor === 0) && (floor < 2 || bay < 3)).map((row) => (
   { x: mid(COLUMN_X[bay], COLUMN_X[bay + 1]), z: mid(COLUMN_Z[row], COLUMN_Z[row + 1]), y: floor * FLOOR }))));
 
-export function addConstructionSiteArt(root: THREE.Object3D): void {
-  if (!hasArt('cs_column')) return;
+export function addConstructionSiteArt(root: THREE.Object3D): Map<string, THREE.Group> {
+  const litterGroups = new Map<string, THREE.Group>();
+  if (!hasArt('cs_column')) return litterGroups;
   const far: ArtPlacement[] = [], near: ArtPlacement[] = [];
   const crane: ArtPlacement[] = [], jump: ArtPlacement[] = [];
   const put = (...args: Parameters<typeof streetPlace>) => far.push(streetPlace(...args));
@@ -93,7 +94,22 @@ export function addConstructionSiteArt(root: THREE.Object3D): void {
     else if (p.model === 'board_l' || p.model === 'board_r') jump.push(streetPlace(`cs_${p.model}`, p.x, p.y, p.z, p.turn * QUARTER));
     else (p.y > 0 || TALL.has(p.model) ? put : small)(`cs_${p.model}`, p.x, p.y, p.z, p.turn * QUARTER);
   }
-  for (const [x, z, turn] of LITTER) small('cs_litter', x, 0, z, turn * QUARTER);
+  for (const [i, [x, z, turn]] of LITTER.entries()) {
+    const id = `cs_litter_${i}`;
+    const g = new THREE.Group();
+    g.name = id;
+    if (hasArt('cs_litter')) {
+      for (const { geometry, finish } of artParts('cs_litter')) {
+        const mesh = new THREE.Mesh(geometry, streetMaterial(finish));
+        mesh.receiveShadow = true;
+        g.add(mesh);
+      }
+    }
+    g.position.set(x, 0.02, z);
+    g.rotation.y = turn * QUARTER;
+    root.add(g);
+    litterGroups.set(id, g);
+  }
   for (const [i, r] of fence.entries()) {
     const length = r.to - r.from, n = Math.max(1, Math.round(length / 3));
     // the street side faces out
@@ -116,7 +132,7 @@ export function addConstructionSiteArt(root: THREE.Object3D): void {
   addHalos(root);
 
   // light on the ground: floodlights on the sand, bulbs on the floors
-  setSiteLamps(POOLS.filter(([, , radius]) => radius < 20).map(([x, z]) => ({ x, z })));
+  setSiteLamps('construction', POOLS.filter(([, , radius]) => radius < 20).map(([x, z]) => ({ x, z })));
   const flat = (map: THREE.Texture, color: number, spots: { x: number; y: number; z: number; w: number; d: number; k?: number }[], opacity: [number, number] | number) => {
     const m = new THREE.MeshBasicMaterial({ map, color, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
     if (typeof opacity === 'number') m.opacity = opacity; else { m.blending = THREE.AdditiveBlending; glowsAtNight(m, 'opacity', ...opacity); }
@@ -134,6 +150,7 @@ export function addConstructionSiteArt(root: THREE.Object3D): void {
   flat(glow, 0x5d4526, [[-226, -66, 34, 18], [-208, -65, 22, 20], [-233, -99, 30, 16], [-214, -98, 24, 14], [-209, -84.5, 22, 14], [-150, -90, 26, 18], [-142, -70, 22, 24], [-238, -84.5, 20, 9]]
     .map(([x, z, w, d]) => ({ x, y: 0.03, z, w, d })), 0.4);
   addTracks(root);
+  return litterGroups;
 }
 
 /** The glow round the crane's lamps, so it reads from streets away: x along the jib, y above the mast top */

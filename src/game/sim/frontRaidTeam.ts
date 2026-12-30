@@ -411,7 +411,7 @@ function officerAgent(id: string, name: string, car: VehicleState): AgentState {
     suitColor: 0x1e3a8a, tieColor: 0x93c5fd,
     pos: { ...car.pos }, vel: { x: 0, y: 0, z: 0 }, yaw: car.yaw, pitch: 0, vehicleId: car.id,
     slots: [null, null, null], activeSlot: 0,
-    utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false, cutters: false },
+    utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false, cutters: false, crowbar: false },
     masked: false, insideBuildingId: null, health: 100, alive: true, shootCooldown: 0,
     botState: 'raid', botHostileToLocal: false, walkPhase: 0,
   };

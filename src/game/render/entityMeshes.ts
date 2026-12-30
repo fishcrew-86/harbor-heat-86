@@ -16,6 +16,7 @@ import { poseMaskUp } from './maskPose';
 import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, walkPose, wristsAt, STRAP, STAND, FIST_ON_HIP, ARM_SWING_SEC, easeStance, plantedFoot, stepRound, type BulkHold, type Feet, type Hands, type Stance } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
 import { createFleetScreen } from './fleetScreenMesh';
+import { createCorkboard } from './corkboardMesh';
 import { createKeyRack } from './keyRackMesh';
 import { dressNpc } from './npcMeshes';
 import { createLocker } from './lockerMesh';
@@ -30,6 +31,7 @@ import type { RoadLayout } from '../data/roadLayout';
 import type { PeerStatePacket } from '../net/roomSync';
 import { glowsAtNight } from './atmosphere';
 import { createBoatRig } from './boatMesh';
+import { createGarbageTruckRig } from './garbageTruckMesh';
 import { createPlaneRig } from './planeMesh';
 import type { FarCar } from './farCar';
 import { createRoadRig } from './roadVehicles';
@@ -41,7 +43,9 @@ export interface VehicleRig {
   sprungWheels?: { group: THREE.Group; pivots: THREE.Group[]; restY: number };
   frontWheelPivots: THREE.Group[];
   wheelMeshes: THREE.Object3D[];
-  smokeMesh: THREE.Mesh;
+  smokeMesh: THREE.Object3D;
+  /** Moves the smoke of a damaged engine, when the vehicle has its own column of it (#771) */
+  smoke?: (v: VehicleState, elapsed: number) => void;
   trunkPivot: THREE.Group;
   /** The 4x4's rear window, which is out of the way while its tailgate is down */
   hatch?: THREE.Object3D;
@@ -130,6 +134,7 @@ export function createVehicleRig(v: Pick<VehicleState, 'archetype' | 'color' | '
   const spec = VEHICLE_ARCHETYPES[v.archetype];
   if (spec.water) return createBoatRig(v);
   if (spec.air) return createPlaneRig(v);
+  if (v.archetype === 'garbage_truck') return createGarbageTruckRig(v);
   return createRoadRig(v);
 }
 
@@ -163,7 +168,12 @@ export function moveVehicleParts(rig: VehicleRig, v: VehicleState, elapsed: numb
   for (const w of rig.wheelMeshes) w.rotation.x = v.wheelSpin;
   rig.animate?.(v, elapsed);
   rig.smokeMesh.visible = v.health < v.maxHealth * SMOKES_BELOW || v.disabled;
-  if (rig.smokeMesh.visible) {
+  // Flashing car alarm pulse (#723)
+  if (v.alarmSec && v.alarmSec > 0) {
+    v.impactFlash = Math.sin(elapsed * Math.PI * 8) > 0 ? 0.65 : 0;
+  }
+  if (rig.smokeMesh.visible && rig.smoke) rig.smoke(v, elapsed);
+  else if (rig.smokeMesh.visible) {
     rig.smokeMesh.position.y = 1.2 + ((elapsed * 1.4) % 0.8);
     const s = 0.7 + ((elapsed * 1.4) % 0.8);
     rig.smokeMesh.scale.set(s, s, s);
@@ -833,6 +843,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
   if (item.kind === 'moving_box' || item.kind === 'moving_crate') return movingRig(item.kind);
   if (item.kind === 'fleet_screen') return createFleetScreen();
   if (item.kind === 'key_rack') return createKeyRack();
+  if (item.kind === 'corkboard') return createCorkboard();
   if (item.kind === 'power_cooler') return createCooler();
   if (item.kind === 'jewelry_bag') return createJewelryBag();
   if (item.kind === 'tool_locker') return createLocker();
@@ -851,6 +862,18 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
     const stack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.18), flatMat(0x2f855a, 0.85, 0.02));
     const band = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.13, 0.19), flatMat(0xfef08a, 0.6));
     root.add(stack, band);
+  } else if (item.kind === 'bat') {
+    // Tapered wooden baseball bat (#726)
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.017, 0.84, 8), flatMat(0xc2935a, 0.68, 0.04));
+    barrel.position.y = 0.25;
+    barrel.rotation.x = Math.PI * 0.12;
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.24, 8), flatMat(0x22252a, 0.88, 0.05));
+    grip.position.set(0, -0.04, -0.11);
+    grip.rotation.x = Math.PI * 0.12;
+    const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.025, 8), flatMat(0x8f6234, 0.72, 0.04));
+    knob.position.set(0, -0.16, -0.155);
+    knob.rotation.x = Math.PI * 0.12;
+    root.add(barrel, grip, knob);
   } else if (item.kind === 'cyber_stash') {
     const crate = new THREE.Mesh(
       new THREE.BoxGeometry(0.42, 0.24, 0.32),

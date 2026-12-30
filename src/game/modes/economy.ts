@@ -1,8 +1,9 @@
 import { deliveryPay } from '../data/curfew';
 import { FISH, FISH_IDS, type FishId } from '../data/fishConfig';
 import { activeEssential, isBed, isEssential, stashRoom } from '../data/essentials';
-import { hirePrice, newContract } from '../data/fleetConfig';
+import { freeSlot, hirePrice, newContract } from '../data/fleetConfig';
 import { HEAT } from '../data/heatRules';
+import { freightRate, supplyMultiplier } from '../sim/townSupply';
 import { isGun } from '../data/gunConfig';
 import { isPrinter, ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, cashInFrontSafes, launderSecLeft, launderTimeLeft, putInFrontSafe, returnLostFrontSafes, seizeFrontSafe, tickFrontSafes } from './frontSafe';
@@ -13,7 +14,7 @@ import { tickRatPens } from './ratPens';
 import { FREIGHT_JOBS, REAL_ESTATE_TIERS, WORK_WEEK_RENT } from '../data/economyConfig';
 import { hiddenRoom, getHideoutListing, type HideoutListing } from '../data/hideoutCatalog';
 import { findPlacement } from '../data/sites';
-import type { BuildingDef, CareerEconomyState, CityConfig, ItemKind, UtilityToolId } from '../data/types';
+import type { FleetContract, BuildingDef, CareerEconomyState, CityConfig, ItemKind, UtilityToolId } from '../data/types';
 
 export const SAVE_SCHEMA_VERSION = 2;
 const STORAGE_KEY = 'harbor_heat_save_v1';
@@ -94,7 +95,7 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     storedGear: [],
     loosePrinters: [],
     guns: null,
-    utilityBelt: { mask: true, lockpick: true, keycard: false, jammer: false, drill: false, rod: false, cutters: false },
+    utilityBelt: { mask: true, lockpick: true, keycard: false, jammer: false, drill: false, rod: false, cutters: false, crowbar: false },
     storedRoadCars: {},
     roadKey: 'spawn_player_sedan',
     vehicleCondition: {},
@@ -103,6 +104,7 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     powerUsed: 0,
     aiFleetCount: 0,
     fleetContracts: [],
+    phoneApps: [],
     heat: 0,
     exposure: 0,
     exposureRaisedToday: false,
@@ -198,8 +200,11 @@ export function migrateCareerSave(raw: Record<string, unknown>, fallbackBayIndex
     ...parsed,
     schemaVersion: Math.max(SAVE_SCHEMA_VERSION, incomingVersion),
     nextIdSeq: typeof parsed.nextIdSeq === 'number' && Number.isFinite(parsed.nextIdSeq) ? Math.max(0, Math.floor(parsed.nextIdSeq)) : 0,
-    fleetContracts: Array.from({ length: parsed.aiFleetCount ?? 0 }, (_, i) =>
-      parsed.fleetContracts?.[i] ?? newContract()),
+    fleetContracts: numberVans(Array.from({ length: parsed.aiFleetCount ?? 0 }, (_, i) =>
+      parsed.fleetContracts?.[i] ?? newContract())),
+    // vans were hired on the Fleet Screen before the Fleet app: whoever has either gets the app with it
+    phoneApps: parsed.phoneApps ?? (parsed.aiFleetCount
+      || [...(parsed.placedHideoutItems ?? []), ...(parsed.placeableInventory ?? [])].some((i) => i.kind === 'fleet_screen') ? ['Fleet'] : []),
     placeableInventory: parsed.safeDirtyCash === undefined
       ? [...(parsed.placeableInventory ?? []), { id: 'legacy_stash', kind: 'strongbox', value: 0 }]
       : parsed.placeableInventory ?? [],
@@ -209,6 +214,13 @@ export function migrateCareerSave(raw: Record<string, unknown>, fallbackBayIndex
     vehicleCondition: parsed.vehicleCondition ?? {},
     bayIndex: validBay,
   };
+}
+
+/** Every van its own number: its own if it has one, the next free one otherwise */
+function numberVans(contracts: FleetContract[]): FleetContract[] {
+  const done: FleetContract[] = [];
+  for (const k of contracts) done.push({ ...k, slot: k.slot && !done.some((d) => d.slot === k.slot) ? k.slot : freeSlot([...done, ...contracts]) });
+  return done;
 }
 
 function readCareerFromStorage(bayIndex: number, key: string): CareerEconomyState {
@@ -620,8 +632,13 @@ export function advanceWorkDay(
     if (f) frontIncome += f.dailyCleanRevenue;
   }
   if (frontIncome > 0) {
-    state.bankCash += frontIncome; // fronts bank their takings
-    pushEvent(`FRONT BUSINESS REVENUE: +$${frontIncome.toLocaleString()} Clean Cash to the Bank`, 'success');
+    const mult = supplyMultiplier(state.townSupply, state.day, 'front');
+    const boosted = Math.round(frontIncome * mult);
+    state.bankCash += boosted; // fronts bank their takings
+    pushEvent(
+      `FRONT BUSINESS REVENUE: +$${boosted.toLocaleString()} Clean Cash to the Bank${mult > 1 ? ` (supply boost +${Math.round((mult - 1) * 100)}%)` : ''}`,
+      'success'
+    );
   }
 
   // Unpaid Loan Shark Debt compounds each day
@@ -715,27 +732,16 @@ export function buyFrontBusiness(state: CareerEconomyState, city: CityConfig, fr
   if (state.ownedFrontIds.includes(frontId)) return { ok: false, msg: 'Already owned.' };
   const fb = city.frontBusinesses.find((f) => f.id === frontId);
   if (!fb) return { ok: false, msg: 'Front not found.' };
-  const dirtyPrice = fb.costClean * FIRST_FRONT_DIRTY_MULTIPLIER;
-  let paid: ReturnType<typeof payClean> | 'Dirty Cash' = null;
   if (payWith === 'dirty') {
-    if (state.ownedFrontIds.length > 0) return { ok: false, msg: 'Dirty Cash purchase is only available for your first front.' };
-    if (state.dirtyCash < dirtyPrice) return { ok: false, msg: `Need $${dirtyPrice.toLocaleString()} Dirty Cash for your first front.` };
-    paid = 'Dirty Cash';
-  } else if (payWith === 'clean') {
-    paid = payClean(state, fb.costClean);
-  } else {
-    // with no front yet there is no way to clean money, so the first one can be bought dirty at 3x (#21)
-    paid = payClean(state, fb.costClean) ?? (state.ownedFrontIds.length === 0 && state.dirtyCash >= dirtyPrice ? 'Dirty Cash' : null);
+    return { ok: false, msg: 'Dirty Cash cannot be spent — clean it at the Casino or a Front first.' };
   }
+  const paid = payClean(state, fb.costClean);
   if (!paid) {
     return {
       ok: false,
-      msg: state.ownedFrontIds.length === 0
-        ? `Need $${fb.costClean.toLocaleString()} Clean Cash (or $${dirtyPrice.toLocaleString()} Dirty Cash for your first front).`
-        : `Need $${fb.costClean.toLocaleString()} Clean Cash.`,
+      msg: `Need $${fb.costClean.toLocaleString()} Clean Cash. Dirty Cash cannot be spent — clean it at the Casino or a Front.`,
     };
   }
-  if (paid === 'Dirty Cash') state.dirtyCash -= dirtyPrice;
   state.ownedFrontIds.push(fb.id);
   saveCareerToStorage(state);
   return { ok: true, msg: `Purchased ${fb.name} (paid from ${paid})! Launder Dirty Cash at ${Math.round(fb.launderRate * 100)}% efficiency.` };
@@ -840,21 +846,23 @@ export function purchaseHideout(
 export function hireAiFleetTruck(state: CareerEconomyState): { ok: boolean; msg: string } {
   const tier = REAL_ESTATE_TIERS[state.realEstateTier];
   if (state.aiFleetCount >= tier.maxAiFleet) {
-    return { ok: false, msg: `Fleet cap reached (${tier.maxAiFleet}). Upgrade Outskirts Real Estate!` };
+    return { ok: false, msg: `Your hideout holds ${tier.maxAiFleet} ${tier.maxAiFleet === 1 ? 'van' : 'vans'}. A bigger one holds more.` };
   }
   const cost = hirePrice(state.aiFleetCount);
-  if (!payClean(state, cost)) return { ok: false, msg: `Need $${cost.toLocaleString()} Clean Cash to dispatch an AI Freight Van.` };
+  if (!payClean(state, cost)) return { ok: false, msg: `Not enough Clean Cash. A van costs $${cost.toLocaleString()}.` };
   state.aiFleetCount++;
-  state.fleetContracts.push(newContract());
+  const slot = freeSlot(state.fleetContracts);
+  state.fleetContracts.push({ ...newContract(), slot });
   saveCareerToStorage(state);
-  return { ok: true, msg: `Dispatched AI Company Van #${state.aiFleetCount} across Harbor City!` };
+  return { ok: true, msg: `Hired van ${slot}. Its driver pays into your Bank after every load.` };
 }
 
 export function startNextFreightJob(
   state: CareerEconomyState,
   index: number,
   nextId: (prefix: string) => string = (prefix) => `${prefix}_${Date.now()}`,
-  hour: number = gameHours(state)
+  hour: number = gameHours(state),
+  returnLoadBonus?: number
 ): { ok: boolean; msg: string } {
   const tpl = FREIGHT_JOBS[index];
   if (!tpl || state.freightCompleted < tpl.unlock) return { ok: false, msg: 'Finish more freight runs to unlock this route.' };
@@ -867,9 +875,11 @@ export function startNextFreightJob(
     dropoffNodeId: tpl.dropoffNodeId,
     payoutClean: tpl.payoutClean,
     pickedUp: false,
+    returnLoadBonus,
   };
-  const quote = tpl.kind === 'pallet' ? deliveryPay(tpl.payoutClean, hour) : tpl.payoutClean;
-  return { ok: true, msg: `ACCEPTED CONTRACT: ${tpl.title} (+$${quote.toLocaleString()} ${tpl.illegal ? 'Dirty' : 'Clean'})` };
+  const rate = freightRate(state.activeFreightJob, state.townSupply, state.day);
+  const quote = tpl.kind === 'pallet' ? deliveryPay(tpl.payoutClean * rate, hour) : tpl.payoutClean;
+  return { ok: true, msg: `ACCEPTED CONTRACT: ${tpl.title} (+$${quote.toLocaleString()} Clean)` };
 }
 
 /** What Loan Shark Debt gains each day it goes unpaid */

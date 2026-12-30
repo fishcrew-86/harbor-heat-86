@@ -1,8 +1,13 @@
 import { execFileSync } from 'node:child_process';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { brotliCompress, constants } from 'node:zlib';
 import { defineConfig } from 'vite';
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
+const brotli = promisify(brotliCompress);
 
 export default defineConfig({
   plugins: [
@@ -12,6 +17,20 @@ export default defineConfig({
       config(_, { isPreview }) {
         if (isPreview) return;
         execFileSync(process.execPath, [at('node_modules/tsx/dist/cli.mjs'), at('src/game/harness/runNavBake.ts'), '--if-stale'], { stdio: ['ignore', 'ignore', 'inherit'] });
+      },
+    },
+    {
+      // Writes a .br beside each file that shrinks, for the crew server to send (server/compressed.ts). Sounds are compressed already.
+      name: 'compress-for-crew-server',
+      apply: 'build',
+      async writeBundle({ dir }) {
+        const files = (await readdir(dir, { recursive: true })).filter((f) => /\.(glb|js|css|json|html|svg|wasm)$/.test(f));
+        await Promise.all(files.map(async (f) => {
+          const file = path.join(dir, f);
+          const whole = await readFile(file);
+          const small = await brotli(whole, { params: { [constants.BROTLI_PARAM_QUALITY]: 9, [constants.BROTLI_PARAM_SIZE_HINT]: whole.length } });
+          if (small.length < whole.length * 0.9) await writeFile(`${file}.br`, small);
+        }));
       },
     },
   ],

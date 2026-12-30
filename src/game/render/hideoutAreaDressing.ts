@@ -3,6 +3,7 @@ import { HIDEOUT_AREAS, atHideoutRamp, hideoutAreaFrame } from '../data/hideoutA
 import type { CityConfig, PropDef } from '../data/types';
 import { artParts, hasArt, type ArtPlacement } from './artModels';
 import { PALETTE, eraGrade, glowsAtNight, radialTexture } from './atmosphere';
+import { setSiteLamps } from './lampLight';
 import { nearOnly } from './nearDetail';
 import { createRoadRig } from './roadVehicles';
 import { mergeStreetArt, shade, StreetArt, streetMaterial, streetPlace } from './streetArt';
@@ -13,7 +14,7 @@ import { mergeStreetArt, shade, StreetArt, streetMaterial, streetPlace } from '.
  * unit, a guard booth and boom at a raised compound's ramp, a gate leaf at the
  * side gate, each unit's colour carried up onto its own stretch of roof, and pools of light under the lamps.
  */
-const DRESSED = /_(body|cabin|barrier(_mid|_w|_m)?_\d+|sandbags_\d+_-?1|roof_unit|tyres|van|pallets|drums|trailer|booth|gate_leaf)$/;
+const DRESSED = /(?<!_boat_\d+)_(body|cabin|barrier(_mid|_w|_m)?_\d+|sandbags_\d+_-?1|roof_unit|tyres|van|pallets|drums|trailer|booth|gate_leaf)$/;
 
 export function isDressedHideoutProp(id: string): boolean {
   return DRESSED.test(id) && HIDEOUT_AREAS.some((area) => id.startsWith(`${area.id}_`));
@@ -58,6 +59,7 @@ export interface HideoutDressing {
 export function dressHideoutAreas(city: CityConfig): HideoutDressing {
   const root = new THREE.Group();
   const booms: Boom[] = [];
+  const wallFloods: { x: number; z: number }[] = [];
   const byId = new Map(city.props.map((p) => [p.id, p]));
   const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, rotY = 0): THREE.Mesh => {
     const mesh = new THREE.Mesh(geo, m);
@@ -564,6 +566,7 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
       const m = f.at(u, f.Y - 0.05);
       // its pool sits right under the lamp, against the wall, so the glow never shows without its fixture in view
       flood(m.x, m.z, f.G + area.unitH - 1.5, [f.nx, f.nz], null, f.at(u, f.Y - 2.5), 9);
+      wallFloods.push(f.at(u, f.Y - 1));
     }
 
     /* ---------------- a raised compound's middle: a lit residents' sign over the mid-yard barriers ---------------- */
@@ -738,6 +741,7 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
 
   mergeStreetArt(root, placed);
   mergeStreetArt(root, lit, 0.45);
+  setSiteLamps('hideouts', wallFloods);
   footFences.build(root);
   let lastSec: number | null = null;
   return {

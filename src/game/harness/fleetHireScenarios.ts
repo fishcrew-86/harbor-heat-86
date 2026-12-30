@@ -16,20 +16,18 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       if (sim.getLocalAgent().vehicleId) h.press('enter_exit');
       const home = sim.city.buildings.find((b) => b.id === c.activeHideoutId)!;
       const spots = getHideoutPlacementSlots(home);
-      (['fleet_screen', 'key_rack'] as ItemKind[]).forEach((kind, i) => {
+      (['key_rack'] as ItemKind[]).forEach((kind, i) => {
         const { x, y, z } = spots[i];
         c.placedHideoutItems.push({ id: `t_${kind}`, kind, value: 0, hideoutId: home.id, x, y, z, yaw: 0 });
       });
       c.realEstateTier = 2; // room for three vans
       h.cheatCash(50000, 0);
 
-      h.cheatStation('fleet_screen');
-      h.screen('hire');
+      h.fleet({ do: 'hire', count: 0 });
       h.cheatStation('key_rack');
       h.screen('key', c.roadKey!);
       expect(c.roadKey === null, `the sedan should be put away: ${h.observe().events.at(-1)}`);
-      h.cheatStation('fleet_screen');
-      h.screen('hire');
+      h.fleet({ do: 'hire', count: 1 });
       expect(c.aiFleetCount === 2, `two vans should be hired: ${h.observe().events.at(-1)}`);
 
       const [first, second] = sim.fleetRuns;

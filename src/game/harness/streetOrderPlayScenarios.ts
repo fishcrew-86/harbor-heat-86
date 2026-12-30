@@ -1,3 +1,4 @@
+import { journal } from '../render/burnerPhone';
 import { CURFEW_BONUS } from '../data/curfew';
 import { DEAD_DROPS } from '../data/placements';
 import { resolveCityPlacementVec3 } from '../data/sites';
@@ -54,11 +55,14 @@ export const streetOrderPlayScenarios = [
       h.wait(50);
       const [order] = orders(h);
       expect(order?.status === 'pending' && log(h).includes(`TEXT from ${order.buyerName}`), 'a new player gets a text within a minute');
+      expect(/ clean\. Answer/.test(log(h)), 'the text names the money you will get');
       expect(!c.pinnedWaypoint && !h.sim.items.some((i) => i.kind === 'street_package'), 'a text changes nothing until it is answered');
-      const dirty = c.dirtyCash;
+      const clean = c.cleanCash;
       const start = h.sim.elapsedSec;
       h.menu('text:accept');
       expect(pinned(h) === `STREET PICKUP: ${order.supplierLabel}`, 'the dead-drop is pinned');
+      const entry = journal(h.sim.getSnapshot(), h.sim.city).find((e) => e.title.startsWith('Order:'))?.detail;
+      expect(entry?.endsWith(' clean'), `the Journal says so too: ${entry}`);
       // walking all the way, no sprint
       expect(h.goto('waypoint').status === 'arrived', 'walk to the dead-drop');
       expect(h.observe().prompt?.includes(`Collect ${order.itemLabel}`), `prompt: ${h.observe().prompt}`);
@@ -68,11 +72,11 @@ export const streetOrderPlayScenarios = [
       expect(h.observe().prompt?.includes(order.buyerName), `prompt: ${h.observe().prompt}`);
       h.press('interact');
       const sec = h.sim.elapsedSec - start;
-      expect(c.dirtyCash === dirty + order.basePayDirty, `paid the quoted Dirty Cash, got ${c.dirtyCash - dirty} after ${sec}s`);
+      expect(c.cleanCash === clean + order.basePayDirty, `paid the quoted Clean Cash, got ${c.cleanCash - clean} after ${sec}s`);
       expect(sec < order.deadlineSec, 'a walker makes the deadline');
       expect(!orders(h).includes(order) && !parcel(h, order) && !c.pinnedWaypoint, 'nothing left over');
       h.press('interact');
-      expect(c.dirtyCash === dirty + order.basePayDirty, 'paid once');
+      expect(c.cleanCash === clean + order.basePayDirty, 'paid once');
     },
   },
   {
@@ -80,7 +84,7 @@ export const streetOrderPlayScenarios = [
     run: (h: AgentHarness) => {
       const c = h.sim.career;
       const order = takeOrder(h);
-      const dirty = c.dirtyCash;
+      const clean = c.cleanCash;
       const drive = h.goto('waypoint', { radius: 4 });
       expect(drive.status === 'arrived', `drive to the dead-drop: ${drive.status}`);
       const car = h.sim.getLocalVehicle()!;
@@ -94,7 +98,7 @@ export const streetOrderPlayScenarios = [
       const back = h.goto('waypoint', { radius: 4, timeoutSec: 150 });
       expect(back.status === 'arrived', `drive to the customer: ${back.status}`);
       h.press('interact');
-      expect(c.dirtyCash === dirty + order.basePayDirty && h.sim.getLocalVehicle() === car, 'paid at the curb without getting out');
+      expect(c.cleanCash === clean + order.basePayDirty && h.sim.getLocalVehicle() === car, 'paid at the curb without getting out');
     },
   },
   {
@@ -110,7 +114,7 @@ export const streetOrderPlayScenarios = [
       item.holderId = null;
       item.inVehicleTrunkId = car.id;
       car.trunkSlots.push(item.id);
-      const dirty = c.dirtyCash;
+      const clean = c.cleanCash;
       standAt(h, first.dropId);
       h.wait(0.2);
       expect(!h.observe().prompt?.includes(first.buyerName), 'the package is still across town in the car');
@@ -118,15 +122,15 @@ export const streetOrderPlayScenarios = [
       car.driverId = null;
       car.pos = { x: spot.x + 5.5, y: spot.y, z: spot.z };
       h.press('interact');
-      expect(c.dirtyCash === dirty + first.basePayDirty && !car.trunkSlots.length, `paid out of the trunk: ${h.observe().prompt}`);
+      expect(c.cleanCash === clean + first.basePayDirty && !car.trunkSlots.length, `paid out of the trunk: ${h.observe().prompt}`);
 
       const second = takeOrder(h);
       collect(h, second);
-      const before = c.dirtyCash;
+      const before = c.cleanCash;
       standAt(h, second.dropId);
       h.press('drop');
       h.wait(3);
-      expect(c.dirtyCash === before + second.basePayDirty, 'leaving it at the spot with [G] counts');
+      expect(c.cleanCash === before + second.basePayDirty, 'leaving it at the spot with [G] counts');
     },
   },
   {
@@ -165,7 +169,7 @@ export const streetOrderPlayScenarios = [
 
       const late = takeOrder(h);
       collect(h, late);
-      late.remainingSec = 0.05;
+      late.remainingSec = -59.95;
       h.wait(0.2);
       expect(c.dirtyCash === cash - packageCost(late) && packageCost(late) < late.basePayDirty / 4, `owes the supplier ${packageCost(late)}`);
       expect(!h.sim.getLocalAgent().slots.includes(parcel(h, late)?.id ?? 'none') && log(h).includes('Too late'), 'told why');
@@ -209,9 +213,9 @@ export const streetOrderPlayScenarios = [
       collect(h, order);
       standAt(h, order.dropId);
       setHour(h, 23);
-      const dirty = c.dirtyCash;
+      const clean = c.cleanCash;
       h.press('interact');
-      expect(c.dirtyCash - dirty === Math.round(order.basePayDirty * (1 + CURFEW_BONUS / 100)), `night pay ${c.dirtyCash - dirty}`);
+      expect(c.cleanCash - clean === Math.round(order.basePayDirty * (1 + CURFEW_BONUS / 100)), `night pay ${c.cleanCash - clean}`);
     },
   },
   {
@@ -226,14 +230,14 @@ export const streetOrderPlayScenarios = [
       expect(orders(h).length === 2, 'no third');
       collect(h, a);
       collect(h, b);
-      const dirty = c.dirtyCash;
+      const clean = c.cleanCash;
       standAt(h, a.dropId);
       h.press('interact');
-      expect(c.dirtyCash === dirty + a.basePayDirty && parcel(h, b), 'only the first customer is served');
+      expect(c.cleanCash === clean + a.basePayDirty && parcel(h, b), 'only the first customer is served');
       expect(pinned(h).includes(b.buyerName), 'the pin moves to the other one');
       standAt(h, b.dropId);
       h.press('interact');
-      expect(c.dirtyCash === dirty + a.basePayDirty + b.basePayDirty && !orders(h).some((o) => o.status === 'accepted'), 'both paid');
+      expect(c.cleanCash === clean + a.basePayDirty + b.basePayDirty && !orders(h).some((o) => o.status === 'accepted'), 'both paid');
     },
   },
   {
@@ -249,10 +253,10 @@ export const streetOrderPlayScenarios = [
       expect(again.sim.items.filter((i) => i.freightJobId === order.id).length === 1, 'one package');
       expect(pinned(again).startsWith('STREET PICKUP'), 'pinned at the supplier again');
       collect(again, loaded);
-      const dirty = again.sim.career.dirtyCash;
+      const clean = again.sim.career.cleanCash;
       standAt(again, loaded.dropId);
       again.press('interact');
-      expect(again.sim.career.dirtyCash > dirty, 'and it can be finished');
+      expect(again.sim.career.cleanCash > clean, 'and it can be finished');
       again.dispose();
       const done = new AgentHarness();
       expect(!orders(done).length && !done.sim.items.some((i) => i.kind === 'street_package'), 'a finished order stays finished');

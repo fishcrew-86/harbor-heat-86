@@ -183,7 +183,7 @@ export const footstepScenarios: { name: string; run: (h: AgentHarness) => void }
       const motion = (dx: number) => ({ pos: { x: ear.x + dx, y: ear.y, z: ear.z }, walkPhase: 0, smoothedSpeed: 5.4 });
       const near = motion(4), far = motion(45), driving = motion(3);
       for (let i = 0; i < 180; i++) {
-        for (const m of [near, far, driving]) m.walkPhase += TICK_DT * m.smoothedSpeed * 1.6; // remotePeerState.ts
+        for (const m of [near, far, driving]) m.walkPhase += TICK_DT * m.smoothedSpeed * 2.2; // remotePeerState.ts, as agentPhysics.ts
         feet.update([
           peerWalker({ peerId: 'near', inVehicle: false }, near),
           peerWalker({ peerId: 'far', inVehicle: false }, far),
@@ -196,7 +196,7 @@ export const footstepScenarios: { name: string; run: (h: AgentHarness) => void }
       }
       expect((heard.get('near')?.length ?? 0) >= 5, `a friend 4 m away should be heard: ${heard.get('near')?.length ?? 0} steps`);
       expect(!heard.has('other'), `a friend 45 m away or at the wheel should not be heard: ${heard.get('other')?.length} steps`);
-      expect(heardAt(4) > 0.3 && heardAt(4) < 1 && heardAt(15) < heardAt(4) / 2, `falloff: ${heardAt(4).toFixed(2)} at 4 m, ${heardAt(15).toFixed(2)} at 15 m`);
+      expect(heardAt(4) > 0.2 && heardAt(4) < 0.5 && heardAt(15) < heardAt(4) / 2, `falloff: ${heardAt(4).toFixed(2)} at 4 m, ${heardAt(15).toFixed(2)} at 15 m`);
     },
   },
 ];

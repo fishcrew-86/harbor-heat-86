@@ -26,10 +26,11 @@ export function layerOpacities(layer: MapLayer): LayerOpacities {
 }
 
 /** Whether a named place icon should appear at the current zoom and layer. */
-export function shouldShowPlace(kind: GpsPlaceKind, zoom: number, layer: MapLayer, pinned: boolean): boolean {
+export function shouldShowPlace(kind: GpsPlaceKind, zoom: number, layer: MapLayer, pinned: boolean, matchesFilter?: boolean): boolean {
   if (pinned) return true;
   if (layer === 'interior') return false;
-  if (layer === 'tunnels') return kind === 'tunnel';
+  if (layer === 'tunnels') return kind === 'tunnel' && matchesFilter !== false;
+  if (matchesFilter !== undefined) return matchesFilter;
   // Surface layer: declutter overview zoom; reveal secondary details as you zoom in
   if (kind === 'tunnel') return zoom >= 2.2;
   if (zoom < 1.5 && (kind === 'stunt' || kind === 'fishing')) return false;

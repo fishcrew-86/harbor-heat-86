@@ -82,6 +82,12 @@ A face covering that turns a player from a civilian into a criminal: it allows g
 
 ## Places & Hideout
 
+**Hideout Decor**:
+Optional furnishings that personalize a **Hideout**. They include seating, rugs, signs, radios and displayed **Trophies**.
+
+**Trophy**:
+A cosmetic keepsake earned from a Big Score or a personal record. Its owner can display it as **Hideout Decor**.
+
 **Hideout**:
 A player's personal base, starting as a garage bay, where they store goods and place hideout items.
 _Avoid_: Garage Bay, base, Hideout Terminal
@@ -135,8 +141,16 @@ A **Hideout** furnishing that holds keys to **Personal Road Vehicles**. Hang a k
 _Avoid_: Garage menu, vehicle spawner
 
 **Fleet Screen**:
-The screen in a **Hideout** that shows a player's AI vans, their routes and the available jobs, and gives the vans orders.
+The screen in a **Hideout** that shows a player's AI vans and their routes, and offers the player a load to drive. Orders are given in the **Fleet app**.
 _Avoid_: Dispatch terminal, planning board
+
+**Fleet app**:
+A free download on the burner phone that hires and dismisses drivers and gives their AI vans routes.
+_Avoid_: Dispatch app, van menu
+
+**Community Service**:
+The counter inside City Hall that hands out litter bags and pays for full ones. Garbage truck loads go to the Recycling Plant instead.
+_Avoid_: Recycling desk, trash turn-in
 
 **Money Printer**:
 A machine placed in a **Hideout** that slowly prints **Dirty Cash** while it has power. It comes in Small, Medium and Huge.

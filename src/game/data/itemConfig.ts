@@ -76,6 +76,12 @@ export const UTILITY_TOOL_SHOP: Record<
     costClean: 900,
     description: "Cuts a store's alarm wires at the alarm box, if you can find it.",
   },
+  crowbar: {
+    label: 'Crowbar',
+    costDirty: 90,
+    costClean: 90,
+    description: 'Pries open locked cash registers fast — loud enough for bystanders outside to hear and sets off alarms.',
+  },
 };
 
 /** Money printers (ADR-019), all priced in Dirty Cash. `floorOnly` ones are too big for the workbench. */
@@ -140,6 +146,16 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     illicit: true,
     shortLabel: 'Dirty Cash',
     weightKg: 6,
+  },
+  bat: {
+    kind: 'bat',
+    category: 'compact',
+    label: 'Baseball Bat',
+    shortLabel: 'Bat',
+    value: 50,
+    colorHex: 0xc2935a,
+    illicit: false,
+    weightKg: 1.5,
   },
   cyber_stash: {
     kind: 'cyber_stash',
@@ -257,6 +273,10 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   tool_locker: {
     kind: 'tool_locker', category: 'bulk', label: 'Tool Locker', shortLabel: 'Tool Locker',
     value: 600, colorHex: 0x26766d, weightKg: 75,
+  },
+  corkboard: {
+    kind: 'corkboard', category: 'bulk', label: 'Corkboard', shortLabel: 'Corkboard',
+    value: 150, colorHex: 0xc99355, weightKg: 6,
   },
   moving_box: { kind: 'moving_box', category: 'compact', label: 'Moving Box', value: 0, colorHex: 0xc48a4a, weightKg: 15 },
   moving_crate: { kind: 'moving_crate', category: 'bulk', label: 'Moving Crate', value: 0, colorHex: 0x176468, weightKg: 65 },

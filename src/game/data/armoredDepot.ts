@@ -135,22 +135,28 @@ const props: PropDef[] = [
   solid('rail_stair_landing', 'railing', 4.4, -16.75, 0.15, 6.5, 1.1, 0x4b5153, UPPER),
   solid('rail_stair_walk', 'railing', -14.5, -16, 0.15, 8, 1.1, 0x4b5153, H),
   solid('rail_stair_walk_e', 'railing', -12.1, -14.5, 0.15, 5, 1.1, 0x4b5153, H),
-  // the yard: two armoured trucks and a dumpster by the dock (cover), and the chain-link fence, with the gate
-  // (lx -3.5..3.5) in the road fence where the trucks drive in
+  // the yard (expanded compound #727): three armoured trucks, gatehouse booth, cover pallets, floodlights,
+  // and wider chain-link perimeter fence with truck gate (lx -3.5..3.5)
   ...truckProps('yard_truck_a', -13, 23),
   ...truckProps('yard_truck_b', -8, 23),
+  ...truckProps('yard_truck_c', 16.5, 23),
+  solid('gatehouse', 'counter', 7.5, 33.8, 3.2, 2.8, 2.9, 0x9aa4ad),
+  solid('yard_pallet_a', 'crate', 12.5, 20.5, 2.2, 1.6, 1.2, 0x9a7a52),
+  solid('yard_pallet_b', 'crate', 12.5, 25.0, 2.2, 1.6, 1.2, 0x8a6e48),
+  solid('yard_lamp_w', 'lamp', -20.5, 34.5, 0.35, 0.35, 7.0, 0x3a3f44),
+  solid('yard_lamp_e', 'lamp', 22.5, 34.5, 0.35, 0.35, 7.0, 0x3a3f44),
   // the port round the depot: stacked containers east, north and west of it
   ...[[34, -10, 0], [34, -10, 3], [-5, -27, 0], [-34, 10, 0], [-34, 10, 3]].map(([lx, lz, y], i) =>
     solid(`port_container_${i}`, 'container', lx, lz, 11, 3, 3, [0xb05b44, 0x3d6f8f, 0x789982, 0xc18d38, 0x946a4e][i], y)),
   solid('yard_dumpster', 'dumpster', 8, 13.2, 3.2, 1.6, 1.5, 0x3d6f8f),
   solid('fence_s_w', 'railing', -12.75, 37.5, 18.5, 0.12, 2.2, FENCE),
-  solid('fence_s_e', 'railing', 12.75, 37.5, 18.5, 0.12, 2.2, FENCE),
+  solid('fence_s_e', 'railing', 13.75, 37.5, 20.5, 0.12, 2.2, FENCE),
   solid('fence_w', 'railing', -22, 24.75, 0.12, 25.5, 2.2, FENCE),
-  solid('fence_e', 'railing', 22, 24.75, 0.12, 25.5, 2.2, FENCE),
+  solid('fence_e', 'railing', 24, 24.75, 0.12, 25.5, 2.2, FENCE),
   solid('fence_n_w', 'railing', -20, 12, 4, 0.12, 2.2, FENCE),
-  solid('fence_n_e', 'railing', 20, 12, 4, 0.12, 2.2, FENCE),
+  solid('fence_n_e', 'railing', 21, 12, 6, 0.12, 2.2, FENCE),
   // paving under the yard and the front forecourt (walk-through), so the ground's lawns and lots keep off them
-  { ...solid('yard_paving', 'rack_pad', 0, 24.75, 43.8, 25.3, 0.04, 0x7c7d78), solid: false },
+  { ...solid('yard_paving', 'rack_pad', 1, 24.75, 45.8, 25.3, 0.04, 0x7c7d78), solid: false },
   { ...solid('forecourt_paving', 'rack_pad', 22.85, 0, 9.3, 22, 0.04, 0x8f8b82), solid: false },
 ];
 
@@ -201,7 +207,7 @@ const lane: RoadDef = { id: 'port_depot_lane', name: 'Container Port Access', x:
 /** Into the yard through its gate */
 const GATE = p3(0, 42);
 const IN_GATE = p3(0, 34);
-const frontIn = [p3(26, 42), p3(26, 0)];
+const frontIn = [p3(28, 42), p3(28, 0)];
 const westIn = [p3(-26, 42), p3(-26, 0)];
 const dockIn = [GATE, IN_GATE, p3(0, 16)];
 const roofPath = [
@@ -258,6 +264,24 @@ export function addArmoredDepot(city: CityConfig): CityConfig {
       depot_getaway: { siteId: ID, nodeId: 'getaway' },
       depot_roof_entry: { siteId: ID, nodeId: 'roof_entry' },
     },
+    heistNodes: [
+      ...city.heistNodes,
+      {
+        id: 'heist_armored_depot',
+        name: 'Harborline Armored Depot',
+        district: 'Container Port',
+        tier: 3,
+        kind: 'bank_vault',
+        ...at(-12.8, 2),
+        baseY: 0,
+        requiredTool: 'drill',
+        jammerSupported: true,
+        durationSec: 7,
+        rewardKind: 'vault_duffel',
+        rewardValue: 18000,
+        heatGain: 3,
+      },
+    ],
     roads: [...city.roads, lane],
     props: [...city.props, ...props],
     decks: [...city.decks, ...decks],

@@ -12,6 +12,7 @@ const WALLS: Record<RoomKind, Fill[]> = {
   flats: [['sofa', 2.4], ['plant'], ['bookcase', 2], ['armchair']],
   motel: [['sofa', 2.4], ['plant'], ['bookcase', 2.4], ['armchair'], ['flowers', 2]],
   shop: [['shelf', 2.4], ['bookcase', 2.4], ['tv'], ['rack'], ['shelf', 2.4], ['files', 1.6], ['jukebox']],
+  pawn: [], // laid out in full by apexPawn.ts
   cafe: [['plant'], ['cabinet']],
   office: [['files', 1.8], ['bookcase', 2.4], ['plant'], ['drafting']],
   phone: [['files', 2], ['shelf', 2.4], ['lockers', 2.4], ['plant'], ['workbench']],

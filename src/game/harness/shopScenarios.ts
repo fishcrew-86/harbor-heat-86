@@ -134,7 +134,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       h.cheatStation('laptop');
       h.cheatCash(0, 0);
       h.screen('order', 'printer_huge');
-      expect(lastEvent(h) === 'Need $36,000 Dirty Cash.', `wrong message: ${lastEvent(h)}`);
+      expect(lastEvent(h) === 'Need $36,000 Clean Cash. Dirty Cash cannot be spent — clean it at the Casino or a Front.', `wrong message: ${lastEvent(h)}`);
     },
   },
   {
@@ -183,7 +183,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     run: (h) => {
       const { sim } = h, me = sim.getLocalAgent();
       if (me.vehicleId) h.press('enter_exit');
-      const desk = sim.city.freightNodes.find((n) => n.kind === 'recycling')!;
+      const desk = sim.city.freightNodes.find((n) => n.kind === 'community_service')!;
       h.cheatTeleport(desk.x, desk.z, desk.baseY);
       h.press('interact');
       h.press('interact');
