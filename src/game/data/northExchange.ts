@@ -153,7 +153,8 @@ const storefrontProps: PropDef[] = [
 const rampStyle = { width: 7, dirX: 0, dirZ: -1, baseY: 0, topY: 4, solidBase: true, color: 0x908981, stripeColor: 0xe7b849, approachClearance: 7 };
 const ramps: RampDef[] = [
   { ...rampStyle, id: 'exchange_garage_ramp', name: 'Exchange Garage entrance', category: 'garage', x: 42, z: SOUTH - 111, length: 22, width: 10, ease: 4, landingTargetId: 'exchange_garage_deck' },
-  { ...rampStyle, id: 'exchange_terrace_return', build: 'plates', name: 'Exchange Terrace street descent', category: 'return', x: 65, z: SOUTH - 109, length: 30, width: 9, landingTargetId: 'exchange_roof' },
+  // short of the terrace, so you have to jump the gap to its roof
+  { ...rampStyle, id: 'exchange_terrace_jump', build: 'plates', name: 'Exchange Terrace jump', category: 'stunt', x: 65, z: SOUTH - 109, length: 12, width: 6.5, topY: 2.1, landingTargetId: 'exchange_roof' },
   { ...rampStyle, id: 'exchange_drop_ramp', build: 'plywood', name: 'Exchange Garage alley jump', category: 'stunt', x: 42, z: SOUTH - 141, baseY: 4, topY: 5.15, length: 10, approachClearance: 5 },
 ];
 const arrivalSite: Site = {
@@ -161,8 +162,8 @@ const arrivalSite: Site = {
   nodes: { arrival: { x: 42, baseY: 0.05, z: SOUTH - 94, yaw: Math.PI } },
 };
 const terraceExit = 'exchange_terrace_road';
-const terraceCenter = { x: 65, y: 4, z: SOUTH - 134 };
-const terraceDescent = { x: 65, y: 4, z: SOUTH - 124 };
+/** Off the terrace the way you came: over the connector and down the garage ramp */
+const terraceDown = [{ x: 65, y: 4, z: SOUTH - 134 }, { x: 47, y: 4, z: SOUTH - 134 }, { x: 42, y: 4, z: SOUTH - 124 }, { x: 42, y: 0, z: SOUTH - 98 }];
 
 export function createNorthExchange(city: CityConfig = CITY_CONFIG): CityConfig {
   const downtown = new Set(['road_west_ave_n', 'road_central_blvd_n', 'road_east_ave_n',
@@ -230,18 +231,14 @@ export function createNorthExchange(city: CityConfig = CITY_CONFIG): CityConfig 
     roadGraph,
     gpsExits: {
       ...city.gpsExits,
-      exchange_garage_deck: { roadNodeId: terraceExit, via: [{ x: 47, y: 4, z: terraceCenter.z }, terraceCenter, terraceDescent] },
-      exchange_walkover: { roadNodeId: terraceExit, via: [terraceCenter, terraceDescent] },
-      exchange_roof: { roadNodeId: terraceExit, via: [terraceDescent] },
-      exchange_terrace_return: { roadNodeId: terraceExit, via: [] },
+      ...Object.fromEntries(['exchange_garage_deck', 'exchange_walkover', 'exchange_roof'].map((id) => [id, { roadNodeId: terraceExit, via: terraceDown }])),
+      exchange_garage_ramp: { roadNodeId: terraceExit, via: terraceDown.slice(-1) },
     },
     wayfindingSigns: [
       ...(city.wayfindingSigns ?? []),
       { label: 'LOOKOUT  →', sublabel: 'TURN RIGHT AT THE CREST', pos: { x: 51, y: 6.3, z: SOUTH - 145.2 }, baseY: 4, yaw: 0, width: 4.8, color: '#20434b' },
       { label: 'HARBOR LOOKOUT', sublabel: 'ROOFTOP TERRACE', pos: { x: 59.5, y: 6.4, z: SOUTH - 141 }, baseY: 4, yaw: -Math.PI / 2, width: 5.2, color: '#20434b' },
       { label: 'STUNT DROP', sublabel: 'RECOVERY LANE BELOW', pos: { x: 36, y: 5.65, z: SOUTH - 144 }, baseY: 4, yaw: 0, width: 3.25, color: '#664121' },
-      // against the far rail, facing the cars that come across: at the ramp's mouth it hid them from the chase camera (#642)
-      { label: 'STREET EXIT  →', sublabel: 'EXCHANGE CROSS STREET', pos: { x: 71.3, y: 5.8, z: SOUTH - 130 }, baseY: 4, yaw: -Math.PI / 2, width: 4.2, color: '#20434b' },
       { label: 'ATM', sublabel: '24 HOUR CASH', pos: { x: 143.1, y: 2.75, z: SOUTH - 102.2 }, baseY: 0, yaw: 0, width: 1.5, color: '#1f5a3c' },
       { label: 'HARBOR LOOKOUT', sublabel: 'EXCHANGE ROOF TERRACE', pos: { x: 65, y: 5.65, z: SOUTH - 143.1 }, baseY: 4, yaw: 0, width: 4.4, color: '#5f462a' },
     ],

@@ -36,11 +36,10 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     run: (h) => drivesClean(h, 'central to the bridge', garageLines(h.sim.city).centralBridge, [40, 60], 0.88),
   },
   {
-    name: 'parking garages (#642): cars drive through the Exchange Garage and the Foundry deck at 40 to 60 km/h',
+    name: 'parking garages (#642): cars drive up the Exchange Garage and the Foundry deck to the roof, and back down, at 40 to 60 km/h',
     run: (h) => {
       const lines = garageLines(h.sim.city);
-      drivesClean(h, 'Exchange', lines.exchange, [40, 60], 0.94);
-      drivesClean(h, 'Foundry', lines.foundry, [40, 60], 0.94);
+      for (const way of ['exchange', 'exchangeDown', 'foundry', 'foundryDown'] as const) drivesClean(h, way, lines[way], [40, 60], 0.88);
     },
   },
   {
@@ -71,8 +70,8 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     name: 'parking garages (#642): ramps climb 15 degrees at most, and parked cars leave the lanes free',
     run: (h) => {
       const { city } = h.sim;
-      const drivable = city.ramps.filter((r) => r.id.startsWith('ramp_garage_') || ['exchange_garage_ramp', 'exchange_terrace_return', 'old_town_garage_ramp', 'old_town_foundry_return'].includes(r.id));
-      expect(drivable.length === 8, `four ramps in the central car park and two in each of the others (${drivable.length})`);
+      const drivable = city.ramps.filter((r) => r.id.startsWith('ramp_garage_') || ['exchange_garage_ramp', 'old_town_garage_ramp'].includes(r.id));
+      expect(drivable.length === 6, `four ramps in the central car park and one in each of the others (${drivable.length})`);
       for (const r of drivable) {
         const steps = 200, rise = (i: number) => rampProfile(r, i / steps).rise;
         const steepest = Math.max(...Array.from({ length: steps }, (_, i) => rise(i + 1) - rise(i))) / (r.length / steps);

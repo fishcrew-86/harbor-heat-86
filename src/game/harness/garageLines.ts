@@ -15,18 +15,18 @@ const ends = (r: RampDef) => {
   return { street: at(-r.length / 2 - RUN, r.baseY), foot: at(-r.length / 2, r.baseY), top: at(r.length / 2, r.topY) };
 };
 
-export function garageLines(city: CityConfig): Record<'central' | 'centralBridge' | 'exchange' | 'foundry', LinePoint[]> {
+export function garageLines(city: CityConfig): Record<'central' | 'centralBridge' | 'exchange' | 'exchangeDown' | 'foundry' | 'foundryDown', LinePoint[]> {
   const ramp = (id: string) => ends(city.ramps.find((r) => r.id === id)!);
-  const [exUp, exDown] = [ramp('exchange_garage_ramp'), ramp('exchange_terrace_return')];
-  const [foUp, foDown] = [ramp('old_town_garage_ramp'), ramp('old_town_foundry_return')];
-  const across = (exDown.top[0] - exUp.top[0]) / 2;
-  const TURN = 12, turnX = foDown.top[0] + TURN, turnZ = foDown.top[2] - 2;
+  const [exUp, foUp] = [ramp('exchange_garage_ramp'), ramp('old_town_garage_ramp')];
+  const TURN = 9, [exX, exY, exZ] = exUp.top, [foX, foY, foZ] = foUp.top;
+  // up, right over the connector, and onto the terrace
+  const exchange: LinePoint[] = [exUp.street, exUp.foot, exUp.top, ...bend(exX + TURN, exZ - 2, TURN, Math.PI, 1.5 * Math.PI, exY), [exX + 21, exY, exZ - 2 - TURN]];
+  // up, and straight over the deck and the walkover onto the roof
+  const foundry: LinePoint[] = [foUp.street, foUp.foot, foUp.top, [foX - 17, foY, foZ - 1], [foX - 34, foY, foZ - 1]];
   return {
     central: [...LANES.up, ...LANES.down.slice(1)],
     centralBridge: [...LANES.up, ...LANES.bridge.slice(1)],
-    // up, half round over the connector and the terrace, and down
-    exchange: [exUp.street, exUp.foot, exUp.top, ...bend(exUp.top[0] + across, exUp.top[2] - 2, across, Math.PI, 2 * Math.PI, exUp.top[1]), exDown.top, exDown.foot, exDown.street],
-    // up, straight over the deck, then left on the roof and down
-    foundry: [foUp.street, foUp.foot, foUp.top, [foUp.top[0] - 17, foUp.top[1], foUp.top[2] - 1], ...bend(turnX, turnZ, TURN, 1.5 * Math.PI, Math.PI, foUp.top[1]), foDown.top, foDown.foot, foDown.street],
+    exchange, exchangeDown: [...exchange].reverse(),
+    foundry, foundryDown: [...foundry].reverse(),
   };
 }
