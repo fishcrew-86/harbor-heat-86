@@ -1,5 +1,6 @@
+import type { OfficerHitWire, OfficerWire } from './types';
 import { CREW_CALLS, CREW_SAY_MAX } from './types';
-import type { ClientMessage, CopHitWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, LootWire, OfficerHitWire, OfficerWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
+import type { ClientMessage, CopHitWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;

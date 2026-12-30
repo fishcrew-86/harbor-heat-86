@@ -109,10 +109,10 @@ export interface PeerStateWire {
   /** The place they are robbing, and those they finished with the seconds each stays shut */
   heist?: string;
   heistHits?: Record<string, number>;
+  /** The officers on foot after them */
+  officers?: OfficerWire[];
   /** The police cars after them */
   police?: CruiserWire[];
-  /** Their officers on foot */
-  officers?: OfficerWire[];
   /** Their clock when they sent it (ms), and for each friend the last such clock heard and how long ago (ms) */
   sent?: number;
   echo?: Record<string, [number, number]>;

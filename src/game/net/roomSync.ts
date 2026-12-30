@@ -1,7 +1,8 @@
-import type { ClientMessage, CopHitWire, CrewCallWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, OfficerHitWire, OfficerWire, ParkedWire, ServerMessage, ShotWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
+import type { ClientMessage, CopHitWire, CrewCallWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, ServerMessage, ShotWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
+import type { OfficerHitWire, OfficerWire } from '../../../server/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { RadioSetting } from '../data/radioStations';
 import type { StoreAct, StoreState } from '../sim/storeHeist';
