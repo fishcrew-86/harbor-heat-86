@@ -1,4 +1,6 @@
 import type { VehicleState } from '../data/types';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { createRemotePeerMotion, stepRemotePeerMotion, type RemotePeerMotion } from '../net/remotePeerState';
 import { validateClientMessage } from '../../../server/validators';
 import { KNOCKDOWN } from '../sim/playerKnockdown';
 import type { AgentHarness } from './agentHarness';
@@ -194,6 +196,31 @@ export const playerKnockdownScenarios: { name: string; run: (h: AgentHarness) =>
       }
       expect(a.sim.knockdown.down && me.health < 100, `b's car should knock a down (${me.health} HP)`);
       expect(a.sim.sandbox.eventLog.some((e) => e.text.includes(`${b.sim.getLocalAgent().name}'s car`)), 'a is told whose car it was');
+    }),
+  },
+  {
+    name: "knockdown (#719): on a slow connection a friend's car hits you when you see it reach you, not once it has gone by",
+    run: coop('relay', (room) => {
+      const a = room.join('a', { delayMs: 75 }), b = room.join('b', { delayMs: 75 });
+      const me = a.sim.getLocalAgent(), mine = a.sim.getLocalVehicle()!;
+      Object.assign(mine, { driverId: null, pos: { ...mine.pos, x: mine.pos.x + 30 } });
+      me.vehicleId = null;
+      const road = a.sim.city.roads.find((q) => q.id === 'road_central_blvd_n')!;
+      me.pos = { x: road.x + 4, y: 0, z: road.z + 40 };
+      b.cheatTeleport(road.x + 4, road.z - 10, 0, 0);
+      room.tick(1.5); // the delay is known by now
+      const theirs = b.sim.getLocalVehicle()!, reach = VEHICLE_ARCHETYPES[theirs.archetype].length / 2;
+      let seen: RemotePeerMotion | null = null;
+      for (let t = 0; t < 5 && !a.sim.knockdown.down; t += DT) {
+        Object.assign(theirs, { vel: { x: 0, y: 0, z: 18 }, speed: 18, yaw: 0 }); // synthetic fixture
+        room.tick(DT);
+        const packet = a.sim.roomSync.peers.get('b')!;
+        seen ??= createRemotePeerMotion(packet);
+        stepRemotePeerMotion(seen, packet, DT, a.sim.city);
+      }
+      expect(a.sim.knockdown.down, "b's car should knock a down");
+      const past = seen!.pos.z + reach - me.pos.z;
+      expect(Math.abs(past) < 1, `its bumper should be at you when it hits, not ${past.toFixed(1)} m past`);
     }),
   },
 ];

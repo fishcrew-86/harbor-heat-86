@@ -12,6 +12,8 @@ export interface TrafficBody {
   reserved?: Crosswalk;
   alsoReserved?: Crosswalk;
   vehicle?: { yaw: number; width: number };
+  /** Left standing with nobody at the wheel, so it isn't about to drive over a crossing */
+  parked?: boolean;
 }
 
 /** The second line is what a hit puts people through (#335) */
@@ -78,6 +80,12 @@ interface Walker extends Pedestrian {
   /** The nearest they have been to the next point of their path, and for how long they have come no nearer */
   closest?: { to: Vec3; gap: number; sec: number };
   path: Vec3[];
+  /** When they last looked for a way round a standing car */
+  rerouted: number;
+  /** The last trip had no way through (cars at both ends, say): only a short stroll next */
+  shutIn: boolean;
+  /** The crossing they gave up waiting at, for their next trip to avoid */
+  shunned?: Crosswalk;
   search?: ReturnType<NavProvider['requestPath']>;
   pending: number;
   waiting: number;
@@ -115,7 +123,7 @@ const PATIENCE_SEC = 30; // lying under something that will not move
 function makeWalker(id: number, pos: Vec3, pace: number, pause: number): Walker {
   return {
     id, pos: { ...pos }, anchor: pos, trail: [pos], yaw: 0, speed: 0, near: false, state: 'idle',
-    pace, pause, stalled: 0, path: [], pending: 0, waiting: 0,
+    pace, pause, stalled: 0, path: [], rerouted: -Infinity, shutIn: false, pending: 0, waiting: 0,
     health: TUNING.health, scale: 0.94 + (id * 7 % 13) / 100, rise: 0, faceUp: false, fade: 1,
     hurtAt: new Map(), timer: 0, stumble: { x: 0, y: 0, z: 0 }, hitByPlayer: false, lastThud: -1, blocked: 0, fading: false, cover: 0, fleeSec: 0,
   };
@@ -144,10 +152,28 @@ const carComing = (p: Vec3, q: Vec3, cars: TrafficBody[], ahead = true) => cars.
   return t > 0 && t <= 1 && closer(p, { x: car.pos.x + vx * t, z: car.pos.z + vz * t, y: car.pos.y }, q, car.radius);
 });
 
+const CAR_GAP = 0.35; // m that a TrafficBody's radius reaches past the bumpers
+const REROUTE_SEC = 3; // how soon someone looks again for a way round a standing car
+
+/** How far (x, z) is inside the outline of a car, grown by `gap` */
+function insideCar(car: TrafficBody, x: number, z: number, gap: number): number {
+  const { yaw, width } = car.vehicle!, s = Math.sin(yaw), k = Math.cos(yaw);
+  const dx = x - car.pos.x, dz = z - car.pos.z;
+  return Math.min(width / 2 + gap - Math.abs(dx * k - dz * s), car.radius - CAR_GAP + gap - Math.abs(dx * s + dz * k));
+}
+
+/** Would going from p to q bring someone up against a standing car, or farther into it? */
+const intoStanding = (p: Vec3, q: Vec3, standing: TrafficBody[]) => standing.some((car) => {
+  if (Math.abs(q.x - car.pos.x) > car.radius + 1 || Math.abs(q.z - car.pos.z) > car.radius + 1 || Math.abs(car.pos.y - p.y) > 2) return false;
+  const depth = insideCar(car, q.x, q.z, 0.3);
+  return depth > 0 && depth > insideCar(car, p.x, p.z, 0.3);
+});
+
 // Swept vehicle footprint against the entire crossing, including approaching traffic.
 export function crossingBusy(crossing: Crosswalk, cars: TrafficBody[], y: number) {
   const { strip } = crossing;
-  return cars.some(({ pos, vel, radius, reserved, alsoReserved }) => {
+  return cars.some(({ pos, vel, radius, reserved, alsoReserved, parked }) => {
+    if (parked) return false; // walked round, like on the pavement
     if (Math.abs(pos.y - y) > 2.5) return false;
     if (reserved === crossing || alsoReserved === crossing) return true;
     let enter = 0, exit = 2.5;
@@ -169,6 +195,9 @@ export function crossingBusy(crossing: Crosswalk, cars: TrafficBody[], y: number
 export class PedestrianPopulation {
   private readonly walkers: Walker[] = [];
   private readonly random = rng(162);
+  /** Cars standing still, which people walk round by their outline, and the rest, which they keep well clear of */
+  private standing: TrafficBody[] = [];
+  private moving: TrafficBody[] = [];
   private tick = 0;
   private cursor = 0;
   /** Separate from `random`, so people nobody has hit walk exactly as they would anyway */
@@ -271,7 +300,7 @@ export class PedestrianPopulation {
     }
     Object.assign(w, { state: 'idle', path: [], search: undefined, pause: 0, stalled: 0, waiting: 0, anchor: w.pos, trail: [w.pos], fleeSec: HOLD_UP.fleeSec, threat: undefined });
     if (!goal) return;
-    const search = this.nav.requestPath(w.pos, goal);
+    const search = this.route(w.pos, goal);
     let result = search.next();
     for (let i = 0; !result.done && i < 400; i++) result = search.next();
     if (!result.done) {
@@ -564,7 +593,7 @@ export class PedestrianPopulation {
       const x = w.pos.x + Math.sin(yaw) * stride, z = w.pos.z + Math.cos(yaw) * stride;
       const q = { x, y: w.pos.y, z };
       w.yaw = yaw;
-      if (carComing(w.pos, q, cars) || bodies.some((b) => closer(w.pos, b, q, 0.6))) {
+      if (carComing(w.pos, q, this.moving) || intoStanding(w.pos, q, this.standing) || bodies.some((b) => closer(w.pos, b, q, 0.6))) {
         w.blocked += dt;
         return;
       }
@@ -584,21 +613,52 @@ export class PedestrianPopulation {
     return w.health < TUNING.limpHealth ? w.pace * TUNING.limpPace : w.pace;
   }
 
+  /** Somewhere to stroll to, 3 to 12 m off. Asking the navigation for so near a point means a search of the whole town. */
+  private closeBy(p: Vec3): Vec3 | null {
+    for (let i = 0; i < 30; i++) {
+      const angle = this.random() * Math.PI * 2, d = 3 + this.random() * 9;
+      const x = p.x + Math.sin(angle) * d, z = p.z + Math.cos(angle) * d;
+      if (this.nav.isWalkable(x, z) && this.nav.crossingAt(x, z) === null) return { x, y: p.y, z };
+    }
+    return null;
+  }
+
+  /** A path round the cars standing near, and not over the crossing `shunned` */
+  private route(from: Vec3, to: Vec3, shunned?: Crosswalk): ReturnType<NavProvider['requestPath']> {
+    const blocked = new Set<number>();
+    for (const car of this.standing) {
+      if (Math.abs(car.pos.y - from.y) > 2 || distance(car.pos, from) > 80) continue;
+      const reach = car.radius + 0.5;
+      for (let dx = -reach; dx <= reach; dx += 0.5) for (let dz = -reach; dz <= reach; dz += 0.5) {
+        const x = Math.floor((car.pos.x + dx) * 2) / 2 + 0.25, z = Math.floor((car.pos.z + dz) * 2) / 2 + 0.25; // cell centres
+        if (insideCar(car, x, z, 0.5) > 0) blocked.add(this.nav.cellAt(x, z));
+      }
+    }
+    if (shunned) {
+      const { x0, x1, z0, z1 } = shunned.strip;
+      for (let x = x0; x <= x1; x += 0.5) for (let z = z0; z <= z1; z += 0.5) blocked.add(this.nav.cellAt(x, z));
+    }
+    return this.nav.requestPath(from, to, blocked);
+  }
+
   // Run one bounded search slice per tick. A long trip never monopolizes the queue.
   private plan() {
     for (let i = 0; i < this.walkers.length; i++) {
       const w = this.walkers[this.cursor++ % this.walkers.length];
       if ((w.pause > 0 && !w.call) || w.path.length || HIT_STATES.has(w.state) || w.state === 'heldUp') continue;
       if (!w.search) {
-        const goal = this.nav.randomReachablePoint(w.pos, 12, 65, this.random);
-        if (!goal) { w.pause = 1; continue; }
-        w.search = this.nav.requestPath(w.pos, goal);
+        const goal = w.shutIn ? this.closeBy(w.pos) : this.nav.randomReachablePoint(w.pos, 12, 65, this.random);
+        if (!goal) { w.pause = 1; w.shutIn = false; continue; }
+        w.search = this.route(w.pos, goal, w.shunned);
+        w.shunned = undefined;
         w.state = 'planning';
       }
       const result = w.search.next();
       if (result.done) {
         w.search = undefined;
         w.path = result.value ?? [];
+        w.shutIn = !result.value;
+        if (w.shutIn) w.pause = 0.5;
         // The first point is the current cell centre. Returning to it
         // after a sidestep can pin a pair of neighbours together.
         if (w.path.length > 1 && distance(w.pos, w.path[0]) < 0.36) w.path.shift();
@@ -610,6 +670,9 @@ export class PedestrianPopulation {
 
   step(dt: number, observers: Vec3[], bodies: Vec3[], cars: TrafficBody[], world: RagdollWorld = this.bareWorld,
     seen: (p: Vec3) => boolean = (p) => observers.some((o) => distance(o, p) <= TUNING.sightRange)) {
+    const stands = (c: TrafficBody) => c.vehicle && Math.hypot(c.vel.x, c.vel.z) < 0.3;
+    this.standing = cars.filter(stands);
+    this.moving = cars.filter((c) => !stands(c));
     this.plan();
     this.tick++;
     this.now += dt;
@@ -715,6 +778,7 @@ export class PedestrianPopulation {
         w.waiting += dt;
         if (w.waiting > 4) {
           w.waiting = 0;
+          w.shunned = this.crossings[next - 1];
           w.path = [];
           w.state = 'idle';
         }
@@ -722,7 +786,13 @@ export class PedestrianPopulation {
       }
       const q = { x, z, y: p.y };
       if (w.near && bodies.some((b) => closer(p, b, q, 0.85))) continue;
-      if (!crossing && carComing(p, q, cars, w.near)) continue;
+      if (!crossing && carComing(p, q, this.moving, w.near)) continue;
+      if (intoStanding(p, q, this.standing)) {
+        if (this.now - w.rerouted < REROUTE_SEC) continue;
+        // parked there since they set out: the same trip, round it
+        Object.assign(w, { rerouted: this.now, search: this.route(p, w.path[w.path.length - 1]), path: [], state: 'planning', stalled: 0 });
+        return;
+      }
       if (this.walkers.some((other) => other !== w && Math.abs(other.pos.x - x) < 0.75 &&
           Math.abs(other.pos.z - z) < 0.75 && closer(p, other.pos, q, 0.75))) continue;
       const height = this.nav.nearestWalkable(q, 0.36);

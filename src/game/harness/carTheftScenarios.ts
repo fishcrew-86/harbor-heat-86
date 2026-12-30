@@ -93,7 +93,7 @@ export const carTheftScenarios: { name: string; run: (h: AgentHarness) => void }
     },
   },
   {
-    name: 'chop shop (#397): pays Dirty Cash by class and condition, keeps the car, and turns you away with the cops on you',
+    name: 'chop shop (#397): pays Clean Cash by class and condition, keeps the car, and turns you away with the cops on you',
     run: (h) => {
       besideTraffic(h);
       h.press('interact');
