@@ -421,12 +421,12 @@ export class ItemScreenUI {
       ${btn('pack', 'Take the rack down', { cls: 'is-quiet' })}</div>`;
   }
 
-  /** The crew's records, each on its own pinned polaroid (#793) */
+  /** Your own records, each on its own pinned polaroid (#793) */
   private corkboard({ career }: SimSnapshot, v: ScreenView): string {
     const notes = corkNotes(career).map((n) => `<div class="ck-pola ck-of-${n.id}${n.lines.length ? '' : ' ck-blank'}"><i class="ck-pin"></i>
         <div class="ck-photo">${icon(`record_${n.id}`)}</div><h3>${esc(n.title)}</h3>
         ${n.lines.length ? n.lines.map((l) => `<p class="ck-record${n.lines.length > 1 ? ' ck-row' : ''}"><span>${esc(l.label)}</span><strong>${esc(l.value)}</strong></p>`).join('') : `<p class="ck-none">${esc(n.empty)}</p>`}</div>`).join('');
-    return `<div class="is-cork"><div class="is-plate">CREW RECORDS</div><div class="ck-notes is-scroll">${notes}</div></div>
+    return `<div class="is-cork"><div class="is-plate">PERSONAL RECORDS</div><div class="ck-notes is-scroll">${notes}</div></div>
       <div class="ck-foot">${mainBtn(v)}${btn('pack', 'Take the board down', { cls: 'is-quiet' })}</div>`;
   }
 

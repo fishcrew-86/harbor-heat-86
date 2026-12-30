@@ -1,5 +1,5 @@
 // ba --session cork script --params '{"out":"<absolute path>/src/assets/models/corkboard.glb"}' art/baku/corkboard.js
-// Hangs on a wall: 1.5 wide, 1 high, its back at z = -0.05 and its front to +Z. One polaroid for each crew record.
+// Hangs on a wall: 1.5 wide, 1 high, its back at z = -0.05 and its front to +Z. One polaroid for each personal record.
 import { kit } from './kit.js';
 await ba.session.reset({});
 const { box, loft, turned, rod, finish } = kit({
