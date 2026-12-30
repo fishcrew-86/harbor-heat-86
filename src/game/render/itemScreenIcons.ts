@@ -8,6 +8,7 @@ export const ICONS: Record<string, string> = {
   // laptop apps
   Darkweb: 'M4 8l2-5h12l2 5 M4 8h16v13H4z M9 12a3 3 0 0 0 6 0',
   Orders: 'M3 8l9-5 9 5v9l-9 5-9-5z M3 8l9 5 9-5 M12 13v9 M7.5 5.5l9 5',
+  Fleet: 'M2 6h12v10H2z M14 10h4l4 3v3h-8 M6 19a2 2 0 1 0 0-4a2 2 0 1 0 0 4 M17 19a2 2 0 1 0 0-4a2 2 0 1 0 0 4',
   Hideout: 'M3 11l9-8 9 8 M5 9v12h14V9 M10 21v-6h4v6',
   // tools
   mask: 'M4 5h16v8a8 8 0 0 1-16 0z M7 10h3 M14 10h3 M9 16h6',
@@ -32,6 +33,13 @@ export const ICONS: Record<string, string> = {
   shoebox: 'M2 8h20v4H2z M4 12v8h16v-8 M9 15h6', lockbox: 'M3 9h18v11H3z M8 9V6h8v3 M12 13v3',
   strongbox: 'M3 4h18v16H3z M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0 M12 8v2 M6 20v2 M18 20v2',
   key_rack: 'M3 4h18v5H3z M7 9v3 M12 9v3 M17 9v3 M7 12a2 2 0 1 0 .1 0 M17 12a2 2 0 1 0 .1 0',
+  // the Corkboard's records
+  record_fish: 'M2 12c4-7 11-7 15 0c-4 7-11 7-15 0z M17 12l5-4v8z M6.500 11h.2 M11 8c1 3 1 5 0 8',
+  record_jump: 'M1 21h7v-5z M17 21h6v-3h-6z M6 11l11-5 1 3-11 5z M9 9l2-4 4-1 1 2 M9 14m-1.500 0a1.500 1.500 0 1 0 3 0a1.500 1.500 0 1 0-3 0 M16 11m-1.500 0a1.500 1.500 0 1 0 3 0a1.500 1.500 0 1 0-3 0',
+  record_score: 'M7 4h10l5 6-10 11L2 10z M2 10h20 M7 4l5 6 5-6 M12 10v11',
+  record_heat: 'M4 19h16v-3l-3-1-2-4H9l-2 4-3 1z M9 8h6v3H9z M12 8V6 M5 6L3 4 M19 6l2-2 M12 3V1 M7 16h.2 M17 16h.2',
+  record_freight: 'M1 16V4h13v12z M14 8h5l4 5v3h-9 M6 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M18 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M4 10h7 M9 7.500l2.500 2.500-2.500 2.500',
+  corkboard: 'M2 4h20v16H2z M5 8h5v6H5z M14 10h5v6h-5z M7.5 8l9 2',
   laptop: 'M5 4h14v11H5z M2 19h20l-3-4H5z',
   // goods and cars
   crate: 'M3 7h18v13H3z M3 7l3-4h12l3 4 M9 7v13 M15 7v13',
@@ -40,6 +48,10 @@ export const ICONS: Record<string, string> = {
   coupe: 'M1 16v-3l6-2 4-4h6l3 4 3 2v3z M6 16m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M18 16m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
   van: 'M2 16V5h14l5 6v5z M16 5v6h5 M7 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M17 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
   truck: 'M1 16V4h13v12z M14 8h5l4 5v3h-9 M6 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M18 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+  // the fleet's yard and stops
+  yard: 'M2 21V9l10-5 10 5v12 M6 21v-8h12v8 M6 17h12',
+  anchor: 'M12 8v13 M12 3.500m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M8 11h8 M4 14c0 4 4 7 8 7s8-3 8-7',
+  shop: 'M4 10v11h16V10 M3 4h18l1 6H2z M8 4v6 M16 4v6 M9 21v-6h6v6',
   // Fronts
   laundromat: 'M4 2h16v20H4z M4 7h16 M7 4.5h3 M17 4.5h.2 M12 14.5m-5 0a5 5 0 1 0 10 0a5 5 0 1 0-10 0 M7.5 15c2-2 3 1 5 0s3-1 4-.5',
   pawn_shop: 'M12 2v4 M5 9h14 M12 6l-7 3 M12 6l7 3 M5 13m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M19 13m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M12 18m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M12 9v6',
