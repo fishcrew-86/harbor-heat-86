@@ -1,6 +1,7 @@
 import type { CruiserWire } from '../../../server/types';
 import type { AgentState, VehicleState } from '../data/types';
 import type { PeerStatePacket } from '../net/roomSync';
+import { isRaidCrew } from './frontRaidTeam';
 import { distXZ } from './math';
 import { SMOKES_BELOW } from './vehiclePhysics';
 
@@ -23,7 +24,7 @@ export class SharedPolice {
     return this.chasedAt.has(carId);
   }
 
-  /** `leftBy`: whether an officer of this car is out of it on foot, after you (#461) */
+  /** `leftBy`: whether an officer of this car is out of it on foot, after you (#461) or your safe (#517) */
   news(local: AgentState, agents: readonly AgentState[], vehicles: readonly VehicleState[], now: number, leftBy: (carId: string) => boolean = () => false): { police?: CruiserWire[] } {
     const near: { car: VehicleState; away: number }[] = [];
     for (const car of vehicles) {
@@ -42,7 +43,8 @@ export class SharedPolice {
     }
     for (const [id, at] of this.chasedAt) if (now - at > LINGER_SEC || now < at) this.chasedAt.delete(id);
     if (!near.length) return {};
-    near.sort((a, b) => a.away - b.away);
+    // a raid's cruiser first (#517), however far off its owner is
+    near.sort((a, b) => Number(isRaidCrew(b.car.id)) - Number(isRaidCrew(a.car.id)) || a.away - b.away);
     return {
       police: near.slice(0, MAX_CRUISERS).map(({ car }) => ({
         id: car.id, pos: { x: round(car.pos.x), y: round(car.pos.y), z: round(car.pos.z) },
