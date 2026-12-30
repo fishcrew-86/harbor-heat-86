@@ -3,7 +3,7 @@ import type { Site } from '../data/sites';
 import type { AgentState, CityConfig, Vec3 } from '../data/types';
 import { castRay, type RayWorld } from './ballistics';
 import { BEAT_PAUSE, onBeat, planBeat, type Beat, type Stop } from './cctvBeat';
-import type { SolidBox } from './math';
+import { normalizeAngle, type SolidBox } from './math';
 import { createSimRng, type TownClock } from './simClock';
 import { crewBody, member } from './storeCrew';
 
@@ -210,7 +210,7 @@ export class SecurityCameras {
   get alerts(): StaffAlert[] {
     const out: StaffAlert[] = [];
     for (const { role, body, panic, sure, found, trip } of this.staff.values()) {
-      if (body.pose || !body.alive) continue;
+      if ((body.pose && body.pose !== 'calling') || !body.alive) continue;
       const need = role === 'guard' ? CCTV.radioSec : CCTV.phoneSec;
       if (sure && panic < CCTV.alertSec) out.push({ body, label: '!', level: 1 });
       else if (sure) out.push({ body, label: '☎', level: (need - panic) / (need - CCTV.alertSec) });
@@ -360,11 +360,12 @@ export class SecurityCameras {
       const spotted = s.found || s.trip ? null : net.cameras.find((c) => fresh(c) && flat(c.pos, a.pos) < CCTV.guardSight && facing(a.yaw, a.pos, c.pos) > 0.5 && clear(rays, eyes, lens(c)));
       if (spotted) Object.assign(s, { found: spotted, trip: this.lookInto(net, a.pos, spotted) });
     }
-    a.pose = up ? 'handsUp' : undefined;
+    const wasFacing = a.yaw;
     const { trip } = s;
     if (trip && s.found && !near && !up) trip.sec += dt;
     const alarmed = near || (s.found !== null && !!trip && trip.sec >= trip.need), before = s.panic;
     s.sure = alarmed && !up;
+    a.pose = up ? 'handsUp' : s.sure && before >= CCTV.alertSec ? 'calling' : undefined;
     s.panic = up ? 0 : alarmed ? before + dt : Math.max(0, before - dt);
     if (near || up) {
       a.yaw = Math.atan2(me.pos.x - a.pos.x, me.pos.z - a.pos.z);
@@ -381,6 +382,8 @@ export class SecurityCameras {
       const at = onBeat(beat, this.now - s.late);
       Object.assign(a, { pos: at.pos, yaw: at.yaw, vel: { x: Math.sin(at.yaw) * at.speed, y: 0, z: Math.cos(at.yaw) * at.speed } });
     } else a.yaw = net.desk.yaw;
+    const turned = normalizeAngle(a.yaw - wasFacing), most = CCTV.turnRate * dt;
+    if (Math.abs(turned) > most) a.yaw = wasFacing + Math.sign(turned) * most;
     if (alarmed && !up && !before && !this.calledIn(siteId)) {
       this.w.say(role === 'operator' ? 'The camera operator is reaching for the phone! Aim at them to stop it.'
         : `A guard has seen ${near ? 'your mask' : 'the broken camera'} and is reaching for the radio! Aim at them to stop it.`, 'alert');
@@ -388,6 +391,7 @@ export class SecurityCameras {
     if (s.panic < (role === 'guard' ? CCTV.radioSec : CCTV.phoneSec)) return;
     s.panic = 0;
     s.sure = false;
+    a.pose = undefined;
     if (s.found) this.set(`told:${s.found.id}`, this.left(`off:${s.found.id}`));
     if (!this.calledIn(siteId)) this.call(net, role === 'operator' ? `The camera operator called the police to the ${net.name}!` : `A guard called the police to the ${net.name}${s.found && !near ? ' about a broken camera' : ''}!`);
     s.found = null;

@@ -608,7 +608,8 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.rightArm.rotation.set(t < 0.45 ? -2.5 * (t / 0.45) : -2.5 + 1.7 * ((t - 0.45) / 0.55), 0, -0.1);
     rig.body.rotation.x += 0.22 * Math.sin(t * Math.PI);
   }
-  if (a.pose) poseBeaten(rig, a.pose);
+  if (a.pose && a.pose !== 'calling') poseBeaten(rig, a.pose);
+  poseCalling(rig, a.pose === 'calling', time);
   showZipTie(rig, a.pose === 'tied');
 }
 
@@ -628,7 +629,7 @@ function showZipTie(rig: AgentRig, on: boolean): void {
 }
 
 /** Out of the fight at the Gem Exchange (#558): hands up, or on their knees with their hands tied behind them */
-function poseBeaten(rig: AgentRig, pose: NonNullable<AgentState['pose']>): void {
+function poseBeaten(rig: AgentRig, pose: 'handsUp' | 'tied' | 'down'): void {
   for (const [arm, side] of [[rig.leftArm, 1], [rig.rightArm, -1]] as const) {
     if (pose === 'handsUp') {
       arm.rotation.set(-2.75, 0, side * 0.35);
@@ -643,6 +644,30 @@ function poseBeaten(rig: AgentRig, pose: NonNullable<AgentState['pose']>): void 
   for (const leg of [rig.leftLeg, rig.rightLeg]) (leg.userData.knee as THREE.Group | undefined)?.rotation.set(2.5, 0, 0);
   rig.body.position.y = -0.5; // sat back on their heels
   rig.body.rotation.x = 0.12;
+}
+
+/** Talking into a radio held up to the mouth, raised and lowered over a moment (#801) */
+function poseCalling(rig: AgentRig, on: boolean, time: number): void {
+  let radio = rig.body.userData.radio as { set: THREE.Group; up: number; at: number } | undefined;
+  if (!radio) {
+    if (!on) return;
+    const set = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ color: 0x1c2026, roughness: 0.7 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.15, 0.045), mat), aerial = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.12, 0.014), mat);
+    aerial.position.set(0.022, 0.13, 0);
+    set.add(body, aerial);
+    (rig.rightArm.userData.wrist as THREE.Object3D | undefined ?? rig.rightArm).add(set);
+    set.position.set(0, -0.04, 0.05);
+    set.rotation.x = 2.7; // upright once the arm is raised
+    radio = rig.body.userData.radio = { set, up: 0, at: time };
+  }
+  const step = Math.min(0.1, Math.max(0, time - radio.at)) * 5;
+  radio.at = time;
+  radio.up = Math.min(1, Math.max(0, radio.up + (on ? step : -step)));
+  radio.set.visible = radio.up > 0;
+  if (!radio.up) return;
+  const k = radio.up * radio.up * (3 - 2 * radio.up), arm = rig.rightArm, elbow = arm.userData.elbow as THREE.Group;
+  arm.rotation.set(THREE.MathUtils.lerp(arm.rotation.x, -0.8, k), THREE.MathUtils.lerp(arm.rotation.y, 0.75, k), THREE.MathUtils.lerp(arm.rotation.z, -0.4, k));
+  bendElbow(arm, THREE.MathUtils.lerp(elbow.rotation.x, -2.1, k));
 }
 
 /** What a crew member's stance carries over from one drawn frame to the next */

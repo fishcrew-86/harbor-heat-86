@@ -34,6 +34,8 @@ export const CCTV = {
   noticeSec: 1,
   checkSec: 2,
   alertSec: 1,
+  /** How fast staff turn round (rad/s) */
+  turnRate: 4.5,
   radioSec: 5,
   /** How far each camera may be turned from where it was hung (rad); which way is up to the day */
   turns: [0, -0.24, 0.24, -0.46, 0.46],
