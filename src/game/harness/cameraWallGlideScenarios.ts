@@ -6,7 +6,7 @@ import { stepAgentOnFoot } from '../sim/agentPhysics';
 import type { SolidBox } from '../sim/math';
 import type { AgentHarness } from './agentHarness';
 
-/** Walking beside walls (#547): the on-foot lens glides when a wall blocks it; it never snaps and never enters one. */
+/** Walls and pickups on foot (#547): the on-foot lens glides when a wall blocks it; it never snaps and never enters one. */
 interface WallGlideScenario {
   name: string;
   run: (h: AgentHarness) => void;
@@ -53,6 +53,33 @@ function check(r: ReturnType<typeof walk>, where: string): void {
 }
 
 export const cameraWallGlideScenarios: WallGlideScenario[] = [
+  {
+    name: 'camera (#547): stepping up to a pickup shows the load beside the player, not behind them, without a jolt',
+    run: (h) => {
+      const { sim } = h;
+      const rig = new CameraRig(16 / 9);
+      rig.setCollisionWorld(worldOf([]));
+      rig.focusPoint = new THREE.Vector3(0, 0, 0);
+      const me = { ...sim.getLocalAgent(), pos: { x: 0, y: 0, z: -14 }, vel: { x: 0, y: 0, z: 0 }, vehicleId: null, insideBuildingId: null, pitch: 0, yaw: 0, aiming: false };
+      rig.update(me, null, sim.vehicles[0], DT);
+      const last = rig.camera.position.clone();
+      let jolt = 0;
+      for (let i = 0; i < 60 * 4; i++) {
+        const step = Math.min(5.4 * DT, Math.max(0, -1.5 - me.pos.z));
+        me.pos.z += step;
+        rig.update(me, null, sim.vehicles[0], DT);
+        jolt = Math.max(jolt, rig.camera.position.distanceTo(last) - step);
+        last.copy(rig.camera.position);
+      }
+      rig.camera.updateMatrixWorld();
+      const at = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).project(rig.camera);
+      // the near edge of a pallet 1.2 m wide against the player's shoulder
+      const body = at(0, 1, me.pos.z), load = at(0, 0.6, 0);
+      expect(Math.abs(load.x - body.x) > 0.13, `the load sits ${Math.abs(load.x - body.x).toFixed(2)} from the player on screen`);
+      expect(Math.abs(body.x) < 0.4 && Math.abs(load.x) < 0.4, `player at ${body.x.toFixed(2)}, load at ${load.x.toFixed(2)}`);
+      expect(jolt < 0.12, `the lens moved ${jolt.toFixed(2)} m more than the player in one frame`);
+    },
+  },
   {
     name: 'camera (#547): turning away from a wall never snaps the lens or puts it in the wall',
     run: (h) => {

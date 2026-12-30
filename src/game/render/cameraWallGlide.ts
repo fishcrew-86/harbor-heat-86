@@ -39,9 +39,10 @@ export class WallGlide {
 
   /**
    * Moves `pos` (the lens after walls). `free` is where it would sit with no wall, `eye` the point it circles.
-   * `settled` is false on the first frame of the on-foot view, when there is nothing to glide from.
+   * `settled` is false on the first frame of the on-foot view, when there is nothing to glide from. On stairs and
+   * ramps (`level` false) no new glide starts: the floors above and below leave the lens no room to swing.
    */
-  public apply(world: CameraCollisionWorld, eye: THREE.Vector3, free: THREE.Vector3, pos: THREE.Vector3, dt: number, settled: boolean): void {
+  public apply(world: CameraCollisionWorld, eye: THREE.Vector3, free: THREE.Vector3, pos: THREE.Vector3, dt: number, settled: boolean, level = true): void {
     const dist = Math.hypot(pos.x - eye.x, pos.z - eye.z);
     const freeBearing = Math.atan2(free.x - eye.x, free.z - eye.z);
     const bearing = dist > 0.05 ? Math.atan2(pos.x - eye.x, pos.z - eye.z) : freeBearing;
@@ -49,7 +50,7 @@ export class WallGlide {
     const heldOut = dist - Math.hypot(free.x - eye.x, free.z - eye.z);
     const heldUp = pos.y - free.y;
     if (!settled) this.reset();
-    else {
+    else if (level) {
       const jumpOut = heldOut - this.lastOut;
       const jumpUp = heldUp - this.lastUp;
       if (Math.abs(jumpOut) > GLIDE_STEP) this.out -= jumpOut;
