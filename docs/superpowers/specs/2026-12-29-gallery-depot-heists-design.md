@@ -55,6 +55,18 @@
 - **Fail forward:** being seen starts #836's 12 s warning. Stealth progress carries into the loud job.
 - **Security shutters** drop only when the alarm rings. Pry one with a crowbar (slow, no other gear needed) or drill it (fast, noisy, and your drill is then busy). They add obstacles on the direct route; a longer route always stays open, and a crowbar can be found on site.
 
+### The vault, in every Big Score
+
+| | Quiet | Once it goes loud |
+|---|---|---|
+| **Outer door** | Stands open in business hours; shut and drilled outside them | Slams shut on an alarm or a police call from nearby; drill it |
+| **Inner bar door** | Always locked. Lift the key off its guard, if they are on duty that day, or drill it out of earshot | Drill it, or burn it with thermite in about 10 s |
+
+- **Finding out:** a look around unmasked shows whether the key guard is on duty.
+- **Thermite** rings the alarm, so using it also shuts the outer door. It is bought each time.
+- **Caught inside:** the emergency release takes about 20 s. Police open the door themselves about 45 s after the slam, later if friends are holding them off, then throw in a flashbang and arrest whoever is left.
+- **One door system:** the vault doors and the security shutters share it. A vault opens on the same rules everywhere, so what the crew does around it has to make each building different.
+
 `securityCameras.ts` and the shutters are shared modules, so the other five can adopt them.
 
 ## Shared mechanics
@@ -234,6 +246,9 @@ Nights: the same seed gives the same night, each effect applies only on its nigh
 | Every location has armed guards, cameras and a full stealth option | Cameras left for later |
 | Runs differ through events and weather | Mid-job twists or a changed target as the main source |
 | Town-wide weather plus events per building | Venue events only; one town-wide roll |
+| Every vault has an outer door that slams on an alarm and a barred inner door with a key, drill or thermite | A vault that shuts itself on a timer (#836); a long second drill everywhere |
+| Thermite is fast, loud and used up | Thermite that scorches the loot; drill only |
+| An emergency release inside the vault, so a player alone can get out | Trapped until police open it |
 | Decisions are documented before building starts | |
 
 **Claude proposed, in the design Noah approved; change freely**
@@ -244,6 +259,7 @@ Nights: the same seed gives the same night, each effect applies only on its nigh
 - One announced surprise per building (a late collector, a truck back early), kept small beside the events.
 - "Every location" means all seven Big Scores, with the Gallery and Depot first.
 - Police roadblocks, pagers, disguises, prep favours and laser grids left out.
+- A friend drilling the slammed door from outside; police opening it after about 45 s; drilling the outer door outside business hours.
 - All numbers, including payouts.
 
 **Corrected while documenting:** the truck's quiet exit first had the driver unmask at the gate, which ADR-027 rules out. The Gallery was first drawn at 68 × 40 m, which the lot can't hold.

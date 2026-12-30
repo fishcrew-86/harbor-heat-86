@@ -248,6 +248,14 @@ _Avoid_: Ghost run, pure stealth
 A door that drops inside a **Big Score** when its alarm rings, and can be pried or drilled open.
 _Avoid_: Lockdown door, blast door
 
+**Thermite**:
+A one-use charge that burns through a vault's inner bar door quickly and loudly.
+_Avoid_: Bomb, C4
+
+**Emergency Release**:
+The slow handle inside a vault that opens its slammed outer door just enough to slip out.
+_Avoid_: Panic button, escape hatch
+
 **Canvas**:
 A painting cut from its frame. Its condition is pristine, scuffed or slashed, which sets what it pays.
 _Avoid_: Art bag, painting loot

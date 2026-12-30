@@ -524,10 +524,14 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Stealth bar for all seven:** armed guards on rounds, monitored cameras (#801), and a complete run from entry to getaway with no alarm. The Gallery and Depot get it first; the others follow in their own PRs.
   - **Being seen is not failure.** It starts the alarm warning, and stealth progress carries into the loud job.
   - **Security shutters** drop only when the alarm rings. A crowbar pries one slowly; a drill is faster, noisy and then busy. A longer way in and out always stays open.
+  - **Every vault works the same way:**
+    - **The outer door** stands open in business hours. Any alarm at the building, or a call to the police from nearby, slams it shut. After that, and outside business hours, it has to be drilled.
+    - **The inner bar door** is always locked. One guard carries its key and is only on duty some days. Without the key, drill it or burn it with **Thermite**: fast, loud and used up, where the drill is slow, reusable and heard only by guards nearby.
+    - **Caught inside:** an emergency release opens the outer door in about 20 seconds, enough to slip out while police gather, and a friend can drill it from outside. Anyone still in there once police have secured the area is flashbanged through the opening and arrested. The slam is loud and obvious, so it reads as the price of the alarm.
   - **Loot can lose quality through the player's own hands,** never by chance: a canvas ends pristine, scuffed or slashed. Damaged loot still pays.
   - **Solo always works.** A second player gets a useful job, never a required one.
 - **Rationale:** Seven heists on one template would play alike. A shared base keeps them learnable and cheap to build; one distinct action each makes them worth retelling. The principles come from `docs/research/`.
-- **Considered Options:** the same vault job in every building (rejected: they play alike); a separate system per heist (rejected: repeats co-op, save and police code); shutters that seal the only way out (rejected: a dead end is frustration, not tension).
+- **Considered Options:** the same vault job in every building (rejected: they play alike); a separate system per heist (rejected: repeats co-op, save and police code); shutters that seal the only way out (rejected: a dead end is frustration, not tension); a vault that traps whoever is inside until police open it (rejected: a player alone could only wait); a vault that shuts itself on a timer (rejected: nothing in the building explains it).
 
 ---
 

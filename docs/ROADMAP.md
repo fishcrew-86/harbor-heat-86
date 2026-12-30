@@ -19,7 +19,7 @@ To let multiple developers/agents work simultaneously without waiting on each ot
 
 Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so neither agent builds throwaway architecture:
 
-- [ ] **Lock ADR-013** — Colyseus single persistent Harbor City with crew-code join.
+- [ ] **Lock ADR-013** — one persistent Harbor City on the crew server, with crew-code join.
 - [ ] **Defer ADR-030 (Jolt Physics `#405`), ADR-029 (Mistreevous/Yuka AI), and ADR-023 (50–75% building rescaling `#242` / OTIS elevators `#240`)** to post-MVP expansion. The Art Gallery (`#858`) is the exception and goes ahead now.
 - [x] **Co-op rules decided:** parties, knockdown and the heist cut vote (ADR-032).
 
