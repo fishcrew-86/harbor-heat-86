@@ -44,6 +44,8 @@ import { sitInCar } from './render/carCrew';
 import { CABIN_RANGE } from './render/roadVehicles';
 import { createRemotePeerVisual, updateRemotePeerVisual, type RemotePeerVisual } from './render/remotePeerRig';
 import { dressForRole } from './render/policeUniform';
+import { FRONT_SAFE_CASH } from './render/laundromatInterior';
+import { cashInFrontSafe } from './modes/frontSafe';
 import { getSeatSpecs } from './sim/passengerSeats';
 import { standIn, type Ride } from './sim/rideAlong';
 import { dressCrew, lightForCabin } from './render/crewMeshes';
@@ -354,6 +356,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   cityScene.root.traverse(panel => {
     if (panel.userData.secretDoor) roomPanels.set(panel.userData.secretDoor, { panel, closed: panel.position.x });
   });
+  /** The laundromat's takings on the desk and in the safe, hidden after a Front Raid seized them (#517) */
+  const frontSafeCash: THREE.Object3D[] = [];
+  cityScene.root.traverse((o) => { if (o.name === FRONT_SAFE_CASH) frontSafeCash.push(o); });
   const glassFx = new GlassFx(scene, cityScene.root, sim.city);
   glassFx.optimizeStaticPanes(cityScene.root);
   // Merge the static city into a few hundred batches (?batch=0 skips it, for A/B checks). Every handle the
@@ -375,7 +380,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       mergeSmallCellsBelowVerts: 36_000,
     });
     for (const ig of cityScene.interiorGroups) {
-      batchStaticMeshes(ig, [], { sharedAtlases, singleCell: true });
+      batchStaticMeshes(ig, frontSafeCash, { sharedAtlases, singleCell: true });
     }
     // then join what is left by surface, whatever its colour or glow (?pack=0 skips it, for A/B checks)
     const packStats = params.get('pack') === '0' ? null : [
@@ -1021,6 +1026,11 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const activePeerIds = new Set<string>();
   const syncSceneMeshes = (dt = 0, refreshSnap = true) => {
     const snap = refreshSnap || !cachedSnap ? (cachedSnap = sim.getSnapshot()) : cachedSnap;
+    if (frontSafeCash.length) {
+      const laundromat = sim.city.frontBusinesses.find((f) => f.kind === 'laundromat');
+      const shown = !laundromat || !sim.frontRaid.seized.get(laundromat.id) || cashInFrontSafe(snap.career, laundromat.id) > 0;
+      for (const brick of frontSafeCash) brick.visible = shown;
+    }
     syncDeadDrop(snap.career.order);
     streetOrderMeshes.update(snap);
     docks.update(snap.vehicles);
