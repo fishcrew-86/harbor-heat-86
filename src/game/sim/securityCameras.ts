@@ -3,6 +3,7 @@ import type { Site } from '../data/sites';
 import type { AgentState, CityConfig, Vec3 } from '../data/types';
 import { castRay, type RayWorld } from './ballistics';
 import { BEAT_PAUSE, onBeat, planBeat, type Beat, type Stop } from './cctvBeat';
+import { WALK_PHASE_PER_M } from './agentPhysics';
 import { normalizeAngle, type SolidBox } from './math';
 import { createSimRng, type TownClock } from './simClock';
 import { crewBody, member } from './storeCrew';
@@ -384,6 +385,7 @@ export class SecurityCameras {
     } else a.yaw = net.desk.yaw;
     const turned = normalizeAngle(a.yaw - wasFacing), most = CCTV.turnRate * dt;
     if (Math.abs(turned) > most) a.yaw = wasFacing + Math.sign(turned) * most;
+    a.walkPhase += Math.hypot(a.vel.x, a.vel.z) * dt * WALK_PHASE_PER_M;
     if (alarmed && !up && !before && !this.calledIn(siteId)) {
       this.w.say(role === 'operator' ? 'The camera operator is reaching for the phone! Aim at them to stop it.'
         : `A guard has seen ${near ? 'your mask' : 'the broken camera'} and is reaching for the radio! Aim at them to stop it.`, 'alert');
