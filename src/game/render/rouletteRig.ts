@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { AgentState, CareerEconomyState } from '../data/types';
 import { CASINO_BETS, casinoRoomLeft, isHighRollerDay } from '../modes/casinoGamble';
 import { playGameSfx } from '../audio/sfxPlayer';
-import { ballAt, chipsWin, chipsWorth, colourOf, CLOSE_SEC, DROP_SEC, END_SEC, LAND_SEC, PAY_SEC, RAIL_Z, ROTOR_Y, SEATS, SPOTS, spotAt, stackX, TABLE, unpackChips, WHEEL, wins, type Chip, type Friend, type Roulette, type RouletteTable, type Spot } from '../sim/roulette';
+import { ballAt, chipsWin, chipsWorth, colourOf, CLOSE_SEC, DROP_SEC, END_SEC, LAND_SEC, onLine, PAY_SEC, RAIL_Z, ROTOR_Y, SEATS, SPOT, SPOTS, spotAt, stackX, TABLE, unpackChips, WHEEL, wins, type Chip, type Friend, type Roulette, type RouletteTable, type Spot } from '../sim/roulette';
 import { artParts, type Tint } from './artModels';
 import { bayColor } from './crewMarkers';
 
@@ -24,6 +24,8 @@ const CHIP_W = 0.056;
 const CHIP_COLOURS = [0x2c62b8, 0xd8861c, 0x6d3a9c];
 const CHIP_TEXT = ['250', '1K', '2.5K'];
 const MOST_DRAWN = 900;
+/** A bet's box and the 18 numbers it covers */
+const MOST_LIT = 19;
 const RED = '#b3261e', BLACK = '#17151a', GREEN = '#1f7a45', CREAM = '#f3e8cf', GOLD = '#e0b04c';
 const SWEEP_SEC = LAND_SEC + 1.1;
 const HOME_SEC = LAND_SEC + 2.9;
@@ -69,17 +71,26 @@ function numberRing(): THREE.CanvasTexture {
   });
 }
 
-const PRINT = { x0: -0.24, x1: 1.26, z0: -0.22, z1: 0.37 };
+const PRINT = { x0: -0.24, x1: 1.26, z0: -0.27, z1: 0.39 };
 function layoutPrint(): THREE.CanvasTexture {
   const k = 1365;
   return picture(Math.round((PRINT.x1 - PRINT.x0) * k), Math.round((PRINT.z1 - PRINT.z0) * k), (g) => {
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    const words: Record<string, string> = { low: '1 to 18', even: 'EVEN', odd: 'ODD', high: '19 to 36', dozen1: '1st 12', dozen2: '2nd 12', dozen3: '3rd 12' };
     for (const s of SPOTS) {
+      if (onLine(s)) continue;
       const x = (s.x - PRINT.x0) * k, z = (s.z - PRINT.z0) * k, w = s.w * k, d = s.d * k;
       g.strokeStyle = CREAM; g.lineWidth = 5; g.strokeRect(x - w / 2, z - d / 2, w, d);
       if (s.id === 'red' || s.id === 'black') {
-        g.beginPath(); g.moveTo(x - w * 0.36, z); g.lineTo(x, z - d * 0.38); g.lineTo(x + w * 0.36, z); g.lineTo(x, z + d * 0.38); g.closePath();
+        g.beginPath(); g.moveTo(x - w * 0.38, z); g.lineTo(x, z - d * 0.36); g.lineTo(x + w * 0.38, z); g.lineTo(x, z + d * 0.36); g.closePath();
         g.fillStyle = s.id === 'red' ? RED : BLACK; g.fill(); g.lineWidth = 4; g.stroke();
+        continue;
+      }
+      if (words[s.id] || s.id.startsWith('column')) {
+        g.save(); g.translate(x, z);
+        if (!words[s.id]) g.rotate(-Math.PI / 2);
+        g.fillStyle = CREAM; g.font = `bold ${words[s.id] ? 74 : 56}px ${FONT}`; g.fillText(words[s.id] ?? '2 to 1', 0, 4, words[s.id] ? w * 0.86 : d * 0.86);
+        g.restore();
         continue;
       }
       g.beginPath(); g.ellipse(x, z, w * 0.41, d * (s.d > 0.15 ? 0.32 : 0.41), 0, 0, TAU);
@@ -110,9 +121,12 @@ interface Laid { x: number; y: number; z: number; frame: number }
 /** Someone at a table: their seat, the colour that marks their chips, those chips, and where a chip comes from when they lay it */
 interface Player { who: string; seat: number; colour: number; chips: readonly Chip[]; from: { x: number; z: number } }
 
-/** Where a player's pile stands on a spot: alone in the middle, or side by side in the order of the seats */
+/**
+ * Where a player's pile stands on a spot: alone in the middle, or side by side in the order of the seats. On a line there
+ * is only room for one, so there the piles stand on each other.
+ */
 function pileAt(spot: Spot, seats: readonly number[], seat: number): { x: number; z: number } {
-  if (spot.w > 0.3) return { x: spot.x + (seat - 1.5) * 0.165, z: spot.z };
+  if (onLine(spot)) return { x: spot.x, z: spot.z };
   const n = seats.length, i = seats.indexOf(seat), off = CHIP_W / 2;
   return { x: spot.x + (n < 2 ? 0 : i % 2 ? off : -off), z: spot.z + (n < 3 ? 0 : i < 2 ? -off : off) };
 }
@@ -154,14 +168,11 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
     const print = new THREE.Mesh(flat(PRINT.x1 - PRINT.x0, PRINT.z1 - PRINT.z0), printMat);
     print.position.set((PRINT.x0 + PRINT.x1) / 2, FELT + 0.003, (PRINT.z0 + PRINT.z1) / 2);
     const glowMat = own(new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0, depthWrite: false }));
-    const square = flat(1, 1);
-    // a lit frame round a spot, so the number in it stays easy to read
-    const glow = [0, 1].map(() => {
-      const g = new THREE.Group();
-      for (let i = 0; i < 4; i++) g.add(new THREE.Mesh(square, glowMat));
-      g.position.y = FELT + 0.006;
-      return g;
-    });
+    // lit frames round spots, so the numbers in them stay easy to read: four bars each, all drawn at once
+    const glow = new THREE.InstancedMesh(flat(1, 1), glowMat, MOST_LIT * 4);
+    glow.frustumCulled = false;
+    glow.position.y = FELT + 0.006;
+    own(glow);
     const canvas = document.createElement('canvas');
     canvas.width = 512; canvas.height = 288;
     const signMap = new THREE.CanvasTexture(canvas);
@@ -172,7 +183,7 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
     const back = new THREE.Mesh(own(new THREE.BoxGeometry(0.27, 0.16, 0.012)), own(new THREE.MeshStandardMaterial({ color: 0xb98a3a, roughness: 0.4, metalness: 0.4 })));
     back.position.z = -0.008;
     sign.add(back);
-    root.add(rotor, ball, marker, print, ...glow, sign);
+    root.add(rotor, ball, marker, print, glow, sign);
     scene.add(root);
     return { t, root, rotor, ball, marker, glow, glowMat, canvas, signMap, signed: '', was: null as { id: string; sec: number } | null, laid: new Map<string, Laid>(), chips: 0, held: 0 };
   };
@@ -183,26 +194,29 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
   const counts = CASINO_BETS.map(() => 0);
   const shadowMat = own(new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false }));
   const shadow = new THREE.Mesh(own(new THREE.CircleGeometry(0.03, 20).rotateX(-Math.PI / 2)), shadowMat);
-  // your hand while it is empty, and what the chips in it or under it are worth
+  // your hand while it is empty, and a tag: what the chips in it are worth, or what everyone has on the spot under it
   const pointer = new THREE.Mesh(own(new THREE.RingGeometry(0.014, 0.021, 28).rotateX(-Math.PI / 2)), own(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthTest: false })));
   pointer.renderOrder = 5;
   const tagCanvas = document.createElement('canvas');
-  tagCanvas.width = 256; tagCanvas.height = 88;
+  tagCanvas.width = 256; tagCanvas.height = 88 * SEATS.length;
   const tagMap = own(new THREE.CanvasTexture(tagCanvas));
   tagMap.colorSpace = THREE.SRGBColorSpace;
   const tag = new THREE.Sprite(own(new THREE.SpriteMaterial({ map: tagMap, depthTest: false })));
-  tag.scale.set(0.13, 0.13 * 88 / 256, 1);
+  tag.scale.set(0.13, 0.13 * tagCanvas.height / 256, 1);
+  tag.center.set(0.5, 0);
   tag.renderOrder = 6;
-  let tagged = -1;
-  const showTag = (worth: number, x: number, y: number, z: number, root: THREE.Group) => {
+  let tagged = '';
+  const showTag = (rows: { worth: number; colour: number }[], x: number, y: number, z: number, root: THREE.Group) => {
     tag.visible = true;
     tag.position.set(x, y, z).add(root.position);
-    if (worth === tagged) return;
-    tagged = worth;
-    const g = tagCanvas.getContext('2d')!;
-    g.clearRect(0, 0, 256, 88);
-    g.fillStyle = 'rgba(20, 14, 18, 0.86)'; g.beginPath(); g.roundRect(2, 2, 252, 84, 22); g.fill();
-    g.fillStyle = CREAM; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `bold 58px ${FONT}`; g.fillText(`$${worth.toLocaleString('en-US')}`, 128, 47, 232);
+    const text = JSON.stringify(rows);
+    if (text === tagged) return;
+    tagged = text;
+    const g = tagCanvas.getContext('2d')!, h = rows.length * 72 + 16, top = tagCanvas.height - h;
+    g.clearRect(0, 0, 256, tagCanvas.height);
+    g.fillStyle = 'rgba(20, 14, 18, 0.86)'; g.beginPath(); g.roundRect(2, top + 2, 252, h - 4, 22); g.fill();
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `bold 58px ${FONT}`;
+    rows.forEach(({ worth, colour }, i) => { g.fillStyle = `#${colour.toString(16).padStart(6, '0')}`; g.fillText(`$${worth.toLocaleString('en-US')}`, 128, top + 47 + i * 72, 232); });
     tagMap.needsUpdate = true;
   };
   const start = () => {
@@ -243,19 +257,17 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
     const sec = spin?.sec ?? 0;
     const { railX } = SEATS[seat];
     const k = (1 - Math.exp(-dt * 11)) * (spin && sec > SWEEP_SEC ? 0.6 : 1);
-    const count = new Map<string, number>();
+    const count = new Map<string, number>(), base = new Map(high);
     for (const [spotId, c] of chips) {
-      const spot = SPOTS.find((x) => x.id === spotId)!;
+      const spot = SPOT.get(spotId)!;
       const n = count.get(spotId) ?? 0;
       count.set(spotId, n + 1);
-      // a colour has room for three stacks of ten each, a number for one of twenty; the tag says what a taller one is worth
-      const wide = spot.w > 0.3, tall = wide ? 10 : 20;
-      if (n >= (wide ? 30 : 20)) continue;
-      const level = n % tall, won = spin && wins(spotId, spin.pocket);
-      const pile = pileAt(spot, sharing.get(spotId)!, seat);
+      const seats = sharing.get(spotId)!, stacked = onLine(spot);
+      if (n >= (stacked && seats.length > 1 ? 8 : 20)) continue; // the tag says what a taller pile is worth
+      const level = n + (stacked ? base.get(spotId) ?? 0 : 0), won = spin && wins(spotId, spin.pocket);
+      const pile = pileAt(spot, seats, seat);
       high.set(spotId, Math.max(high.get(spotId) ?? 0, level + 1));
-      const beside = wide ? [0, 1, -1][Math.floor(n / tall)] * CHIP_W * 0.96 : 0;
-      let x = pile.x + beside + jitter(n * 3 + seat) * 0.003, y = FELT + 0.004 + level * CHIP_H, z = pile.z - level * 0.0012;
+      let x = pile.x + jitter(n * 3 + seat) * 0.003, y = FELT + 0.004 + level * CHIP_H, z = pile.z - level * 0.0012;
       if (spin && !won && sec > SWEEP_SEC) { x = 0.5 + jitter(n) * 0.3; y = FELT + 0.02; z = -0.47; }
       if (won && sec > HOME_SEC) { x = railX; z = 0.62; }
       const key = `${who}|${spotId}|${n}`;
@@ -277,7 +289,7 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
       const x = railX + (Math.floor(i / 10) - (columns - 1) / 2) * CHIP_W;
       chipAt(s.root, c, 0.5 + (x - 0.5) * out, FELT + 0.004 + (i % 10) * CHIP_H, z, jitter(i) * 3, colour);
     });
-    if (who === 'me' && roulette.seat && out > 0.6) showTag(total, railX, FELT + 0.15, z, s.root);
+    if (who === 'me' && roulette.seat && out > 0.6) showTag([{ worth: total, colour }], railX, FELT + 0.125, z, s.root);
   };
 
   const sync = ({ career, peers, me, simSec, camera, dt }: RouletteView): { pos: THREE.Vector3; look: THREE.Vector3 } | null => {
@@ -303,22 +315,22 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
         s.ball.position.set(TABLE.wheelX + Math.cos(a) * b.r, b.y, TABLE.wheelZ + Math.sin(a) * b.r);
       }
       const landed = Boolean(spin && spin.sec >= LAND_SEC);
-      const won = landed ? SPOTS.find((x) => x.id === spin!.pocket)! : null;
+      const won = landed ? SPOT.get(spin!.pocket)! : null;
       s.marker.visible = Boolean(won && spin!.sec > LAND_SEC + 0.5 && spin!.sec < END_SEC - 0.4);
-      const under = here && !spin || here && spin!.sec < CLOSE_SEC ? spotAt(seat!.x, seat!.z) : undefined;
-      const colour = won && SPOTS.find((x) => x.id === colourOf(won.id));
-      const lit = won ? [won, colour] : [under, undefined];
-      s.glow.forEach((g, i) => {
-        const spot = lit[i];
-        g.visible = Boolean(spot);
-        if (!spot) return;
-        g.position.x = spot.x; g.position.z = spot.z;
+      const under = here && roulette.open(index) ? spotAt(seat!.x, seat!.z) : undefined;
+      // under your hand: the bet and every number it covers. Once the ball lies still: the number and every box it won.
+      const lit = won ? SPOTS.filter((x) => !onLine(x) && x.covers.includes(won.id))
+        : under ? [...(onLine(under) ? [] : [under]), ...(under.covers.length > 1 ? under.covers.map((id) => SPOT.get(id)!) : [])] : [];
+      lit.forEach((spot, i) => {
         const T = 0.011;
-        g.children.forEach((bar, k) => {
-          if (k < 2) { bar.position.z = (k ? 1 : -1) * (spot.d - T) / 2; bar.scale.set(spot.w, 1, T); }
-          else { bar.position.x = (k === 2 ? 1 : -1) * (spot.w - T) / 2; bar.scale.set(T, 1, spot.d - 2 * T); }
-        });
+        for (let k = 0; k < 4; k++) {
+          const side = k % 2 ? 1 : -1, level = k < 2;
+          m4.makeScale(level ? spot.w : T, 1, level ? T : spot.d - 2 * T).setPosition(spot.x + (level ? 0 : side * (spot.w - T) / 2), 0, spot.z + (level ? side * (spot.d - T) / 2 : 0));
+          s.glow.setMatrixAt(i * 4 + k, m4);
+        }
       });
+      s.glow.count = lit.length * 4;
+      s.glow.instanceMatrix.needsUpdate = true;
       s.glowMat.opacity = won ? 0.75 + 0.25 * Math.sin((spin!.sec - LAND_SEC) * 7) : 0.55;
 
       const left = casinoRoomLeft(career) - (bets && !bets.taken ? chipsWorth(bets.chips) : 0);
@@ -340,8 +352,9 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
         if (r.rail) rails.push([r.seat, colour, r.rail]);
       }
       // who has chips on each spot, in the order of the seats, so every game puts the piles in the same places
+      players.sort((a, b) => a.seat - b.seat);
       const sharing = new Map<string, number[]>();
-      for (const { seat: k, chips } of [...players].sort((a, b) => a.seat - b.seat)) {
+      for (const { seat: k, chips } of players) {
         for (const id of new Set(chips.map(([id]) => id))) sharing.set(id, [...(sharing.get(id) ?? []), k]);
       }
       const high = new Map<string, number>();
@@ -366,9 +379,9 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
         shadow.position.set(seat.x, FELT + 0.009, seat.z + 0.01).add(s.root.position);
         pointer.visible = !hand.length;
         pointer.position.set(seat.x, FELT + 0.012, seat.z).add(s.root.position);
-        const over = under && mine ? mine.chips.filter(([id]) => id === under.id) : [];
-        if (hand.length) showTag(hand.reduce((n, c) => n + CASINO_BETS[c], 0), seat.x, lift + Math.min(20, hand.length) * CHIP_H + 0.045, seat.z, s.root);
-        else if (over.length) showTag(chipsWorth(over), under!.x, FELT + 0.06 + (high.get(under!.id) ?? 0) * CHIP_H, under!.z, s.root);
+        const over = under ? players.map(({ colour, chips }) => ({ colour, worth: chipsWorth(chips.filter(([id]) => id === under.id)) })).filter(({ worth }) => worth) : [];
+        if (hand.length) showTag([{ worth: hand.reduce((n, c) => n + CASINO_BETS[c], 0), colour: YOURS }], seat.x, lift + Math.min(20, hand.length) * CHIP_H + 0.02, seat.z, s.root);
+        else if (over.length) showTag(over, under!.x, FELT + 0.035 + (high.get(under!.id) ?? 0) * CHIP_H, under!.z, s.root);
       }
       const held = here ? seat!.hand.length : 0;
 

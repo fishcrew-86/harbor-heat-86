@@ -120,7 +120,10 @@ function validateEcho(raw: unknown): PeerStateWire['echo'] | null {
 }
 
 const ROULETTE = { tables: 2, seats: 4, chips: 100, stack: 10, kinds: 3, sec: 13 };
+const BOX = /^(red|black|odd|even|low|high|dozen[1-3]|column[1-3])$/;
 const POCKET = /^(00|[0-9]|[12][0-9]|3[0-6])$/;
+/** A box of the layout, or a chip on one number or on the lines between up to six */
+const isRouletteSpot = (id: string): boolean => BOX.test(id) || (id.length <= 20 && id.split('-').length <= 6 && id.split('-').every((n) => POCKET.test(n)));
 function validateRoulette(raw: unknown): RouletteWire | null {
   const r = raw as Record<string, unknown> | null | undefined;
   const below = (v: unknown, n: number): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < n;
@@ -128,7 +131,7 @@ function validateRoulette(raw: unknown): RouletteWire | null {
   const chips: RouletteWire['chips'] = [];
   let count = 0;
   for (const c of r.chips) {
-    if (!Array.isArray(c) || typeof c[0] !== 'string' || !(c[0] === 'red' || c[0] === 'black' || POCKET.test(c[0])) || !below(c[1], ROULETTE.kinds)
+    if (!Array.isArray(c) || typeof c[0] !== 'string' || !isRouletteSpot(c[0]) || !below(c[1], ROULETTE.kinds)
       || !below(c[2], ROULETTE.chips + 1) || c[2] < 1 || (count += c[2]) > ROULETTE.chips) return null;
     chips.push([c[0], c[1], c[2]]);
   }

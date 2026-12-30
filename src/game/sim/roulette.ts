@@ -3,8 +3,8 @@ import { CASINO_BETS, CASINO_GAMES, casinoBlocked, casinoRoomLeft, payCasinoWins
 import type { RouletteWire } from '../../../server/types';
 
 /**
- * Roulette at the Pierlight Casino (#868). You take a seat, pick up a stack of chips, put it down on red, black or a number
- * and send the ball round. Up to four friends sit at one table and bet on the same spin until the ball drops, each with piles
+ * Roulette at the Pierlight Casino (#868). You take a seat, pick up a stack of chips, put it down on any bet a real
+ * table has and send the ball round. Up to four friends sit at one table and bet on the same spin until the ball drops, each with piles
  * of their own. The state is plain data, so the view, the sounds and a friend's game all read the same
  * spin. Drawn by render/rouletteRig.ts.
  */
@@ -28,15 +28,52 @@ export const STACK = 10;
 
 /** The table's layout in metres from its middle: x along it with the wheel at -x, z towards the players */
 export const TABLE = { wheelX: -0.82, wheelZ: -0.1, w: 2.8, d: 1.4 } as const;
-export interface Spot { id: string; x: number; z: number; w: number; d: number }
-const CELL_W = 0.112, CELL_D = 0.125, LEFT = -0.1, TOP = -0.2;
+/** Somewhere a chip can lie: the pockets it wins on, and which of the casino's bets that makes it */
+export interface Spot { id: string; x: number; z: number; w: number; d: number; covers: readonly string[]; game: keyof typeof CASINO_GAMES }
+const CELL_W = 0.104, CELL_D = 0.125, LEFT = -0.1, TOP = -0.25;
+/** The numbers' front edge */
+const EDGE = TOP + 3 * CELL_D;
+/** How near a line counts as on it */
+const LINE = 0.036;
+const GAMES: Record<number, Spot['game']> = { 1: 'roulette_number', 2: 'roulette_split', 3: 'roulette_street', 4: 'roulette_corner', 5: 'roulette_five', 6: 'roulette_line', 12: 'roulette_dozen', 18: 'roulette_even_money' };
+const spot = (id: string, x: number, z: number, w: number, d: number, covers: readonly string[] = id.split('-')): Spot => ({ id, x, z, w, d, covers, game: GAMES[covers.length] });
+const numbers = (test: (n: number) => boolean): string[] => Array.from({ length: 36 }, (_, i) => i + 1).filter(test).map(String);
+
+/** Chips on the lines between numbers cover all the numbers they touch */
+function lineSpots(): Spot[] {
+  const out: Spot[] = [], along = CELL_W - LINE, across = CELL_D - LINE;
+  for (let c = 0; c < 12; c++) {
+    const mid = LEFT + (c + 0.5) * CELL_W, right = LEFT + (c + 1) * CELL_W, n = c * 3 + 1;
+    for (let k = 0; k < 3; k++) {
+      const z = TOP + (2.5 - k) * CELL_D, up = TOP + (2 - k) * CELL_D, a = n + k;
+      if (c < 11) out.push(spot(`${a}-${a + 3}`, right, z, LINE, across));
+      if (k < 2) out.push(spot(`${a}-${a + 1}`, mid, up, along, LINE));
+      if (c < 11 && k < 2) out.push(spot(`${a}-${a + 1}-${a + 3}-${a + 4}`, right, up, LINE, LINE));
+    }
+    out.push(spot(`${n}-${n + 1}-${n + 2}`, mid, EDGE, along, LINE));
+    if (c < 11) out.push(spot(numbers((m) => m >= n && m < n + 6).join('-'), right, EDGE, LINE, LINE));
+  }
+  // round the zeros
+  out.push(spot('0-00', LEFT - 0.07, TOP + 1.5 * CELL_D, 0.09, LINE), spot('0-1', LEFT, TOP + 2.5 * CELL_D, LINE, across), spot('00-3', LEFT, TOP + 0.5 * CELL_D, LINE, across),
+    spot('0-1-2', LEFT, TOP + 2 * CELL_D, LINE, LINE), spot('0-00-2', LEFT, TOP + 1.5 * CELL_D, LINE, LINE), spot('00-2-3', LEFT, TOP + CELL_D, LINE, LINE),
+    spot('0-00-1-2-3', LEFT, EDGE, LINE, LINE));
+  return out;
+}
+const HALVES: [string, (n: number) => boolean][] = [['low', (n) => n <= 18], ['even', (n) => n % 2 === 0], ['red', (n) => REDS.has(String(n))],
+  ['black', (n) => !REDS.has(String(n))], ['odd', (n) => n % 2 === 1], ['high', (n) => n > 18]];
+/** Everything on the layout. The lines come first, because they lie over the numbers' edges. */
 export const SPOTS: readonly Spot[] = [
-  { id: '00', x: LEFT - 0.06, z: TOP + CELL_D * 0.75, w: 0.12, d: CELL_D * 1.5 },
-  { id: '0', x: LEFT - 0.06, z: TOP + CELL_D * 2.25, w: 0.12, d: CELL_D * 1.5 },
-  ...Array.from({ length: 36 }, (_, i) => ({ id: String(i + 1), x: LEFT + (Math.floor(i / 3) + 0.5) * CELL_W, z: TOP + (2.5 - (i % 3)) * CELL_D, w: CELL_W, d: CELL_D })),
-  { id: 'red', x: LEFT + 3 * CELL_W, z: TOP + 3 * CELL_D + 0.085, w: 6 * CELL_W, d: 0.17 },
-  { id: 'black', x: LEFT + 9 * CELL_W, z: TOP + 3 * CELL_D + 0.085, w: 6 * CELL_W, d: 0.17 },
+  ...lineSpots(),
+  spot('00', LEFT - 0.06, TOP + CELL_D * 0.75, 0.12, CELL_D * 1.5),
+  spot('0', LEFT - 0.06, TOP + CELL_D * 2.25, 0.12, CELL_D * 1.5),
+  ...Array.from({ length: 36 }, (_, i) => spot(String(i + 1), LEFT + (Math.floor(i / 3) + 0.5) * CELL_W, TOP + (2.5 - (i % 3)) * CELL_D, CELL_W, CELL_D)),
+  ...[1, 2, 3].map((k) => spot(`column${k}`, LEFT + 12 * CELL_W + 0.05, TOP + (3.5 - k) * CELL_D, 0.1, CELL_D, numbers((n) => (n - k) % 3 === 0))),
+  ...[1, 2, 3].map((k) => spot(`dozen${k}`, LEFT + (k * 4 - 2) * CELL_W, EDGE + 0.055, 4 * CELL_W, 0.11, numbers((n) => Math.ceil(n / 12) === k))),
+  ...HALVES.map(([id, test], i) => spot(id, LEFT + (i * 2 + 1) * CELL_W, EDGE + 0.175, 2 * CELL_W, 0.13, numbers(test))),
 ];
+export const SPOT: ReadonlyMap<string, Spot> = new Map(SPOTS.map((s) => [s.id, s]));
+/** A chip here lies on a line, between the numbers it covers */
+export const onLine = (s: Spot): boolean => s.id.includes('-');
 /** The stools along the players' side, and where the stacks of whoever sits there stand on the rail */
 export const SEATS = [-0.42, 0.13, 0.68, 1.23].map((x) => ({ x, z: 1.12, railX: Math.min(x, 1.1) }));
 export const RAIL_Z = 0.5;
@@ -50,7 +87,7 @@ const LEAN_M = 1.5;
 export function spotAt(x: number, z: number): Spot | undefined {
   return SPOTS.find((s) => Math.abs(x - s.x) <= s.w / 2 && Math.abs(z - s.z) <= s.d / 2);
 }
-export const wins = (spot: string, pocket: string): boolean => spot === pocket || spot === colourOf(pocket);
+export const wins = (spot: string, pocket: string): boolean => SPOT.get(spot)?.covers.includes(pocket) ?? false;
 
 /** When the ball hits a fret, in seconds after it leaves the rim */
 export const FRET_HITS = [0.12, 0.34, 0.47, 0.78, 0.9, 1.16, 1.36, 1.5, 1.63, 1.73, 1.81];
@@ -79,7 +116,7 @@ export function ballAt(pocket: string, sec: number): { angle: number; r: number;
 export type Chip = [spot: string, chip: number];
 export const chipsWorth = (chips: readonly Chip[]): number => chips.reduce((n, [, c]) => n + CASINO_BETS[c], 0);
 export const chipsWin = (chips: readonly Chip[], pocket: string): number => chips.reduce((n, [spot, c]) =>
-  n + (wins(spot, pocket) ? CASINO_BETS[c] * CASINO_GAMES[spot === 'red' || spot === 'black' ? 'roulette_colour' : 'roulette_number'].winPays : 0), 0);
+  n + (wins(spot, pocket) ? CASINO_BETS[c] * CASINO_GAMES[SPOT.get(spot)!.game].winPays : 0), 0);
 
 /** Chips on the wire and back: the same chip laid on the same spot in a row is one entry */
 export function packChips(chips: readonly Chip[]): RouletteWire['chips'] {
@@ -91,7 +128,8 @@ export function packChips(chips: readonly Chip[]): RouletteWire['chips'] {
   }
   return out;
 }
-export const unpackChips = (wire: RouletteWire['chips']): Chip[] => wire.flatMap(([spot, c, n]) => Array.from({ length: n }, (): Chip => [spot, c]));
+/** A spot this table doesn't have is left out */
+export const unpackChips = (wire: RouletteWire['chips']): Chip[] => wire.filter(([spot]) => SPOT.has(spot)).flatMap(([spot, c, n]) => Array.from({ length: n }, (): Chip => [spot, c]));
 
 /** One throw of the ball. Its id starts with whoever threw it. */
 export interface Spin { id: string; pocket: string; sec: number }

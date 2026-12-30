@@ -53,7 +53,21 @@ export interface CasinoGame {
 
 /** Every casino bet, so the scenario that keeps the house ahead covers new ones too. A wheel has 38 pockets with 0 and 00. */
 export const CASINO_GAMES = {
-  roulette_colour: { ways: 18, outOf: 38, winPays: 2 },
+  /** Red, black, odd, even, 1 to 18, 19 to 36: 1 to 1 */
+  roulette_even_money: { ways: 18, outOf: 38, winPays: 2 },
+  /** Twelve numbers or a column: 2 to 1 */
+  roulette_dozen: { ways: 12, outOf: 38, winPays: 3 },
+  /** Two rows of three: 5 to 1 */
+  roulette_line: { ways: 6, outOf: 38, winPays: 6 },
+  /** 0, 00, 1, 2 and 3: 6 to 1, the one bet on a real table with worse odds than the rest */
+  roulette_five: { ways: 5, outOf: 38, winPays: 7 },
+  /** Four numbers round a corner: 8 to 1 */
+  roulette_corner: { ways: 4, outOf: 38, winPays: 9 },
+  /** A row of three: 11 to 1 */
+  roulette_street: { ways: 3, outOf: 38, winPays: 12 },
+  /** Two neighbours: 17 to 1 */
+  roulette_split: { ways: 2, outOf: 38, winPays: 18 },
+  /** One number: 35 to 1 */
   roulette_number: { ways: 1, outOf: 38, winPays: 36 },
 } satisfies Record<string, CasinoGame>;
 

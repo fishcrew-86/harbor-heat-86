@@ -60,11 +60,20 @@ export const rouletteScenarios: { name: string; run: (h: AgentHarness) => void |
         expect(back >= 0.85 && back < 1, `${id} should keep a real house edge, up to 15%: it returns ${back} per $1`);
       }
       // one $1,000 chip on every kind of bet, once for each pocket
-      for (const spot of ['red', 'black', '0', '00', '17']) {
-        const chips: Chip[] = [[spot, 1]];
-        const back = WHEEL.reduce((n, p) => n + chipsWin(chips, p), 0);
-        expect(back === 36_000, `38 spins at $1,000 on ${spot} should pay back $36,000, not $${back}`);
+      const kinds = new Map<number, number>();
+      for (const { id, covers } of SPOTS) {
+        const chips: Chip[] = [[id, 1]], paid = WHEEL.map((p) => chipsWin(chips, p)), won = paid.filter(Boolean);
+        expect(won.length === covers.length && covers.every((n) => WHEEL.includes(n as (typeof WHEEL)[number])), `${id} covers ${covers.length} pockets but wins on ${won.length}`);
+        const toOne = won[0] / 1000 - 1;
+        expect(won.every((n) => n === won[0]) && toOne === { 1: 35, 2: 17, 3: 11, 4: 8, 5: 6, 6: 5, 12: 2, 18: 1 }[covers.length], `${id} pays ${toOne} to 1`);
+        const back = paid.reduce((n, p) => n + p, 0);
+        expect(back === (covers.length === 5 ? 35_000 : 36_000), `38 spins at $1,000 on ${id} should not pay back $${back}`);
+        kinds.set(covers.length, (kinds.get(covers.length) ?? 0) + 1);
       }
+      // 57 neighbours + 3 at the zeros, 12 rows + 3 at the zeros, 22 corners, 11 double rows
+      expect(JSON.stringify([...kinds].sort(([a], [b]) => a - b)) === '[[1,38],[2,60],[3,15],[4,22],[5,1],[6,11],[12,6],[18,6]]', `every bet of a real layout: ${JSON.stringify([...kinds])}`);
+      const touches = (id: string, x: number, z: number) => { const s = SPOTS.find((c) => c.id === id)!; return Math.abs(x - s.x) < s.w / 2 + 0.01 && Math.abs(z - s.z) < s.d / 2 + 0.01; };
+      for (const s of SPOTS) if (s.id.includes('-') && s.covers.length !== 3 && s.covers.length < 5) for (const n of s.covers) expect(touches(n, s.x, s.z), `a chip on ${s.id} should touch ${n}`);
       for (const s of SPOTS) expect(spotAt(s.x, s.z)?.id === s.id, `${s.id} should be under its own middle`);
     },
   },
@@ -139,6 +148,12 @@ export const rouletteScenarios: { name: string; run: (h: AgentHarness) => void |
       expect(hand(h) === '', 'number keys work the stacks too, and the same stack puts them back');
       stack(h, 0, true); stack(h, 0, true);
       expect(hand(h) === '00', 'a right click takes one chip off a stack');
+      // one chip on a line counts for every number it touches
+      purse(h, 1000); roulette.bets = null; roulette.seat!.hand = [];
+      lay(h, '17-20'); lay(h, '16-17-19-20'); lay(h, 'odd'); lay(h, 'dozen2'); lands(h, '17'); step(h, { interact: true });
+      h.wait(PAY_SEC + 0.2);
+      expect(clean(h) === 250 * (18 + 9 + 2 + 3), `17 wins a split, a corner, odd and the second dozen: $${clean(h)}`);
+      h.wait(END_SEC - PAY_SEC + 0.2);
       // true odds on any chip: $2,500 on a number is 35 to 1
       purse(h, 2500); roulette.bets = null; roulette.seat!.hand = [];
       lay(h, '17', 2); lands(h, '17'); step(h, { interact: true });
@@ -265,9 +280,9 @@ export const rouletteScenarios: { name: string; run: (h: AgentHarness) => void |
     run: () => {
       const state = (roulette: unknown) => validateClientMessage({ type: 'state', payload: { name: 'A', archetype: 'sedan', bayIndex: 1, inVehicle: false, pos: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, roll: 0, speed: 0, heldItemLabel: null, heat: 0, peerId: 'p1', roulette } });
       const kept = (r: unknown) => { const m = state(r) as { ok: boolean; msg?: { payload: { roulette?: unknown } } }; expect(m.ok, `the player should be kept: ${JSON.stringify(m)}`); return m.msg!.payload.roulette; };
-      const good = { table: 1, seat: 3, rail: [10, 0, 2], chips: [['red', 2, 60], ['00', 0, 39], ['36', 1, 1]], spin: { id: 'p:1', pocket: '17', sec: 3 } };
+      const good = { table: 1, seat: 3, rail: [10, 0, 2], chips: [['red', 2, 60], ['00', 0, 39], ['17-18-20-21', 1, 1]], spin: { id: 'p:1', pocket: '17', sec: 3 } };
       expect(JSON.stringify(kept(good)) === JSON.stringify(good), `a real table passes: ${JSON.stringify(kept(good))}`);
-      for (const bad of [{ table: 2, seat: 0, chips: [] }, { table: 0, seat: 4, chips: [] }, { table: 0, chips: [] }, ...[[['37', 0, 1]], [['red', 3, 1]], [['red', 0, 0]], [['red', 0, 1.5]], [['red', 0, 60], ['black', 0, 41]]].map((chips) => ({ table: 0, seat: 0, chips })), 'red']) expect(kept(bad) === undefined, `should be dropped: ${JSON.stringify(bad).slice(0, 60)}`);
+      for (const bad of [{ table: 2, seat: 0, chips: [] }, { table: 0, seat: 4, chips: [] }, { table: 0, chips: [] }, ...[[['37', 0, 1]], [['17-40', 0, 1]], [['1-2-3-4-5-6-7', 0, 1]], [['dozen4', 0, 1]], [['red', 3, 1]], [['red', 0, 0]], [['red', 0, 1.5]], [['red', 0, 60], ['black', 0, 41]]].map((chips) => ({ table: 0, seat: 0, chips })), 'red']) expect(kept(bad) === undefined, `should be dropped: ${JSON.stringify(bad).slice(0, 60)}`);
       expect(!(kept({ table: 0, seat: 0, chips: [], spin: { id: 'x', pocket: '99', sec: 1 } }) as { spin?: unknown }).spin, 'so is a pocket no wheel has');
       expect(!(kept({ table: 0, seat: 0, chips: [], rail: [99, 0, 0] }) as { rail?: unknown }).rail, 'and a stack taller than any');
     },
