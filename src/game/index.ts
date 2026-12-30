@@ -5,7 +5,6 @@ import { coolerPowered } from './modes/coolerPower';
 import { createDockDressing } from './render/dockDressing';
 import { createDeadDrop } from './render/deadDrop';
 import { StreetOrderMeshes } from './render/streetOrders';
-import { GetawayMarker } from './render/getawayMarker';
 import { createFishingHud, createFishingRig } from './render/fishingRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
@@ -269,7 +268,6 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   scene.environment = envRT.texture;
   const syncDeadDrop = createDeadDrop(scene, sim.city);
   const streetOrderMeshes = new StreetOrderMeshes(scene, sim.city);
-  const getawayMarker = new GetawayMarker(scene);
   const fishingRig = createFishingRig(scene, sim.city.waterY);
   const fishingHud = createFishingHud(container);
   let traffic: TrafficMeshes | undefined;
@@ -982,7 +980,6 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const snap = sim.getSnapshot();
     syncDeadDrop(snap.career.order);
     streetOrderMeshes.update(snap);
-    getawayMarker.update(snap, sim.elapsedSec);
     docks.update(snap.vehicles);
     crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position, throughEarth)) playGameSfx(sound.id, sound.volume);

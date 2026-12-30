@@ -172,7 +172,7 @@ export class GetawayRuns implements SimFeatureModule {
     this.park(run);
     this.pin(run);
     saveCareerToStorage(c);
-    this.say(`Job taken. The ${job.car.label} is waiting at ${job.pickupName}. Keep it clean and out of sight.`, 'success');
+    this.say('Job taken. The cleaner the drive, the better the pay.', 'success');
   }
 
   private startOver(): void {
@@ -194,7 +194,7 @@ export class GetawayRuns implements SimFeatureModule {
     const job = this.job(run);
     const drive = run.stage === 'drive';
     const { x, z } = resolveCityPlacementVec3(this.sim.city, drive ? job.drop : job.pickup);
-    this.sim.career.pinnedWaypoint = { label: drive ? `GETAWAY DROP: ${job.dropName}` : `GETAWAY CAR: ${job.pickupName}`, x, z };
+    this.sim.career.pinnedWaypoint = { label: drive ? `GETAWAY DROP: ${job.dropName}` : `GETAWAY CAR: ${job.car.label}`, x, z };
   }
 
   /** The job is over, however it went. Whoever sits in the car may stay there; it is collected once they are out. */
@@ -256,7 +256,7 @@ export class GetawayRuns implements SimFeatureModule {
     run.leftSec = job.limitSec;
     this.pin(run);
     saveCareerToStorage(this.sim.career);
-    this.say(`Take it to ${job.dropName}. ${job.limitSec} seconds. Stay away from the police.`, 'gold');
+    this.say(`${job.limitSec} seconds. Keep out of sight of the police.`, 'gold');
   }
 
   private outOfCar(car: VehicleState, dt: number): void {

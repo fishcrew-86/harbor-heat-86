@@ -52,7 +52,7 @@ export function ownMarkers(city: CityConfig, { career, vehicles, localAgent, fle
   const drive = getaway && GETAWAY_JOBS.find((j) => j.id === getaway.id);
   if (drive) {
     // the labels are the ones the job's own pin has
-    if (getaway.stage === 'pickup') out.push({ kind: 'pickup', label: `GETAWAY CAR: ${drive.pickupName}`, ...spotOf(city, drive.pickup) });
+    if (getaway.stage === 'pickup') out.push({ kind: 'pickup', label: `GETAWAY CAR: ${drive.car.label}`, ...spotOf(city, drive.pickup) });
     out.push({ kind: 'dropoff', label: `GETAWAY DROP: ${drive.dropName}`, ...spotOf(city, drive.drop) });
   }
   const run = career.activeSmuggleRun;

@@ -44,13 +44,13 @@ export const GETAWAY_JOBS: readonly GetawayJob[] = [
   job('scrap_muscle', 'scrapyard', 'port', { pickupName: 'the Scrapyard', dropName: 'the Container Port', pay: 900, limitSec: 45,
     car: { archetype: 'muscle', label: 'Black Muscle Car', color: 0x17181c, accentColor: 0xd9761e } }),
   job('row_sedan', 'laundromat_row', 'alder_court', { pickupName: 'Laundromat Row', dropName: 'Alder Point', pay: 900, limitSec: 45,
-    car: { archetype: 'sedan', label: 'Grey Sedan', color: 0x4a5058, accentColor: 0xc9ccd2 } }),
+    car: { archetype: 'sedan', label: 'Grey Sedan', color: 0xa3abb5, accentColor: 0x2b2f36 } }),
   job('exchange_exotic', 'exchange', 'boardwalk', { pickupName: 'North Exchange', dropName: 'the Boardwalk', pay: 2000, limitSec: 90,
-    car: { archetype: 'exotic', label: 'Red Stiletto', color: 0xa3182a, accentColor: 0x111111 } }),
+    car: { archetype: 'exotic', label: 'Red Stiletto', color: 0xd8203a, accentColor: 0x111111 } }),
   job('pier_pickup', 'pier', 'exchange_lot', { pickupName: 'Neon Pier', dropName: 'North Exchange', pay: 1100, limitSec: 60,
-    car: { archetype: 'pickup', label: 'Blue Pickup', color: 0x24466e, accentColor: 0xf0ede2 } }),
+    car: { archetype: 'pickup', label: 'Blue Pickup', color: 0x2f74c8, accentColor: 0xf0ede2 } }),
   job('alder_coupe', 'alder_lane', 'ferry_docks', { pickupName: 'Alder Point', dropName: 'the Ferry Docks', pay: 1400, limitSec: 75,
-    car: { archetype: 'coupe', label: 'Green Coupe', color: 0x1f5a41, accentColor: 0xe6d9a8 } }),
+    car: { archetype: 'coupe', label: 'Green Coupe', color: 0x2f9e5c, accentColor: 0xe6d9a8 } }),
 ];
 
 export function addGetawayJobs(city: CityConfig): CityConfig {

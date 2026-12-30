@@ -271,7 +271,7 @@ export const getawayScenarios: { name: string; run: (h: AgentHarness) => void }[
       h.sim.getLocalAgent().vehicleId = null;
       h.sim.getaway.reset();
       h.wait(0.1);
-      expect(run(h)!.stage === 'pickup' && run(h)!.seen === 0 && h.sim.career.pinnedWaypoint?.label === `GETAWAY CAR: ${job.pickupName}`, 'from the start');
+      expect(run(h)!.stage === 'pickup' && run(h)!.seen === 0 && h.sim.career.pinnedWaypoint?.label === `GETAWAY CAR: ${job.car.label}`, 'from the start');
       expect(career(h)!.taken.length === 1, 'and still one job of tonight');
     }),
   },
