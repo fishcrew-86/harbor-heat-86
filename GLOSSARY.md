@@ -21,7 +21,7 @@ Money from crime that can't be spent openly until it is **Laundered**. It is phy
 _Avoid_: Black money, illegal cash
 
 **Laundering**:
-Turning **Dirty Cash** into **Clean Cash** through a **Front**, bit by bit over time.
+Turning **Dirty Cash** into **Clean Cash**: bit by bit through a **Front**, or by gambling it at the casino.
 _Avoid_: Washing, cleaning
 
 **Front**:
@@ -73,6 +73,14 @@ Where the police hold a busted player's vehicle until a fee is paid.
 A police search of a player's **Hideout** that confiscates **Illicit Goods** not in **Hidden Storage**.
 _Avoid_: Raid (on its own)
 
+**Bleeding Out**:
+Lying at 0 health, when a friend can still help you up. If nobody does, it ends in a **Bust** or at the hospital, depending on what put you there.
+_Avoid_: Knocked, downed state, dying
+
+**Cracker**:
+The hidden man in the tunnels who opens locked crates for a fee.
+_Avoid_: Decrypter, locksmith
+
 **Front Raid**:
 A police raid on one of a player's **Fronts**.
 _Avoid_: Raid (on its own)
@@ -105,7 +113,7 @@ A hidden pickup spot in the city where orders and goods are left to be collected
 _Avoid_: Drop point, mailbox
 
 **Street Order**:
-A customer's text on the burner phone asking for a package, collected at a **Dead-Drop** and handed over or left for them in time for **Dirty Cash**.
+A customer's text on the burner phone asking for a package, collected at a **Dead-Drop** and handed over or left for them in time for **Clean Cash**.
 _Avoid_: Drug deal, broker job
 
 **Item Screen**:
