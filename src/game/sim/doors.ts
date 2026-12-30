@@ -33,6 +33,8 @@ export interface DoorDef {
   home?: boolean;
   /** A security door only a heist opens; other security doors open for a keycard */
   vault?: boolean;
+  /** A vault door that a keycard opens too */
+  card?: boolean;
 }
 
 export interface DoorState {
@@ -98,9 +100,9 @@ const SWING_LINGER_SEC = 0.4;
 
 const HOME_DOOR_COLORS = [0x2f5a52, 0x8a3f30, 0x34506e, 0xb8893a];
 /** Painted steel for the police and the prison, oak for City Hall */
-const PUBLIC_DOOR_COLORS: Record<string, number> = { police_station: 0x2f4a6b, city_hall: 0x7a4b28, prison: 0x5d666c, casino: 0x5a2a36, evidence_lockup: 0x2f4a6b };
+const PUBLIC_DOOR_COLORS: Record<string, number> = { police_station: 0x2f4a6b, city_hall: 0x7a4b28, prison: 0x5d666c, casino: 0x5a2a36, evidence_lockup: 0x2f4a6b, art_gallery: 0x7a5a3c, art_gallery_first: 0x7a5a3c, art_gallery_second: 0x7a5a3c };
 /** Big Scores that are open to the public like a shop */
-const PUSH_THROUGH = new Set(['jewelry_exchange', 'casino', 'evidence_lockup']);
+const PUSH_THROUGH = new Set(['jewelry_exchange', 'casino', 'evidence_lockup', 'art_gallery', 'art_gallery_first', 'art_gallery_second']);
 
 /** A pair of swing doors in every street and staff entrance of the shops and public buildings */
 export function buildSwingDoors(city: CityConfig): DoorDef[] {
@@ -120,7 +122,7 @@ export function buildSwingDoors(city: CityConfig): DoorDef[] {
         id: `${b.id}_door_${side}`, buildingId: b.id, kind: 'swing', label: 'door',
         x: b.x + nx * out + (nz ? off : 0), z: b.z + nz * out + (nx ? off : 0), baseY: b.baseY, nx, nz,
         width: size.width, height: size.height, wallThickness: intr.wallThickness,
-        accent: glassFront ? 0xd6a24a : b.houseRoof ? HOME_DOOR_COLORS[b.id.length * 3 + b.id.charCodeAt(b.id.length - 1) & 3] : PUBLIC_DOOR_COLORS[intr.dressing ?? ''] ?? b.accentColor ?? b.color, home: Boolean(b.houseRoof), solid: intr.dressing !== undefined && (intr.dressing === 'walk_in' ? Boolean(b.houseRoof) : !/tower|jewelry/.test(intr.dressing) && !glassFront),
+        accent: glassFront ? 0xd6a24a : b.houseRoof ? HOME_DOOR_COLORS[b.id.length * 3 + b.id.charCodeAt(b.id.length - 1) & 3] : PUBLIC_DOOR_COLORS[intr.dressing ?? ''] ?? b.accentColor ?? b.color, home: Boolean(b.houseRoof), solid: intr.dressing !== undefined && (intr.dressing === 'walk_in' ? Boolean(b.houseRoof) : !/tower|jewelry|gallery/.test(intr.dressing) && !glassFront),
       };
     }));
   });
@@ -150,12 +152,14 @@ export function buildSecurityDoors(city: CityConfig): DoorDef[] {
   return (city.securityDoors ?? []).map((d) => ({ ...d, kind: 'security', wallThickness: d.vault ? 0.5 : 0.3, accent: d.vault ? 0xd9a62e : 0x14b8a6 }));
 }
 
+export const takesCard = (d: DoorDef) => !d.vault || Boolean(d.card);
+
 /** A shut security door right in front of the user that won't open for them, for the prompt */
 export function lockedDoorAhead(doors: readonly DoorState[], u: DoorUser): DoorState | null {
   return doors.find(({ def, open, hold }) => {
     if (def.kind !== 'security' || u.driving || open > 0 || hold > 0 || !levelWith(def, u.pos)) return false;
     const { out, along } = toDoor(def, u.pos);
-    return out > 0 && out < 2 && Math.abs(along) < def.width / 2 + 0.5 && facing(def, u, out) && !(!def.vault && u.hasAccess?.(def.buildingId));
+    return out > 0 && out < 2 && Math.abs(along) < def.width / 2 + 0.5 && facing(def, u, out) && !(takesCard(def) && u.hasAccess?.(def.buildingId));
   }) ?? null;
 }
 
@@ -179,7 +183,7 @@ function sensed(d: DoorDef, u: DoorUser): boolean {
   if (!levelWith(d, u.pos)) return false;
   const { out, along } = toDoor(d, u.pos);
   if (Math.abs(along) > d.width / 2 + (u.driving ? 2.5 : 1)) return false;
-  if (d.kind === 'security') return !u.driving && (out < 0 ? out > -2.4 : out < 2.6 && !d.vault && Boolean(u.hasAccess?.(d.buildingId)));
+  if (d.kind === 'security') return !u.driving && (out < 0 ? out > -2.4 : out < 2.6 && takesCard(d) && Boolean(u.hasAccess?.(d.buildingId)));
   if (out < 0) return u.driving ? out > -11 && facing(d, u, out) : out > -3.2;
   if (u.ownsBuildingId !== d.buildingId && u.expectedAt !== d.buildingId) return false;
   return u.driving ? out < 14 + Math.abs(u.speed) * 0.9 && facing(d, u, out) : out < 5;

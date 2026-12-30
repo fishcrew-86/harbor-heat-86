@@ -1,4 +1,4 @@
-import { GALLERY_ID, GALLERY_VOLUMES, SHELL_SOLIDS } from './artGallery';
+import { GALLERY_ID, GALLERY_FURNITURE, GALLERY_VOLUMES, SHELL_SOLIDS } from './artGallery';
 import type { CityConfig, PropDef } from './types';
 
 /**
@@ -89,7 +89,7 @@ export function addRoomSolids(city: CityConfig): CityConfig {
       width, depth, height, yaw: 0, color: 0, solid: true,
     })));
   const g = GALLERY_VOLUMES.ground;
-  const shell = SHELL_SOLIDS.map(({ name, x, z, w, d, y0, y1 }): PropDef => ({
+  const shell = [...SHELL_SOLIDS, ...GALLERY_FURNITURE].map(({ name, x, z, w, d, y0, y1 }): PropDef => ({
     id: `${ROOM_SOLID_ID}${GALLERY_ID}_${name}`, kind: 'partition', x: g.x + x, z: g.z + z, baseY: y0, width: w, depth: d, height: y1 - y0, yaw: 0, color: 0, solid: true,
   }));
   return { ...city, props: [...city.props, ...place(ROOM_SOLID_ID, ROOMS), ...place(OUTSIDE_SOLID_ID, OUTSIDE), ...shell] };

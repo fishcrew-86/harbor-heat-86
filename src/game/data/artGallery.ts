@@ -1,5 +1,5 @@
 import type { Site } from './sites';
-import type { BuildingDef, CityConfig, DeckSlabDef, DoorSide, ElevatorDef, PillarDef, PropDef, RampDef } from './types';
+import type { BuildingDef, CityConfig, DeckSlabDef, DoorSide, ElevatorDef, PillarDef, PropDef, RampDef, SecurityDoorDef } from './types';
 
 type SiteNode = Site['nodes'][string];
 
@@ -50,6 +50,7 @@ const CHARCOAL = 0x35322f;
 const STEEL = 0x6d777a;
 const CONCRETE = 0xa8a196;
 
+const DOOR_H = 3;
 const at = (lx: number, lz: number) => ({ x: CX + lx, z: CZ + lz });
 const p3 = (lx: number, lz: number, y = 0) => ({ ...at(lx, lz), y });
 
@@ -64,7 +65,8 @@ const volume = (key: keyof typeof GALLERY_VOLUMES, id: string, name: string, bas
 const buildings: BuildingDef[] = [
   volume('ground', GALLERY_ID, 'Tideline Art Gallery', 0, F, WARM, {
     doorSide: 'north', secondaryDoorSide: 'east', additionalDoorSides: ['south', 'west'], doorOffsets: { north: -7, east: -4, south: 3.6, west: 5.2 },
-    label: 'GALLERY & VAULT', dressing: 'art_gallery', openAbove: true,
+    label: 'GALLERY & VAULT', dressing: 'art_gallery', openAbove: true, dockSide: 'east',
+    innerDoors: [{ id: 'gal_door_packing', ...at(13.15, 3.4), baseY: 0, nx: 1, nz: 0, width: 2.4, height: DOOR_H, wallThickness: 0.3, accent: STEEL }],
   }),
   volume('first', GALLERY_FIRST_ID, 'Tideline Art Gallery, first floor', F, S - F, WHITE, {
     doorSide: 'south', doorOffsets: { south: 10 }, label: 'WHITE HALL', dressing: 'art_gallery_first', openAbove: true,
@@ -72,6 +74,7 @@ const buildings: BuildingDef[] = [
   volume('second', GALLERY_SECOND_ID, 'Tideline Art Gallery, top floor', S, R - S, WHITE, {
     doorSide: 'west', secondaryDoorSide: 'east', doorOffsets: { west: -3.4, east: -8 }, doorSizes: { west: { width: 2, height: 2.6 } },
     label: 'GREAT HALL', dressing: 'art_gallery_second',
+    innerDoors: [{ id: 'gal_door_office', ...at(0, -3.1), baseY: S, nx: 0, nz: 1, width: 2, height: DOOR_H, wallThickness: 0.3, accent: 0x6a4630 }],
   }),
 ];
 
@@ -84,6 +87,26 @@ const wallZ = (id: string, x: number, spans: [number, number][], y = 0, height =
   spans.map(([a, b], i) => solid(`${id}_${i}`, 'partition', x, (a + b) / 2, 0.3, b - a, height, color, y));
 const railX = (id: string, z: number, a: number, b: number, y: number) => solid(id, 'railing', (a + b) / 2, z, b - a, 0.12, 1.1, STEEL, y);
 const railZ = (id: string, x: number, a: number, b: number, y: number) => solid(id, 'railing', x, (a + b) / 2, 0.12, b - a, 1.1, STEEL, y);
+
+/** The wall over each doorway inside, drawn by render/galleryInterior.ts: middle, width, height, depth, from DOOR_H up */
+export const GALLERY_LINTELS: Record<keyof typeof GALLERY_VOLUMES, { x: number; z: number; w: number; h: number; d: number; y: number; color: number }[]> = (() => {
+  const overZ = (x: number, a: number, b: number, y: number, storey: number, color = WHITE) => ({ x, z: (a + b) / 2, w: 0.3, d: b - a, h: storey - DOOR_H, y: y + DOOR_H, color });
+  return {
+    ground: [overZ(-14.75, 4.6, 6.8, 0, STOREY), overZ(6, 2.2, 4.2, 0, STOREY), overZ(13.15, -5.2, -2.8, 0, STOREY, STEEL), overZ(13.15, 2.2, 4.6, 0, STOREY)],
+    first: [overZ(-14.75, 3.4, 5.4, F, STOREY)],
+    second: [overZ(-9.35, -2.7, -0.7, S, TOP_STOREY), { x: 0, z: -3.1, w: 2, d: 0.3, h: TOP_STOREY - DOOR_H, y: S + DOOR_H, color: WHITE }],
+  };
+})();
+/** Staff doors: a keycard from the public side, and always open to whoever is leaving. `out` is the way the public side lies */
+const staffDoor = (id: string, buildingId: string, label: string, lx: number, lz: number, baseY: number, out: 1 | -1, width: number, more: Partial<SecurityDoorDef> = {}): SecurityDoorDef =>
+  ({ id: `gal_door_${id}`, buildingId, label, ...at(lx, lz), baseY, nx: out, nz: 0, width, height: DOOR_H, vault: false, ...more });
+const securityDoors: SecurityDoorDef[] = [
+  staffDoor('tower', GALLERY_ID, 'service stair', -14.75, 5.7, 0, 1, 2.2),
+  staffDoor('wing', GALLERY_ID, 'staff wing', 6, 3.2, 0, -1, 2),
+  staffDoor('vault', GALLERY_ID, 'vault door', 13.15, -4, 0, 1, 2.4, { vault: true, card: true }),
+  staffDoor('studio', GALLERY_FIRST_ID, 'service stair', -14.75, 4.4, F, 1, 2),
+  staffDoor('security', GALLERY_SECOND_ID, 'security room', -9.35, -1.7, S, 1, 2),
+];
 
 /** The elevator's cab, in local metres; its doors face south */
 const CAB = { x: 4.4, z: -5.2, width: 2.6, depth: 2.2 };
@@ -130,7 +153,7 @@ const ground: PropDef[] = [
   solid('packing_bench', 'table', 9.6, 6.6, 4.6, 1.2, 0.95, 0x7a5a3c),
   solid('packing_table', 'table', 9.8, 0.9, 2.6, 1, 0.95, 0x7a5a3c),
   solid('vault_rack_n', 'partition', 9.6, -7.1, 5.6, 0.8, 2.6, STEEL),
-  solid('vault_rack_w', 'partition', 6.7, -3.4, 0.8, 4, 2.6, STEEL),
+  solid('vault_rack_w', 'partition', 6.45, -3.7, 0.3, 5.2, 3.1, STEEL),
   solid('vault_plinth', 'counter', 9.6, -1.5, 1.4, 1, 0.95, WHITE),
   solid('crates_loading_0', 'crate', 16.6, 6.4, 2.2, 1.8, 1.9, 0x9a7448),
   solid('crates_loading_1', 'crate', 19.6, 1.6, 1.6, 2.4, 1.5, 0x9a7448),
@@ -312,6 +335,18 @@ export const SHELL_SOLIDS: ShellSolid[] = [
   block('sculpture', 9.3, 11.7, 11.8, 14.2, QUAY_Y, 1.2),
 ];
 
+/** Furniture drawn by render/galleryInterior.ts, solid here */
+const piece = (name: string, x: number, z: number, w: number, d: number, y0: number, height: number): ShellSolid => ({ name, x, z, w, d, y0, y1: y0 + height });
+export const GALLERY_FURNITURE: ShellSolid[] = [
+  // director's office: sofa, low table, visitors' chairs, credenza, globe, drafting table, safe, plant
+  piece('sofa', -8.65, -5.9, 1, 3, S, 0.85), piece('low_table', -7.35, -5.9, 0.8, 1.5, S, 0.42),
+  piece('visitor_w', -5.95, -4.78, 0.8, 0.8, S, 0.9), piece('visitor_e', -2.85, -4.78, 0.8, 0.8, S, 0.9),
+  piece('credenza', -4.4, -8.3, 2.6, 0.6, S, 1.05), piece('globe', 2.05, -3.85, 0.75, 0.75, S, 1.3),
+  piece('drafting', 2.05, -5.9, 0.9, 1.6, S, 1.1), piece('safe', 2, -8.05, 1, 0.9, S, 1.4), piece('plant', -8.8, -3.7, 0.6, 0.6, S, 1.6),
+  // vault: a picture screen pulled out of the rack, flat files, a strongroom safe, a crate being packed
+  piece('screen', 8.2, -5.7, 0.16, 2, 0, 2.9), piece('files', 7.3, -1, 1.9, 0.62, 0, 1.4), piece('safe_vault', 11.8, -1.2, 2.1, 1, 0, 2.1), piece('packing', 12.45, -6.05, 0.9, 0.9, 0, 0.9),
+];
+
 // Routes from the road, walked step by step by the spatial validator: every entry and the carry-out route.
 const west = [p3(-23, -16), p3(-23, 2)];
 const yard = [p3(24.5, -16), p3(24.5, -4)];
@@ -392,6 +427,7 @@ export function addArtGallery(city: CityConfig): CityConfig {
     decks: [...city.decks, ...decks],
     ramps: [...city.ramps, ...ramps],
     pillars: [...city.pillars, ...pillars],
+    securityDoors: [...(city.securityDoors ?? []), ...securityDoors],
     elevators: [...(city.elevators ?? []), GALLERY_ELEVATOR],
     gpsExits: { ...city.gpsExits, ...Object.fromEntries(high.map(({ id }) => [id, { roadNodeId: ROAD, via: descend }])) },
   };

@@ -227,7 +227,7 @@ import {
 import { sameLevel } from './belowGround';
 import { CHOP_ID } from '../data/chopShop';
 import { ChopLift } from './chopLift';
-import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
+import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, stepDoors, takesCard, type DoorBody, type DoorState, type DoorUser } from './doors';
 import { cashAdvice, LootAdvice } from './lootAdvice';
 import { emptyStash, restock, stashTips } from './secretStash';
 import { findShortcuts } from './shortcutDiscovery';
@@ -6063,7 +6063,7 @@ export class GameSimulation {
     const lab = this.lab.prompt(local, this.career, this.elapsedSec);
     if (lab) return lab;
     const locked = lockedDoorAhead(this.doors, this.localDoorUser(local));
-    if (locked && !locked.def.vault) return `LOCKED: the ${locked.def.label} needs a staff badge or a Cloned Keycard, sold on your laptop`;
+    if (locked && takesCard(locked.def)) return `LOCKED: the ${locked.def.label} needs a staff badge or a Cloned Keycard, sold on your laptop`;
 
     if (this.atRoomPanel(local)) return '[E] Open secret panel · closes in 10s';
     const station = !local.vehicleId && this.usableStation(local);

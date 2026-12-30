@@ -1,6 +1,8 @@
 import * as THREE from 'three';
-import { GALLERY_SITE, GALLERY_VOLUMES, GALLERY_WELLS, GALLERY_Y } from '../data/artGallery';
+import { GALLERY_LINTELS, GALLERY_SITE, GALLERY_VOLUMES, GALLERY_WELLS, GALLERY_Y } from '../data/artGallery';
+import { hasArt } from './artModels';
 import { createInteriorKit, mergeStatic, type Draw } from './interiorKit';
+import { drawFittings, placed } from './roomArt';
 
 /**
  * The Art Gallery's rooms (#858), in the ground floor's local metres. White walls, pale oak and even light: the colour
@@ -15,6 +17,12 @@ type Point = [x: number, y: number, z: number];
 function frameOf(group: THREE.Group, key: keyof typeof GALLERY_VOLUMES): THREE.Group {
   const v = GALLERY_VOLUMES[key], g = GALLERY_VOLUMES.ground, room = new THREE.Group();
   room.position.set(g.x - v.x, -GALLERY_Y[key], g.z - v.z);
+  for (const { x, z, w, h, d, y, color } of GALLERY_LINTELS[key]) {
+    const over = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: 0.8 }));
+    over.position.set(x, y + h / 2, z);
+    over.receiveShadow = true;
+    room.add(over);
+  }
   group.add(room);
   return room;
 }
@@ -84,7 +92,13 @@ function furnish(room: THREE.Group) {
     canvas.rotation.y = n.yaw;
     room.add(canvas);
   };
-  return { ...kit, ...mats, sheet, tube, turned, track, picture };
+  /** A framed picture anywhere: `yaw` is the way it faces */
+  const framed = (draw: Draw, w: number, h: number, x: number, y: number, z: number, yaw: number, frame: THREE.Material = mats.bronze) => {
+    const [sx, sz] = [Math.sin(yaw), Math.cos(yaw)];
+    box(frame, w + 0.12, h + 0.12, 0.06, x + sx * 0.03, y, z + sz * 0.03).rotation.y = yaw;
+    kit.face(draw, w, h, x + sx * 0.065, y, z + sz * 0.065, yaw);
+  };
+  return { ...kit, ...mats, sheet, tube, turned, track, picture, framed };
 }
 
 /** A repeatable scatter for the brushwork */
@@ -167,6 +181,157 @@ const PICTURES: Draw[] = [
   (ctx, w, h) => { fill(ctx, '#131a26', 0, 0, w, h); fill(ctx, '#1e2b3d', 0, h * 0.58, w, h * 0.42); const r = scatter(29); for (let i = 0; i < 16; i++) { const x = r() * w; fill(ctx, i % 3 ? '#e3b566' : '#cf6b44', x, h * 0.56, 5, 5); ctx.globalAlpha = 0.35; fill(ctx, '#e3b566', x + 1, h * 0.6, 3, h * (0.1 + r() * 0.24)); ctx.globalAlpha = 1; } weather(ctx, w, h, 29); },
 ];
 
+type Kit = ReturnType<typeof furnish>;
+
+/**
+ * The vault: steel walls and a dark floor; canvases upright in the rack, the best pictures on sliding screens (one pulled
+ * out), a piece under glass, and the flat files, strongroom safe and half-packed crate of a room that is worked in.
+ */
+function dressVault(room: THREE.Group, m: Omit<Kit, 'sheet' | 'tube' | 'track' | 'picture' | 'face'>): void {
+  const { box, cyl, light, sign, turned, framed } = m;
+  const [x0, x1, z0, z1, high] = [6.16, 12.99, -7.63, -0.66, F - 0.38];
+  const plate = m.std(0x68757a, 0.5, 0.35), seam = m.std(0x3f494d, 0.6, 0.3), floor = m.std(0x4d5355, 0.85), gilt = m.std(0xb58a45, 0.4, 0.45), red = m.std(0x8a3226, 0.9);
+  const glass = new THREE.MeshStandardMaterial({ color: 0xcfe6ea, transparent: true, opacity: 0.16, roughness: 0.1, depthWrite: false });
+  box(floor, x1 - x0, 0.02, z1 - z0, (x0 + x1) / 2, 0.075, (z0 + z1) / 2);
+  // a bronze line in the floor from the door to the middle of the room
+  for (const z of [-5.1, -2.9]) box(m.bronze, 4, 0.006, 0.06, 11, 0.088, z);
+  // riveted plates on the two walls that are not steel already, and a rail round all four
+  box(plate, x1 - x0, high, 0.03, (x0 + x1) / 2, high / 2, z0 + 0.015); box(plate, 0.03, high, z1 - z0, x0 + 0.015, high / 2, (z0 + z1) / 2);
+  for (let x = x0 + 1.14; x < x1 - 0.2; x += 1.14) box(seam, 0.05, high, 0.05, x, high / 2, z0 + 0.02);
+  for (let z = z0 + 1.16; z < z1 - 0.2; z += 1.16) box(seam, 0.05, high, 0.05, x0 + 0.02, high / 2, z);
+  box(gilt, x1 - x0, 0.09, 0.05, (x0 + x1) / 2, 3.35, z0 + 0.03); box(gilt, 0.05, 0.09, z1 - z0, x0 + 0.03, 3.35, (z0 + z1) / 2); box(gilt, x1 - x0, 0.09, 0.05, (x0 + x1) / 2, 3.35, z1 - 0.03);
+
+  // the rack: canvases of all sizes standing on edge, no two pushed in the same way
+  const r = scatter(911), edges = [m.paper, gilt, m.black, m.oak, gilt, m.charcoal, m.paper, m.oakDark];
+  for (const [lo, room2] of [[0.16, 1.14], [1.4, 1.12]]) for (let x = 6.98; x < 12.2;) {
+    const w = 0.05 + r() * 0.1, h = room2 * (0.62 + r() * 0.36), out = r() * 0.24, mat = edges[Math.floor(r() * 8)];
+    box(mat, w, h, 0.3, x + w / 2, lo + h / 2, -6.76 + out);
+    if (r() > 0.55) box(m.paper, 0.045, 0.07, 0.012, x + w / 2, lo + h * 0.45, -6.6 + out); // a tag on a string
+    x += w + 0.03 + r() * 0.07;
+  }
+  for (const x of [6.83, 8.7, 10.55, 12.37]) box(m.black, 0.08, 2.5, 0.09, x, 1.3, -6.52);
+  for (const up of [0.12, 1.36, 2.56]) box(m.black, 5.62, 0.07, 0.34, 9.6, up, -6.64);
+  for (let i = 0; i < 5; i++) box(i % 2 ? m.crate : m.paper, 0.75, 0.3 + (i % 3) * 0.09, 0.5, 7.4 + i * 1.08, 2.75 + (i % 3) * 0.045, -7.05);
+
+  // sliding screens: wire mesh in a frame, hung with pictures. One wall of them faces the door; one stands pulled out
+  const mesh = (x: number, z: number, length: number, side: number) => {
+    for (let y = 0.35; y < 3; y += 0.22) box(seam, 0.015, 0.012, length, x + side * 0.02, y, z);
+    for (let t = -length / 2 + 0.1; t < length / 2; t += 0.22) box(seam, 0.015, 2.75, 0.012, x + side * 0.02, 1.62, z + t);
+  };
+  mesh(6.6, -3.7, 5.2, 1);
+  for (const z of [-6.28, -3.7, -1.12]) box(m.black, 0.1, 3, 0.09, 6.63, 1.55, z);
+  for (const up of [0.2, 3.03]) box(m.black, 0.1, 0.1, 5.25, 6.63, up, -3.7);
+  framed(STORED[0], 1.9, 1.15, 6.66, 2.2, -5, Math.PI / 2, gilt); framed(STORED[2], 0.85, 0.75, 6.66, 0.95, -5.5, Math.PI / 2, m.black); framed(STORED[7], 0.8, 0.8, 6.66, 0.95, -4.45, Math.PI / 2, m.oakDark);
+  framed(STORED[6], 1.1, 1.5, 6.66, 1.95, -2.9, Math.PI / 2, m.black); framed(STORED[4], 0.95, 0.65, 6.66, 2.45, -1.75, Math.PI / 2, gilt); framed(STORED[1], 0.95, 0.75, 6.66, 1.4, -1.75, Math.PI / 2, m.oakDark);
+  box(m.black, 0.07, 2.85, 0.07, 8.2, 1.5, -4.74); box(m.black, 0.07, 2.85, 0.07, 8.2, 1.5, -6.66);
+  for (const up of [0.12, 2.9]) box(m.black, 0.07, 0.08, 1.95, 8.2, up, -5.7);
+  box(m.black, 0.06, 0.06, 5.2, 8.2, 3.02, -4.2); // the rail it runs on
+  box(plate, 0.03, 2.7, 1.85, 8.2, 1.5, -5.7);
+  for (const side of [1, -1]) {
+    mesh(8.2, -5.7, 1.86, side);
+    framed(STORED[side > 0 ? 5 : 4], 1.5, 0.95, 8.2 + side * 0.03, 2.1, -5.7, (side * Math.PI) / 2, gilt);
+    framed(STORED[side > 0 ? 3 : 6], 0.9, 0.9, 8.2 + side * 0.03, 0.95, -5.7, (side * Math.PI) / 2, m.black);
+  }
+  box(gilt, 0.05, 0.3, 0.05, 8.2, 1.2, -4.68); // its handle
+
+  // the piece under glass, in its own light
+  box(red, 1.1, 0.05, 0.75, 9.6, 0.975, -1.5);
+  turned(gilt, 9.6, 1, -1.5, [[0, 0], [0.17, 0.02], [0.07, 0.13], [0.2, 0.38], [0.23, 0.5], [0.12, 0.66], [0.17, 0.74], [0, 0.74]]);
+  for (const [w, d, dx, dz] of [[1.2, 0.012, 0, 0.42], [1.2, 0.012, 0, -0.42], [0.012, 0.84, 0.6, 0], [0.012, 0.84, -0.6, 0]]) box(glass, w, 0.95, d, 9.6 + dx, 1.43, -1.5 + dz);
+  box(glass, 1.2, 0.012, 0.84, 9.6, 1.9, -1.5);
+  for (const dx of [-0.6, 0.6]) for (const dz of [-0.42, 0.42]) box(m.bronze, 0.025, 0.95, 0.025, 9.6 + dx, 1.43, -1.5 + dz);
+  cyl(m.black, 0.09, 0.3, 9.6, 3.6, -1.7); cyl(m.strip, 0.07, 0.02, 9.6, 3.44, -1.7);
+  sign('VAULT', 'CLIMATE 18 C / 50%', 1.6, 0.5, 9.6, 2.85, z1 - 0.02, Math.PI, { bg: '#2b3133', fg: '#e8dcc0', trim: '#b58a45' }, m.black);
+  const alarm = m.glow(0xff8a70, 0xff3a24, 1.5, 1.9);
+  cyl(m.black, 0.1, 0.06, 12.9, 3, -5.55, 'x'); cyl(alarm, 0.07, 0.1, 12.86, 3, -5.55, 'x');
+  light(0xfff0dc, 8, 9, 9.4, 3.2, -3.9); light(0xffdca8, 4, 4, 9.6, 3.2, -1.9);
+  if (!hasArt('lm_safe_vault')) return;
+  drawFittings(room, [
+    placed('lm_safe_vault', 11.8, 0.07, -1.2, Math.PI), placed('files_bay', 6.72, 0.07, -1, Math.PI), placed('files_bay', 7.35, 0.07, -1, Math.PI), placed('files_bay', 7.98, 0.07, -1, Math.PI),
+    placed('files_boxes', 7.0, 1.47, -1, Math.PI), placed('item_sample_case', 7.95, 1.47, -1, Math.PI + 0.3), placed('item_freight_glass', 12.45, 0.07, -6.05, -Math.PI / 2),
+    placed('room_extinguisher', 12.97, 0.62, -2.4, -Math.PI / 2), placed('room_thermostat', 12.97, 1.5, -5.6, -Math.PI / 2), placed('room_vent', 11, high, -5.6), placed('room_sprinkler', 9.6, high, -5), placed('room_smoke', 9.6, high, -2.6),
+  ]);
+}
+
+/** The painter's other go at a stored picture: turned round and in other colours, so no two rooms hang the same one */
+const study = (i: number, hue: number): Draw => (ctx, w, h) => {
+  ctx.save();
+  ctx.filter = `hue-rotate(${hue}deg)`;
+  ctx.translate(w, 0);
+  ctx.scale(-1, 1);
+  STORED[i](ctx, w, h);
+  ctx.restore();
+};
+
+/** The director's office: oak panelling, a desk with its visitors' chairs, a corner to sit in, and pictures not yet hung */
+function dressOffice(room: THREE.Group, y: number, m: Omit<Kit, 'sheet' | 'tube' | 'track' | 'picture' | 'sign'>): void {
+  const { box, cyl, light, turned, framed } = m;
+  const [x0, x1, z0, z1] = [-9.19, 2.59, -8.63, -3.26];
+  const rug = m.std(0x7d3a2c, 0.95), rugEdge = m.std(0xc9a878, 0.95), panel = m.std(0x7b5539, 0.7), dark = m.std(0x5c3d28, 0.7), green = m.std(0x274b43, 0.8);
+  // oak panelling to the height of a chair rail, in bays
+  const bays = (alongX: boolean, a: number, b: number, at: number, into: number) => {
+    const mid = (a + b) / 2, n = Math.max(1, Math.round((b - a) / 0.95)), w = (b - a) / n;
+    const put = (mat: THREE.Material, len: number, h: number, t: number, along: number, up: number) => alongX ? box(mat, len, h, t, along, y + up, at + (into * t) / 2) : box(mat, t, h, len, at + (into * t) / 2, y + up, along);
+    put(panel, b - a, 1.1, 0.03, mid, 0.56); put(dark, b - a, 0.07, 0.075, mid, 1.14); put(dark, b - a, 0.16, 0.05, mid, 0.1);
+    for (let i = 0; i < n; i++) put(dark, w - 0.24, 0.66, 0.045, a + w * (i + 0.5), 0.64);
+  };
+  bays(true, x0, -1.05, z1, -1); bays(true, 1.05, x1, z1, -1); bays(true, x0, x1, z0, 1); bays(false, z0, z1, x0, 1);
+  box(rugEdge, 5.4, 0.02, 3.7, -4.4, y + 0.03, -5.75); box(rug, 5, 0.024, 3.3, -4.4, y + 0.034, -5.75);
+
+  // bookcase, with gaps, a few books on their sides and a small bronze
+  const spines = [m.charcoal, rug, m.oak, m.paper, green];
+  for (let row = 0; row < 4; row++) for (let i = 0; i < 28; i++) {
+    if ((i * 11 + row * 7) % 9 === 0 || (row === 1 && i > 11 && i < 16)) continue;
+    const h = 0.3 + ((i * 5 + row) % 4) * 0.03;
+    box(spines[(i * 7 + row * 2 + (i >> 3)) % 5], 0.1, h, 0.05, -2.4 + i * 0.133, y + 0.2 + row * 0.5 + h / 2, -7.88);
+  }
+  turned(m.bronze, -0.6, y + 0.7, -7.86, [[0, 0], [0.1, 0.01], [0.04, 0.08], [0.12, 0.2], [0.05, 0.34], [0, 0.36]], 16);
+  // the low table, with its art books
+  box(dark, 0.8, 0.06, 1.5, -7.35, y + 0.4, -5.9); for (const dx of [-0.32, 0.32]) for (const dz of [-0.66, 0.66]) box(dark, 0.06, 0.38, 0.06, -7.35 + dx, y + 0.2, -5.9 + dz);
+  box(green, 0.34, 0.05, 0.44, -7.4, y + 0.455, -6.2); box(m.paper, 0.3, 0.04, 0.38, -7.38, y + 0.5, -6.2); box(rug, 0.32, 0.05, 0.42, -7.3, y + 0.455, -5.45); turned(m.plaster, -7.35, y + 0.43, -5.85, [[0, 0], [0.13, 0.03], [0.17, 0.09], [0.15, 0.09], [0, 0.04]], 18);
+  // pictures: a big one over the sofa, studies by the door, and two leaning on the wall, not yet hung
+  framed(study(5, -28), 2.4, 1.45, x0, y + 2.25, -5.9, Math.PI / 2);
+  framed(study(3, 170), 0.8, 0.8, -2.2, y + 2, z1, Math.PI, m.black); framed(study(7, 150), 0.8, 0.8, -3.35, y + 2, z1, Math.PI, m.black); framed(study(1, -60), 0.8, 0.8, -4.5, y + 2, z1, Math.PI, m.black);
+  framed(study(0, 120), 1.5, 0.95, -7, y + 2.1, z1, Math.PI);
+  for (const [k, x, w, h, z] of [[4, -7.6, 1.1, 0.85, -8.3], [2, -7.1, 0.8, 0.62, -8.14]] as const) {
+    box(m.bronze, w + 0.1, h + 0.1, 0.05, x, y + h / 2 + 0.06, z).rotation.x = -0.16;
+    m.face(study(k, 200), w, h, x, y + h / 2 + 0.06, z + 0.032, 0);
+  }
+  light(0xffe2b8, 7, 9, -4, y + 3.1, -5.8); light(0xffd9a0, 3, 5, -8.2, y + 1.9, -7.4);
+  if (!hasArt('armchair_club')) return;
+  const leather = { seat: 0x4b4038, seat_lo: 0x372e28 };
+  drawFittings(room, [
+    placed('desk_set_type', -4.4, y, -6, Math.PI), placed('room_chair_high', -4.4, y, -7.25), placed('armchair_club', -5.95, y, -4.78, Math.PI - 0.12, undefined, leather), placed('armchair_club', -2.85, y, -4.78, Math.PI + 0.12, undefined, leather),
+    ...[-1, 0, 1].map((k) => placed('sofa_seat', -8.65, y, -5.9 + k * 0.8, Math.PI / 2, undefined, leather)), ...[-1, 1].map((k) => placed('sofa_arm', -8.65, y, -5.9 + k * 1.34, Math.PI / 2, undefined, leather)),
+    placed('lamp_drum', -8.75, y, -7.75), placed('leisure_plant_rubber', -8.8, y, -3.7), placed('room_credenza', -4.4, y, -8.3), placed('leisure_globe', 2.05, y, -3.85, -Math.PI / 2),
+    placed('drafting_table', 2.05, y, -5.9, -Math.PI / 2), placed('safe_floor', 2, y, -8.05), placed('room_clock_sun', 1.8, y + 1.75, z1, Math.PI), placed('room_sconce', -1.45, y + 1.85, z1, Math.PI), placed('room_sconce', 1.3, y + 1.85, z1, Math.PI),
+  ]);
+}
+
+/** Eight pictures that hang nowhere the public goes: in the vault and the director's office */
+const STORED: Draw[] = [
+  // a lighthouse on its rock
+  (ctx, w, h) => { fill(ctx, '#c7d2cf', 0, 0, w, h); fill(ctx, '#4b6f78', 0, h * 0.66, w, h * 0.34); ctx.fillStyle = '#2b2f31'; ctx.beginPath(); ctx.moveTo(w * 0.42, h * 0.74); ctx.lineTo(w * 0.55, h * 0.58); ctx.lineTo(w * 0.86, h * 0.76); ctx.fill(); fill(ctx, '#efe8d8', w * 0.6, h * 0.24, w * 0.07, h * 0.38); fill(ctx, '#a63a28', w * 0.6, h * 0.36, w * 0.07, h * 0.09); fill(ctx, '#e9bd62', w * 0.605, h * 0.19, w * 0.06, h * 0.05); weather(ctx, w, h, 51); },
+  // a still life: jug, bowl and two lemons
+  (ctx, w, h) => {
+    fill(ctx, '#5a4334', 0, 0, w, h); fill(ctx, '#b89a72', 0, h * 0.64, w, h * 0.36);
+    const blob = (c: string, x: number, y: number, rx: number, ry: number) => { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(w * x, h * y, w * rx, h * ry, 0, 0, 7); ctx.fill(); };
+    blob('#dfe3dc', 0.34, 0.52, 0.12, 0.23); fill(ctx, '#dfe3dc', w * 0.29, h * 0.2, w * 0.1, h * 0.2); blob('#2f5560', 0.66, 0.66, 0.17, 0.12); blob('#5a4334', 0.66, 0.6, 0.15, 0.05); blob('#e0b23c', 0.6, 0.58, 0.05, 0.06); blob('#d49a2c', 0.71, 0.57, 0.05, 0.06); weather(ctx, w, h, 53);
+  },
+  // rain on a night street
+  (ctx, w, h) => { fill(ctx, '#1a2230', 0, 0, w, h); const r = scatter(59); for (let i = 0; i < 7; i++) fill(ctx, i % 2 ? '#26344a' : '#31415a', (i * w) / 7, h * (0.12 + r() * 0.25), w / 7.6, h * 0.5); fill(ctx, '#10151e', 0, h * 0.62, w, h * 0.38); for (let i = 0; i < 26; i++) fill(ctx, i % 3 ? '#d99a4a' : '#e7d3a0', r() * w, h * (0.64 + r() * 0.3), w * 0.012, h * (0.04 + r() * 0.12)); weather(ctx, w, h, 61); },
+  // three standing figures
+  (ctx, w, h) => { fill(ctx, '#ddceb0', 0, 0, w, h); ([['#8c3b2a', 0.26], ['#2f4a4a', 0.5], ['#b7863a', 0.74]] as const).forEach(([c, x], i) => { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(w * (x - 0.1), h * 0.94); ctx.lineTo(w * (x - 0.05), h * (0.34 + i * 0.03)); ctx.lineTo(w * (x + 0.05), h * (0.34 + i * 0.03)); ctx.lineTo(w * (x + 0.1), h * 0.94); ctx.fill(); ctx.beginPath(); ctx.arc(w * x, h * (0.25 + i * 0.03), h * 0.075, 0, 7); ctx.fill(); }); weather(ctx, w, h, 67); },
+  // birches in the snow
+  (ctx, w, h) => { fill(ctx, '#aebfc4', 0, 0, w, h); fill(ctx, '#eef0ea', 0, h * 0.7, w, h * 0.3); const r = scatter(71); for (let i = 0; i < 9; i++) { const x = w * (0.05 + i * 0.105 + r() * 0.03), t = w * (0.018 + r() * 0.02); fill(ctx, '#f3f1e8', x, 0, t, h * (0.74 + r() * 0.16)); for (let k = 0; k < 6; k++) fill(ctx, '#3a3a38', x, h * r() * 0.7, t * (0.4 + r() * 0.5), h * 0.012); } weather(ctx, w, h, 73); },
+  // boats drawn up on a beach
+  (ctx, w, h) => { fill(ctx, '#8fb2b8', 0, 0, w, h * 0.4); fill(ctx, '#3f7280', 0, h * 0.4, w, h * 0.16); fill(ctx, '#dcc08c', 0, h * 0.56, w, h * 0.44); (['#a8402c', '#e6ddc4', '#2c5f6e'] as const).forEach((c, i) => { const x = w * (0.1 + i * 0.29), y = h * (0.68 + (i % 2) * 0.09); ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w * 0.25, y); ctx.quadraticCurveTo(x + w * 0.19, y + h * 0.13, x + w * 0.07, y + h * 0.12); ctx.fill(); fill(ctx, '#4a3426', x + w * 0.1, y - h * 0.25, w * 0.01, h * 0.25); }); weather(ctx, w, h, 79); },
+  // a portrait in profile
+  (ctx, w, h) => { fill(ctx, '#3c4a40', 0, 0, w, h); ctx.fillStyle = '#231d1a'; ctx.beginPath(); ctx.ellipse(w * 0.5, h * 0.98, w * 0.36, h * 0.32, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#c99a74'; ctx.beginPath(); ctx.ellipse(w * 0.5, h * 0.44, w * 0.15, h * 0.2, 0, 0, 7); ctx.fill(); ctx.beginPath(); ctx.moveTo(w * 0.36, h * 0.42); ctx.lineTo(w * 0.3, h * 0.5); ctx.lineTo(w * 0.38, h * 0.52); ctx.fill(); fill(ctx, '#c99a74', w * 0.46, h * 0.58, w * 0.1, h * 0.14); ctx.fillStyle = '#5a2f22'; ctx.beginPath(); ctx.ellipse(w * 0.55, h * 0.34, w * 0.17, h * 0.16, 0.3, 0, 7); ctx.fill(); weather(ctx, w, h, 83); },
+  // rooftops, packed close
+  (ctx, w, h) => { fill(ctx, '#e3d3ae', 0, 0, w, h); const r = scatter(89), c = ['#b4553a', '#c98a52', '#8a4632', '#d9b27a', '#6f5648']; for (let row = 0; row < 5; row++) for (let i = -1; i < 7; i++) { const x = w * (i * 0.16 + (row % 2) * 0.08), y = h * (0.3 + row * 0.16), bw = w * 0.15; fill(ctx, '#efe3c8', x, y, bw, h * 0.2); fill(ctx, '#4a4038', x + bw * 0.4, y + h * 0.05, bw * 0.2, h * 0.06); ctx.fillStyle = c[Math.floor(r() * 5)]; ctx.beginPath(); ctx.moveTo(x - w * 0.01, y); ctx.lineTo(x + bw / 2, y - h * 0.11); ctx.lineTo(x + bw + w * 0.01, y); ctx.fill(); } weather(ctx, w, h, 97); },
+];
+
 /** The lobby with its sculpture and shop, the packing room, the vault and the loading room */
 export function dressArtGallery(group: THREE.Group): void {
   const room = frameOf(group, 'ground');
@@ -178,7 +343,7 @@ export function dressArtGallery(group: THREE.Group): void {
   for (const x of [8, 11]) box(m.strip, 0.14, 0.04, 3, x, top - 0.03, 3.6);
   for (const x of [15, 18.5]) box(m.strip, 0.14, 0.04, 8, x, top - 0.03, 1);
   box(m.strip, 4.5, 0.04, 0.14, 9.6, top - 0.03, -4);
-  light(0xfff0d8, 17, 20, -3, 3.1, -3.6); light(0xfff0d8, 8, 12, -11.6, 3.1, 1); light(0xf4f2ea, 8, 12, 9.6, 3.1, 3.6); light(0xeaf0f4, 6, 9, 9.6, 3.1, -4); light(0xf4f2ea, 10, 14, 17, 3.1, 1); light(0xfff0d8, 4, 8, -17, 3.1, 5.4);
+  light(0xfff0d8, 17, 20, -3, 3.1, -3.6); light(0xfff0d8, 8, 12, -11.6, 3.1, 1); light(0xf4f2ea, 8, 12, 9.6, 3.1, 3.6); light(0xf4f2ea, 10, 14, 17, 3.1, 1); light(0xfff0d8, 4, 8, -17, 3.1, 5.4);
 
   // sculpture: one family of smooth closed forms
   tube(m.bronze, [[-4, 1.1, -4.4], [-3.9, 2.2, -4.7], [-3.2, 2.7, -4.3], [-3.1, 1.8, -4.1], [-3.8, 1.5, -4.6], [-4.1, 2.3, -4.1], [-3.5, 2.95, -4.4], [-3.2, 1.3, -4.6]], 0.17, true, 90).castShadow = true;
@@ -205,15 +370,7 @@ export function dressArtGallery(group: THREE.Group): void {
   // packing room: wrapped pictures, tape and paper
   for (let i = 0; i < 4; i++) box(i % 2 ? m.paper : m.crate, 0.07, 1.2 + (i % 2) * 0.3, 1.4, 6.33 + i * 0.13, 0.68 + (i % 2) * 0.15, 5.4 + i * 0.05).rotation.z = 0.08;
   cyl(m.paper, 0.16, 1.4, 10.6, 1.12, 6.6, 'x'); cyl(m.crate, 0.08, 0.06, 8.6, 0.99, 6.5); box(m.paper, 1.5, 0.03, 0.7, 9.8, 0.97, 0.9); box(m.black, 1.1, 0.05, 0.6, 9.8, 1.01, 0.9);
-  // vault: canvases upright in the racks, and a case on the plinth
-  const edges = [m.paper, m.black, m.oak, m.charcoal];
-  const stored = (i: number) => { const h = 0.95 - ((i * 7) % 5) * 0.09, row = i % 2; return { h, y: 0.16 + row * 1.24 + h / 2, mat: edges[(i * 3 + (i >> 2)) % 4] }; };
-  for (let i = 0; i < 74; i++) { const c = stored(i); box(c.mat, 0.115, c.h, 0.05, 6.98 + (i >> 1) * 0.145, c.y, -6.68); }
-  for (let i = 0; i < 50; i++) { const c = stored(i + 3); box(c.mat, 0.05, c.h, 0.12, 7.12, c.y, -5.25 + (i >> 1) * 0.15); }
-  for (const x of [6.83, 12.37]) box(m.black, 0.08, 2.5, 0.09, x, 1.3, -6.66);
-  for (const z of [-5.37, -1.43]) box(m.black, 0.09, 2.5, 0.08, 7.14, 1.3, z);
-  for (const up of [0.12, 1.33, 2.54]) { box(m.black, 5.6, 0.07, 0.08, 9.6, up, -6.66); box(m.black, 0.08, 0.07, 4, 7.14, up, -3.4); }
-  turned(m.bronze, 9.6, 0.95, -1.5, [[0, 0], [0.16, 0.02], [0.08, 0.14], [0.2, 0.4], [0.1, 0.62], [0, 0.66]]);
+  dressVault(room, { box, cyl, light, sign, turned, ...m });
   // stencils on the shipping crates
   face((ctx, w, h) => { fill(ctx, '#9a7448', 0, 0, w, h); ctx.fillStyle = '#3a2a1a'; ctx.textAlign = 'center'; ctx.font = `bold ${h * 0.3}px Arial`; ctx.fillText('FRAGILE', w / 2, h * 0.45, w * 0.8); ctx.fillText('FINE ART', w / 2, h * 0.82, w * 0.8); }, 1.5, 0.8, 16.6, 1, 5.47, Math.PI);
   mergeStatic(room);
@@ -271,19 +428,13 @@ export function dressArtGallerySecond(group: THREE.Group): void {
   sheet(m.ceiling, [-13.64, 9.64, -8.64, 24.64], [...GALLERY_WELLS.roof, ...lights.map((z): Rect => [-10, 6, z - 0.7, z + 0.7])], top);
   for (const z of lights) { box(m.sky, 16, 0.02, 1.4, -2, top + 0.02, z); for (let x = -6; x < 6; x += 4) box(m.plaster, 0.06, 0.06, 1.4, x, top, z); }
   sheet(m.oak, [-13.64, 9.64, -8.64, 24.64], GALLERY_WELLS.second, y + 0.015);
-  light(0xfff6e6, 17, 19, -6, y + 3.1, 14.2); light(0xfff6e6, 17, 19, 2, y + 3.1, 21.6); light(0xfff0d8, 10, 14, 5, y + 3.1, 5); light(0xe8eef2, 5, 9, -11.6, y + 3.1, -3); light(0xffe2b8, 6, 9, -4, y + 3.1, -6);
+  light(0xfff6e6, 17, 19, -6, y + 3.1, 14.2); light(0xfff6e6, 17, 19, 2, y + 3.1, 21.6); light(0xfff0d8, 10, 14, 5, y + 3.1, 5); light(0xe8eef2, 5, 9, -11.6, y + 3.1, -3);
   track(-2, 23, 20, true, top); track(8, 17.5, 11, false, top);
   picture(5, 4.2, 2.3); picture(6, 4.2, 2.3); picture(7, 5, 2.8); picture(8, 3.6, 2.3); picture(9, 3.2, 2.3);
   // on the centre plinth: a tall bronze ring
   tube(m.bronze, Array.from({ length: 20 }, (_, i): Point => { const a = (i / 20) * Math.PI * 2; return [-4.4 + Math.cos(a) * 0.6, y + 1.85 + Math.sin(a) * 0.9, 20.6 + Math.sin(a * 2) * 0.22]; }), 0.13, true, 80).castShadow = true;
 
-  // director's office
-  const rug = m.std(0x7d3a2c, 0.95);
-  box(rug, 5, 0.02, 3.2, -4.4, y + 0.035, -5.6);
-  box(m.paper, 0.6, 0.03, 0.42, -4.5, y + 0.82, -6); box(m.black, 0.36, 0.1, 0.24, -5.4, y + 0.86, -6.1); turned(m.bronze, -3.4, y + 0.8, -6.2, [[0.12, 0], [0.12, 0.03], [0.02, 0.05], [0.02, 0.36], [0.02, 0.36]]); turned(m.strip, -3.4, y + 1.16, -6.2, [[0.17, 0], [0.1, 0.18]]);
-  box(m.charcoal, 0.7, 0.12, 0.7, -4.4, y + 0.5, -7.3); box(m.charcoal, 0.7, 0.8, 0.1, -4.4, y + 0.95, -7.62); cyl(m.steel, 0.04, 0.45, -4.4, y + 0.23, -7.3); cyl(m.black, 0.3, 0.05, -4.4, y + 0.05, -7.3);
-  const spines = [m.charcoal, rug, m.oak, m.paper, m.std(0x274b43, 0.8)];
-  for (let row = 0; row < 4; row++) for (let i = 0; i < 28; i++) { const h = 0.3 + ((i * 5 + row) % 4) * 0.03; box(spines[(i * 7 + row * 2 + (i >> 3)) % 5], 0.1, h, 0.05, -2.4 + i * 0.133, y + 0.2 + row * 0.5 + h / 2, -7.88); }
+  dressOffice(room, y, { box, cyl, light, face, turned, ...m });
   // security room: a wall of screens over the console
   box(m.black, 0.12, 1.5, 3.8, -13.55, y + 1.95, -4);
   for (let i = 0; i < 8; i++) face((ctx, w, h) => {

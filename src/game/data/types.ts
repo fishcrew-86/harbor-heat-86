@@ -353,6 +353,8 @@ export interface SecurityDoorDef {
   height: number;
   /** Opens only when its heist cracks it, not for a keycard */
   vault: boolean;
+  /** A vault door that a keycard opens too */
+  card?: boolean;
 }
 
 /** An OTIS elevator (ADR-023): one shaft with a cab at each stop, all at the same x and z */

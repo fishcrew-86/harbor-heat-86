@@ -233,6 +233,59 @@ export const galleryScenarios: { name: string; run: (h: AgentHarness) => void | 
     },
   },
   {
+    name: 'gallery (#858): every way in has a working door, and staff doors want a keycard from the public side only',
+    run: (h) => {
+      const v = visit(h), S2 = GALLERY_Y.second;
+      const door = (lx: number, lz: number, y: number) => {
+        const d = h.sim.doors.find(({ def }) => Math.hypot(def.x - v.cx - lx, def.z - v.cz - lz) < 0.6 && Math.abs(def.baseY - y) < 0.3);
+        expect(d, `there should be a door at (${lx}, ${lz}, y ${y})`);
+        return d;
+      };
+      /** Stands this far from the middle of a door, on either side, looking at it, for a while */
+      const wait = (lx: number, lz: number, y: number, yaw: number, sec = 1.5) => { v.place(lx, lz, y); v.me.yaw = yaw; h.wait(sec); };
+      const shut = (d: { open: number }) => d.open === 0, wide = (d: { open: number }) => d.open === 1;
+      const [toE, toW] = [Math.PI / 2, -Math.PI / 2];
+      // the public ways in: pushed open by walking into them, and shut again behind you
+      for (const [lx, lz, y, yaw] of [[-7, -7.8, 0, 0], [3.6, 7.8, 0, 0], [-20.8, 5.2, 0, toE], [13, 14.8, F, 0], [-13.8, 4.6, S2, toE], [9.8, 0, S2, toE], [0, -3.1, S2, 0], [13.15, 3.4, 0, toE]] as const) {
+        const d = door(lx, lz, y), dx = Math.sin(yaw), dz = Math.cos(yaw);
+        expect(d.def.kind === 'swing' && d.open === 0, `the door at (${lx}, ${lz}) should be a shut swing door, is ${d.def.kind} at ${d.open}`);
+        v.place(lx - dx * 1.3, lz - dz * 1.3, y + 0.1);
+        v.me.yaw = yaw;
+        let most = 0;
+        for (let i = 0; i < 50; i++) { h.hold({ throttle: 1 }, 0.05); most = Math.max(most, Math.abs(d.open)); }
+        const past = (v.me.pos.x - v.cx - lx) * dx + (v.me.pos.z - v.cz - lz) * dz;
+        expect(most > 0.5 && past > 0.5, `the door at (${lx}, ${lz}, y ${y}) opened ${most.toFixed(2)} and let you ${past.toFixed(1)} m past`);
+      }
+      const front = door(-7, -7.8, 0);
+      expect(shut(front), 'the front door should have shut again');
+      // staff doors, from the public side: shut without a keycard, open with one; and always open to whoever is leaving
+      for (const [name, lx, lz, y, side] of [['tower', -14.75, 5.7, 0, 1], ['staff wing', 6, 3.2, 0, -1], ['vault', 13.15, -4, 0, 1], ['studio', -14.75, 4.4, F, 1], ['security room', -9.35, -1.7, S2, 1]] as const) {
+        const d = door(lx, lz, y), into = side > 0 ? toW : toE;
+        const outside = () => wait(lx + side * 1.4, lz, y, into, 4);
+        h.sim.career.utilityBelt.keycard = false;
+        outside();
+        expect(shut(d), `${name}: should stay shut without a keycard`);
+        expect(/keycard/i.test(h.observe().prompt ?? ''), `${name}: should say what it needs, says "${h.observe().prompt}"`);
+        wait(lx - side * 1.4, lz, y, -into, 3);
+        expect(wide(d), `${name}: should let you out without one, is ${d.open}`);
+        wait(lx + side * 6, lz, y, into, 6);
+        expect(shut(d), `${name}: should shut behind you`);
+        h.sim.career.utilityBelt.keycard = true;
+        outside();
+        expect(wide(d), `${name}: should open for a keycard, is ${d.open}`);
+        wait(lx + side * 6, lz, y, into, 6);
+      }
+      // the van bay: a roll-up door with a button outside
+      const bay = door(20.8, -4, 0);
+      expect(bay.def.kind === 'rollup' && shut(bay), `the van bay should have a shut roll-up door, has ${bay.def.kind} at ${bay.open}`);
+      wait(23.4, -4, 0, toW, 0.5);
+      expect(shut(bay), 'and it waits for its button');
+      h.press('interact');
+      h.wait(2.5);
+      expect(wide(bay), `the button should open it, is ${bay.open}`);
+    },
+  },
+  {
     name: 'gallery (#858): a heavy bag gets from the vault to the van bay in the player\'s hands',
     run: (h) => {
       const v = visit(h);
