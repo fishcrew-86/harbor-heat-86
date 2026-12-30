@@ -34,8 +34,7 @@ export const farTrimScenarios: { name: string; run: () => void }[] = [
       const rib = new THREE.BoxGeometry(1, 1, 0.1).toNonIndexed();
       const mark = wallTrim('west', 0.4, true); // past 127: it has to come back from a signed byte
       rib.setAttribute('relief', new THREE.BufferAttribute(new Int8Array(rib.attributes.position.count).fill(mark), 1));
-      const plain = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), m);
-      plain.position.x = 10;
+      const plain = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1).translate(10, 0, 0), m);
       root.add(new THREE.Mesh(rib, m), plain);
       packCity(root, []);
       const [one] = root.children as THREE.Mesh[];
