@@ -144,6 +144,35 @@ export const friendCarDamageScenarios: { name: string; run: () => void }[] = [
     }),
   },
   {
+    name: "friend's car damage (#750): ramming the car a friend left hurts it, not them, once a crash, and a wreck no more",
+    run: coop('server', (room) => {
+      const a = room.join('a', { delayMs: 75 }), b = room.join('b', { delayMs: 75 });
+      room.tick(0.5);
+      const theirs = bInCar(b);
+      b.press('enter_exit');
+      room.tick(0.5);
+      expect(!me(b).vehicleId, 'b should be out');
+      me(b).pos = { ...me(b).pos, x: theirs.pos.x - 12 };
+      const mine = ownCar(a), rams = () => room.sent.filter((m) => m.from === 'a' && m.msg.type === 'car_ram').length;
+      const crash = () => {
+        Object.assign(mine, { driverId: me(a).id, yaw: 0, health: mine.maxHealth, disabled: false, hasRamBumper: false, pos: { ...mine.pos, x: theirs.pos.x, z: theirs.pos.z - 14 } }); // synthetic fixture
+        roll(mine, 14);
+        me(a).vehicleId = mine.id;
+        room.tick(2, [[a, { throttle: 1 }]]);
+      };
+      crash();
+      expect(theirs.health < theirs.maxHealth, "b's parked car should be dented");
+      expect(me(b).health === 100, `b, standing away from it, is not hurt, has ${me(b).health} HP`);
+      expect(rams() === 1, `one crash is one ram, not ${rams()}`);
+      expect(mine.health < mine.maxHealth, "a's own car is dented too");
+      expect(said(b, `${me(a).name} rammed your ${theirs.label}!`), 'b is told');
+      Object.assign(theirs, { health: 0, disabled: true }); // synthetic fixture
+      const told = () => b.sim.sandbox.eventLog.filter((e) => e.text.includes('rammed your')).length, before = told();
+      crash();
+      expect(told() === before && theirs.health === 0, 'a wreck takes no more');
+    }),
+  },
+  {
     name: "friend's car damage (#750): on a slow connection, aiming right at a friend's car driving past hits it",
     run: coop('relay', (room) => {
       const a = room.join('a', { delayMs: 75 }), b = room.join('b', { delayMs: 75 });

@@ -56,14 +56,14 @@ export class FriendCarDamage {
   }
 
   /**
-   * Your car driving into friends' ones: a ram to report for each you hit harder than they hit you, and your own share.
-   * Only a car a friend sits at the wheel of: one they left stops you like a wall and is never hurt by it (#25).
+   * Your car driving into friends' ones, driven or left standing: a ram to report for each you hit harder than they hit
+   * you, and your own share.
    */
   rams(mine: VehicleState | null, targets: readonly VehicleState[], nowSec: number): CarRamWire[] {
     const out: CarRamWire[] = [];
     if (!mine) return out;
     for (const other of targets) {
-      if (!other.ownerId || !other.driverId || Math.abs(mine.pos.y - other.pos.y) > 2.2) continue;
+      if (!other.ownerId || Math.abs(mine.pos.y - other.pos.y) > 2.2) continue;
       const hit = vehicleContact(mine, other);
       if (!hit) continue;
       const into = mine.vel.x * hit.nx + mine.vel.z * hit.nz;
@@ -91,10 +91,10 @@ export class FriendCarDamage {
     return this.hurt(car, struck * per * FRIEND_CAR_HIT.bulletShare, driven ? struck * per * FRIEND_CAR_HIT.driverShare : 0);
   }
 
-  /** A friend says they rammed the car you drive. Counts only if they are at it in your game, no faster than the two of you were going. */
+  /** A friend says they rammed your car, the one you drive or the one you left. Counts only if they are at it in your game, no faster than the two of you were going. */
   ram(rammer: PeerStatePacket | undefined, ram: CarRamWire, car: VehicleState | null, driven: boolean, nowSec: number): CarHurt | null {
     const theirs = rammer && VEHICLE_ARCHETYPES[rammer.archetype];
-    if (!rammer || !theirs || !car || !driven || !rammer.inVehicle || rammer.riding) return null;
+    if (!rammer || !theirs || !car || car.disabled || !rammer.inVehicle || rammer.riding) return null;
     const body = VEHICLE_ARCHETYPES[car.archetype];
     if (distXZ(rammer.pos, car.pos) > (body.length + theirs.length) / 2 + FRIEND_CAR_HIT.hitSlack) return null;
     if (distXZ(ram.at, car.pos) > body.length / 2 + FRIEND_CAR_HIT.hitSlack || Math.abs(ram.at.y - car.pos.y) > 3) return null;
@@ -103,7 +103,7 @@ export class FriendCarDamage {
     if (nowSec - (this.rammedBy.get(rammer.peerId) ?? -Infinity) < FRIEND_CAR_HIT.ramEverySec) return null;
     this.rammedBy.set(rammer.peerId, nowSec);
     const dmg = ramDamage(ram.speed);
-    return this.hurt(car, dmg, dmg * FRIEND_CAR_HIT.ramDriverShare);
+    return this.hurt(car, dmg, driven ? dmg * FRIEND_CAR_HIT.ramDriverShare : 0);
   }
 
   clear(): void {
