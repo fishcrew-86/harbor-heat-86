@@ -4546,9 +4546,9 @@ export class GameSimulation {
     this.takeFriendFire(shooterId, shot);
   }
 
-  /** Friends on foot a bullet can hit (#720), where their game last said they were */
+  /** Friends on foot a bullet can hit (#720), where you see them */
   private friendTargets(): { id: string; pos: Vec3 }[] {
-    return [...this.roomSync.peers.values()].filter((p) => !p.inVehicle && !p.riding && !p.fallen).map((p) => ({ id: p.peerId, pos: p.pos }));
+    return [...this.roomSync.peers.values()].filter((p) => !p.inVehicle && !p.riding && !p.fallen).map((p) => ({ id: p.peerId, pos: this.friendPoses.of(p).pos }));
   }
 
   /**

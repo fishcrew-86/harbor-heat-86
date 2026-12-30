@@ -37,7 +37,7 @@ export interface RayWorld {
   civilians?: readonly Pedestrian[];
   /** Never hit this agent (the shooter) */
   ignoreAgentId: string | null;
-  /** Friends on foot, where their game last said (#720) */
+  /** Friends on foot, where you see them (#720) */
   friends?: readonly { id: string; pos: Vec3 }[];
 }
 
