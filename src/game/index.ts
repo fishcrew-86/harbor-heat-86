@@ -479,7 +479,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     },
     showDebug
   );
-  // [T] beside a friend with empty hands: give them cash (#778)
+  // [F] beside a friend with empty hands: give them cash (#778)
   const cashPrompt = new CashGiftPromptUI(hud.root, (a) => {
     if (a.kind === 'pick') sim.cashGifts.pick(a.step);
     else if (a.kind === 'dirty') sim.cashGifts.setDirty(a.dirty);
@@ -895,6 +895,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       inp.interactHeld = keys.has('KeyE');
       inp.drop = edgePress.has('KeyG');
       inp.trade = edgePress.has('KeyT');
+      inp.giveCash = !sim.getLocalAgent().vehicleId && edgePress.has('KeyF');
       inp.toggleMask = edgePress.has('KeyX');
       inp.maskHeld = keys.has('KeyX');
       const onFoot = !sim.getLocalAgent().vehicleId;

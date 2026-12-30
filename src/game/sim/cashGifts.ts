@@ -47,7 +47,7 @@ export interface CashPromptView extends CashPrompt {
 }
 
 /**
- * Handing a friend cash (#778). [T] beside a friend with empty hands opens a small prompt; giving takes the cash out of
+ * Handing a friend cash (#778). [F] beside a friend with empty hands opens a small prompt; giving takes the cash out of
  * the wallet at once and asks the crew server, which passes it on or sends it back. Clean stays Clean, Dirty stays
  * Dirty. Both sides keep what is in flight in the career save, and each gift has one id, so a message heard twice, a
  * reload or a lost connection never pays a gift twice or loses it.
@@ -75,12 +75,12 @@ export class CashGifts {
     return (this.career().cashGifts ??= { out: [], got: [] });
   }
 
-  /** The prompt [T] shows beside a friend whose hands you could fill */
+  /** The prompt [F] shows beside a friend whose hands you could fill */
   hint(friendName: string): string {
-    return `[T] Give cash to ${friendName}`;
+    return `[F] Give cash to ${friendName}`;
   }
 
-  /** [T] beside a friend, with nothing in your hands */
+  /** [F] beside a friend, with nothing in your hands */
   open(friend: { peerId: string; name: string }): void {
     const why = this.cantGive(friend.name);
     if (why) return this.say(why, 'info');

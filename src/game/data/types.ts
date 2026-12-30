@@ -925,6 +925,8 @@ export interface PlayerInput {
   interactHeld: boolean;
   drop: boolean;
   trade: boolean;
+  /** [F]: opens the give-cash prompt beside a friend (#778) */
+  giveCash?: boolean;
   toggleMask: boolean;
   /** [X] is still down: the hold runs only while it is */
   maskHeld: boolean;

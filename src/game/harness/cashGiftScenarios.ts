@@ -59,10 +59,10 @@ class Crew {
     return again;
   }
 
-  /** [T] beside the friend, then the prompt's own keys: an amount, Clean or Dirty, and [T] again */
+  /** [F] beside the friend, then the prompt's own keys: an amount, Clean or Dirty, and [F] again */
   give(h: AgentHarness, step: number, dirty: boolean): boolean {
-    h.press('hand_off');
-    expect(h.sim.cashGifts.prompt, `[T] should open the cash prompt: "${h.sim.sandbox.eventLog[0]?.text}"`);
+    h.press('give_cash');
+    expect(h.sim.cashGifts.prompt, `[F] should open the cash prompt: "${h.sim.sandbox.eventLog[0]?.text}"`);
     return this.room.click(h, (sim) => {
       sim.cashGifts.pick(step);
       sim.cashGifts.setDirty(dirty);
@@ -77,9 +77,9 @@ const scenario = (name: string, run: (c: Crew, earned: Earned) => void, link: Li
 });
 
 export const cashGiftScenarios: { name: string; run: () => void }[] = [
-  scenario('[T] beside a friend gives them Clean Cash, and both of you are told', (c, earned) => {
+  scenario('[F] beside a friend gives them Clean Cash, and both of you are told', (c, earned) => {
     const [a, b] = [c.open('a'), c.open('b')];
-    expect(a.observe().prompt?.includes('[T] Give cash to'), `the prompt says "${a.observe().prompt}"`);
+    expect(a.observe().prompt?.includes('[F] Give cash to'), `the prompt says "${a.observe().prompt}"`);
     expect(c.give(a, 1, false), 'it should leave the wallet');
     expect(wallet(a).clean === 2000 - GIFT_STEPS[1] && !a.sim.cashGifts.prompt, 'out of a\'s wallet at once, and the prompt shuts');
     c.room.tick(1);
@@ -102,7 +102,7 @@ export const cashGiftScenarios: { name: string; run: () => void }[] = [
   scenario('no limit: all you have goes in one gift, in whole dollars, and nothing is no gift', (c, earned) => {
     const [a, b] = [c.open('a'), c.open('b')];
     a.sim.career.cleanCash = 80_000.25;
-    a.press('hand_off');
+    a.press('give_cash');
     a.sim.cashGifts.pick(GIFT_ALL);
     const all = a.sim.cashGifts.view()!.steps[GIFT_ALL];
     expect(all.all && all.amount === 80_000 && all.affordable, `the prompt offers ${JSON.stringify(all)}`);
@@ -129,7 +129,7 @@ export const cashGiftScenarios: { name: string; run: () => void }[] = [
   scenario('the server refuses a friend too far away, or gone, and the cash comes back', (c) => {
     const [a, b] = [c.open('a'), c.open('b')];
     // a's game still thinks b is beside them: the server knows better
-    a.press('hand_off');
+    a.press('give_cash');
     const prompt = { ...a.sim.cashGifts.prompt! };
     b.cheatTeleport(me(a).pos.x + 30, me(a).pos.z, 0, 0);
     c.room.tick(0.5);
@@ -214,7 +214,7 @@ export const cashGiftScenarios: { name: string; run: () => void }[] = [
     expect(wallet(a).clean === 1900 && wallet(b).clean === 2100, `a ${wallet(a).clean}, b ${wallet(b).clean}`);
     earned(b, 100);
   }),
-  scenario('with things in your hands [T] still hands those over, not cash', (c) => {
+  scenario('with things in your hands [T] hands those over and [F] does nothing', (c) => {
     const [a] = [c.open('a'), c.open('b')];
     const crate = createItem('cyber_stash', me(a).pos);
     giveItemToAgent(me(a), crate);
@@ -222,16 +222,25 @@ export const cashGiftScenarios: { name: string; run: () => void }[] = [
     a.sim.items.push(crate);
     c.room.tick(0.1);
     expect(a.observe().prompt?.includes('Give') && !a.observe().prompt?.includes('cash'), `the prompt says "${a.observe().prompt}"`);
+    a.press('give_cash');
+    expect(!a.sim.cashGifts.prompt, 'no cash prompt while your hands are full');
     a.press('hand_off');
-    expect(!a.sim.cashGifts.prompt, 'no cash prompt');
+    expect(!a.sim.cashGifts.prompt && !me(a).slots.includes(crate.id), '[T] hands the crate over');
     c.room.tick(1);
     c.room.players.forEach((p) => c.room.recount(p.h));
+  }),
+  scenario('[T] with empty hands never opens the cash prompt', (c) => {
+    const [a] = [c.open('a'), c.open('b')];
+    a.press('hand_off');
+    expect(!a.sim.cashGifts.prompt, '[T] is only for handing things over');
+    a.press('give_cash');
+    expect(a.sim.cashGifts.prompt, '[F] opens it');
   }),
   scenario('three friends together: the prompt stays when the third steps closer', (c) => {
     const [a, b, d] = [c.open('a'), c.open('b'), c.open('d')];
     d.cheatTeleport(me(a).pos.x + 4, me(a).pos.z, 0, 0);
     c.room.tick(0.5);
-    a.press('hand_off');
+    a.press('give_cash');
     expect(a.sim.cashGifts.prompt?.friendId === 'b', `the prompt is for b, not ${a.sim.cashGifts.prompt?.friendId}`);
     d.cheatTeleport(me(a).pos.x + 0.6, me(a).pos.z, 0, 0);
     c.room.tick(0.5);
@@ -280,7 +289,7 @@ export const cashGiftScenarios: { name: string; run: () => void }[] = [
   },
   scenario('without a crew server nobody gives anybody cash', (c) => {
     const [a, b] = [c.open('a'), c.open('b')];
-    a.press('hand_off');
+    a.press('give_cash');
     expect(!a.sim.cashGifts.prompt && said(a, "crew server's town"), `a is told why: "${a.sim.sandbox.eventLog[0]?.text}"`);
     expect(wallet(a).clean === 2000 && wallet(b).clean === 2000, 'nothing moved');
   }, 'tabs'),

@@ -3601,6 +3601,7 @@ export class GameSimulation {
     if (input.trade) {
       this.handleLocalHandOff(local);
     }
+    if (input.giveCash) this.handleGiveCash(local);
 
     // Step car alarm countdowns (#723)
     for (const v of this.vehicles) {
@@ -5637,10 +5638,15 @@ export class GameSimulation {
     return true;
   }
 
+  /** [F] beside a friend, with nothing in your hands (#778) */
+  private handleGiveCash(local: AgentState): void {
+    const friend = this.friendBeside(local);
+    if (friend && !getActiveItem(local, this.items) && !local.vehicleId && !friend.inVehicle && !friend.riding) this.cashGifts.open(friend);
+  }
+
   private handleLocalHandOff(local: AgentState): void {
     // a friend comes first: what a gang's driver is given is gone for good
     const friend = this.friendBeside(local);
-    if (friend && !getActiveItem(local, this.items) && !local.vehicleId && !friend.inVehicle && !friend.riding) return this.cashGifts.open(friend);
     if (friend) {
       const { text, given, news } = handOver(local, friend, this.items, this.sharedLoot);
       if (news) this.roomSync.sendNews(news);

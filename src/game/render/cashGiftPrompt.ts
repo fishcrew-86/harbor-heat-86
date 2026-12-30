@@ -7,7 +7,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 export type CashPromptAction = { kind: 'pick'; step: number } | { kind: 'dirty'; dirty: boolean } | { kind: 'give' } | { kind: 'close' };
 
 /**
- * The small prompt [T] opens beside a friend with empty hands (#778): pick an amount and Clean or Dirty, then [T] gives.
+ * The small prompt [F] opens beside a friend with empty hands (#778): pick an amount and Clean or Dirty, then [F] gives.
  * Keys only, so the mouse stays with the game; the sim owns what it says (sim/cashGifts.ts).
  */
 export class CashGiftPromptUI {
@@ -53,7 +53,7 @@ export class CashGiftPromptUI {
       if (step < v.steps.length) this.onAction({ kind: 'pick', step });
     } else if (code === 'KeyC' || code === 'Tab') {
       if (!repeat) this.onAction({ kind: 'dirty', dirty: !v.dirty });
-    } else if (code === 'KeyT' || code === 'Enter' || code === 'NumpadEnter') {
+    } else if (code === 'KeyF' || code === 'Enter' || code === 'NumpadEnter') {
       if (!repeat) this.onAction({ kind: 'give' });
     } else if (code === 'Escape' || code === 'Backspace') {
       if (!repeat) this.onAction({ kind: 'close' });
@@ -75,7 +75,7 @@ function body(v: CashPromptView): string {
       <button data-act="dirty:1" class="cg-dirty${v.dirty ? ' is-on' : ''}">DIRTY <b>${usd(v.dirtyCash)}</b></button>
     </div>
     <div class="cg-amts">${chips}</div>
-    <button data-act="give" class="cg-give"${enough ? '' : ' disabled'}><kbd>T</kbd><span>${enough ? `Give ${usd(amount)} ${kind}` : `Not enough ${kind} Cash`}</span></button>
+    <button data-act="give" class="cg-give"${enough ? '' : ' disabled'}><kbd>F</kbd><span>${enough ? `Give ${usd(amount)} ${kind}` : `Not enough ${kind} Cash`}</span></button>
     <div class="cg-foot"><span><kbd>1</kbd>-<kbd>${v.steps.length}</kbd> Amount</span><span><kbd>C</kbd> Clean / Dirty</span><span><kbd>Esc</kbd> Cancel</span></div>
   </div>`;
 }
