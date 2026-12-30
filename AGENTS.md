@@ -11,7 +11,7 @@
   - Every side hustle and income path MUST be self-contained, deeply interactive, and profitable on its own.
   - **Zero FOMO / zero forced dependency chains:** A player who only wants to run aquaculture fish farming, fly smuggler planes, or run a shady trading card shop must never feel forced into another loop to progress. Optional player-to-player trading and co-op bonuses are encouraged, never mandatory.
 - **Target Player Count:** Small community of **<8 friends total**, with **2–3 players online at the same time**.
-- **Crew Model:** **Separate Rival/Allied Crews** — each friend owns their own personal Garage Bay/Hideout (up to 8 bays), wallet (Clean & Dirty Cash), vehicles/aircraft, and Front Shops in the same town. Online friends can team up for heists/convoys, trade goods, or playfully compete.
+- **Crew Model:** **Separate Rival/Allied Crews** — each friend owns their own personal Hideout (up to 8 players), wallet (Clean & Dirty Cash), vehicles/aircraft, and Front Shops in the same town. Online friends can team up for heists/convoys, trade goods, or playfully compete.
 - **Setting & Vibe:** Low-poly **1980s harbor crime town** (*Harbor Heat '86*, set in Harbor City; see ADR-012) blending:
   - **Motor Town** (legit freight hauling, e-waste recycling, night-cab taxi, AI fleet)
   - **HOOD** (bills, real estate, hideout gear, clean vs. dirty cash)
