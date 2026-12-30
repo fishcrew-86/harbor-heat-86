@@ -1,5 +1,5 @@
 import { CREW_CALLS, CREW_SAY_MAX } from './types';
-import type { ClientMessage, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
+import type { ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -47,7 +47,19 @@ function validateCruiser(raw: unknown): CruiserWire | null {
   if (!c || !isMapId(c.id) || !isVec(c.pos, 10_000)) return null;
   if (!isFiniteNum(c.yaw) || !isFiniteNum(c.pitch) || !isFiniteNum(c.roll) || !isFiniteNum(c.speed) || Math.abs(c.speed) > 250) return null;
   const { x, y, z } = c.pos;
-  return { id: c.id, pos: { x, y, z }, yaw: c.yaw, pitch: c.pitch, roll: c.roll, speed: c.speed, siren: c.siren === true };
+  return { id: c.id, pos: { x, y, z }, yaw: c.yaw, pitch: c.pitch, roll: c.roll, speed: c.speed, siren: c.siren === true, ...(c.damaged === true ? { damaged: true } : {}) };
+}
+
+/** More than the hardest ram (38) or a full shotgun blast at the wheel does */
+export const MAX_COP_HIT_DAMAGE = 200;
+const MAX_COP_SHOVE = 60;
+
+function validateCopHit(raw: unknown): CopHitWire | null {
+  const h = raw as Record<string, unknown> | null | undefined;
+  if (!h || !isValidId(h.owner) || !isMapId(h.car) || (h.kind !== 'ram' && h.kind !== 'shot')) return null;
+  if (!isFiniteNum(h.damage) || h.damage < 0 || h.damage > MAX_COP_HIT_DAMAGE || !isVec(h.at, 10_000) || !isVec(h.dv, MAX_COP_SHOVE)) return null;
+  const vec = ({ x, y, z }: Vec3Wire) => ({ x, y, z });
+  return { owner: h.owner, car: h.car, kind: h.kind, damage: h.damage, at: vec(h.at), dv: vec(h.dv) };
 }
 
 function validateParked(raw: unknown): PeerStateWire['parked'] | null {
@@ -401,6 +413,10 @@ export function validateClientMessage(
     case 'crowd_act': {
       const act = validateCrowdAct(m.act);
       return act ? { ok: true, msg: { type: 'crowd_act', act } } : { ok: false, error: 'invalid_crowd_act' };
+    }
+    case 'cop_hit': {
+      const hit = validateCopHit(m.hit);
+      return hit ? { ok: true, msg: { type: 'cop_hit', hit } } : { ok: false, error: 'invalid_cop_hit' };
     }
     case 'elevators': {
       const lifts = validateElevators(m.lifts);

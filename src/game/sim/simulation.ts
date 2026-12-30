@@ -2,7 +2,7 @@ import { createIdGen, createSimRng, createTownClock, restoreTownClock, townHours
 import { BAT_COOLDOWN, BAT_DAMAGE, BAT_RANGE, inBatCone, isBat } from './meleeBat';
 import { CAR_ALARM_SEC, startCarLockpick, stepCarLockpick, strikeCarLockpick, type CarLockpickState } from './carLockpick';
 import { TownTime } from './townTime';
-import type { ShotWire } from '../../../server/types';
+import type { CopHitWire, ShotWire } from '../../../server/types';
 import { RACK_CARS, wreckedCarPrompt } from './wreckedCar';
 import type { PlayerSession } from './playerSession';
 import type { SavedSession } from './savedSession';
@@ -42,6 +42,7 @@ import { SharedCrowd } from './sharedCrowd';
 import { SharedTraffic } from './sharedTraffic';
 import { CrewHomes } from './crewHomes';
 import { FriendCars } from './friendCars';
+import { applyCopHit, FriendCruisers } from './friendCruisers';
 import { friendInReach, handOver, handOverPrompt } from './friendHandOver';
 import { Elevators, type ElevatorEvent } from './elevators';
 import { TowerStations } from './towerStations';
@@ -625,6 +626,8 @@ export class GameSimulation {
   readonly sharedLoot: SharedLoot;
   readonly crewHomes: CrewHomes;
   readonly friendCars = new FriendCars();
+  /** The police chasing friends, solid here (#763) */
+  readonly friendCruisers = new FriendCruisers();
   private policeRespawnTimers: Map<string, number> = new Map();
   /** Police and gang drivers out of their cars on foot (#461) */
   private crewOnFoot = new CrewOnFoot();
@@ -735,6 +738,7 @@ export class GameSimulation {
         onCrowd: (peerId, crowd) => this.population && this.sharedCrowd.hear(this.population, this.roomSync.peerId, peerId, crowd),
         onCrowdHit: (peerId, hit) => this.population && this.sharedCrowd.applyHit(this.population, peerId, this.roomSync.peers.get(peerId)?.pos, hit),
         onCrowdAct: (peerId, act) => this.population && this.sharedCrowd.applyAct(this.population, this.roomSync.peers.get(peerId)?.pos, act),
+        onCopHit: (peerId, hit) => this.copHitByFriend(peerId, hit),
         onElevators: (peerId, lifts) => this.sharedLifts.hear(this.elevators, this.roomSync.peerId, peerId, lifts),
         onElevatorCall: (peerId, call) => this.sharedLifts.call(this.elevators, this.roomSync.peers.get(peerId), call),
         onTraffic: (peerId, wire) => this.traffic && this.sharedTraffic.hear(this.traffic, this.roomSync.peerId, peerId, wire),
@@ -3731,6 +3735,10 @@ export class GameSimulation {
     // 3. Vehicle-to-vehicle collisions (ram damage, item spill, freight integrity)
     const carHits = resolveVehicleToVehicleCollisions(this.vehicles);
     this.friendCars.block(this.getLocalVehicle(), input.throttle, dt);
+    for (const { hit, news } of this.friendCruisers.ram(this.getLocalVehicle())) {
+      this.roomSync.sendCopHit(news);
+      carHits.push(hit); // your freight, and a police stop you are pushed out of, count as in any crash
+    }
     for (const hit of carHits) {
       const attackerCar = this.vehicles.find((v) => v.id === hit.attackerId);
       const victimCar = this.vehicles.find((v) => v.id === hit.victimId);
@@ -3801,7 +3809,7 @@ export class GameSimulation {
         this.tower.step(a, input);
         if (a.insideBuildingId) blockPrinters(a, this.career.placedHideoutItems);
         this.policeRamCooldownSec = Math.max(0, this.policeRamCooldownSec - dt);
-        pushAgentOutOfVehicles(a, [...this.solidCars(), ...this.friendCars.cars], footColliders, car => {
+        pushAgentOutOfVehicles(a, [...this.solidCars(), ...this.friendCars.cars, ...this.friendCruisers.cars], footColliders, car => {
           if (car.archetype !== 'police') return;
           const cruiser = this.vehicles.find(v => v === car);
           if (cruiser) this.policeRam(a, cruiser);
@@ -3820,6 +3828,7 @@ export class GameSimulation {
     this.rideAlong.step(local, dt, this.solidColliders);
     this.stepSpotterPin(local);
     this.friendCars.step(this.roomSync.peers.values(), this.vehicles);
+    this.friendCruisers.step(this.roomSync.peers.values(), dt, this.city);
     this.updatePlacementPreview(local);
 
     // Tick heist cooldowns & dead police unit respawns
@@ -3850,7 +3859,7 @@ export class GameSimulation {
       const observers = [local.pos, ...peers.map((p) => p.pos)];
       const bodies = this.agents.filter((a) => a.alive && !a.vehicleId).map((a) => a.pos);
       bodies.push(...peers.filter((p) => !p.inVehicle && !p.riding).map((p) => p.pos));
-      const cars: TrafficBody[] = [...this.vehicles, ...this.friendCars.cars].filter((v) => !v.impounded).map((v) => ({
+      const cars: TrafficBody[] = [...this.vehicles, ...this.friendCars.cars, ...this.friendCruisers.cars].filter((v) => !v.impounded).map((v) => ({
         vehicle: { yaw: v.yaw, width: VEHICLE_ARCHETYPES[v.archetype].width },
         parked: !v.driverId && Math.hypot(v.vel.x, v.vel.z) < 0.3,
         pos: v.pos, vel: v.vel, radius: VEHICLE_ARCHETYPES[v.archetype].length / 2 + 0.35,
@@ -4139,7 +4148,7 @@ export class GameSimulation {
     const rayWorld: RayWorld = {
       colliders: [...this.bulletColliders, ...this.doorColliders, ...barricades],
       ramps: this.city.ramps, tunnels: this.city.tunnels,
-      vehicles: this.vehicles,
+      vehicles: [...this.vehicles, ...this.friendCruisers.cars],
       agents: this.agents,
       ignoreAgentId: local.id,
       civilians: [...(this.population?.people ?? []), ...this.stickUps.people()],
@@ -4197,6 +4206,7 @@ export class GameSimulation {
       }
     }
     for (const [target, hp] of damage) killed = this.shootAgent(target, hp) || killed;
+    for (const hit of this.friendCruisers.shot(hits, spec.damage * (suppressed ? SUPPRESSED_DAMAGE : 1))) this.roomSync.sendCopHit(hit);
 
     // the bullet that found somebody leads, for the hit marker
     const main = hits.find((h) => h.kind === 'agent') ?? hits[0];
@@ -4349,6 +4359,12 @@ export class GameSimulation {
       taken ? `${taken} illicit item${taken > 1 ? 's' : ''}` : '',
     ].filter(Boolean).join(', ');
     this.sandbox.pushEvent(`${gang} knocked you down!${lost ? ` They took ${lost}.` : ''}`, 'alert');
+  }
+
+  /** A friend rammed or shot one of the cruisers after this player (#763) */
+  private copHitByFriend(peerId: string, hit: CopHitWire): void {
+    const shot = applyCopHit(hit, this.roomSync.peers.get(peerId)?.pos, this.vehicles, this.agents, (id) => this.sharedPolice.chasing(id));
+    if (shot) this.shootAgent(shot.officer, shot.damage);
   }
 
   /** Returns true when it kills them */

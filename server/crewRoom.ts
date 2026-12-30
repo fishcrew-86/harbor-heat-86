@@ -210,6 +210,7 @@ export class CrewRoom {
       case 'crowd':
       case 'crowd_hit':
       case 'crowd_act':
+      case 'cop_hit':
       case 'elevators':
       case 'elevator_call':
       case 'traffic':
