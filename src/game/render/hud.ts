@@ -7,8 +7,7 @@ import { coolerPayLeft } from '../sim/freight';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { saleValue } from '../sim/fishing';
 import { offers, type Offer } from '../sim/storefront';
-import { hirePrice, FLEET_ROUTES } from '../data/fleetConfig';
-import type { FleetContract } from '../data/types';
+import type { FleetOrder } from '../sim/fleetApp';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { cabRate, type TaxiAction } from '../sim/taxi';
 import { cabCard } from './cabCard';
@@ -59,6 +58,8 @@ export interface HudCallbacks {
   onProvokeChase: () => void;
   onSetDebugCamera: (target: DebugTargetId | null, angle: DebugAngleId) => void;
   onTaxi: (action: TaxiAction) => void;
+  /** The Fleet app (#648) */
+  onFleet: (order: FleetOrder) => void;
   onStreetOrder: (action: StreetOrderAction, id: string) => void;
   /** False when the contract wasn't taken yet */
   onAcceptFreight: (index?: number) => boolean;
@@ -460,7 +461,7 @@ export class GameHUD {
       this.tooltips.markSeen('phone');
       this.callbacks.onScreen('close', '');
     }
-    this.phoneModal.style.display = this.phoneOpen ? 'block' : 'none';
+    this.phoneModal.style.display = this.phoneOpen ? 'flex' : 'none';
     if (this.phoneOpen && this.latestSnap) this.phone.open(this.latestSnap);
   }
 

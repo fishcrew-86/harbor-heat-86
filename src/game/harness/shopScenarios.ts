@@ -183,7 +183,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     run: (h) => {
       const { sim } = h, me = sim.getLocalAgent();
       if (me.vehicleId) h.press('enter_exit');
-      const desk = sim.city.freightNodes.find((n) => n.kind === 'recycling')!;
+      const desk = sim.city.freightNodes.find((n) => n.kind === 'community_service')!;
       h.cheatTeleport(desk.x, desk.z, desk.baseY);
       h.press('interact');
       h.press('interact');

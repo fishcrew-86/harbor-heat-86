@@ -30,6 +30,8 @@ import { PROP_ASSETS, propColliderBox, type PropAssetId, type PropInstance } fro
 import { RESPAWN_SEC } from '../sim/propCollision';
 import { corners } from '../sim/propPhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { LITTER_BAG } from '../data/litterConfig';
+import { allCollectableLitter } from '../sim/garbageHustle';
 import { SIDEWALK_W, streetLayout, pedestrianCrossings } from '../data/streetLayout';
 import { PROP_PARTS } from '../render/propMeshes';
 import { createCameraCollisionWorld, sightBlockedByCity } from '../render/cameraCollision';
@@ -697,11 +699,11 @@ const scenarios: Scenario[] = [
     }),
   },
   {
-    name: 'fleet screen (#312): buy, place, hire, route, track, take a job and pack',
+    name: 'fleet screen (#312): buy, place, watch the vans the phone sends out, take a job and pack',
     run: h => {
       const s = h.sim, c = s.career, me = s.getLocalAgent();
-      s.dispatchAction('hire');
-      expect(!s.fleetRuns.length, 'remote dispatch');
+      s.dispatchAction('job');
+      expect(!s.career.activeFreightJob as boolean, 'the screen only works beside it');
       const home = enterHideout(h);
       const desk = s.laptopStatus().placed!;
       h.cheatTeleport(desk.x, desk.z, desk.y);
@@ -723,16 +725,15 @@ const scenarios: Scenario[] = [
       facePrinterSlot(h, home, 'floor_3');
       expect(s.hideoutStartPlacementFromInventory(inv.id) && s.hideoutConfirmPlacement(), 'screen placement');
       s.fleetRoll = () => 1;
-      s.dispatchAction('hire');
+      h.fleet({ do: 'hire', count: 0 });
       const van = s.fleetRuns[0];
       expect(van && s.dispatchStatus().vans[0].pos === van.van.pos, 'map must track the live vehicle');
-      s.dispatchAction('pier', 1);
+      h.fleet({ do: 'route', slot: 1, to: 'pier' });
       s.dispatchAction('job');
       expect(c.activeFreightJob?.kind === 'pallet', 'take advertised job');
       h.cheatTeleport(99, 48, 0);
-      s.dispatchAction('park', 1);
       h.wait(6);
-      expect(van.route === 'pier', 'yard ignored orders or accepted a remote update');
+      expect(van.route === 'pier', 'the yard ignored the orders');
       enterHideout(h);
       facePrinterSlot(h, home, 'floor_3');
       s.dispatchAction('pack');
@@ -3118,16 +3119,15 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'recycling: grab bag, scoop litter, cash in for clean cash',
+    name: 'community service: drive to City Hall, walk in, grab a bag, fill it off the street and cash in for clean cash',
     run: (h) => {
       // No garbage bags spawn loose around the world — only City Hall issues them.
       expect(
         h.sim.items.every((i) => i.kind !== 'garbage_bag'),
         'garbage bags should only be issued at City Hall, not spawned loose around the world'
       );
-      arrived(h, 'recycling');
-      h.press('interact'); // unified [E] exits vehicle
-      expect(!h.observe().player.mode.includes('driving'), 'expected unified [E] interact to exit vehicle');
+      arrived(h, 'city_hall');
+      expect(h.sim.getLocalAgent().insideBuildingId === 'bldg_city_hall' && !h.observe().player.mode.includes('driving'), 'on foot at the counter inside');
       h.press('interact'); // free garbage bag at City Hall
       let o = h.observe();
       const bagSlot = o.player.hands.findIndex((s) => s.includes('Community Service Bag'));
@@ -3141,7 +3141,16 @@ const scenarios: Scenario[] = [
       o = h.observe();
       expect(o.events.some((e) => e.includes('Collected city litter')), `scoop failed: ${o.events}`);
       expect(h.sim.getSnapshot().collectedLitterIds.includes(litter.id), 'collected litter prop id should be recorded for hiding');
-      arrived(h, 'recycling');
+      const bag = h.sim.items.find((i) => i.kind === 'garbage_bag' && !i.consumed)!;
+      for (const p of allCollectableLitter(h.sim.city)) {
+        if (bag.trashCount === LITTER_BAG) break;
+        h.cheatTeleport(p.x, p.z);
+        if (h.observe().prompt?.includes('Scoop litter into bag')) h.press('interact');
+      }
+      expect(bag.trashCount === LITTER_BAG, `filled to ${bag.trashCount}/${LITTER_BAG}`);
+      const front = resolveCityPlacementVec3(h.sim.city, 'city_hall_front');
+      h.cheatTeleport(front.x, front.z);
+      arrived(h, 'city_hall');
       const before = h.sim.career.cleanCash;
       h.press('interact');
       expect(h.sim.career.cleanCash === before + 600, `expected +$600 clean, got ${h.sim.career.cleanCash - before}`);
@@ -3260,11 +3269,8 @@ const scenarios: Scenario[] = [
       const s = h.sim, c = s.career;
       s.fleetRoll = () => 1;
       const cash = c.cleanCash, bank = c.bankCash;
-      const home = enterHideout(h);
-      const slot = getHideoutPlacementSlots(home).find((x) => x.id === 'floor_3')!;
-      c.placedHideoutItems.push({ id: 'dispatch', kind: 'fleet_screen', value: 0, hideoutId: home.id, x: slot.x, y: slot.y, z: slot.z, yaw: 0 });
-      h.cheatStation('fleet_screen');
-      h.screen('hire');
+      enterHideout(h);
+      h.fleet({ do: 'hire', count: 0 });
       const run = s.fleetRuns[0];
       expect(c.cleanCash === cash - 3500 && !!run, 'first hire must fit the starting wallet');
       const remaining = run.seconds;
@@ -3273,17 +3279,13 @@ const scenarios: Scenario[] = [
         run.seconds === remaining, 'Outskirts must pause fleet jobs and income');
       h.cheatTeleport(99, 48, 0);
       h.wait(4);
-      h.cheatStation('fleet_screen');
-      h.screen('route', '1:pier');
-      h.cheatTeleport(99, 48, 0);
+      h.fleet({ do: 'route', slot: 1, to: 'pier' });
       expect(run.route === 'east' && c.bankCash === bank, 'no payout or repricing en route');
       for (let t = 0; t < 60 && !run.contract.deliveries; t++) h.wait(1);
       expect(c.bankCash === bank + 700, 'East Freight net after upkeep');
       for (let t = 0; t < 60 && run.contract.deliveries < 2; t++) h.wait(1);
       expect(c.bankCash === bank + 2000, 'pier net after upkeep');
-      h.cheatStation('fleet_screen');
-      h.screen('route', '1:park');
-      h.cheatTeleport(99, 48, 0);
+      h.fleet({ do: 'route', slot: 1, to: 'park' });
       h.wait(45);
       expect(run.status === 'Parked' && run.contract.deliveries === 2, 'park at yard without passive pay');
       const saved = new AgentHarness({ roomId: 'fleet-save' });

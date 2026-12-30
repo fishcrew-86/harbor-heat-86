@@ -149,6 +149,11 @@ export class StickUps {
     this.stepClaim(dt, world);
   }
 
+  /** Whether a shop has someone to sell to you: not once its clerk is shot */
+  clerkAlive(buildingId: string): boolean {
+    return ![...this.scenes.values()].some((s) => s.shop.building.id === buildingId && s.people[0].body.state === 'dead');
+  }
+
   /** 100_000+ IDs belong to shop clerks/customers so simulation routes gunshots here (#712) */
   isShopPerson(id: number): boolean {
     return id >= FIRST_ID;
