@@ -125,7 +125,13 @@ An atrium joins the floors, watched from balconies. Outside, a quay runs along t
 - **Forgeries are the player's own eye against the painter's.** Some paintings are fakes, and which ones changes each visit. A forgery differs from the original in the picture itself: a missing boat, a wrong signature, a colour that is off. It pays almost nothing.
   - **The Art Guide** is a handbook bought on the laptop. It is an item: carry it, put it on the Quick Bar and hold it up to read, at home or in front of the painting. It takes a slot, fills part of the view, and the guards keep walking.
   - **It reads like a trade handbook,** after the authenticity handbooks in *Probably Stolen*: one page in a period print style, with a short section for each kind of fault and a genuine example beside a wrong one. Sections: **signature** (spelling, lettering, missing), **colours** (a colour card to compare), **picture** (something added, missing or changed) and **gallery stamp** (missing or broken).
-  - **The player decides.** No prompt, glow, score or tool ever says real or fake, and the guide never says what is hanging tonight. The difference is always visible to someone who looks, never a matter of a few pixels.
+  - **Each kind of fault has a few variations,** picked per visit, so learning one fake doesn't give away the next:
+    - **Signature:** one letter wrong, the wrong lettering style, in the wrong corner, or missing.
+    - **Colours:** one colour of the card shifted, two swapped, or the whole picture too warm or too cold.
+    - **Picture:** something missing, something added, or a detail turned the other way.
+    - **Gallery stamp:** missing, broken, or the wrong emblem.
+  - **None too obvious, none invisible.** A fault can't be spotted from across the room, but is clear from normal viewing distance to a player comparing with the guide, in the Gallery's night lighting too. Colour faults also change how light or dark the colour is, so colour-blind players can see them. The guide shows an example of each kind of fault, not every variation.
+  - **The player decides.** No prompt, glow, score or tool ever says real or fake, and the guide never says what is hanging tonight.
   - **The director's list** says how many fakes hang tonight, not which.
   - **Afterwards** you can check a stolen canvas against the guide, or find out from what it sells for.
 - The vault holds boxed pieces as ordinary bags, for crews that want a loud job.
@@ -259,7 +265,7 @@ Nights: the same seed gives the same night, each effect applies only on its nigh
 
 **Claude proposed, in the design Noah approved; change freely**
 
-- What differs in a forgery; the director's list giving only the number of fakes; the guide's four sections; canvas grades and values; the rip.
+- What differs in a forgery; the director's list giving only the number of fakes; the guide's four sections; the variations of each fault; canvas grades and values; the rip.
 - Loading the truck, the 60 s delay, crash spills; the rule that a longer route always stays open past shutters.
 - Which event belongs to which building; events on about one visit in three; each night helps and hurts.
 - One announced surprise per building (a late collector, a truck back early), kept small beside the events.
