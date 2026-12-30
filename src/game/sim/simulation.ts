@@ -40,6 +40,7 @@ import { SharedLoot } from './sharedLoot';
 import { SharedTraffic } from './sharedTraffic';
 import { CrewHomes } from './crewHomes';
 import { FriendCars } from './friendCars';
+import { FriendPoses } from './friendPoses';
 import { friendInReach, handOver, handOverPrompt } from './friendHandOver';
 import { Elevators, type ElevatorEvent } from './elevators';
 import { TowerStations } from './towerStations';
@@ -626,6 +627,7 @@ export class GameSimulation {
   readonly sharedLoot: SharedLoot;
   readonly crewHomes: CrewHomes;
   readonly friendCars = new FriendCars();
+  private readonly friendPoses = new FriendPoses();
   private policeRespawnTimers: Map<string, number> = new Map();
   /** Police and gang drivers out of their cars on foot (#461) */
   private crewOnFoot = new CrewOnFoot();
@@ -3373,6 +3375,7 @@ export class GameSimulation {
     this.sandbox.tick(dt);
 
     const local = this.getLocalAgent();
+    this.friendPoses.step(this.roomSync.peers, dt, this.city);
     if (local.vehicleId || this.rideAlong.ride) this.knockdown.stand(local); // put in a seat
     if (this.knockdown.down) {
       input = onTheGround(input);
@@ -4367,8 +4370,8 @@ export class GameSimulation {
     if (local.vehicleId || this.rideAlong.ride) return;
     const traffic = this.traffic?.cars.map((c) => ({ id: `traffic_${c.id}`, pos: c.pos, vel: c.vel, yaw: c.yaw, width: 1.9, length: 4.4, height: 1.4, mass: VEHICLE_KG })) ?? [];
     const friends = [...this.roomSync.peers.values()].filter((p) => p.inVehicle && !p.riding && Math.abs(p.speed) > 1).map((p) => {
-      const spec = VEHICLE_ARCHETYPES[p.archetype];
-      return { id: `friend_${p.peerId}`, pos: p.pos, vel: { x: Math.sin(p.yaw) * p.speed, y: 0, z: Math.cos(p.yaw) * p.speed }, yaw: p.yaw,
+      const spec = VEHICLE_ARCHETYPES[p.archetype], { pos, yaw } = this.friendPoses.of(p); // where you see it
+      return { id: `friend_${p.peerId}`, pos, vel: { x: Math.sin(yaw) * p.speed, y: 0, z: Math.cos(yaw) * p.speed }, yaw,
         width: spec.width, length: spec.length, height: spec.height, mass: spec.mass * VEHICLE_KG };
     });
     const hit = this.knockdown.strike(local, [...this.carBodies(), ...traffic, ...friends], dt);
