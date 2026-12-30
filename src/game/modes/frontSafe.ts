@@ -2,7 +2,7 @@ import type { CareerEconomyState, CityConfig } from '../data/types';
 
 /** Dirty cash each front takes per day (#21) */
 export const FRONT_DAILY_LAUNDER_CAP = 10000;
-/** Dirty cash goes through in loads this big. A full day's drop takes one day, on the same clock as rent (placeholder until the balance pass). */
+/** Dirty cash goes through in loads this big. A full day's drop takes one day, on the player's own day clock (placeholder until the balance pass). */
 const LOAD = 500;
 
 type PushEvent = (text: string, tone?: 'info' | 'gold' | 'alert' | 'success') => void;

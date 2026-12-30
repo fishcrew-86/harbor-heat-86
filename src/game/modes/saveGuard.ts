@@ -1,5 +1,5 @@
 import { FISH } from '../data/fishConfig';
-import { FREIGHT_JOBS } from '../data/economyConfig';
+import { FREIGHT_JOBS, WEEK_DAYS } from '../data/economyConfig';
 import { FLEET_ROUTES } from '../data/fleetConfig';
 import { GUNS } from '../data/gunConfig';
 import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
@@ -91,7 +91,7 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     bayIndex: (v) => v,
     nextIdSeq: whole(0, 1e12),
     week: whole(1, 1e6),
-    day: whole(1, 5),
+    day: whole(1, WEEK_DAYS),
     dayLengthSec: between(1, 1e6),
     realEstateTier: whole(1, 3),
     aiFleetCount: whole(0, 5),

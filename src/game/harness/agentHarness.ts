@@ -835,7 +835,6 @@ export class AgentHarness {
         dirty: c.dirtyCash, // on you
         stash: c.hideoutDirtyCash, // at your hideout
         debt: c.loanSharkDebt,
-        rent: c.dailyRent,
         week: c.week,
         day: c.day,
         dayProgress: round1(c.dayTimeSec / c.dayLengthSec),

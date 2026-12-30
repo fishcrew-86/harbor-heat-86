@@ -640,7 +640,7 @@ export class ItemScreenUI {
     return `<div class="is-clip"></div><div class="is-paper"><div class="is-head"><b>I.O.U.</b><span>PRIVATE LOANS</span></div>
         <div class="is-owed"><small>You owe</small><strong>${usd(owed)}</strong></div>
         ${owed > 0 ? `<div class="is-line"><span>Grows every day</span><b>${pct(DEBT_DAILY_GROWTH)}%</b></div><div class="is-line"><span>If you wait until tomorrow</span><b>${usd(debtTomorrow(owed))}</b></div>
-          <div class="is-part"><span>Pay part</span>${part}</div>` : '<div class="is-line"><span>"We\'re square. Unpaid rent and fines end up on my desk."</span></div><div class="is-stamp">PAID</div>'}</div>
+          <div class="is-part"><span>Pay part</span>${part}</div>` : '<div class="is-line"><span>"We\'re square. Unpaid fines end up on my desk."</span></div><div class="is-stamp">PAID</div>'}</div>
       ${mainBtn(v)}${cashChips(s)}`;
   }
 
