@@ -77,7 +77,7 @@ src/
       vehicleConfig.ts        # Vehicle archetypes (Coupe, Sedan, Van, Box Truck, Police -> + Aircraft in M1)
       civilianConfig.ts       # How much civilians can take, and how long they stay down (#335)
       itemConfig.ts           # Physical carryable/loadable items & crates, rival gang placeholders, tool shop, racks
-      economyConfig.ts        # Sandbox title, rent table, real-estate tiers, freight/night-cab job templates
+      economyConfig.ts        # Sandbox title, real-estate tiers, freight/night-cab job templates
     sim/
       simulation.ts           # Fixed-timestep (60 Hz) authoritative game simulation
       vehiclePhysics.ts       # Arcade car/truck physics + ramp/bridge grounding (+ weight & flight in M1)

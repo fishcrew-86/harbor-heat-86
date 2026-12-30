@@ -337,13 +337,13 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - An AI smuggling van can depart only if the Cash Stash has room for the expected payout. Reserve that space at dispatch so other vans and manual deposits cannot use it twice. Release the reservation when the run pays out or ends without payment.
   - Players can sell old beds, empty Cash Stashes and printers for 50% of the price they paid, in the original currency. Free starter items have no resale value. Players can pack and redeploy their last laptop for free but cannot sell or discard it.
   - **Time:** the town clock belongs to the server and never pauses while the server runs. A day lasts about 24 minutes (tunable in playtests). Nowhere on the map stops time.
-  - **Offline:** everything an offline player owns or owes freezes: Hideout, printers, AI vans, Front revenue, rent, Loan Shark Debt and raids. Rent comes due after a full day of their own play time.
+  - **Offline:** everything an offline player owns or owes freezes: Hideout, printers, AI vans, Front revenue, Loan Shark Debt and raids. Their own day moves on after a full day of their own play time.
   - **Coming back:** reloading or reconnecting within two real hours resumes the previous session: same place, carried items and active jobs. After two hours or more away, it isn't resumed.
   - **Raids** can take everything in the Cash Stash, plus weapons and contraband tools (Cloned Keycard, Alarm Jammer, Thermal Vault Drill) in the Tool Locker. Hidden Storage protects only what the player puts in it. The Mask and Lockpick Kit are legal and never seized.
   - **Moved elsewhere:** repairs and the Van Ram Bumper to the Quick-Spray Auto Bay; Fronts are bought at the business.
   - **Remaining planning issues:** #316 to #318, #320 to #323, and van routes in #22.
-- **Rationale:** One player's sleep can't skip time in a shared town, and a weekly player would be buried in rent if it came due while they were away. The long day keeps idle income, debt growth and Exposure decay slow for a player who stays online at home. Raids need real consequences, so valuables sit where a raid can reach them unless the player hides them. Checking payout capacity before departure keeps smuggling proceeds from accumulating in parked vans. The Key Rack rules stop vehicles becoming free Hidden Storage or a way to teleport loot home.
-- **Considered Options:** pausing time in the Outskirts or inside the Hideout (rejected: one player can't stop a shared town); keeping a 6-minute day with no pause (rejected: idle income and debt move too fast); capping idle earnings (rejected for now); rent and raids running while offline (rejected: punishes playing less often); seizing every tool (rejected: a raided player must be able to start again); free vehicle recall (rejected: skips the risky drive home).
+- **Rationale:** One player's sleep can't skip time in a shared town, and a weekly player would be buried in debt if it grew while they were away. The long day keeps idle income, debt growth and Exposure decay slow for a player who stays online at home. Raids need real consequences, so valuables sit where a raid can reach them unless the player hides them. Checking payout capacity before departure keeps smuggling proceeds from accumulating in parked vans. The Key Rack rules stop vehicles becoming free Hidden Storage or a way to teleport loot home.
+- **Considered Options:** pausing time in the Outskirts or inside the Hideout (rejected: one player can't stop a shared town); keeping a 6-minute day with no pause (rejected: idle income and debt move too fast); capping idle earnings (rejected for now); debt and raids running while offline (rejected: punishes playing less often); seizing every tool (rejected: a raided player must be able to start again); free vehicle recall (rejected: skips the risky drive home).
 
 ---
 
@@ -465,7 +465,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Decision:**
   - **Place:** one loan shark for the whole town, at a desk at the back of the pawn shop in Chrome Alley. Always there: day, night and at any Heat. The GPS map marks the spot, and the phone's Wallet shows the debt and pins the way there.
   - **Payment:** only in person, in Clean Cash (Bank first, then Wallet), part or all. You can't pay more than you owe, and Dirty Cash is refused.
-  - **No borrowing:** debt only comes from rent and fines you couldn't cover.
+  - **No borrowing:** debt only comes from fines you couldn't cover.
   - **Growth:** 15% a day, with no limit and no collectors for now.
   - **Your debt is yours:** a friend can't pay it for you.
 - **Rationale:** These are the smallest answers that make paying a debt a trip through town (ADR-014) without adding a new system. Refusing Dirty Cash keeps **Fronts** the only way to clean it.

@@ -795,7 +795,7 @@ export interface CareerEconomyState {
   lastWeekSummary: string | null;
   dayTimeSec: number;
   dayLengthSec: number;
-  /** The Town Clock when this was saved. The rent clock above stops in the Outskirts, so it can't stand in for it. */
+  /** The Town Clock when this was saved. Your own day clock above stops in the Outskirts, so it can't stand in for it. */
   townClock?: { timeSec: number; day: number };
   clockPausedInOutskirts: boolean;
   /** Wallet: clean cash on you (can be robbed) */
@@ -817,7 +817,6 @@ export interface CareerEconomyState {
   /** What this player has done at the SynChem lab today: sample cases taken, the spare badge found */
   labVisit?: { day: number; taken: string[]; badge: boolean };
   loanSharkDebt: number;
-  dailyRent: number;
   realEstateTier: 1 | 2 | 3; // 1=Outskirts Garage, 2=Waterfront Depot, 3=Hillside Estate
   /** IDs of `role: 'hideout'` buildings owned by this crew (#217) */
   ownedHideoutIds: string[];

@@ -10,7 +10,7 @@ import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, cashInFrontSafes, launderSecL
 import { mendCareer, MOST } from './saveGuard';
 import { resetPrinterDay, tickPrinters } from './printers';
 import { tickRatPens } from './ratPens';
-import { FREIGHT_JOBS, REAL_ESTATE_TIERS, WORK_WEEK_RENT } from '../data/economyConfig';
+import { FREIGHT_JOBS, REAL_ESTATE_TIERS, WEEK_DAYS } from '../data/economyConfig';
 import { hiddenRoom, getHideoutListing, type HideoutListing } from '../data/hideoutCatalog';
 import { findPlacement } from '../data/sites';
 import type { FleetContract, BuildingDef, CareerEconomyState, CityConfig, ItemKind, UtilityToolId } from '../data/types';
@@ -83,7 +83,6 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     launderedTodayByFront: {},
     frontSafes: {},
     loanSharkDebt: 0,
-    dailyRent: WORK_WEEK_RENT[1],
     realEstateTier: 1,
     ownedHideoutIds: [],
     activeHideoutId: null,
@@ -665,20 +664,7 @@ export function advanceWorkDay(
     pushEvent(`UNPAID LOAN SHARK DEBT COMPOUNDED: $${state.loanSharkDebt.toLocaleString()}`, 'alert');
   }
 
-  // Collect Daily Rent in Clean Cash (or add Loan Shark Debt—never hard-locks save!)
-  const rent = state.dailyRent;
-  const paidFrom = payClean(state, rent);
-  if (paidFrom) {
-    pushEvent(`DAY ${state.day} RENT PAID: -$${rent.toLocaleString()} Clean Cash (${paidFrom})`, 'gold');
-  } else {
-    const shortfall = rent - cleanFunds(state);
-    state.bankCash = 0;
-    state.cleanCash = 0;
-    state.loanSharkDebt = Math.min(MOST, state.loanSharkDebt + Math.round(shortfall * 1.25));
-    pushEvent(`RENT SHORTFALL! Added $${Math.round(shortfall * 1.25).toLocaleString()} to Loan Shark Debt.`, 'alert');
-  }
-
-  if (state.day >= 5) {
+  if (state.day >= WEEK_DAYS) {
     const worth = netWorth(state, city);
     state.lastWeekSummary = `WEEK ${state.week} AUDIT COMPLETE — Net Worth: ${worth < 0 ? '-' : ''}$${Math.abs(worth).toLocaleString()} · Fronts: ${state.ownedFrontIds.length} · AI Fleet: ${state.aiFleetCount} · Debt: $${state.loanSharkDebt.toLocaleString()}`;
     pushEvent(state.lastWeekSummary, 'gold');
@@ -688,7 +674,6 @@ export function advanceWorkDay(
     state.day++;
   }
   state.dayTimeSec = 0;
-  state.dailyRent = WORK_WEEK_RENT[state.day] ?? 18000;
 
   // Hideout Raid tip-off (#45): the more the police can tie to you, the likelier they come for your hideout
   if (state.hideoutRaidAtSec === null && roll() < hideoutRaidChance(state)) {
@@ -696,7 +681,7 @@ export function advanceWorkDay(
     pushEvent('TIP-OFF: police will raid your hideout later today. Hide what you can, and move cash to the Hidden Safe.', 'alert');
   }
   saveCareerToStorage(state);
-  pushEvent(`WEEK ${state.week} · DAY ${state.day}/5 BEGINS — Next Clean Rent: $${state.dailyRent.toLocaleString()}`, 'gold');
+  pushEvent(`WEEK ${state.week} · DAY ${state.day}/${WEEK_DAYS} BEGINS`, 'gold');
 }
 
 export const BELT_SLOTS = 3;
