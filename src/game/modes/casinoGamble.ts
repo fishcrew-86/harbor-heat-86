@@ -2,36 +2,37 @@ import type { CareerEconomyState } from '../data/types';
 import { saveCareerToStorage } from './economy';
 
 /**
- * Casino dirty-cash gambling / laundering (#729, ADR-015).
- * Players wager Dirty Cash at the Pierlight Casino; any winnings or house-push
- * rebates are paid out in Clean Cash. The house wins over time: every game returns
- * less on average than the lowest Front's `launderRate`, because it is fast and uncapped.
+ * Casino dirty-cash gambling / laundering (#729, #868, ADR-015).
+ * Players wager Dirty Cash at the Pierlight Casino and are paid their winnings in Clean Cash. Every game has the
+ * odds of the real one: the house wins over time, by a real casino's edge.
  */
 
 export const CASINO_BETS = [250, 1000, 2500] as const;
 
-/** One game's odds. Whatever is left after the win and the push goes to the house. */
+/** One game's odds as the real game has them: `ways` winning outcomes out of `outOf`. The rest go to the house. */
 export interface CasinoGame {
-  winChance: number;
-  winPays: number; // Clean Cash per $1 bet
-  pushChance: number;
-  pushPays: number;
+  name: string;
+  ways: number;
+  outOf: number;
+  /** Clean Cash per $1 bet on a win, the bet included */
+  winPays: number;
 }
 
 /** Every casino game, so the scenario that keeps the house ahead covers new ones too. */
 export const CASINO_GAMES = {
-  table: { winChance: 0.36, winPays: 2, pushChance: 0.08, pushPays: 0.8 },
+  /** Red or black on an American wheel: 18 of its 38 pockets, as 0 and 00 are neither */
+  table: { name: 'red or black on a double-zero wheel', ways: 18, outOf: 38, winPays: 2 },
 } satisfies Record<string, CasinoGame>;
 
 /** Average Clean Cash back per $1 of Dirty Cash bet. */
 export function casinoReturn(game: CasinoGame): number {
-  return game.winChance * game.winPays + game.pushChance * game.pushPays;
+  return (game.ways / game.outOf) * game.winPays;
 }
 
-/** The odds as the player reads them, e.g. "36% win 2× Clean". */
+/** The odds as the player reads them, e.g. "47.4% win 2× Clean". */
 export function casinoOddsText(game: CasinoGame): string {
-  const pct = (n: number) => `${Math.round(n * 100)}%`;
-  return `${pct(game.winChance)} win ${game.winPays}× Clean · ${pct(game.pushChance)} push ${pct(game.pushPays)} Clean · ${pct(1 - game.winChance - game.pushChance)} house wins`;
+  const win = (100 * game.ways) / game.outOf;
+  return `${win.toFixed(1)}% win ${game.winPays}× Clean · ${(100 - win).toFixed(1)}% house wins`;
 }
 
 export interface CasinoGambleResult {
@@ -62,20 +63,14 @@ export function gambleDirtyCash(
   }
   state.dirtyCash -= amount;
   const game = CASINO_GAMES.table;
-  const r = roll();
   let payoutClean = 0;
   let won = false;
   let msg: string;
-  if (r < game.winChance) {
+  if (roll() < game.ways / game.outOf) {
     payoutClean = Math.round(amount * game.winPays);
     won = true;
     state.cleanCash += payoutClean;
     msg = `CASINO WIN! Wagered $${amount.toLocaleString()} Dirty — won $${payoutClean.toLocaleString()} Clean Cash.`;
-  } else if (r < game.winChance + game.pushChance) {
-    payoutClean = Math.round(amount * game.pushPays);
-    won = true;
-    state.cleanCash += payoutClean;
-    msg = `HOUSE PUSH — cleaned $${payoutClean.toLocaleString()} Clean Cash from $${amount.toLocaleString()} Dirty.`;
   } else {
     msg = `HOUSE WINS — lost $${amount.toLocaleString()} Dirty Cash.`;
   }

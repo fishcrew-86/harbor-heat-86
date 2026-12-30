@@ -592,7 +592,7 @@ export class ItemScreenUI {
     ).join('');
     return `<div class="is-split-left" style="width:100%">
       <div class="is-mat"><div class="is-plate">PIERLIGHT CASINO — DIRTY CASH TABLE</div>
-        <div class="is-empty">"Dirty Cash goes in. Clean winnings come out."<small>Wager Dirty Cash at the table (${casinoOddsText(CASINO_GAMES.table)}).</small></div>
+        <div class="is-empty">"Dirty Cash goes in. Clean winnings come out."<small>Bet Dirty Cash on ${CASINO_GAMES.table.name} (${casinoOddsText(CASINO_GAMES.table)}).</small></div>
         <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:12px 0">${buttons}</div>
       </div>
       ${mainBtn(v)}${cashChips(s)}</div>`;
