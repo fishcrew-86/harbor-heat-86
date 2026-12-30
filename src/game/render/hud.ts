@@ -624,6 +624,12 @@ export class GameHUD {
       objMain = `<b>${esc(wp.label)}</b>`;
       objTone = 'job';
     }
+    // the phone still offers Undo: the card must not send you on with a job you just cancelled
+    const gone = this.phoneOpen && this.phone.cancelling;
+    if (gone && gone === (street ? 'street-' + street.id : run && cardShowsSmuggleRun(this.city, snap.career, airborne) ? 'smuggle' : fj && 'freight')) {
+      objKicker = 'CANCELLED';
+      objSub = '';
+    }
     const modalOpen = this.phoneOpen || this.screens.isOpen || this.mapOpen;
     if (objTone === 'idle' && !raid && !modalOpen && this.root.style.display !== 'none') {
       if (this.lastHudMs !== null) this.idleVisibleSec += Math.min(0.25, Math.max(0, (now - this.lastHudMs) / 1000));

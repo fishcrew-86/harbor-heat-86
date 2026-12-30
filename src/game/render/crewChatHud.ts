@@ -214,7 +214,7 @@ function injectStyle(): void {
     .cc-hint { display: flex; gap: 14px; width: max-content; margin: 5px 0 0 6px; padding: 4px 8px 5px; background: #12222ad9; border-radius: 7px; font: 600 12px/1 var(--hh-label, system-ui, sans-serif); color: #ebfffa; text-shadow: 0 1px 2px #000; }
     .cc-hint kbd { display: inline-block; padding: 1px 5px 2px; background: linear-gradient(#f4ead8, #cdbfa9); color: #1c1030; border-radius: 3px; box-shadow: 0 2px #6d5f79; font: 700 11px/1.1 var(--hh-label, system-ui, sans-serif); text-shadow: none; }
     .cc-calls { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px; border: 3px solid #17161e; background: linear-gradient(115deg, #484653, #292734 50%, #393749); box-shadow: inset 0 2px #777587, inset 0 -3px #1d1c29, 0 8px 18px #05020a80; border-radius: 14px; font: 700 13px/1 var(--hh-label, system-ui, sans-serif); color: #f2eff7; white-space: nowrap; }
-    .cc-calls-title { padding: 0 6px; font: 700 12px/1 var(--hh-label, system-ui, sans-serif); color: #66efd0; }
+    .cc-calls-title { padding: 0 6px; font: 700 13px/1 var(--hh-label, system-ui, sans-serif); color: #66efd0; }
     .cc-call, .cc-calls-x { display: inline-flex; align-items: center; gap: 7px; padding: 6px 9px 6px 6px; background: #2b4650; border-radius: 7px; }
     .cc-call b, .cc-calls-x b { min-width: 20px; padding: 3px 5px 4px; text-align: center; background: var(--tint, #cdbfa9); color: #141529; border-radius: 4px; box-shadow: 0 2px #0b1924; }
     .cc-calls-x { background: none; color: #b9cfd4; }

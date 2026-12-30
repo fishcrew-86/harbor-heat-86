@@ -59,6 +59,7 @@ const TOOL_ROLE: Record<string, string> = {
   jammer: 'Silence heist alarm',
   drill: 'Bank vault · bring a van',
   cutters: 'Disable store alarm',
+  crowbar: 'Pry open a shop till',
 };
 
 const purseOf = ({ career: c }: SimSnapshot): Purse => ({ clean: c.cleanCash, dirty: c.dirtyCash, bank: c.bankCash });
