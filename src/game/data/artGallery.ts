@@ -295,7 +295,7 @@ export const SHELL_SOLIDS: ShellSolid[] = [
     });
   }),
   // stone between the roof stair and the hall, higher than anyone can jump from the step beside it, and under its landing
-  ...Array.from({ length: 7 }, (_, i) => block(`stair_side_${i}`, -17.05, -16.1, 6 + i, 7 + i, S, S + ((3 + i) / 9) * (R - S) + 1.7)),
+  block('stair_side', -17.05, -16.1, 6, 13, S, R + 1.7),
   block('stair_landing', -18.7, -16.1, 13, 15, S, R - 0.25),
   // beside the canal balcony's door
   block('canal_door_w', 10, 11.2, 15, 17.4, F, F + 3.2), block('canal_door_e', 14.8, 16, 15, 17.4, F, F + 3.2),
