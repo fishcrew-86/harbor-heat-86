@@ -3,7 +3,8 @@
     python art/sounds/cars.py [<out>]      # needs numpy, scipy, soundfile, soxr, curl and ffmpeg
 
 The recordings come from the crew's Sound Garden (docs/SOUND_GARDEN.md) and are not in this repo: they belong to their
-makers, under each pack's own licence. Only the short edited clips made here are in the game.
+makers. Only the short edited clips made here are in the game, used under the Sonniss GDC bundle licence: see
+src/assets/sounds/cars/LICENSE.md.
 """
 import io, os, subprocess, sys, tempfile
 import numpy as np, soundfile as sf, soxr
