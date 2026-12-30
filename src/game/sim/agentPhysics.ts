@@ -216,7 +216,11 @@ export function pushAgentOutOfVehicles(agent: AgentState, vehicles: readonly Car
       agent.pos.z += fz * penZ * s;
     }
   }
-  // A car never shoves anyone into or through a wall (#485): stop at the last clear step
+  stopAtWalls(agent, from, r, walls);
+}
+
+/** Nothing ever shoves anyone into or through a wall (#485): on the way from `from`, they stop at the last clear step */
+export function stopAtWalls(agent: AgentState, from: Vec3, r: number, walls: SolidBox[]): void {
   const dx = agent.pos.x - from.x;
   const dz = agent.pos.z - from.z;
   const steps = Math.ceil(Math.hypot(dx, dz) / 0.1);
