@@ -945,7 +945,7 @@ export class AgentHarness {
   }
 
   /**
-   * Test setup for one game alone: a pretend friend, chased by a cruiser that stands 10 m ahead, crosswise (#763). The
+   * Test setup for one game alone: a pretend friend, chased by a cruiser that stands 10 m ahead, crosswise (#763), whose officer stands 6 m ahead on foot (#768). The
    * friend never sends again and never times out, so their cruiser stays put. Returns the cruiser's id.
    */
   public cheatFriendPolice(): string {
@@ -956,6 +956,8 @@ export class AgentHarness {
       peerId: 'cheat_friend', name: 'Friend', bayIndex: 8, archetype: 'sedan', inVehicle: false, pos: ahead(40), yaw: me.yaw + Math.PI, pitch: 0, roll: 0, speed: 0,
       heldItemLabel: null, heat: 4, ts: Number.MAX_SAFE_INTEGER,
       police: [{ id, pos: ahead(10), yaw: me.yaw + Math.PI / 2, pitch: 0, roll: 0, speed: 0, siren: true }],
+      // and its officer out on foot, 6 m ahead, facing you (#768)
+      officers: [{ id: 'cheat_friend_officer', pos: ahead(6), yaw: me.yaw + Math.PI, vx: 0, vz: 0 }],
     });
     return id;
   }
