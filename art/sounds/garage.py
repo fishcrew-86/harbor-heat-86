@@ -122,8 +122,10 @@ def build(kind):
         thump = 11
     else:
         o, c = load('815469'), load('593200')
-        opening = settle(norm(run(o, 0.45, hit(o, 17.2, 17.8), OPEN, 1.1), 0.2, 1.4), OPEN + 0.05, 0.3)
-        opening = clunk(opening, OPEN, 13)
+        # the same door both ways: the other recording's motor whines at 3.9 kHz, so its panels are kept below that here
+        opening = soften(norm(run(c, hit(c, 2.3, 3.0) - 0.02, 4.75, OPEN, 0.5)), 0.3, 6)
+        opening += 0.5 * norm(low(run(o, 6.0, 12.0, OPEN, 0.5), 2600))[:len(opening)]
+        opening = clunk(settle(norm(opening, 0.2, 1.4), OPEN + 0.03, 0.18), OPEN, 11)
         shutting = soften(norm(run(c, hit(c, 2.3, 3.0) - 0.02, 4.75, SHUT, 0.5)), 0.5, 9)
         panels = norm(run(o, 6.0, 12.0, SHUT, 0.5))  # loose panels under the ratchet
         shutting += 0.5 * panels[:len(shutting)]
