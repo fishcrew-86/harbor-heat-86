@@ -3,6 +3,7 @@ import type { AgentState, Vec3 } from '../data/types';
 import type { PeerStatePacket } from '../net/roomSync';
 import { AGENT_RADIUS, stopAtWalls } from './agentPhysics';
 import type { RayHit } from './ballistics';
+import { isRaidCrew } from './frontRaidTeam';
 import { distXZ, normalizeAngle, type SolidBox } from './math';
 
 /** The nearest few are plenty: more than that rarely leave their cars after one player */
@@ -41,7 +42,7 @@ export class SharedOfficers {
     return this.sharedAt.has(id) && !this.downAt.has(id);
   }
 
-  /** `out`: whether this agent is out of their car on foot, after you (crewOnFoot.ts) */
+  /** `out`: whether this agent is out of their car on foot, after you (crewOnFoot.ts) or your safe (frontRaidTeam.ts) */
   news(local: AgentState, agents: readonly AgentState[], now: number, out: (id: string) => boolean): { officers?: OfficerWire[] } {
     const near: { a: AgentState; away: number }[] = [];
     for (const a of agents) {
@@ -63,7 +64,8 @@ export class SharedOfficers {
       }
     }
     if (!near.length) return {};
-    near.sort((x, y) => x.away - y.away);
+    // a raid's officers first (#517): friends came to stop them, however far off their owner is
+    near.sort((x, y) => Number(isRaidCrew(y.a.id)) - Number(isRaidCrew(x.a.id)) || x.away - y.away);
     return {
       officers: near.slice(0, MAX_OFFICERS).map(({ a }) => ({
         id: a.id, pos: { x: round(a.pos.x), y: round(a.pos.y), z: round(a.pos.z) }, yaw: round(a.yaw),
