@@ -54,7 +54,7 @@ export class CctvFx {
         const lamp = new THREE.Mesh(lampGeo, new THREE.MeshBasicMaterial({ color: ALERT }));
         lamp.position.set(0.105, 0.075, 0.355);
         head.add(lamp);
-        const light = () => new THREE.MeshBasicMaterial({ color: LIVE, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+        const light = () => new THREE.MeshBasicMaterial({ color: LIVE, transparent: true, vertexColors: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
         const { floor, beam, rim } = this.reach(cam, net.walls);
         const d: Drawn = { cam, head, lamp, floor: new THREE.Mesh(floor, light()), beam: new THREE.Mesh(beam, light()), rim: new THREE.Mesh(rim, light()), status: cameras.status(cam), brokeAt: -10, tick: 0 };
         d.floor.renderOrder = 2;
@@ -120,8 +120,14 @@ export class CctvFx {
     strip(start, edge[0], middle);
     strip(start, edge[RAYS], middle);
     for (let i = 0; i < RAYS; i++) strip(edge[i], edge[i + 1], start);
-    const rim = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(line, 3));
-    return { rim, floor: fan({ ...lens, y }), beam: fan({ x: cam.pos.x + Math.sin(cam.yaw) * 0.55, y: cam.pos.y - 0.18, z: cam.pos.z + Math.cos(cam.yaw) * 0.55 }) };
+    // brightest at its camera and fainter further out, so where two patches cross you can tell whose is whose
+    const fade = (g: THREE.BufferGeometry) => {
+      const p = g.getAttribute('position'), rgba: number[] = [];
+      for (let i = 0; i < p.count; i++) rgba.push(1, 1, 1, 1 - 0.7 * Math.min(1, Math.hypot(p.getX(i) - lens.x, p.getZ(i) - lens.z) / CCTV.range));
+      return g.setAttribute('color', new THREE.Float32BufferAttribute(rgba, 4));
+    };
+    const rim = fade(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(line, 3)));
+    return { rim, floor: fade(fan({ ...lens, y })), beam: fade(fan({ x: cam.pos.x + Math.sin(cam.yaw) * 0.55, y: cam.pos.y - 0.18, z: cam.pos.z + Math.cos(cam.yaw) * 0.55 })) };
   }
 
   /** `night` 0 by day to 1 after dark, when the same light looks much brighter */
@@ -154,8 +160,8 @@ export class CctvFx {
       if (watching) {
         // a looped camera's patch blinks through its last five seconds
         const ending = status === 'looped' && this.cameras.loopLeft(cam) < 5 && time % 0.5 < 0.25;
-        const color = status === 'looped' && !ending ? LOOPED : LIVE;
-        const strength = (me.masked ? 1 : 0.8) * (1 - night * 0.45);
+        const color = status === 'looped' ? LOOPED : LIVE;
+        const strength = (me.masked ? 1 : 0.8) * (1 - night * 0.45) * (ending ? 0.35 : 1);
         d.floor.material.color.copy(color);
         if (status === 'live' && level > 0) d.floor.material.color.copy(NOTICED).lerp(ALERT, level);
         d.beam.material.color.copy(d.floor.material.color);
