@@ -63,7 +63,7 @@ export function createTrialGates(scene: THREE.Scene, city: CityConfig) {
   const box = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const cloth = new THREE.PlaneGeometry(1, 0.95);
   const road = paint();
-  const roadPaint = new THREE.MeshStandardMaterial({ map: road, transparent: true, opacity: 0.88, roughness: 0.95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const roadPaint = new THREE.MeshStandardMaterial({ map: road, emissiveMap: road, emissive: 0xffffff, emissiveIntensity: 0.3, transparent: true, opacity: 0.88, roughness: 0.95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   garbage.push(box, cloth, road, roadPaint);
 
   for (const circuit of TRIAL_CIRCUITS) {
