@@ -22,7 +22,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Status:** Locked (the art style is ADR-012)
 - **Decision:**
   - **Spread-out hubs:** Downtown, the west shore, the container port and the Outskirts are separate hubs with water or farmland between them, so getting home from a heist is a real drive (sizes in ADR-016).
-  - **South (Outskirts Settlement):** up to **8 personal Garage/Hideout Bays**, Chop Shop, E-Waste/Scrap Recycling Yard, Neon Freight Depot, and **Harbor Smuggler Airstrip/Pier**.
+  - **South (Outskirts Settlement):** a low, thinly built edge of town with a small shared **apartment complex of 8 starter flats**, Chop Shop, E-Waste/Scrap Recycling Yard, Neon Freight Depot, and **Harbor Smuggler Airstrip/Pier**.
   - **Center (Harbor Canal & Crossings):** 3 City Exit Bridges with skyline Green/Red Lockdown Gantries + 1 Secret Canal Stunt Crossing.
   - **North (City Core):** **Neon Pier**, **Chrome Alley / Laundromat Row**, **Harbor Credit Bank**, **Scrapyard & Auto District**, and the **Multi-Level Parking Garage → Yellow Scaffolding Bridge → Rooftop Sky-Ramp**.
   - **Offshore:** 2–3 smuggler islands/barges and rooftop drop zones reachable by smuggler aircraft.
@@ -132,7 +132,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ## ADR-014: Placeable Hideout Items Replace the Universal Hideout Terminal
 - **Status:** Proposed
-- **Decision:** There is no universal Hideout Terminal. Everything a hideout offers comes from **placeable items** the player owns and places there. The starter garage comes with a table, a chair, a **crusty laptop** and a **dirty mattress**. The laptop opens the **Darkweb Storefront**, which sells legit and illicit items for the hideout. Orders are delivered to an alley **Dead-Drop**, and large items need a big enough vehicle (van, box truck, or semi with trailer) to bring home. Sleeping in your bed heals you and gives a **Well Rested** bonus, but never changes the time of day. **Loan Shark Debt** is paid in person at the loan shark.
+- **Decision:** There is no universal Hideout Terminal. Everything a hideout offers comes from **placeable items** the player owns and places there. The starter flat comes with a table, a chair, a **crusty laptop** and a **dirty mattress**. The laptop opens the **Darkweb Storefront**, which sells legit and illicit items for the hideout. Orders are delivered to an alley **Dead-Drop**, and large items need a big enough vehicle (van, box truck, or semi with trailer) to bring home. Sleeping in your bed heals you and gives a **Well Rested** bonus, but never changes the time of day. **Loan Shark Debt** is paid in person at the loan shark.
 - **Rationale:** The [U] terminal worked anywhere in the city (blind QA pass, Dec 2026), so the hideout had no reason to exist as a place and every purchase was risk-free. Placeable items give the hideout a physical identity and an upgrade path, and dead-drop delivery turns shopping into a short, risky trip that fits the Schedule I loop (ADR-007).
 - **Considered Options:** Keep the terminal but lock it to the hideout (rejected: still one abstract menu with nothing to build); instant delivery to the hideout (rejected: no gameplay or risk).
 
@@ -144,7 +144,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Cash is physical.** Clean Cash splits into the **Wallet** (on you, can be robbed) and the **Bank** (safe). Dirty Cash exists on you, at your hideout, or in a front's safe.
   - **Busts** confiscate only **Illicit Goods** on you and in your vehicle, including dirty cash, weapons and contraband tools (ADR-025). Legit cargo is kept. A fine scaled to the offense is paid from Clean Cash, with any shortfall added to Loan Shark Debt, and the vehicle is **impounded** until a fee is paid.
   - **Exposure** measures how much the police can tie crimes to you personally. Being caught with Illicit Goods raises it (ADR-027). It decays slowly over time and faster through bribes, changing your look, moving hideouts, community service and legit work.
-  - **Hideout Raids** become more likely as Exposure rises. They confiscate all illicit goods and dirty cash that the player has not put in **Hidden Storage**. The starter garage has little hidden storage; upgraded hideouts add hidden storage and secret rooms.
+  - **Hideout Raids** become more likely as Exposure rises. They confiscate all illicit goods and dirty cash that the player has not put in **Hidden Storage**. The starter flat has little hidden storage; upgraded hideouts add hidden storage and secret rooms.
   - **Going down** (0 health) sends you to the hospital with a bill; you lose illicit goods and dirty cash on you, and a gang that downs you also takes the clean cash in your Wallet. A player in a party is knocked first and can be revived (ADR-032).
   - **Dirty Cash vs. Clean Cash (#729):** Dirty Cash comes from bank/vault/Big Score heists and money printers, and **cannot be spent** directly on items, tools, fronts, or property. Mugging pedestrians at gunpoint and selling illegal goods (Fence, Tunnel Fence Truck, street orders) pay **Clean Cash**.
   - **Laundering (#729):** Happens through **Front Businesses** (steady, capped daily, raid risk; Dirty Cash sits in the front's safe and reaches the Bank bit by bit) **or** by **gambling Dirty Cash at the Pierlight Casino** (risky; winnings and push rebates pay out in Clean Cash).
@@ -175,8 +175,8 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ## ADR-018: Hideout Areas & Raids
 - **Status:** Proposed
-- **Decision:** Give each player an individual starter garage and offer neighbouring units in upgrade areas. Author gates, chokepoints, cover and rooftop overwatch for defensive play. Implement raid behavior in a later issue.
-- **Rationale:** Friends can settle next door while owning their own space. The layouts give each area a distinct set of approaches and defensive positions.
+- **Decision:** Every player starts in a one-room flat in the same small apartment complex in the Outskirts, next door to the other players. Each flat is its owner's own Hideout; the courtyard, stairs and car park are shared. Players leave when they can afford more: today's large commercial garages become a Hideout to buy, alongside the neighbouring units in the upgrade areas. Author gates, chokepoints, cover and rooftop overwatch for defensive play. Implement raid behavior in a later issue.
+- **Rationale:** Starting small and together makes the first bigger Hideout feel earned, and friends meet each other from the first minute. Friends can also settle next door later while owning their own space. The layouts give each area a distinct set of approaches and defensive positions.
 
 ---
 
@@ -295,7 +295,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Decision:**
   - **Grand Heist Footprint Scale:** Major heist locations (Casino-Hotel, Art Gallery, Armored-Car Depot, Bank, Jewelry Exchange, Evidence Lockup) and major warehouses are scaled to occupy **50%–75% of their city block**, reserving the remaining 25%–50% for flanking alleys, loading/getaway bays, exterior fire escapes, and street cover (preserving ADR-020's four entries).
   - **4-Tier Verticality Ladder (`docs/VERTICALITY_SPEC.md`):**
-    - **Tier 1 (`F1 + Roof`):** Quick Stops, small shops, starter bays.
+    - **Tier 1 (`F1 + Roof`):** Quick Stops, small shops, starter flats.
     - **Tier 2 (`F1 → F2 + Roof`):** Mid-size interiors and warehouses (stairs, mezzanines/catwalks, roof hatch).
     - **Tier 3 (`F1 → F2 → F3/Roof`):** Large Big Scores (stairs + **OTIS** elevator + skybridge/roof-jump links).
     - **Tier 4 (`F1 → F2 → F3 → F4/Roof` + Skyscraper `F10` Express):** Mega Big Scores and Downtown Skyscrapers (**OTIS** elevators, grand staircases, elevated skybridges, rooftop helipads/sky-ramps).

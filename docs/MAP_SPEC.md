@@ -60,7 +60,7 @@ Define how physics distinguishes terrain support, raised structures and water. R
 
 Connect the city with three lockdown bridges and the secret canal stunt jump. Distribute about 16 quick stops across the districts, including convenience stores, gas stations, ATMs, diners, liquor stores, pawn, video rental and record shops. Quick stops get front and back doors, a counter and back room. Big scores get full interiors with side, rear and roof access and a locked or hidden room. Filler buildings get exterior shells.
 
-Put eight individual starter garages on one row. Provide three to four neighbouring upgrade units at each of the motel annex, marsh boathouse, salvage shed, rooftop loft and three islands. Include gates, chokepoints, cover and rooftop overwatch. Reserve parking for the roaming fence van, room around the freighter berth for patrol boats and searchlights, and airstrip access for future off-map flights. Radar coverage, pop-up hotspots, off-map flight, raid behavior and fence behavior are outside this issue's implementation scope.
+Put eight starter flats in one shared complex (see Starter apartments below); today's row of eight garages becomes Hideouts to buy. Provide three to four neighbouring upgrade units at each of the motel annex, marsh boathouse, salvage shed, rooftop loft and three islands. Include gates, chokepoints, cover and rooftop overwatch. Reserve parking for the roaming fence van, room around the freighter berth for patrol boats and searchlights, and airstrip access for future off-map flights. Radar coverage, pop-up hotspots, off-map flight, raid behavior and fence behavior are outside this issue's implementation scope.
 
 Author districts, road graphs, blocks and landmarks by hand. Generate meshes, colliders, Sites and validator input deterministically from parameterized building archetypes and authored lots. Give each elevated network a distinct destination and every jump a drop-down recovery.
 
@@ -73,7 +73,7 @@ Target about 2 km² of land in a world of about 4 × 3 km. Move whole districts 
 | Group | What moves with it | Move |
 | --- | --- | --- |
 | Downtown | North Exchange, Alder Point, Ring Street Works, the tunnels, the three exit bridges and the canal jump | Stays |
-| Outskirts | Starter garages, chop shop, freight yard, motel annex, recycling plant, South Marsh and the county airfield | 600 m south |
+| Outskirts | Commercial garages, chop shop, freight yard, motel annex, recycling plant, South Marsh and the county airfield | 600 m south |
 | West shore | Tideline Boardwalk, Pierlight Casino, the art gallery, Old Town and the evidence lockup | 700 m west |
 | Port | Container port and armored depot | 600 m east |
 | Islands | Lighthouse Island, Smugglers' Cay and Rocky Island | To about (1250, -700), (1550, 950) and (-1550, -950) |
@@ -99,7 +99,16 @@ Target about 2 km² of land in a world of about 4 × 3 km. Move whole districts 
 | Concrete plant | Downtown to Outskirts road | Stone, sand | Concrete for Ring Street Works, sand as the return load |
 | Logging camp and sawmill | Mountains | Fuel | Planks |
 
-**Fronts and targets stay apart.** A building a player can buy as a Front is never a heist or robbery target. Apex Pawn & Tech breaks this today: it is a Front and also holds `heist_shop_extort`, which needs a building nobody can buy.
+**Fronts and targets stay apart.** A building a player can buy as a Front is never a heist or robbery target.
+
+**Outskirts character.** Today's settlement sits just across the canal and is a row of commercial garages, so it reads as an industrial edge of Downtown. After the move it should read as the edge of town: one or two storeys, wide gaps, dirt lots and open land in view from every street. The garages move to the freight yard's side, away from the homes.
+
+**Starter apartments.** All eight players start in one small complex in the Outskirts (ADR-018).
+
+- Two storeys round a shared courtyard: four one-room flats on each floor, with outside stairs and a walkway.
+- Each flat is about 6 × 7 m, against 22 × 20 m for today's first garage. It holds a mattress, a table with the laptop, a small safe and room for one small Money Printer.
+- One shared car park with a numbered space per flat. No flat has a garage door, so cars and bulk cargo stay outside.
+- Today's eight garages become Hideouts to buy. A player whose save already lives in one keeps it.
 
 **Links.** Give every hub at least two ways in, so a roadblock never closes one off.
 
