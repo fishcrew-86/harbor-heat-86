@@ -660,10 +660,10 @@ function poseCalling(rig: AgentRig, on: boolean, time: number): void {
     set.rotation.x = 2.7; // upright once the arm is raised
     radio = rig.body.userData.radio = { set, up: 0, at: time };
   }
-  const step = Math.min(0.1, Math.max(0, time - radio.at)) * 5;
+  const step = Math.min(0.1, Math.max(0, time - radio.at)) * 2.8;
   radio.at = time;
   radio.up = Math.min(1, Math.max(0, radio.up + (on ? step : -step)));
-  radio.set.visible = radio.up > 0;
+  radio.set.visible = radio.up > 0.55; // lower down it would look like a pistol
   if (!radio.up) return;
   const k = radio.up * radio.up * (3 - 2 * radio.up), arm = rig.rightArm, elbow = arm.userData.elbow as THREE.Group;
   arm.rotation.set(THREE.MathUtils.lerp(arm.rotation.x, -0.8, k), THREE.MathUtils.lerp(arm.rotation.y, 0.75, k), THREE.MathUtils.lerp(arm.rotation.z, -0.4, k));
