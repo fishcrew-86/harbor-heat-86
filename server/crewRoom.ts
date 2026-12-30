@@ -235,6 +235,10 @@ export class CrewRoom {
         this.broadcast({ type: 'help_up', peerId: session.playerId, to: msg.to }, client.sessionId);
         break;
       }
+      case 'placed': {
+        this.broadcast({ type: 'placed', peerId: session.playerId, items: msg.items }, client.sessionId);
+        break;
+      }
       case 'radio': {
         this.broadcast({ type: 'radio', peerId: session.playerId, driverId: msg.driverId, setting: msg.setting }, client.sessionId);
         break;
