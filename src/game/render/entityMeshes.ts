@@ -17,6 +17,7 @@ import { poseMaskUp } from './maskPose';
 import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, walkPose, wristsAt, STRAP, STAND, FIST_ON_HIP, ARM_SWING_SEC, easeStance, plantedFoot, stepRound, type BulkHold, type Feet, type Hands, type Stance } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
 import { createFleetScreen } from './fleetScreenMesh';
+import { createCorkboard } from './corkboardMesh';
 import { createKeyRack } from './keyRackMesh';
 import { dressNpc } from './npcMeshes';
 import { createLocker } from './lockerMesh';
@@ -843,6 +844,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
   if (item.kind === 'moving_box' || item.kind === 'moving_crate') return movingRig(item.kind);
   if (item.kind === 'fleet_screen') return createFleetScreen();
   if (item.kind === 'key_rack') return createKeyRack();
+  if (item.kind === 'corkboard') return createCorkboard();
   if (item.kind === 'power_cooler') return createCooler();
   if (item.kind === 'jewelry_bag') return createJewelryBag();
   if (item.kind === 'seized_duffel') return createSeizedDuffel();

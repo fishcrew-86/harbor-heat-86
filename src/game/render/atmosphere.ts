@@ -10,6 +10,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
+import { TRIM_UNIFORMS } from './farTrim';
 import type { QualityPreset } from './graphicsQuality';
 import type { CityConfig } from '../data/types';
 import { streetLayout } from '../data/streetLayout';
@@ -777,7 +778,10 @@ function createLampCones(n: number): THREE.InstancedMesh {
       varying vec3 vCol; varying float vY; varying float vFace; uniform float lampGlow;
       void main(){
         float a = pow(vY, 1.8) * pow(vFace, 2.2) * 0.2 * lampGlow;
-        gl_FragColor = vec4(vCol * a * 1.6, 1.0);
+        // Apply the fade at blend time so Low encodes the light before attenuation.
+        gl_FragColor = vec4(vCol * 1.6, a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
   });
   return new THREE.InstancedMesh(geo, mat, n);
@@ -943,7 +947,8 @@ const GradeShader = {
       col *= mix(shadowTint, highTint, smoothstep(0.05, 0.8, l));
       col = mix(vec3(l), col, 1.1);
       col += vec3(0.003, 0.002, 0.006) * (1.0 - smoothstep(0.0, 0.25, l)); // subtle lifted film blacks
-      float v = smoothstep(1.1, 0.4, length((uv - 0.5) * vec2(1.0, 0.85)));
+      col += night * vec3(0.009, 0.01, 0.014) * (1.0 - smoothstep(0.0, 0.12, l));
+      float v = 1.0 - smoothstep(0.4, 1.1, length((uv - 0.5) * vec2(1.0, 0.85)));
       col *= 0.78 + 0.22 * v;
       gl_FragColor = vec4(col, 1.0);
     }`,
@@ -989,6 +994,7 @@ export function createPostFx(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
     const rw = Math.max(1, Math.round(viewW * pr));
     const rh = Math.max(1, Math.round(viewH * pr));
     atmo.setSize(rw, rh);
+    TRIM_UNIFORMS.trimView.value = rh;
     if (bloomScale > 0) {
       bloom.setSize(Math.max(1, Math.round(viewW * bloomScale)), Math.max(1, Math.round(viewH * bloomScale)));
     }
@@ -1017,8 +1023,8 @@ export function createPostFx(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
         renderer.autoClear = autoClear;
         return;
       }
-      bloom.strength = 0.20 + 0.42 * nightU.value;
-      bloom.threshold = 0.98 - 0.10 * nightU.value;
+      bloom.strength = 0.16 + 0.10 * nightU.value;
+      bloom.threshold = 1.05 + 0.10 * nightU.value;
       composer.render();
     },
     setSize: resize,
@@ -1057,15 +1063,15 @@ interface Key {
 
 // prettier-ignore
 const KEYS: Key[] = [
-  { h: 0,    zenith: 0x060a1e, horizon: 0x24204a, fog: 0x1a1a34, sun: 0x8aa6ff, sunI: 0.35, hemiSky: 0x3a4a8a, hemiGround: 0x1a1430, hemiI: 0.5,  exposure: 1.0,  night: 1,    fogDensity: 0.75 },
-  { h: 4.8,  zenith: 0x0c1030, horizon: 0x40285a, fog: 0x2a2148, sun: 0x8aa6ff, sunI: 0.3,  hemiSky: 0x4a4a8a, hemiGround: 0x201838, hemiI: 0.5,  exposure: 1.0,  night: 0.95, fogDensity: 0.8 },
-  { h: 6.3,  zenith: 0x40548f, horizon: 0xff9a78, fog: 0xd49a92, sun: 0xffa070, sunI: 1.3,  hemiSky: 0x9fb0dc, hemiGround: 0x5a4444, hemiI: 0.55, exposure: 1.0,  night: 0.3,  fogDensity: 0.9 },
-  { h: 8,    zenith: 0x4f86d0, horizon: 0xffd2ae, fog: 0xdccbbb, sun: 0xffd6a8, sunI: 2.2,  hemiSky: 0xb0cdf2, hemiGround: 0x6b5a48, hemiI: 0.5,  exposure: 0.88,  night: 0,    fogDensity: 0.55 },
-  { h: 12,   zenith: 0x3a7cd6, horizon: 0xc4e2ff, fog: 0xcbdcec, sun: 0xfff4e2, sunI: 3.2,  hemiSky: 0xbcd8ff, hemiGround: 0x7a6a58, hemiI: 0.5, exposure: 0.88,  night: 0,    fogDensity: 0.4 },
-  { h: 16,   zenith: 0x4a80cc, horizon: 0xffdcb0, fog: 0xdccab4, sun: 0xffe0b4, sunI: 2.4,  hemiSky: 0xb6cbea, hemiGround: 0x75604a, hemiI: 0.5,  exposure: 0.88,  night: 0,    fogDensity: 0.45 },
-  { h: 18,   zenith: 0x3f509c, horizon: 0xff9958, fog: 0xe2967c, sun: 0xff8a40, sunI: 1.8,  hemiSky: 0x9c8cc8, hemiGround: 0x6a4848, hemiI: 0.55, exposure: 1.02, night: 0.12, fogDensity: 0.6 },
-  { h: 19.3, zenith: 0x2a2a6c, horizon: 0xff5f7a, fog: 0x9c5a8c, sun: 0xff5a3a, sunI: 0.8,  hemiSky: 0x7a6ab0, hemiGround: 0x4a3048, hemiI: 0.5,  exposure: 1.04, night: 0.55, fogDensity: 0.65 },
-  { h: 20.6, zenith: 0x121845, horizon: 0x6c3a86, fog: 0x3a2a5c, sun: 0x8aa6ff, sunI: 0.35, hemiSky: 0x4a4a8a, hemiGround: 0x201838, hemiI: 0.5,  exposure: 1.0,  night: 0.92, fogDensity: 0.7 },
+  { h: 0,    zenith: 0x060a1e, horizon: 0x24204a, fog: 0x1a1a34, sun: 0x8aa6ff, sunI: 0.35, hemiSky: 0x3a4a8a, hemiGround: 0x1a1430, hemiI: 0.5,  exposure: 1.4,  night: 1,    fogDensity: 0.75 },
+  { h: 4.8,  zenith: 0x0c1030, horizon: 0x40285a, fog: 0x2a2148, sun: 0x8aa6ff, sunI: 0.3,  hemiSky: 0x4a4a8a, hemiGround: 0x201838, hemiI: 0.5,  exposure: 1.4,  night: 0.95, fogDensity: 0.8 },
+  { h: 6.3,  zenith: 0x40548f, horizon: 0xff9a78, fog: 0xd49a92, sun: 0xffa070, sunI: 1.3,  hemiSky: 0x9fb0dc, hemiGround: 0x5a4444, hemiI: 0.55, exposure: 1.4,  night: 0.3,  fogDensity: 0.9 },
+  { h: 8,    zenith: 0x4f86d0, horizon: 0xffd2ae, fog: 0xdccbbb, sun: 0xffd6a8, sunI: 2.2,  hemiSky: 0xb0cdf2, hemiGround: 0x6b5a48, hemiI: 0.5,  exposure: 1.2,  night: 0,    fogDensity: 0.55 },
+  { h: 12,   zenith: 0x3a7cd6, horizon: 0xc4e2ff, fog: 0xcbdcec, sun: 0xfff4e2, sunI: 3.2,  hemiSky: 0xbcd8ff, hemiGround: 0x7a6a58, hemiI: 0.5, exposure: 1.2,  night: 0,    fogDensity: 0.4 },
+  { h: 16,   zenith: 0x4a80cc, horizon: 0xffdcb0, fog: 0xdccab4, sun: 0xffe0b4, sunI: 2.4,  hemiSky: 0xb6cbea, hemiGround: 0x75604a, hemiI: 0.5,  exposure: 1.2,  night: 0,    fogDensity: 0.45 },
+  { h: 18,   zenith: 0x3f509c, horizon: 0xff9958, fog: 0xe2967c, sun: 0xff8a40, sunI: 1.8,  hemiSky: 0x9c8cc8, hemiGround: 0x6a4848, hemiI: 0.55, exposure: 1.18, night: 0.12, fogDensity: 0.6 },
+  { h: 19.3, zenith: 0x2a2a6c, horizon: 0xff5f7a, fog: 0x9c5a8c, sun: 0xff5a3a, sunI: 0.8,  hemiSky: 0x7a6ab0, hemiGround: 0x4a3048, hemiI: 0.5,  exposure: 1.16, night: 0.55, fogDensity: 0.65 },
+  { h: 20.6, zenith: 0x121845, horizon: 0x6c3a86, fog: 0x3a2a5c, sun: 0x8aa6ff, sunI: 0.35, hemiSky: 0x4a4a8a, hemiGround: 0x201838, hemiI: 0.5,  exposure: 1.4,  night: 0.92, fogDensity: 0.7 },
 ];
 
 const tmpA = new THREE.Color();
@@ -1075,7 +1081,7 @@ function lerpHex(a: number, b: number, t: number, out: THREE.Color): THREE.Color
 }
 
 /** Sample the keyframe track at an hour in [0, 24). */
-function sampleKeys(hour: number): Key & { t: number; a: Key; b: Key } {
+export function sampleHarborLighting(hour: number): Key & { t: number; a: Key; b: Key } {
   const h = ((hour % 24) + 24) % 24;
   let i = KEYS.length - 1;
   for (let k = 0; k < KEYS.length; k++) if (KEYS[k].h <= h) i = k;
@@ -1130,17 +1136,40 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
 
   const watchBlue = new THREE.Color(0x36329c);
   const lampSky = new THREE.Color(0xffcf9a), lampGround = new THREE.Color(0x6b5138);
+  let lastHour = Number.NaN;
+  let lastCover = Number.NaN;
+  let lastLit = Number.NaN;
+  let lastFx = Number.NaN;
+  let lastFz = Number.NaN;
+  let dirtyQuality = true;
   /** `cover` 0..1: how far under the street the camera is (#643). Down there the tunnel's lamps light people and cars, day and night. */
   const update = (hour: number, focus: THREE.Vector3, cover = 0) => {
     const lit = cover > 0 ? lampLevel(focus.x, focus.z) : 0;
-    const k = sampleKeys(hour);
-    const { a, b, t } = k;
-    sunDirection(hour, dir);
     // snap the shadow frustum to texels so shadows do not shimmer while moving
     const fx = Math.round(focus.x / texel) * texel;
     const fz = Math.round(focus.z / texel) * texel;
-    sun.target.position.set(fx, 0, fz);
-    sun.position.set(fx + dir.x * 200, dir.y * 200, fz + dir.z * 200);
+    const lightChanged =
+      dirtyQuality ||
+      !Number.isFinite(lastHour) ||
+      Math.abs(hour - lastHour) >= 1e-4 ||
+      Math.abs(cover - lastCover) >= 1e-3 ||
+      Math.abs(lit - lastLit) >= 1e-3;
+    const focusMoved = fx !== lastFx || fz !== lastFz;
+    if (!lightChanged && !focusMoved) return;
+    if (focusMoved || lightChanged) {
+      sunDirection(hour, dir);
+      sun.target.position.set(fx, 0, fz);
+      sun.position.set(fx + dir.x * 200, dir.y * 200, fz + dir.z * 200);
+      lastFx = fx;
+      lastFz = fz;
+    }
+    if (!lightChanged) return;
+    dirtyQuality = false;
+    lastHour = hour;
+    lastCover = cover;
+    lastLit = lit;
+    const k = sampleHarborLighting(hour);
+    const { a, b, t } = k;
     sun.color.copy(lerpHex(a.sun, b.sun, t, c));
     sun.intensity = k.sunI * Math.min(1, Math.max(0.15, dir.y * 3));
     hemi.color.copy(lerpHex(a.hemiSky, b.hemiSky, t, c));
@@ -1183,6 +1212,7 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
     skyU.cloudDetail.value = preset.skyCloudDetail;
     fogDensityScale = preset.fogDensityScale;
     isDirect = preset.postFxMode === 'direct';
+    dirtyQuality = true;
     scene.fog = fog;
     shadowD = preset.shadowFrustumHalf;
     shadowMapSize = preset.shadowMapSize;

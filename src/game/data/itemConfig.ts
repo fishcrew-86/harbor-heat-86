@@ -276,6 +276,10 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     kind: 'tool_locker', category: 'bulk', label: 'Tool Locker', shortLabel: 'Tool Locker',
     value: 600, colorHex: 0x26766d, weightKg: 75,
   },
+  corkboard: {
+    kind: 'corkboard', category: 'bulk', label: 'Corkboard', shortLabel: 'Corkboard',
+    value: 150, colorHex: 0xc99355, weightKg: 6,
+  },
   moving_box: { kind: 'moving_box', category: 'compact', label: 'Moving Box', value: 0, colorHex: 0xc48a4a, weightKg: 15 },
   moving_crate: { kind: 'moving_crate', category: 'bulk', label: 'Moving Crate', value: 0, colorHex: 0x176468, weightKg: 65 },
   power_cooler: {

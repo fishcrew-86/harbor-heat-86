@@ -16,6 +16,12 @@ export interface NotorietyLog {
   bestJumpM: number;
   highestHeatEscaped: number;
   biggestScore: number;
+  /** Most taken in one robbery with the alarm kept silent (#793). Missing until there is one, as in saves from before it was kept. */
+  cleanGemTake?: number;
+  cleanBankTake?: number;
+  /** Return loads delivered one after another: the run you are on, and the longest */
+  returnStreak?: number;
+  bestReturnStreak?: number;
   seq: number;
   dispatches: DispatchEntry[];
 }
@@ -79,6 +85,20 @@ export function recordScoreMemory(
   const biggestScore = Math.max(base.biggestScore, amount);
   const dispatch = `SCANNER: Major robbery reported at ${place} ($${amount.toLocaleString()})!`;
   return { next: pushDispatch({ ...base, biggestScore }, dispatch, day), dispatch };
+}
+
+/** One robbery done without the alarm going out: keeps the biggest for each place (#793) */
+export function recordCleanTake(log: NotorietyLog | undefined, place: 'gem' | 'bank', take: number): NotorietyLog {
+  const base = log ?? emptyNotoriety();
+  const key = place === 'gem' ? 'cleanGemTake' : 'cleanBankTake';
+  return { ...base, [key]: Math.max(base[key] ?? 0, Math.round(take)) };
+}
+
+/** A freight job ended: a delivered return load makes the run longer, any other load or a dropped one ends it (#793) */
+export function recordReturnLoad(log: NotorietyLog | undefined, delivered: boolean): NotorietyLog {
+  const base = log ?? emptyNotoriety();
+  const returnStreak = delivered ? (base.returnStreak ?? 0) + 1 : 0;
+  return { ...base, returnStreak, bestReturnStreak: Math.max(base.bestReturnStreak ?? 0, returnStreak) };
 }
 
 export function formatNotorietyLines(

@@ -42,8 +42,9 @@ export const SHADES = {
   /** Big 1970s arches, still up in every hotel */
   arches: { size: [0.9, 0.9], draw: (ctx, w, h) => {
     base(ctx, w, h, 246);
-    for (const [cx, cy] of [[0.25, 0.5], [0.75, 1], [0.75, 0]]) [[0.25, 208], [0.19, 252], [0.13, 188], [0.07, 240]].forEach(([r, v]) => {
-      ctx.fillStyle = grey(v); ctx.beginPath(); ctx.arc(cx * w, cy * h, r * w, Math.PI, 0); ctx.lineTo((cx + r) * w, (cy + 0.5) * h); ctx.lineTo((cx - r) * w, (cy + 0.5) * h); ctx.fill();
+    // down each column, every arch stands over the last one's legs: legs that stopped short looked cut off
+    for (const [cx, cy] of [[0.25, -0.5], [0.25, 0.5], [0.75, 0], [0.75, 1]]) [[0.25, 208], [0.19, 252], [0.13, 188], [0.07, 240]].forEach(([r, v]) => {
+      ctx.fillStyle = grey(v); ctx.beginPath(); ctx.arc(cx * w, cy * h, r * w, Math.PI, 0); ctx.lineTo((cx + r) * w, (cy + 1) * h); ctx.lineTo((cx - r) * w, (cy + 1) * h); ctx.fill();
     });
   } },
   /** Concrete blocks under paint */

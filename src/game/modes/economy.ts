@@ -3,10 +3,11 @@ import { FISH, FISH_IDS, type FishId } from '../data/fishConfig';
 import { activeEssential, isBed, isEssential, stashRoom } from '../data/essentials';
 import { freeSlot, hirePrice, newContract } from '../data/fleetConfig';
 import { HEAT } from '../data/heatRules';
-import { supplyMultiplier } from '../sim/townSupply';
+import { freightRate, supplyMultiplier } from '../sim/townSupply';
 import { isGun } from '../data/gunConfig';
 import { isPrinter, ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, cashInFrontSafes, launderSecLeft, launderTimeLeft, putInFrontSafe, returnLostFrontSafes, seizeFrontSafe, tickFrontSafes } from './frontSafe';
+import { newFrontRaid } from './frontRaid';
 import { mendCareer, MOST } from './saveGuard';
 import { resetPrinterDay, tickPrinters } from './printers';
 import { tickRatPens } from './ratPens';
@@ -237,7 +238,6 @@ function readCareerFromStorage(bayIndex: number, key: string): CareerEconomyStat
       heat: 0,
       bustedTimer: 0,
       blockedBridgeIds: [],
-      activeRaid: null,
     };
     if (parsed.session) suspendedSaves.set(career, raw);
     return career;
@@ -559,33 +559,14 @@ export function tickCareerEconomy(
   tickPrinters(state, dt, pushEvent);
   tickRatPens(state, dt, pushEvent);
 
-  // City Front Business Raid Countdown (Raids ONLY hit City Fronts—never Outskirts Hideout!)
-  if (state.activeRaid && state.activeRaid.active) {
-    state.activeRaid.timeRemainingSec -= dt;
-    if (state.activeRaid.timeRemainingSec <= 0) {
-      const raid = state.activeRaid;
-      const loss = Math.min(state.dirtyCash, 4500);
-      state.dirtyCash -= loss;
-      const safe = seizeFrontSafe(state, raid.frontId);
-      if (raid.fromDrop) state.launderedTodayByFront[raid.frontId] = FRONT_DAILY_LAUNDER_CAP;
-      const seized = [loss > 0 ? `$${loss.toLocaleString()} Dirty Cash` : '', safe > 0 ? `$${safe.toLocaleString()} from the safe` : ''].filter(Boolean);
-      pushEvent(`RAID COMPLETED at ${raid.frontName}! Seized ${seized.length ? seized.join(' and ') : 'nothing'}${raid.fromDrop ? ' · counter shut for today' : ''}.`, 'alert');
-      state.activeRaid = null;
-      saveCareerToStorage(state);
-    }
-  } else if (state.ownedFrontIds.length > 0 && state.heat >= HEAT.lockdown && !inOutskirts && roll() < dt * 0.012) {
+  // City Front Raids (Raids ONLY hit City Fronts—never Outskirts Hideout!). The officers and the safe timer are
+  // sim/frontRaidTeam.ts (#517); this only starts one.
+  if (!state.activeRaid && state.ownedFrontIds.length > 0 && state.heat >= HEAT.lockdown && !inOutskirts && roll() < dt * 0.012) {
     const frontId = state.ownedFrontIds[Math.floor(roll() * state.ownedFrontIds.length)];
     const front = city.frontBusinesses.find((f) => f.id === frontId);
     if (front) {
-      state.activeRaid = {
-        frontId: front.id,
-        frontName: front.name,
-        x: front.x,
-        z: front.z,
-        timeRemainingSec: 55,
-        active: true,
-      };
-      pushEvent(`RAID ON ${front.name.toUpperCase()} — DEFEND IT OR LIE LOW`, 'alert');
+      state.activeRaid = newFrontRaid(front);
+      pushEvent(`RAID ON ${front.name.toUpperCase()} — STOP THE OFFICERS OR EMPTY THE SAFE`, 'alert');
       raidTriggered = true;
     }
   }
@@ -794,7 +775,7 @@ export function launderAtFront(
   state.launderedTodayByFront[frontId] = done + amount;
   let raided = false;
   if (state.heat > 0 && !state.activeRaid && roll() < front.raidRiskPerDrop * state.heat) {
-    state.activeRaid = { frontId: front.id, frontName: front.name, x: front.x, z: front.z, timeRemainingSec: 55, active: true, fromDrop: true };
+    state.activeRaid = newFrontRaid(front, true);
     raided = true;
   }
   saveCareerToStorage(state);
@@ -802,7 +783,7 @@ export function launderAtFront(
   return {
     ok: true,
     raided,
-    msg: `$${amount.toLocaleString()} Dirty in the safe -> $${cleanOut.toLocaleString()} Clean to the Bank as it's laundered · all done in ${launderTimeLeft(launderSecLeft(state, frontId))} · $${left.toLocaleString()} left today${raided ? ` · THE COPS NOTICED: RAID INCOMING. Hold the front or lose the $${cashInFrontSafe(state, frontId).toLocaleString()} in the safe` : ''}`,
+    msg: `$${amount.toLocaleString()} Dirty in the safe -> $${cleanOut.toLocaleString()} Clean to the Bank as it's laundered · all done in ${launderTimeLeft(launderSecLeft(state, frontId))} · $${left.toLocaleString()} left today${raided ? ` · THE COPS NOTICED: RAID INCOMING. Stop them or lose the $${cashInFrontSafe(state, frontId).toLocaleString()} in the safe` : ''}`,
   };
 }
 
@@ -878,7 +859,8 @@ export function startNextFreightJob(
   state: CareerEconomyState,
   index: number,
   nextId: (prefix: string) => string = (prefix) => `${prefix}_${Date.now()}`,
-  hour: number = gameHours(state)
+  hour: number = gameHours(state),
+  returnLoadBonus?: number
 ): { ok: boolean; msg: string } {
   const tpl = FREIGHT_JOBS[index];
   if (!tpl || state.freightCompleted < tpl.unlock) return { ok: false, msg: 'Finish more freight runs to unlock this route.' };
@@ -891,8 +873,10 @@ export function startNextFreightJob(
     dropoffNodeId: tpl.dropoffNodeId,
     payoutClean: tpl.payoutClean,
     pickedUp: false,
+    returnLoadBonus,
   };
-  const quote = tpl.kind === 'pallet' ? deliveryPay(tpl.payoutClean, hour) : tpl.payoutClean;
+  const rate = freightRate(state.activeFreightJob, state.townSupply, state.day);
+  const quote = tpl.kind === 'pallet' ? deliveryPay(tpl.payoutClean * rate, hour) : tpl.payoutClean;
   return { ok: true, msg: `ACCEPTED CONTRACT: ${tpl.title} (+$${quote.toLocaleString()} Clean)` };
 }
 
