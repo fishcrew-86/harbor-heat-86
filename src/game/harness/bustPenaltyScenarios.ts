@@ -4,16 +4,17 @@ import { HARBOR_CITY } from '../data/harborCity';
 import type { AgentState, ItemEntity, ItemKind, Vec3 } from '../data/types';
 import { ownMarkers } from '../render/ownMarkers';
 import { bustRows } from '../render/bustHud';
-import { dirtySeizeShare, DUFFEL_PIN, DUFFEL_SEC, isRoof, SEIZE_HIGH, SEIZE_LOW } from '../sim/bustPenalty';
+import { DUFFEL_PIN, DUFFEL_SEC, isRoof } from '../sim/bustPenalty';
 import { CAB_FARE } from '../sim/quickCab';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { getContainingInteriorBuilding, querySupportSurface } from '../sim/math';
 import { AgentHarness } from './agentHarness';
 import { coop, type CoopRoom } from './coopRoom';
+import { leaveCell } from './leaveCell';
 import { withSavedCareer } from './saveFixture';
 import { SavedSession } from '../sim/savedSession';
 
-/** Graduated busts (#804): the share of cash, one tool, the duffel, and the cab back. Auto-discovered by scenarios.ts. */
+/** Busts (#804): the cash, one tool, the duffel, your car and the cab back. The cell is in custodyScenarios.ts. Auto-discovered by scenarios.ts. */
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -21,6 +22,10 @@ function expect(cond: unknown, msg: string): asserts cond {
 
 const me = (h: AgentHarness) => h.sim.getLocalAgent();
 const bust = (h: AgentHarness) => (h.sim as unknown as { triggerBusted(a: AgentState): void }).triggerBusted(me(h));
+const giveVan = (h: AgentHarness) => {
+  const id = h.cheatGiveVehicle('van');
+  return h.sim.vehicles.find((v) => v.id === id)!;
+};
 const duffels = (h: AgentHarness) => h.sim.items.filter((i) => i.bag && !i.consumed);
 const have = (h: AgentHarness, kind: ItemKind) => h.sim.items.filter((i) => i.kind === kind && !i.consumed && !i.townLootId);
 const said = (h: AgentHarness, text: string) => h.sim.sandbox.eventLog.some((e) => e.text.includes(text));
@@ -62,30 +67,121 @@ function reachable(h: AgentHarness, p: Vec3): void {
 
 export const bustPenaltyScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
-    name: 'bust penalty (#804): police take 40% of your Dirty Cash with no Heat, rising smoothly to 75% at Heat 5',
+    name: 'bust penalty (#804): police take all the Dirty Cash on you, bundles in hand and in the searched trunk included',
     run: (h) => {
-      const left = (heat: number, bundle = 0) => {
+      for (const heat of [0, 2, 5]) {
         stand(h);
-        h.sim.career.dirtyCash = 10_000 - bundle;
-        if (bundle) give(h, 'cash_dirty', { value: bundle });
+        h.sim.career.dirtyCash = 4000;
+        h.sim.career.hideoutDirtyCash = 900;
+        give(h, 'cash_dirty', { value: 6000 });
+        const van = giveVan(h);
+        const bundle = Object.assign(createItem('cash_dirty', van.pos), { inVehicleTrunkId: van.id, value: 500 });
+        h.sim.items.push(bundle);
+        van.trunkSlots.push(bundle.id);
+        h.sim.career.crimeCarIds = [van.id];
         h.sim.career.heat = heat;
         bust(h);
-        expect(!have(h, 'cash_dirty').some((i) => i.holderId === me(h).id), 'bundles are counted, not kept as well');
-        return h.sim.career.dirtyCash;
-      };
-      expect(left(0) === 10_000 * (1 - SEIZE_LOW) && left(5) === 10_000 * (1 - SEIZE_HIGH), 'the two ends');
-      expect(left(1) === 5300 && left(4) === 3200, `Heat 1 leaves ${left(1)}, Heat 4 leaves ${left(4)}`);
-      expect(left(4, 6000) === 3200, 'cash in your hands counts like cash on you');
-      let before = 0;
-      for (let heat = 0; heat <= 5; heat += 0.25) {
-        const share = dirtySeizeShare(heat);
-        expect(share >= SEIZE_LOW && share <= SEIZE_HIGH && share > before && share - before < (heat ? 0.02 : 1), `no jumps: ${share} at ${heat}`);
-        before = share;
+        expect(h.sim.career.dirtyCash === 0 && !have(h, 'cash_dirty').some((i) => i.holderId || i.inVehicleTrunkId), `Heat ${heat}: ${h.sim.career.dirtyCash} left`);
+        expect(h.sim.bust!.dirtyTaken === 10_500 && h.sim.career.hideoutDirtyCash === 900, `took ${h.sim.bust!.dirtyTaken}; the stash at home is safe`);
+        leaveCell(h);
       }
       stand(h);
-      h.sim.career.dirtyCash = 0;
       bust(h);
-      expect(h.sim.career.dirtyCash === 0 && !duffels(h).length, 'nothing on you: nothing to take, and no duffel');
+      expect(h.sim.bust!.dirtyTaken === 0 && !duffels(h).length, 'nothing on you: nothing to take, and no duffel');
+    },
+  },
+  {
+    name: 'bust penalty (#804): your car is impounded only if you were in it, or drove it while wanted and left it near you',
+    run: (h) => {
+      const row = () => bustRows(h.sim.bust!, null).find((r) => r.head === 'Your car')?.text ?? '';
+      const c = h.sim.career;
+      const van = giveVan(h);
+      for (const v of h.sim.vehicles) if (v !== van && v.ownerId === me(h).id) v.pos = { ...v.pos, x: v.pos.x + 400 };
+      const loot = () => {
+        const it = Object.assign(createItem('cyber_stash', van.pos), { inVehicleTrunkId: van.id });
+        h.sim.items.push(it);
+        van.trunkSlots = [it.id];
+        return it;
+      };
+      const drive = (heat: number) => {
+        stand(h);
+        van.pos = { x: STREET.x + 3, y: 0, z: STREET.z };
+        Object.assign(van, { impounded: false, driverId: me(h).id, speed: 0, vel: { x: 0, y: 0, z: 0 } });
+        c.impoundedVehicleIds = [];
+        me(h).vehicleId = van.id;
+        c.heat = heat;
+        h.wait(0.1);
+      };
+      const walkAway = (m: number) => {
+        van.driverId = null;
+        me(h).vehicleId = null;
+        h.cheatTeleport(van.pos.x + m, van.pos.z, 0, 0);
+      };
+
+      // parked before any crime, right beside you
+      drive(0);
+      walkAway(3);
+      const spot = { ...van.pos };
+      const kept = loot();
+      c.heat = 2;
+      h.wait(0.1);
+      bust(h);
+      expect(!van.impounded && !kept.consumed && van.trunkSlots.includes(kept.id), 'a parked car is left alone, trunk and all');
+      expect(Math.hypot(van.pos.x - spot.x, van.pos.z - spot.z) < 0.5 && row() === `${van.label}: left where you parked it.`, row());
+      expect(c.pinnedWaypoint?.label === van.label, `and pinned: ${c.pinnedWaypoint?.label}`);
+      leaveCell(h);
+
+      // driven while wanted, then left close by
+      drive(2);
+      walkAway(10);
+      const taken = loot();
+      h.wait(0.1);
+      bust(h);
+      expect(van.impounded && taken.consumed && row().includes('impounded. $'), `the getaway car goes: ${row()}`);
+      leaveCell(h);
+
+      // driven while wanted, but far away
+      drive(2);
+      walkAway(60);
+      const far = loot();
+      bust(h);
+      expect(!van.impounded && !far.consumed && row().includes('left where you parked it'), `too far off to be found: ${row()}`);
+      leaveCell(h);
+
+      // driven while wanted, but they lost you before you did something new
+      drive(2);
+      walkAway(5);
+      c.heat = 0;
+      h.wait(0.1);
+      c.heat = 1;
+      bust(h);
+      expect(!van.impounded, 'an old chase is forgotten');
+      leaveCell(h);
+
+      // at the wheel, even with no Heat
+      drive(0);
+      const inside = loot();
+      bust(h);
+      expect(van.impounded && inside.consumed && c.pinnedWaypoint?.label.startsWith('IMPOUND'), 'caught in it: impounded');
+      leaveCell(h);
+
+      // someone else's car
+      stand(h);
+      const hot = h.sim.vehicles.find((v) => v.isStolen && !v.driverId)!;
+      Object.assign(hot, { driverId: me(h).id });
+      me(h).vehicleId = hot.id;
+      bust(h);
+      expect(!hot.impounded && !hot.driverId && row().includes(`${hot.label}: not yours, so the police took it.`), row());
+    },
+  },
+  {
+    name: 'bust penalty (#804): with no car of yours around, the card has no row for one, and never a "Now" or a "Fine" row',
+    run: (h) => {
+      stand(h);
+      for (const v of h.sim.vehicles) if (v.ownerId === me(h).id) v.ownerId = 'nobody';
+      bust(h);
+      const heads = bustRows(h.sim.bust!, null).map((r) => r.head);
+      expect(heads.join() === 'Lost for good', heads.join());
     },
   },
   {
@@ -97,6 +193,7 @@ export const bustPenaltyScenarios: { name: string; run: (h: AgentHarness) => voi
       bust(h);
       expect(!belt.drill && belt.keycard && belt.jammer && belt.mask && belt.lockpick, `only the drill: ${JSON.stringify(belt)}`);
       expect(said(h, 'Lost: Thermal Vault Drill'), h.sim.sandbox.eventLog[0].text);
+      leaveCell(h);
       bust(h);
       expect(!belt.jammer && belt.keycard, 'then the next one');
     },
@@ -116,17 +213,18 @@ export const bustPenaltyScenarios: { name: string; run: (h: AgentHarness) => voi
       expect(duffels(h).length === 1 && Math.hypot(bag.pos.x - STREET.x, bag.pos.z - STREET.z) < 10, 'one duffel close by');
       reachable(h, bag.pos);
       expect(bag.bag!.goods.map((g) => g.kind).join() === 'cyber_stash,sidearm', `goods and no cash: ${JSON.stringify(bag.bag!.goods)}`);
-      expect(!have(h, 'cyber_stash').some((i) => i.value === 7777) && h.sim.career.dirtyCash === 500, 'the goods exist only in the duffel');
+      expect(!have(h, 'cyber_stash').some((i) => i.value === 7777) && h.sim.career.dirtyCash === 0, 'the goods exist only in the duffel');
       const line = h.sim.sandbox.eventLog[0].text;
-      expect(line.includes('Lost: $1,500 of $2,000 Dirty Cash') && line.includes('Get back within 5:00: Tech Crate, '), line);
+      expect(line.includes('Lost: all your Dirty Cash ($2,000)') && line.includes('Get back within 5:00: Tech Crate, '), line);
       const rows = bustRows(h.sim.bust!, bag.bag!.leftSec);
-      expect(rows[0].text === '$1,500 Dirty Cash' && rows[1].text.includes('Tech Crate') && rows[2].text.includes('$500 Dirty Cash'), JSON.stringify(rows));
+      expect(rows[0].text === 'All your Dirty Cash, $2,000' && rows[1].text.includes('Tech Crate'), JSON.stringify(rows));
 
       const pinned = () => h.sim.career.pinnedWaypoint?.label;
       const mark = () => ownMarkers(h.sim.city, h.sim.getSnapshot()).find((m) => m.kind === 'seized');
       expect(mark()?.note === '5:00' && pinned() === DUFFEL_PIN, 'on the map, with its time and a route');
       h.wait(3);
-      expect(mark()?.note === '4:57' || mark()?.note === '4:58', `the clock runs: ${mark()?.note}`);
+      leaveCell(h);
+      expect(['4:55', '4:56', '4:57'].includes(mark()?.note ?? ''), `the clock runs: ${mark()?.note}`);
       goTo(h, bag.pos);
       h.wait(0.2);
       expect(h.observe().prompt?.startsWith('[E] Take back your Tech Crate'), `prompt: ${h.observe().prompt}`);
@@ -151,8 +249,10 @@ export const bustPenaltyScenarios: { name: string; run: (h: AgentHarness) => voi
         h.sim.items.push(item);
         van.trunkSlots.push(item.id);
       }
+      h.sim.career.crimeCarIds = [van.id];
       bust(h);
       expect(!van.trunkSlots.length && duffels(h)[0].bag!.goods.length === 5, 'the van beside you is searched as well');
+      leaveCell(h);
       goTo(h, duffels(h)[0].pos);
       h.wait(0.2);
       h.press('interact');
@@ -181,6 +281,7 @@ export const bustPenaltyScenarios: { name: string; run: (h: AgentHarness) => voi
       give(h, 'cyber_stash', { value: 7777 });
       bust(h);
       const [bag] = duffels(h);
+      leaveCell(h);
       bag.bag!.leftSec = 1;
       h.wait(0.5);
       expect(duffels(h).length === 1, 'still there');
@@ -216,6 +317,7 @@ export const bustPenaltyScenarios: { name: string; run: (h: AgentHarness) => voi
           throw new Error(`${where}: ${(e as Error).message}`);
         }
         bag.consumed = true;
+        leaveCell(h);
       }
     },
   },
@@ -226,11 +328,13 @@ export const bustPenaltyScenarios: { name: string; run: (h: AgentHarness) => voi
         stand(h);
         give(h, 'cyber_stash');
         bust(h);
+        expect(h.sim.getSnapshot().quickCab === null, 'no cab while you sit in the cell');
+        leaveCell(h);
         const c = h.sim.career;
         c.bankCash = 0;
         c.cleanCash = funds;
         const { cab } = h.sim.quickCab;
-        expect(cab && h.sim.bust!.cab, 'a cab should be waiting');
+        expect(cab, 'a cab should be waiting');
         const walk = Math.hypot(cab.pos.x - me(h).pos.x, cab.pos.z - me(h).pos.z);
         expect(walk < 90, `within a short walk: ${walk.toFixed(0)} m`);
         reachable(h, cab.pos);
@@ -299,8 +403,9 @@ export const bustPenaltyScenarios: { name: string; run: (h: AgentHarness) => voi
         reload();
         const [bag] = duffels(h);
         expect(duffels(h).length === 1 && bag.bag!.goods.length === 1 && bag.bag!.goods[0].value === 7777, `one duffel: ${duffels(h).length}`);
-        expect(Math.abs(bag.bag!.leftSec - (DUFFEL_SEC - 20)) < 1 && Math.hypot(bag.pos.x - at.x, bag.pos.z - at.z) < 0.5, `where it was, ${bag.bag!.leftSec.toFixed(1)} s left`);
-        expect(h.sim.career.dirtyCash === 600 && !have(h, 'cyber_stash').some((i) => i.value === 7777), 'and nothing else came back');
+        expect(Math.abs(bag.bag!.leftSec - (DUFFEL_SEC - 20)) < 1.5 && Math.hypot(bag.pos.x - at.x, bag.pos.z - at.z) < 0.5, `where it was, ${bag.bag!.leftSec.toFixed(1)} s left`);
+        expect(h.sim.career.dirtyCash === 0 && !have(h, 'cyber_stash').some((i) => i.value === 7777), 'and nothing else came back');
+        leaveCell(h);
         goTo(h, bag.pos);
         h.wait(0.2);
         h.press('interact');
@@ -325,7 +430,10 @@ export const bustPenaltyScenarios: { name: string; run: (h: AgentHarness) => voi
       give(a, 'sidearm', { ammo: 3 });
       room.click(a, () => bust(a));
       room.tick(1);
-      room.recount(a); // the fine is paid, and the duffel is the town's
+      a.sim.career.cleanCash += a.sim.career.custody!.cell!.bond;
+      room.click(a, () => a.press('interact'));
+      room.tick(0.2);
+      room.recount(a); // the bond is paid, and the duffel is the town's
       const [seen] = duffels(b);
       expect(duffels(b).length === 1 && seen.bag!.goods.length === 2 && seen.bag!.byName === 'Vinnie', `b sees ${duffels(b).length}`);
       expect(Math.abs(seen.bag!.leftSec - duffels(a)[0].bag!.leftSec) < 1, 'one clock');

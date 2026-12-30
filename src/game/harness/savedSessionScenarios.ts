@@ -9,7 +9,6 @@ import { LAB_ID } from '../data/synchemLab';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { saveCareerToStorage } from '../modes/economy';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
-import { dirtySeizeShare } from '../sim/bustPenalty';
 import { distXZ, querySupportSurface } from '../sim/math';
 import { createPopulation } from '../sim/pedestrians';
 import { RESUME_WITHIN_MS, SavedSession } from '../sim/savedSession';
@@ -323,7 +322,7 @@ export const savedSessionScenarios = [
       p.h.wait(1);
       p.reload();
     }
-    expect(dirty > 0 && p.heat === 0 && p.events().length > 0 && p.career.dirtyCash === dirty - Math.round(dirty * dirtySeizeShare(4)), 'reloading over and over does not stop the arrest');
+    expect(dirty > 0 && p.heat === 0 && p.events().length > 0 && p.career.dirtyCash === 0, 'reloading over and over does not stop the arrest');
   }),
 
   scenario('a witness on the phone still gets through, and nobody can be robbed again', (p) => {
@@ -355,10 +354,10 @@ export const savedSessionScenarios = [
     expect(p.resumed && p.career.heat === 3, `Heat ${p.career.heat} after a kill`);
     p.hold('cyber_stash');
     p.h.wait(1 / 60);
-    const dirty = p.career.dirtyCash, left = dirty - Math.round(dirty * dirtySeizeShare(p.career.heat));
+    const dirty = p.career.dirtyCash;
     p.sim['triggerBusted'](p.me);
     p.reload({ killed: true });
-    expect(dirty > 0 && p.career.dirtyCash === left && !p.inHands().includes('cyber_stash') && !p.inHands().includes('sidearm'), `$${p.career.dirtyCash} of $${dirty} left, still in hand: ${p.inHands()}`);
+    expect(dirty > 0 && p.career.dirtyCash === 0 && p.career.custody?.cell && !p.inHands().includes('cyber_stash') && !p.inHands().includes('sidearm'), `$${p.career.dirtyCash} of $${dirty} left, still in hand: ${p.inHands()}`);
   }),
 
   scenario('a police stop, a front raid and an impounded car wait for you', (p) => {

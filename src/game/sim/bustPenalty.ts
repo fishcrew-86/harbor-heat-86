@@ -11,21 +11,14 @@ import { findConnectedRoadPath } from './pathfinding';
 import { walledOff } from './walls';
 
 /**
- * What an arrest costs (#804). Police take a share of your Dirty Cash that grows with Heat, one illegal tool, and the
- * goods on you. The goods lie in a duffel near the spot for a few minutes, for you or a friend to take back.
+ * What an arrest costs (#804). Police take all the Dirty Cash on you, one illegal tool, and the goods on
+ * you. The goods lie in a duffel near the spot for a few minutes, for you or a friend to take back. What comes next, the cell and
+ * the bond, is in custody.ts.
  */
-export const SEIZE_LOW = 0.4;
-export const SEIZE_HIGH = 0.75;
-const HEAT_MAX = 5;
 export const DUFFEL_SEC = 300;
 /** More goods than this don't fit one duffel; the rest is lost */
 export const DUFFEL_GOODS = 24;
 export const DUFFEL_PIN = 'SEIZED GOODS';
-
-/** The share of your Dirty Cash the police take at this Heat */
-export function dirtySeizeShare(heat: number): number {
-  return SEIZE_LOW + (SEIZE_HIGH - SEIZE_LOW) * Math.min(1, Math.max(0, heat / HEAT_MAX));
-}
 
 /** The one illegal tool they take: the most expensive */
 export function toolToSeize<T extends UtilityToolId>(tools: readonly T[]): T | null {
@@ -55,28 +48,26 @@ export interface BustReport {
   /** Counts up, so the screen knows a new arrest from the last one */
   seq: number;
   atSec: number;
-  dirtyBefore: number;
   dirtyTaken: number;
   /** Gone for good: the tool and any job cargo */
   lost: string[];
   /** In the duffel */
   recoverable: string;
   kept: string;
-  fine: string;
-  /** Where you are now, and what happened to your car */
-  after: string;
-  cab: boolean;
+  /** What became of your vehicle, if you had one */
+  car: string | null;
+  bond: number;
 }
 
 export function bustLine(r: BustReport): string {
-  const lost = [...(r.dirtyTaken > 0 ? [`$${r.dirtyTaken.toLocaleString()} of $${r.dirtyBefore.toLocaleString()} Dirty Cash`] : []), ...r.lost];
+  const lost = [...(r.dirtyTaken > 0 ? [`all your Dirty Cash ($${r.dirtyTaken.toLocaleString()})`] : []), ...r.lost];
   return [
     'BUSTED',
     `Lost: ${lost.join(', ') || 'nothing'}`,
     ...(r.recoverable ? [`Get back within ${clockText(DUFFEL_SEC)}: ${r.recoverable}`] : []),
-    r.fine,
     ...(r.kept ? [`Kept: ${r.kept}`] : []),
-    r.after,
+    ...(r.car ? [r.car.replace(/\.$/, '')] : []),
+    `Bond: $${r.bond.toLocaleString()}`,
   ].join(' · ');
 }
 

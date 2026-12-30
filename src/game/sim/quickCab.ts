@@ -56,7 +56,7 @@ export class QuickCab {
   prompt(local: AgentState, heat: number, funds: number): string | null {
     if (!this.inReach(local)) return null;
     if (heat > 0) return 'The cab won\'t take you with the police after you';
-    return `[E] Cab back into town · ${funds >= CAB_FARE ? `$${CAB_FARE} Clean` : 'free, you\'re broke'}`;
+    return `[E] Cab back into town · ${funds >= CAB_FARE ? `$${CAB_FARE} Clean` : 'free, your Wallet is empty'}`;
   }
 
   /** Takes the ride. Returns what you paid, or null when there is no cab to take here. */

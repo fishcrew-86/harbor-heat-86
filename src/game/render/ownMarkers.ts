@@ -2,12 +2,13 @@ import type { CityConfig } from '../data/types';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import { DROP_LABEL } from '../sim/storefront';
 import { clockText, DUFFEL_PIN } from '../sim/bustPenalty';
+import { SERVICE_PIN } from '../sim/custody';
 import { isParcel, PARCEL_PIN } from '../sim/storeParcel';
 import type { SimSnapshot } from '../sim/simulation';
 import type { Waypoint } from './gpsMinimap';
 
 /** What's yours on the map (#398): your Hideout, vehicles and fronts, and where the job you're on wants you. */
-export type OwnMarkerKind = 'hideout' | 'vehicle' | 'impounded' | 'pickup' | 'dropoff' | 'front' | 'seized' | 'cab';
+export type OwnMarkerKind = 'hideout' | 'vehicle' | 'impounded' | 'pickup' | 'dropoff' | 'front' | 'seized' | 'cab' | 'litter' | 'bin';
 /** The label is also what the waypoint is called when you pin it, so jobs use the same words as their own pins. */
 export interface OwnMarker extends Waypoint {
   kind: OwnMarkerKind;
@@ -24,18 +25,23 @@ export const OWN_LEGEND: readonly [OwnMarkerKind, string][] = [
   ['dropoff', 'Job drop-off'],
   ['seized', 'Seized goods, time left'],
   ['cab', 'Cab waiting for you'],
+  ['litter', 'Litter to pick up'],
+  ['bin', 'Bin for your bag'],
 ];
 
-export type OwnMarkerSource = Pick<SimSnapshot, 'career' | 'vehicles' | 'localAgent' | 'fleetRuns' | 'items'> & Partial<Pick<SimSnapshot, 'seizedGoods' | 'quickCab'>>;
+export type OwnMarkerSource = Pick<SimSnapshot, 'career' | 'vehicles' | 'localAgent' | 'fleetRuns' | 'items'> & Partial<Pick<SimSnapshot, 'seizedGoods' | 'quickCab' | 'custody'>>;
 
 /** Worked out from the live game each time, so nothing here can go stale. When badges crowd, later ones make way. */
-export function ownMarkers(city: CityConfig, { career, vehicles, localAgent, fleetRuns, items, seizedGoods, quickCab }: OwnMarkerSource): OwnMarker[] {
+export function ownMarkers(city: CityConfig, { career, vehicles, localAgent, fleetRuns, items, seizedGoods, quickCab, custody }: OwnMarkerSource): OwnMarker[] {
   const out: OwnMarker[] = [];
   // first in line for a place on the map: they are gone in minutes
   for (const { mine, name, leftSec, pos } of seizedGoods ?? []) {
     out.push({ kind: 'seized', label: mine ? DUFFEL_PIN : `${name}'s seized goods`, x: pos.x, z: pos.z, note: clockText(leftSec) });
   }
   if (quickCab) out.push({ kind: 'cab', label: 'Cab back into town', x: quickCab.pos.x, z: quickCab.pos.z });
+  if (custody?.stage === 'service') {
+    for (const { x, z } of custody.targets) out.push(custody.bin ? { kind: 'bin', label: SERVICE_PIN, x, z } : { kind: 'litter', label: SERVICE_PIN, x, z });
+  }
   for (const front of city.frontBusinesses) {
     if (career.ownedFrontIds.includes(front.id)) out.push({ kind: 'front', label: `${front.name} · yours`, x: front.x, z: front.z });
   }
@@ -96,12 +102,12 @@ export function freeSpot(x: number, y: number, r: number, taken: readonly Spot[]
   return { x, y, r };
 }
 
-const INK = '#202524', CREAM = '#f9f3e6', GOLD = '#ffd15b', RED = '#e2574a', BLUE = '#2f6fe0';
+const INK = '#202524', CREAM = '#f9f3e6', GOLD = '#ffd15b', RED = '#e2574a', BLUE = '#2f6fe0', GREEN = '#8fd18a';
 
 /** Yours are round, jobs are square, and each has its own picture, so no two depend on colour. */
 export function drawOwnIcon(ctx: CanvasRenderingContext2D, kind: OwnMarkerKind, x: number, y: number, r: number): void {
   const jobIcon = kind === 'pickup' || kind === 'dropoff';
-  const fill = kind === 'impounded' ? RED : kind === 'seized' ? BLUE : kind === 'cab' ? GOLD : CREAM;
+  const fill = kind === 'impounded' ? RED : kind === 'seized' ? BLUE : kind === 'cab' ? GOLD : kind === 'litter' || kind === 'bin' ? GREEN : CREAM;
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(r / 9, r / 9);
@@ -158,6 +164,19 @@ export function drawOwnIcon(ctx: CanvasRenderingContext2D, kind: OwnMarkerKind, 
     ctx.beginPath();
     ctx.arc(0, -0.6, 3.2, Math.PI, 0);
     ctx.stroke();
+  } else if (kind === 'litter') {
+    // a crumpled can
+    ctx.fillRect(-2.8, -4.4, 5.6, 8.8);
+    ctx.fillStyle = GREEN;
+    ctx.fillRect(-2.8, -1.4, 5.6, 1.4);
+  } else if (kind === 'bin') {
+    // a bin with its lid
+    ctx.fillRect(-4.8, -4.8, 9.6, 1.7);
+    ctx.moveTo(-3.9, -2.2);
+    ctx.lineTo(3.9, -2.2);
+    ctx.lineTo(3, 5);
+    ctx.lineTo(-3, 5);
+    ctx.fill();
   } else if (kind === 'cab') {
     ctx.font = '800 7px system-ui, sans-serif';
     ctx.textAlign = 'center';

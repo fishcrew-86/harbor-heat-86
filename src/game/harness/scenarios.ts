@@ -36,7 +36,6 @@ import { createCameraCollisionWorld, sightBlockedByCity } from '../render/camera
 import { buildShotFloorBoxes, castRay } from '../sim/ballistics';
 import { createEmptyPlayerInput, roadRoute } from '../sim/botAI';
 import { AgentHarness } from './agentHarness';
-import { dirtySeizeShare } from '../sim/bustPenalty';
 import { crewScenarios } from './crewScenarios';
 import { civilianScenarios } from './civilianScenarios';
 import { crewMapScenarios } from './crewMapScenarios';
@@ -70,6 +69,7 @@ import { createItem } from '../sim/itemSystem';
 import { glowsAtNight } from '../render/atmosphere';
 import { KOI_COUNT, KOI_POND_WIDTH, KOI_SCALE, KoiPond, koiEventsBetween } from '../render/koiPond';
 import { batchStaticMeshes } from '../render/staticBatcher';
+import { leaveCell } from './leaveCell';
 import { SAVE_SCHEMA_VERSION, createInitialCareerState, markEphemeralCareer, migrateCareerSave, cleanFunds, BUST_FINE_PER_HEAT, buyFrontBusiness, raiseExposure, EXPOSURE_MAX, IMPOUND_FEE, FRONT_DAILY_LAUNDER_CAP, launderAtFront, loadCareerFromStorage, payClean, saveCareerToStorage } from '../modes/economy';
 
 /**
@@ -1222,10 +1222,7 @@ const scenarios: Scenario[] = [
           sim.step({ ...createEmptyPlayerInput(), enterExitVehicle: true }, 1 / 60);
           const local = sim.getLocalAgent();
           expect(local.vehicleId === null, 'driver should exit to test pedestrian return');
-          sim.career.heat = 1;
-          (sim as unknown as { triggerBusted(a: unknown): void }).triggerBusted(local);
-          const returnPoint = resolveCityPlacementVec3(sim.city, 'hideout_agent_return');
-          expect(local.pos.x === returnPoint.x && local.pos.z === returnPoint.z, 'on-foot return should land in the selected garage');
+          local.pos = resolveCityPlacementVec3(sim.city, 'hideout_agent_return');
           sim.step(createEmptyPlayerInput(), 1 / 60);
           expect(local.insideBuildingId === expectedBay, 'return should be inside the selected hideout');
         } finally {
@@ -1691,6 +1688,7 @@ const scenarios: Scenario[] = [
         const seized = pickUp();
         (sim as unknown as { triggerBusted(a: unknown): void }).triggerBusted(sim.getLocalAgent());
         expect(seized.consumed && live().length === 0, 'a bust should seize the crate');
+        leaveCell(h);
         atOffice();
         expect(live().length === 1, `the office should replace the seized crate (${live().length})`);
         // finish the run: a pin the player set since is left alone; escrow waits at County Airstrip
@@ -4061,12 +4059,12 @@ const scenarios: Scenario[] = [
         h.wait(0.5);
       }
       expect(h.observe().events.some((e) => e.includes('BUSTED')), `expected a bust: ${h.observe().events}`);
-      expect(c.dirtyCash === 700 - Math.round(700 * dirtySeizeShare(1)), `the police should take the Heat 1 share of $700, ${c.dirtyCash} left`);
+      expect(c.dirtyCash === 0, `the police should take all of the $700, ${c.dirtyCash} left`);
       expect(c.hideoutDirtyCash === carried, `the stash should survive the bust: ${c.hideoutDirtyCash} of ${carried}`);
     },
   },
   {
-    name: 'bust (#44): police seize illicit goods only; legit freight stays and the fine comes out of the Bank, then debt',
+    name: 'bust (#44): police seize illicit goods only; legit freight stays and the bond comes out of the Wallet, then the Bank',
     run: (h) => {
       const c = h.sim.career;
       const item = (id: string) => h.sim.items.find((i) => i.id === id)!;
@@ -4100,7 +4098,7 @@ const scenarios: Scenario[] = [
       c.bankCash = 1000;
       const debtBefore = c.loanSharkDebt;
       h.cheatHeat(2);
-      const fine = 2 * BUST_FINE_PER_HEAT + (ITEM_TEMPLATES.cyber_stash.bustFine ?? 0) + (ITEM_TEMPLATES.sidearm.bustFine ?? 0);
+      const bond = 2 * BUST_FINE_PER_HEAT + (ITEM_TEMPLATES.cyber_stash.bustFine ?? 0) + (ITEM_TEMPLATES.sidearm.bustFine ?? 0);
       // the box-in itself is covered by the stash scenario; patrol cars ramming the van would add heat here
       (h.sim as unknown as { triggerBusted(a: unknown): void }).triggerBusted(h.sim.getLocalAgent());
       const bust = h.observe().events.find((e) => e.includes('BUSTED'));
@@ -4108,13 +4106,18 @@ const scenarios: Scenario[] = [
 
       expect(item(crate).consumed && !van.trunkSlots.includes(crate), 'the heist crate should be seized');
       expect(item(gun!).consumed, 'the street sidearm should be seized');
-      expect(c.dirtyCash === 900 - Math.round(900 * dirtySeizeShare(2)), `a share of the dirty cash should be seized (#804), $${c.dirtyCash} is left`);
+      expect(c.dirtyCash === 0, `all the dirty cash should be seized (#804), $${c.dirtyCash} is left`);
       expect(!item(pallet).consumed && van.trunkSlots.includes(pallet), 'the freight pallet should stay in the van');
       expect(!item(bag!).consumed && h.sim.getLocalAgent().slots.includes(bag!), 'the e-waste bag should stay in hand');
       expect(c.activeFreightJob === job, 'the freight job should carry on');
       expect(van.impounded === true, 'the van should be at the impound lot (#44 acceptance)');
-      expect(c.bankCash === 0 && c.loanSharkDebt === debtBefore + fine - 1000, `fine $${fine}: bank ${c.bankCash}, debt +${c.loanSharkDebt - debtBefore}`);
-      expect(bust.includes(`Fine $${fine.toLocaleString()}`) && bust.includes('to debt') && bust.includes('Kept: Service Bag, Freight Pallet'), `the bust message should state the fine and what was kept: ${bust}`);
+      expect(bust.includes(`Bond: $${bond.toLocaleString()}`) && bust.includes('Kept: Service Bag, Freight Pallet'), `the bust message should state the bond and what was kept: ${bust}`);
+      h.wait(1);
+      h.press('interact');
+      expect(c.custody?.cell && Number(c.bankCash) === 1000, 'not enough for bond: still in the cell, and nothing taken');
+      c.cleanCash = bond - 600;
+      h.press('interact');
+      expect(!c.custody && Number(c.cleanCash) === 0 && Number(c.bankCash) === 400 && c.loanSharkDebt === debtBefore, `bond $${bond}: wallet ${c.cleanCash}, bank ${c.bankCash}, debt +${c.loanSharkDebt - debtBefore}`);
     },
   },
   {
@@ -4150,6 +4153,7 @@ const scenarios: Scenario[] = [
         expect(!sim.getLocalAgent().vehicleId && sedan().driverId === null, 'you should start on foot, not inside the impounded car');
 
         // pay at the desk, reload: it stays released
+        leaveCell(h);
         const desk = resolveCityPlacementVec3(sim.city, 'impound_counter');
         sim.career.bankCash = IMPOUND_FEE;
         h.cheatTeleport(desk.x, desk.z);
@@ -6907,10 +6911,12 @@ function checkImpound(h: AgentHarness): void {
   const desk = resolveCityPlacementVec3(h.sim.city, 'impound_counter');
   expect(car.impounded && Math.hypot(car.pos.x - lot.x, car.pos.z - lot.z) < 0.5, `the car should be in the impound lot, at ${car.pos.x},${car.pos.z}`);
   expect(car.health === dented, `no free repair: ${car.health} of ${car.maxHealth}`);
-  expect(!me().vehicleId && car.driverId === null && Math.hypot(me().pos.x - desk.x, me().pos.z - desk.z) < 1, 'you should be walked out at the front desk');
+  expect(!me().vehicleId && car.driverId === null && me().insideBuildingId === 'bldg_police_hq' && c.custody?.cell, 'you should be in a cell');
   expect(h.observe().events.at(-1)?.includes('impounded'), `the bust message should mention the impound: ${h.observe().events.at(-1)}`);
 
   // the car won't open while it's impounded
+  leaveCell(h);
+  h.cheatTeleport(desk.x, desk.z);
   arrived(h, car.id, { radius: 2.5 });
   h.press('enter_exit');
   expect(!me().vehicleId && h.observe().events.at(-1)?.includes('impounded'), 'an impounded car should not open');
@@ -6939,6 +6945,8 @@ function checkImpound(h: AgentHarness): void {
   c.heat = 1;
   bust();
   expect(van.impounded && gap(van, car) > 5, `the van should take a free bay, ${gap(van, car).toFixed(1)} m from the sedan`);
+  leaveCell(h);
+  h.cheatTeleport(desk.x, desk.z);
   // drive the sedan off, get busted in it again: it must not land on the van
   arrived(h, car.id, { radius: 2.5 });
   h.press('enter_exit');

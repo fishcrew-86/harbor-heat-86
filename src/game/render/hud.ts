@@ -37,7 +37,7 @@ import { computeCargoLoadRatio, computePlaneCargoFactors } from '../sim/cargoWei
 import { cardShowsSmuggleRun } from '../sim/jobCard';
 import { STALL_SPEED } from '../sim/planePhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, hideoutRaidChance, stashInTheOpen } from '../modes/economy';
+import { EXPOSURE_MAX, bankFrozen, hiddenCashCap, equippedTools, hiddenCount, hideoutRaidChance, stashInTheOpen } from '../modes/economy';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
 import { guidePoint, hasNewText, TRUCK_PIN } from '../sim/welcomeTexts';
@@ -788,7 +788,7 @@ export class GameHUD {
     const compact = (value: number) => value < 1e6 ? '$' + value.toLocaleString() : '$' + (value / 1e6).toFixed(1) + 'M';
     const clean = compact(cleanCash);
     const dirty = compact(dirtyCash);
-    const safe = [`<span class="sr-safe-clean">BANK $${snap.career.bankCash.toLocaleString()}</span>`];
+    const safe = [`<span class="${bankFrozen(snap.career) ? 'sr-debt' : 'sr-safe-clean'}">BANK $${snap.career.bankCash.toLocaleString()}${bankFrozen(snap.career) ? ' FROZEN' : ''}</span>`];
     const openStash = stashInTheOpen(snap.career, this.city);
     const hiddenStash = snap.career.safeDirtyCash;
     if (hiddenStash > 0) safe.push(`<span class="sr-safe-dirty">HIDDEN $${hiddenStash.toLocaleString()}</span>`);

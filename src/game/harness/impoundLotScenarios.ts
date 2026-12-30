@@ -1,6 +1,7 @@
 import { resolveCityPlacementVec3 } from '../data/sites';
 import { IMPOUND_FEE } from '../modes/economy';
 import type { AgentHarness } from './agentHarness';
+import { leaveCell } from './leaveCell';
 
 /** Impound lot bays, payment window, indoor booking desk and pin (#674). Auto-discovered by scenarios.ts. */
 
@@ -20,6 +21,7 @@ function bustInCar(h: AgentHarness, carId: string): void {
   me.pos = { ...car.pos };
   h.sim.career.heat = 2;
   h.sim['triggerBusted'](me);
+  leaveCell(h);
 }
 
 export const impoundLotScenarios: { name: string; run: (h: AgentHarness) => void }[] = [

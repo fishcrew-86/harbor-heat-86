@@ -352,6 +352,8 @@ export interface SecurityDoorDef {
   height: number;
   /** Opens only when its heist cracks it, not for a keycard */
   vault: boolean;
+  /** A barred cell door: it opens for nobody but the player the police let out (#804) */
+  cell?: boolean;
 }
 
 /** An OTIS elevator (ADR-023): one shaft with a cab at each stop, all at the same x and z */
@@ -901,10 +903,21 @@ export interface CareerEconomyState {
   /** Street litter already scooped today, so a reload doesn't put it back (#482) */
   scoopedLitter?: { week: number; day: number; ids: string[] };
   emptiedBins?: { week: number; day: number; ids: string[] };
+  /** Under arrest, or working it off (#804). Missing when you're free. */
+  custody?: CustodyState;
+  /** Own vehicles driven while wanted, until the police lose you (#804) */
+  crimeCarIds?: string[];
   pinnedWaypoint: { label: string; x: number; z: number } | null;
   bayIndex: number;
   /** Your cars held at the precinct impound lot (#44); saved so a reload doesn't release them for free (#82) */
   impoundedVehicleIds: string[];
+}
+
+export interface CustodyState {
+  /** Locked up until you pay the bond or choose community service */
+  cell?: { n: number; bond: number; caughtAt: Vec3 };
+  /** Vehicle keys and the Bank are held until the bag is full and in a bin */
+  service?: { picked: number };
 }
 
 export interface SandboxHUDState {

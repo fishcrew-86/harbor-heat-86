@@ -81,6 +81,14 @@ function hangarWindows(def: DoorDef): THREE.BufferGeometry {
 function securityLeaf(def: DoorDef, side: number): THREE.BufferGeometry {
   const w = def.width / 2;
   const h = def.height;
+  if (def.cell) {
+    return mergeGeometries([
+      ...[-0.28, 0, 0.28].map((x) => box(0x5c6670, 0.05, h - 0.06, 0.05, x * (w / 0.7), h / 2, 0)),
+      ...[0.12, 1.15, h - 0.1].map((y) => box(0x283038, w - 0.02, 0.1, 0.08, 0, y, 0)),
+      box(0x283038, 0.07, h - 0.04, 0.08, -side * (w / 2 - 0.04), h / 2, 0),
+      ...(side > 0 ? [box(0xb8a36a, 0.2, 0.26, 0.12, -w / 2 + 0.14, 1.15, 0)] : []),
+    ]);
+  }
   if (def.vault) {
     return mergeGeometries([
       box(0x8b979c, w, h - 0.02, 0.3, 0, h / 2, 0),

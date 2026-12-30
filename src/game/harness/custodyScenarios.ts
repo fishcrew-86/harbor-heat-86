@@ -1,0 +1,364 @@
+import { GARBAGE_BINS } from '../data/garbageRoute';
+import { CELL_HALF, cellDoorId } from '../data/policeStation';
+import { resolveCityPlacementVec3 } from '../data/sites';
+import type { AgentState } from '../data/types';
+import { advanceWorkDay, bankFrozen, cleanFunds, depositWallet, migrateCareerSave, payClean, withdrawFromBank } from '../modes/economy';
+import { mendCareer } from '../modes/saveGuard';
+import { ownMarkers } from '../render/ownMarkers';
+import { BOND_MIN, bondFor, SERVICE_LITTER, SERVICE_PIN } from '../sim/custody';
+import { allCollectableLitter } from '../sim/garbageHustle';
+import { SavedSession } from '../sim/savedSession';
+import { AgentHarness } from './agentHarness';
+import { coop, type CoopRoom } from './coopRoom';
+import { leaveCell } from './leaveCell';
+import { withSavedCareer } from './saveFixture';
+
+/** The cell, the bond and community service (#804). Auto-discovered by scenarios.ts. */
+
+function expect(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Error(msg);
+}
+
+const me = (h: AgentHarness) => h.sim.getLocalAgent();
+const arrest = (h: AgentHarness) => (h.sim as unknown as { triggerBusted(a: AgentState): void }).triggerBusted(me(h));
+const broke = (h: AgentHarness, wallet = 0, bank = 0) => Object.assign(h.sim.career, { cleanCash: wallet, bankCash: bank });
+const last = (h: AgentHarness) => h.sim.sandbox.eventLog[0]?.text ?? '';
+const cellOf = (h: AgentHarness, a = me(h)) => [1, 2, 3].find((n) => {
+  const c = resolveCityPlacementVec3(h.sim.city, `police_cell_${n}`);
+  return Math.abs(a.pos.x - c.x) < CELL_HALF.x && Math.abs(a.pos.z - c.z) < CELL_HALF.z;
+}) ?? 0;
+const service = (h: AgentHarness) => {
+  h.wait(1);
+  h.press('drop');
+  expect(h.sim.career.custody?.service && !h.sim.career.custody.cell, `should be on community service: ${last(h)}`);
+};
+
+/** Out through the open cell door and the precinct's front doors, on foot */
+function walkOut(h: AgentHarness): number {
+  const { city } = h.sim;
+  const n = cellOf(h);
+  const cell = resolveCityPlacementVec3(city, `police_cell_${n}`);
+  const { approach } = city.sites.find((s) => s.id === 'bldg_police_hq')!.nodes[`cell_${n}`];
+  let sec = 0;
+  for (const p of [{ x: cell.x, z: cell.z }, ...[...(approach!.via ?? [])].reverse()]) {
+    const r = h.goto(`${p.x.toFixed(2)},${p.z.toFixed(2)}`, { radius: 0.7, timeoutSec: 25 });
+    sec += r.simSeconds;
+    expect(r.status === 'arrived', `on the way out: ${r.status} at ${JSON.stringify(me(h).pos)}, going to ${p.x},${p.z}`);
+  }
+  return sec;
+}
+
+/** Walks the pinned route: every piece of litter, then the bin. Returns the seconds it took. */
+function doService(h: AgentHarness, pieces = SERVICE_LITTER): number {
+  let sec = 0;
+  for (let i = 0; i <= pieces; i++) {
+    const pin = h.sim.career.pinnedWaypoint;
+    expect(pin?.label === SERVICE_PIN, `the way on is pinned: ${pin?.label}`);
+    const before = h.sim.career.custody!.service!.picked;
+    const r = h.goto(`${pin.x},${pin.z}`, { radius: before < SERVICE_LITTER ? 2.45 : 3, timeoutSec: 90 });
+    sec += r.simSeconds;
+    expect(r.status === 'arrived', `${r.status} on the way to ${pin.x},${pin.z}`);
+    if (before === SERVICE_LITTER) {
+      expect(h.observe().prompt === '[E] Drop the bag in the bin', `bin: ${h.observe().prompt}`);
+      h.press('interact');
+      return sec;
+    }
+    expect(h.observe().prompt?.startsWith('[E] Hold to pick up litter'), `litter: ${h.observe().prompt}`);
+    h.hold({ interact: true }, 1.3);
+    sec += 1.3;
+    expect(h.sim.career.custody!.service!.picked === before + 1, `picked ${h.sim.career.custody!.service!.picked}`);
+  }
+  return sec;
+}
+
+/** A game that keeps its save, so it can be closed and opened again */
+function savedGame(run: (g: { h: AgentHarness; reload: (killed?: boolean, awayMs?: number) => void }) => void): () => void {
+  return () => withSavedCareer(() => {
+    let clock = Date.UTC(1986, 5, 1);
+    let session!: SavedSession;
+    const g = {
+      h: null as unknown as AgentHarness,
+      reload(killed = false, awayMs = 30_000) {
+        if (!killed) session.leave();
+        g.h.dispose();
+        clock += awayMs;
+        open();
+      },
+    };
+    const open = () => {
+      g.h = new AgentHarness();
+      session = new SavedSession(g.h.sim, () => clock);
+      session.start();
+      g.h.wait(0.1);
+    };
+    open();
+    try {
+      run(g);
+    } finally {
+      g.h.dispose();
+    }
+  });
+}
+
+export const custodyScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
+  {
+    name: 'custody (#804): you wake up inside a cell, on foot, from a car and as a passenger, and can only choose',
+    run: (h) => {
+      const c = h.sim.career;
+      const how: [string, () => void][] = [
+        ['in a car', () => expect(h.sim.getLocalVehicle(), 'should start in the car')],
+        ['on foot', () => h.cheatTeleport(-54, 60, 0)],
+        ['as a passenger', () => { me(h).vehicleId = 'peer:friend_car'; }],
+      ];
+      for (const [name, prepare] of how) {
+        prepare();
+        c.heat = 2;
+        arrest(h);
+        h.wait(0.2);
+        expect(cellOf(h) === 1 && !me(h).vehicleId && me(h).insideBuildingId === 'bldg_police_hq', `${name}: in ${cellOf(h)} at ${JSON.stringify(me(h).pos)}`);
+        const { custody } = h.sim.getSnapshot();
+        expect(custody?.stage === 'cell' && custody.bond >= BOND_MIN, `${name}: the choice is on screen`);
+        // walls, bars and the shut door hold in every direction
+        for (const yaw of [0, 1, 2, 3, 4, 5, 6]) {
+          me(h).yaw = yaw;
+          h.hold({ throttle: 1, sprint: true }, 2);
+          expect(cellOf(h) === 1, `${name}: got out at yaw ${yaw}: ${JSON.stringify(me(h).pos)}`);
+        }
+        h.press('enter_exit');
+        h.cheatTeleport(0, 0, 0);
+        h.wait(0.1);
+        expect(cellOf(h) === 1, `${name}: back behind bars`);
+        leaveCell(h);
+        walkOut(h);
+        expect(!me(h).insideBuildingId, `${name}: outside, at ${JSON.stringify(me(h).pos)}`);
+      }
+    },
+  },
+  {
+    name: 'custody (#804): the bond follows Heat and goods, never falls below $500, and is paid from the Wallet, then the Bank',
+    run: (h) => {
+      const c = h.sim.career;
+      expect(bondFor(0) === BOND_MIN && bondFor(5250) === 5250, 'the floor, and above it the old fine');
+      const debt = c.loanSharkDebt;
+      c.heat = 0;
+      arrest(h);
+      broke(h, 300, 1000);
+      h.press('interact');
+      expect(c.custody?.cell, 'the key you were pressing does not choose for you');
+      const { bond } = c.custody.cell;
+      expect(bond >= BOND_MIN, `${bond}`);
+      c.bankCash = bond;
+      h.wait(1);
+      h.press('interact');
+      expect(!c.custody && Number(c.cleanCash) === 0 && Number(c.bankCash) === 300 && c.loanSharkDebt === debt, `wallet ${c.cleanCash}, bank ${c.bankCash}, debt ${c.loanSharkDebt}`);
+      expect(last(h).includes('from your Wallet and Bank') && !bankFrozen(c), last(h));
+    },
+  },
+  {
+    name: 'custody (#804): short of the bond, only community service gets you out, and nothing is taken',
+    run: (h) => {
+      const c = h.sim.career;
+      c.heat = 3;
+      arrest(h);
+      broke(h, 100, 100);
+      h.wait(1);
+      const view = h.sim.getSnapshot().custody;
+      expect(view?.stage === 'cell' && !view.canPay && view.funds === 200, JSON.stringify(view));
+      h.press('interact');
+      expect(c.custody?.cell && cleanFunds(c) === 200 && last(h).includes("can't cover"), last(h));
+      service(h);
+      walkOut(h);
+    },
+  },
+  {
+    name: 'custody (#804): community service holds your vehicle keys and freezes the Bank until the bag is in a bin',
+    run: (h) => {
+      const c = h.sim.career;
+      const own = h.sim.vehicles.find((v) => v.ownerId === me(h).id && v.isPersonalOwned && v.archetype === 'sedan')!;
+      h.press('enter_exit');
+      h.cheatTeleport(own.pos.x + 60, own.pos.z, 0);
+      arrest(h);
+      broke(h, 50, 9000);
+      service(h);
+
+      const beside = (v: typeof own) => {
+        h.cheatTeleport(v.pos.x + 2.2, v.pos.z, v.pos.y);
+        h.wait(0.1);
+      };
+      beside(own);
+      h.press('enter_exit');
+      expect(!me(h).vehicleId && last(h).includes('police have your keys'), `my own car: ${last(h)}`);
+      expect(cleanFunds(c) === 50 && !payClean(c, 100) && Number(c.bankCash) === 9000, 'the Bank pays for nothing');
+      expect(!depositWallet(c, 50).ok && !withdrawFromBank(c, 500).ok && Number(c.bankCash) === 9000, 'no deposit and no withdrawal');
+      expect(payClean(c, 20) && c.cleanCash === 30, 'the Wallet still works');
+
+      const hot = h.sim.vehicles.find((v) => v.isStolen && !v.driverId)!;
+      beside(hot);
+      h.press('enter_exit');
+      expect(me(h).vehicleId === hot.id, `a street car still works: ${last(h)}`);
+      h.press('enter_exit');
+
+      const money = c.cleanCash + c.bankCash;
+      c.custody!.service!.picked = SERVICE_LITTER;
+      const bin = GARBAGE_BINS[0];
+      h.cheatTeleport(bin.x + 1.5, bin.z, 0);
+      h.wait(0.1);
+      h.press('interact');
+      expect(!c.custody && !bankFrozen(c) && c.cleanCash + c.bankCash === money, `done, and it pays nothing: ${last(h)}`);
+      beside(own);
+      h.press('enter_exit');
+      expect(me(h).vehicleId === own.id, 'the keys are back');
+    },
+  },
+  {
+    name: 'custody (#804): the whole bag on foot from the cell takes 2 to 4 minutes, led by the GPS',
+    run: (h) => {
+      h.press('enter_exit');
+      arrest(h);
+      broke(h);
+      h.sim.career.pinnedWaypoint = null;
+      service(h);
+      const out = walkOut(h);
+      const marks = ownMarkers(h.sim.city, h.sim.getSnapshot());
+      expect(marks.filter((m) => m.kind === 'litter').length === 6, 'the next pieces are on the map');
+      const sec = out + doService(h);
+      expect(!h.sim.career.custody && !h.sim.career.pinnedWaypoint, `finished: ${last(h)}`);
+      console.log(`      community service took ${sec.toFixed(0)} s`);
+      expect(sec > 100 && sec < 240, `took ${sec.toFixed(0)} s`);
+    },
+  },
+  {
+    name: 'custody (#804): with the streets scooped clean there is still enough litter, and full hands are no problem',
+    run: (h) => {
+      const gone = h.sim['collectedLitterIds'] as Set<string>;
+      for (const p of allCollectableLitter(h.sim.city)) gone.add(p.id);
+      arrest(h);
+      broke(h);
+      me(h).slots = ['a', 'b', 'c'];
+      service(h);
+      expect(allCollectableLitter(h.sim.city).filter((p) => !gone.has(p.id)).length >= SERVICE_LITTER, 'litter to fill a bag');
+      const pin = h.sim.career.pinnedWaypoint;
+      h.wait(0.1);
+      expect(h.sim.career.pinnedWaypoint?.label === SERVICE_PIN, `${pin?.label}`);
+    },
+  },
+  {
+    name: 'custody (#804): a new day keeps the keys held, and unpaid rent leaves a frozen Bank alone',
+    run: savedGame((g) => {
+      arrest(g.h);
+      broke(g.h, 0, 9000);
+      service(g.h);
+      g.reload(false, 5 * 60 * 60 * 1000); // too long ago to pick up where you were: a new login at home
+      g.h.wait(0.2);
+      const c = g.h.sim.career;
+      expect(c.custody?.service, 'still on service');
+      expect(!me(g.h).vehicleId, 'not at the wheel of your own car');
+      for (let i = 0; i < 3; i++) advanceWorkDay(c, g.h.sim.city, () => {}, () => 1);
+      expect(c.bankCash === 9000 && c.loanSharkDebt > 0, `Bank ${c.bankCash}, debt ${c.loanSharkDebt}`);
+    }),
+  },
+  {
+    name: 'custody (#804): dying in the cell, or another arrest there, changes nothing; another arrest on service puts you back in',
+    run: (h) => {
+      const c = h.sim.career;
+      arrest(h);
+      broke(h);
+      h.wait(0.2);
+      const { bond } = c.custody!.cell!;
+      me(h).health = 0;
+      h.wait(0.5);
+      expect(cellOf(h) && me(h).health > 0 && me(h).alive && c.custody?.cell?.bond === bond, `after dying: cell ${cellOf(h)}, health ${me(h).health}`);
+      c.heat = 5;
+      arrest(h);
+      h.wait(0.2);
+      expect(c.custody?.cell?.bond === bond && c.heat === 0, 'the same bond, and no Heat in here');
+      service(h);
+      c.custody!.service!.picked = 7;
+      h.cheatTeleport(-54, 60, 0);
+      arrest(h);
+      h.wait(0.2);
+      expect(cellOf(h) && c.custody?.cell && c.custody.service?.picked === 7, 'back in a cell, with the bag you had');
+      // paying this bond does not buy off the earlier service
+      broke(h, c.custody.cell.bond, 5000);
+      h.wait(1);
+      h.press('interact');
+      expect(!c.custody.cell && c.custody.service?.picked === 7 && bankFrozen(c), 'the first bag is still owed');
+      c.heat = 0;
+      arrest(h);
+      broke(h);
+      service(h);
+      expect(c.custody.service.picked < 1, 'choosing service again is a new bag');
+    },
+  },
+  {
+    name: 'custody (#804): a reload or a crash keeps you in the cell, then on your service, and an old save loads free',
+    run: savedGame((g) => {
+      me(g.h).slots = [null, null, null]; // no duffel, so the pin is for the litter
+      arrest(g.h);
+      broke(g.h);
+      g.h.wait(0.5);
+      for (const killed of [false, true]) {
+        g.reload(killed);
+        g.h.wait(0.2);
+        expect(cellOf(g.h) && g.h.sim.career.custody?.cell, `killed ${killed}: in a cell at ${JSON.stringify(me(g.h).pos)}`);
+      }
+      broke(g.h, 0, 700);
+      service(g.h);
+      g.h.wait(0.2);
+      g.reload(true);
+      expect(!g.h.sim.career.custody?.cell && g.h.sim.career.custody?.service?.picked === 0, 'out, and on service');
+      // closed while still standing in the cell: the door lets you out
+      if (cellOf(g.h)) walkOut(g.h);
+      const spot = g.h.sim.career.pinnedWaypoint!;
+      expect(spot.label === SERVICE_PIN, 'the way on is still pinned');
+      g.h.cheatTeleport(spot.x + 0.5, spot.z, 0);
+      g.h.hold({ interact: true }, 1.3);
+      expect(g.h.sim.career.custody!.service!.picked > 0, 'one in the bag');
+      g.reload();
+      expect(Number(g.h.sim.career.custody?.service?.picked) === 1 && bankFrozen(g.h.sim.career), 'the bag and the freeze are saved');
+
+      const old = migrateCareerSave({ cleanCash: 100 });
+      expect(old && !old.custody && !bankFrozen(old), 'an old save has no custody');
+      const bad = mendCareer({ custody: { cell: { n: 9, bond: 'x' }, service: { picked: -4 } } }, {}) as { custody?: { cell?: unknown; service?: unknown } };
+      expect(!bad.custody?.cell && !bad.custody?.service, `damaged custody lets you go: ${JSON.stringify(bad.custody)}`);
+    }),
+  },
+  {
+    name: 'custody (#804): two friends get a cell each, a third and fourth share, and a disconnect does not let anyone out',
+    run: coop('server', (room: CoopRoom) => {
+      const names = ['a', 'b', 'c', 'd'];
+      const all = names.map((n) => room.join(n, { delayMs: 40 }));
+      room.tick(0.5);
+      for (const h of all) {
+        room.click(h, () => { broke(h); arrest(h); });
+        room.tick(0.6);
+      }
+      const cells = all.map((h) => cellOf(h));
+      expect(cells.slice(0, 3).join() === '1,2,3' && cells[3] > 0, `cells ${cells}`);
+      const [p, q] = [all[cells.indexOf(cells[3])], all[3]].map((h) => me(h).pos);
+      expect(Math.hypot(p.x - q.x, p.z - q.z) > 0.7, 'side by side, not in each other');
+
+      // one of the two sharing gets out; the other stays behind the same door
+      const [a, , , d] = all;
+      room.click(d, () => d.press('drop'));
+      room.tick(1.2);
+      room.click(d, () => d.press('drop'));
+      room.tick(0.3);
+      expect(d.sim.career.custody?.service && a.sim.career.custody?.cell, 'd is out, a is not');
+      for (const yaw of [0, 1.57, 3.14, 4.71]) {
+        me(a).yaw = yaw;
+        room.tick(1.5, [[a, { throttle: 1 }]]);
+      }
+      expect(cellOf(a) === cells[0], 'a is still in');
+      room.drop(a);
+      room.tick(2);
+      expect(a.sim.career.custody?.cell && cellOf(a), 'no connection, still in');
+      room.back(a);
+      room.tick(1);
+      room.click(a, () => a.press('drop'));
+      room.tick(0.5);
+      expect(a.sim.career.custody?.service && a.sim.doors.find((x) => x.def.id === cellDoorId(cells[0]))!.open > 0, 'and out by the same door');
+      all.forEach((h) => room.recount(h));
+    }) as () => void,
+  },
+];
