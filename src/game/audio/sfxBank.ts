@@ -410,16 +410,16 @@ export const SFX_BANK: Record<string, SfxDef> = {
       seat.frequency.exponentialRampToValueAtTime(62, t0 + 0.1);
       noise(ctx, out, t0, 0.05, 'bandpass', 700, 0.3, 1.2);
       // A4 down to E flat 4, an uneasy interval
-      for (const [at, f, g] of [[0.05, 440, 0.34], [0.17, 311.1, 0.38]]) {
-        const note = tone(ctx, out, 'triangle', f, t0 + at, 0.004, g, 0.15);
+      for (const [at, f, g] of [[0.05, 440, 0.46], [0.18, 311.1, 0.52]]) {
+        const note = tone(ctx, out, 'triangle', f, t0 + at, 0.004, g, 0.21);
         note.frequency.exponentialRampToValueAtTime(f * 0.94, t0 + at + 0.13);
-        tone(ctx, out, 'sine', f * 2, t0 + at, 0.003, g * 0.25, 0.07);
+        for (const [k, level] of [[2, 0.35], [4, 0.3]]) tone(ctx, out, 'sine', f * k, t0 + at, 0.003, g * level, 0.12); // to be heard over an engine
       }
     },
   },
   taxi_smooth_fare: {
     description: 'A comfortable fare paid: a warm electric-piano run up to a held, ringing top note',
-    durationSec: 1.3,
+    durationSec: 1.2,
     render: (ctx, out, t0) => {
       // F4 A4 C5 F5 over a soft low F
       tone(ctx, out, 'sine', 174.6, t0, 0.02, 0.24, 0.8);
@@ -435,8 +435,8 @@ export const SFX_BANK: Record<string, SfxDef> = {
     durationSec: 0.4,
     render: (ctx, out, t0) => {
       noise(ctx, out, t0, 0.018, 'highpass', 2400, 0.3, 0.8);
-      for (const [at, f, tail] of [[0.05, 1567.98, 0.055], [0.15, 2093, 0.14]]) {
-        tone(ctx, out, 'triangle', f, t0 + at, 0.002, 0.38, tail);
+      for (const [at, f, tail] of [[0.05, 1567.98, 0.07], [0.15, 2093, 0.19]]) {
+        tone(ctx, out, 'triangle', f, t0 + at, 0.002, 0.52, tail);
         tone(ctx, out, 'sine', f * 2, t0 + at, 0.002, 0.08, tail * 0.7);
       }
     },
