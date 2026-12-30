@@ -128,6 +128,7 @@ export function createPrinterModel(kind: PrinterKind): PrinterModel {
         if (child.name.startsWith('web')) {
           const web = child as THREE.Mesh;
           web.geometry = web.geometry.clone(); // each printer scrolls its own paper
+          web.geometry.userData.perRig = true; // so removeRig frees it
           const uv = web.geometry.getAttribute('uv') as THREE.BufferAttribute;
           webs.push({ uv, start: Float32Array.from(uv.array) });
         }
