@@ -179,11 +179,12 @@ export const SITES: Site[] = [
     },
   },
   {
-    id: 'city_hall',
+    id: 'city_hall_verge',
     district: 'Outskirts Settlement',
     tierHint: 'exterior',
     nodes: {
-      recycling: { x: -92, baseY: 0, z: 112, yaw: 0 },
+      // across the highway from City Hall, pointing to the Community Service counter inside
+      signboard: { x: -92, baseY: 0, z: 112, yaw: 0 },
     },
   },
   {

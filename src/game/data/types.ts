@@ -242,7 +242,7 @@ export interface FreightNodeDef {
   id: string;
   name: string;
   district: string;
-  kind: 'pickup' | 'dropoff' | 'chop_shop' | 'recycling' | 'taxi_stand';
+  kind: 'pickup' | 'dropoff' | 'chop_shop' | 'recycling' | 'community_service' | 'taxi_stand';
   x: number;
   baseY: number;
   z: number;
@@ -515,7 +515,7 @@ export interface ItemEntity {
   ammo?: number;
   spareAmmo?: number;
   suppressor?: 'fitted' | 'off';
-  /** For garbage bag: collected litter pieces (0..5) */
+  /** For garbage bag: collected litter pieces (0..LITTER_BAG) */
   trashCount?: number;
   /** For freight pallet: destination freight node ID & integrity 0..100 */
   freightTargetNodeId?: string;
@@ -776,6 +776,8 @@ export interface StoreOrder {
 export type FleetRoute = 'east' | 'pier' | 'rats' | 'fronts';
 export interface FleetContract {
   assignment: FleetRoute | 'park';
+  /** Which van this is: letting one go leaves the others their numbers. Missing in older saves, which number them in order. */
+  slot?: number;
   deliveries: number;
   earnings: number;
   expenses: number;
@@ -869,6 +871,8 @@ export interface CareerEconomyState {
   powerUsed: number;
   aiFleetCount: number;
   fleetContracts: FleetContract[];
+  /** Apps downloaded on the burner phone (#648) */
+  phoneApps: string[];
   heat: number; // 0..5
   /** How much the police can tie crimes to you personally: seizures raise it (#362; decay and raids in #45) */
   exposure: number;
