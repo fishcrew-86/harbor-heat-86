@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import handUrl from '../../assets/models/maskUp.glb?url';
 import knifeUrl from '../../assets/models/canvasKnife.glb?url';
 import { playGameSfx } from '../audio/sfxPlayer';
-import { bladeAt, canvasQuality, cutProgress, MARGIN_M, pointAt, pull, RIP_SEC, SHOW_SEC, slashOf, type CanvasCutState, type CanvasCutting, type CanvasFrame } from '../sim/canvasCut';
+import { bladeAt, cutProgress, MARGIN_M, pointAt, pull, RIP_SEC, SHOW_SEC, slashOf, type CanvasCutState, type CanvasCutting, type CanvasFrame } from '../sim/canvasCut';
 
 /**
  * Cutting a canvas (#859), as the player sees it: a close view with the room still round its edges, the gloved hand and
@@ -405,7 +405,7 @@ export function createCanvasHud(parent: HTMLElement, cutting: CanvasCutting) {
     <div class="cc-rip" hidden><svg width="64" height="64"><circle cx="32" cy="32" r="27"/><circle cx="32" cy="32" r="27"/></svg><span>RIPPING IT OUT</span></div>`;
   parent.append(style, root);
   const [speed, round] = root.querySelectorAll('b');
-  const panel = root.querySelector<HTMLElement>('.cc-panel')!, helped = root.querySelector('small')!, rip = root.querySelector<HTMLElement>('.cc-rip')!, arc = root.querySelectorAll('circle')[1];
+  const helped = root.querySelector('small')!, rip = root.querySelector<HTMLElement>('.cc-rip')!, arc = root.querySelectorAll('circle')[1];
   return {
     sync(visible: boolean): void {
       const a = visible ? cutting.active : null;
@@ -415,7 +415,6 @@ export function createCanvasHud(parent: HTMLElement, cutting: CanvasCutting) {
       speed.style.background = a.cut.push > 0.7 ? '#ff4b33' : 'var(--hh-cyan)';
       round.style.width = `${Math.round(cutProgress(a.cut) * 100)}%`;
       helped.hidden = !a.taut;
-      panel.hidden = false;
       rip.hidden = a.cut.rip === 0;
       arc.style.strokeDashoffset = String(RING * (1 - a.cut.rip / RIP_SEC));
     },
@@ -447,7 +446,6 @@ export function createCanvasPractice(rig: CanvasRig, cutting: CanvasCutting, sce
       cutting.hang(frame);
       rig.hang(frame, practicePicture());
     },
-    canvasQuality,
   };
 }
 
