@@ -4,8 +4,8 @@ import type { RouletteWire } from '../../../server/types';
 
 /**
  * Roulette at the Pierlight Casino (#868). You take a seat, pick up a stack of chips, put it down on red, black or a number
- * and send the ball round. Up to four friends sit at one table and bet on the same spin until the ball drops, each with their
- * own colour and their own piles. The state is plain data, so the view, the sounds and a friend's game all read the same
+ * and send the ball round. Up to four friends sit at one table and bet on the same spin until the ball drops, each with piles
+ * of their own. The state is plain data, so the view, the sounds and a friend's game all read the same
  * spin. Drawn by render/rouletteRig.ts.
  */
 
@@ -37,8 +37,8 @@ export const SPOTS: readonly Spot[] = [
   { id: 'red', x: LEFT + 3 * CELL_W, z: TOP + 3 * CELL_D + 0.085, w: 6 * CELL_W, d: 0.17 },
   { id: 'black', x: LEFT + 9 * CELL_W, z: TOP + 3 * CELL_D + 0.085, w: 6 * CELL_W, d: 0.17 },
 ];
-/** The stools along the players' side. A seat's colour is on its stool and on the face of every chip bet from it. */
-export const SEATS = [-0.42, 0.13, 0.68, 1.23].map((x, i) => ({ x, z: 1.12, railX: Math.min(x, 1.1), colour: [0x2fa8e0, 0xf0407c, 0x66bf2a, 0xf4c422][i] }));
+/** The stools along the players' side, and where the stacks of whoever sits there stand on the rail */
+export const SEATS = [-0.42, 0.13, 0.68, 1.23].map((x) => ({ x, z: 1.12, railX: Math.min(x, 1.1) }));
 export const RAIL_Z = 0.5;
 /** Where a seat's own stacks stand, one for each chip */
 export const stackX = (seat: number, chip: number): number => SEATS[seat].railX + (chip - 1) * 0.12;
@@ -96,7 +96,7 @@ export const unpackChips = (wire: RouletteWire['chips']): Chip[] => wire.flatMap
 /** One throw of the ball. Its id starts with whoever threw it. */
 export interface Spin { id: string; pocket: string; sec: number }
 export interface RouletteTable { id: string; x: number; y: number; z: number; spin: Spin | null }
-export interface Friend { peerId: string; inVehicle: boolean; roulette?: RouletteWire; lag?: number }
+export interface Friend { peerId: string; inVehicle: boolean; bayIndex?: number; roulette?: RouletteWire; lag?: number }
 type Report = (text: string, tone?: 'info' | 'success' | 'alert' | 'gold') => void;
 
 const TABLE_IDS = ['casino_roulette', 'casino_roulette_2'] as const;

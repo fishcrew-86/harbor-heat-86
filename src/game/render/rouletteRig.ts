@@ -4,6 +4,7 @@ import { CASINO_BETS, casinoRoomLeft, isHighRollerDay } from '../modes/casinoGam
 import { playGameSfx } from '../audio/sfxPlayer';
 import { ballAt, chipsWin, chipsWorth, colourOf, CLOSE_SEC, DROP_SEC, END_SEC, LAND_SEC, PAY_SEC, RAIL_Z, ROTOR_Y, SEATS, SPOTS, spotAt, stackX, TABLE, unpackChips, WHEEL, wins, type Chip, type Friend, type Roulette, type RouletteTable, type Spot } from '../sim/roulette';
 import { artParts, type Tint } from './artModels';
+import { bayColor } from './crewMarkers';
 
 /**
  * The roulette tables as the player sees them (#868): the wheel and ball, the printed layout, everyone's chips, the
@@ -28,6 +29,12 @@ const SWEEP_SEC = LAND_SEC + 1.1;
 const HOME_SEC = LAND_SEC + 2.9;
 
 const ease = (t: number) => { const k = Math.max(0, Math.min(1, t)); return k * k * (3 - 2 * k); };
+/** Bay colours are pale for name tags: deeper on a chip, to tell them apart on the felt */
+const deeper = (bay: number): number => { const c = new THREE.Color(bayColor(bay)), hsl = c.getHSL({ h: 0, s: 0, l: 0 }); return c.setHSL(hsl.h, hsl.s, hsl.l * 0.74).getHex(); };
+const MARKS = [1, 2, 3, 4, 5, 6, 7, 8].map(deeper);
+/** The face of a friend's chips is the colour of their name tag. Yours are always white. */
+const YOURS = 0xfff6e2;
+const marked = (bay: number): number => MARKS[(Math.max(1, bay) - 1) % MARKS.length];
 const jitter = (n: number) => { const v = Math.sin(n * 127.1) * 43758.5; return v - Math.floor(v) - 0.5; };
 
 function picture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
@@ -100,8 +107,8 @@ function stackFor(worth: number): number[] {
 }
 
 interface Laid { x: number; y: number; z: number; frame: number }
-/** Someone at a table: their seat, their chips, and where a chip comes from when they lay it */
-interface Player { who: string; seat: number; chips: readonly Chip[]; from: { x: number; z: number } }
+/** Someone at a table: their seat, the colour that marks their chips, those chips, and where a chip comes from when they lay it */
+interface Player { who: string; seat: number; colour: number; chips: readonly Chip[]; from: { x: number; z: number } }
 
 /** Where a player's pile stands on a spot: alone in the middle, or side by side in the order of the seats */
 function pileAt(spot: Spot, seats: readonly number[], seat: number): { x: number; z: number } {
@@ -231,10 +238,10 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
   let lean = 0, toWheel = 0, seated = false, frame = 0;
 
   /** One player's chips on a table: laid in piles of their own, then swept away or paid. Returns how high each pile is. */
-  const drawBets = (s: NonNullable<typeof shown>[number], { who, seat, chips, from }: Player, sharing: ReadonlyMap<string, number[]>, high: Map<string, number>, dt: number) => {
+  const drawBets = (s: NonNullable<typeof shown>[number], { who, seat, colour, chips, from }: Player, sharing: ReadonlyMap<string, number[]>, high: Map<string, number>, dt: number) => {
     const { spin } = s.t;
     const sec = spin?.sec ?? 0;
-    const { railX, colour } = SEATS[seat];
+    const { railX } = SEATS[seat];
     const k = (1 - Math.exp(-dt * 11)) * (spin && sec > SWEEP_SEC ? 0.6 : 1);
     const count = new Map<string, number>();
     for (const [spotId, c] of chips) {
@@ -324,12 +331,13 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
 
       const players: Player[] = [];
       const mine = bets?.table === index ? bets : null;
-      if (mine) players.push({ who: 'me', seat: mine.seat, chips: mine.chips, from: here ? seat! : { x: SEATS[mine.seat].railX, z: RAIL_Z } });
-      const rails: [number, readonly number[]][] = here ? [[seat!.seat, roulette.rail(career)]] : [];
-      for (const [id, { roulette: r }] of peers) {
+      if (mine) players.push({ who: 'me', seat: mine.seat, colour: YOURS, chips: mine.chips, from: here ? seat! : { x: SEATS[mine.seat].railX, z: RAIL_Z } });
+      const rails: [seat: number, colour: number, stacks: readonly number[]][] = here ? [[seat!.seat, YOURS, roulette.rail(career)]] : [];
+      for (const [id, { roulette: r, bayIndex }] of peers) {
         if (r?.table !== index) continue;
-        players.push({ who: id, seat: r.seat, chips: unpackChips(r.chips), from: { x: SEATS[r.seat].railX, z: RAIL_Z } });
-        if (r.rail) rails.push([r.seat, r.rail]);
+        const colour = marked(bayIndex ?? 1);
+        players.push({ who: id, seat: r.seat, colour, chips: unpackChips(r.chips), from: { x: SEATS[r.seat].railX, z: RAIL_Z } });
+        if (r.rail) rails.push([r.seat, colour, r.rail]);
       }
       // who has chips on each spot, in the order of the seats, so every game puts the piles in the same places
       const sharing = new Map<string, number[]>();
@@ -345,15 +353,15 @@ export function createRouletteRig(scene: THREE.Scene, roulette: Roulette) {
 
       // everyone's own stacks. Yours are as tall as what you may still bet, so a spent limit or an empty wallet is an empty rail.
       const open = roulette.open(index), stack = here && open ? roulette.stackUnder() : -1;
-      for (const [k, rail] of rails) {
-        const own = here && k === seat!.seat;
+      for (const [k, colour, rail] of rails) {
+        const raised = here && k === seat!.seat ? stack : -1;
         rail.forEach((n, c) => {
-          for (let i = 0; i < n; i++) chipAt(s.root, c, stackX(k, c) + jitter(i + c) * 0.003, FELT + 0.004 + (own && stack === c ? 0.012 : 0) + i * CHIP_H, RAIL_Z + jitter(i * 5 + c) * 0.003, jitter(i * 3 + c) * 3, SEATS[k].colour);
+          for (let i = 0; i < n; i++) chipAt(s.root, c, stackX(k, c) + jitter(i + c) * 0.003, FELT + 0.004 + (raised === c ? 0.012 : 0) + i * CHIP_H, RAIL_Z + jitter(i * 5 + c) * 0.003, jitter(i * 3 + c) * 3, colour);
         });
       }
       if (here && seat && (open || seat.hand.length)) {
         const { hand } = seat, lift = FELT + 0.05 + Math.sin(simSec * 3) * 0.003;
-        hand.slice(0, 20).forEach((c, i) => chipAt(s.root, c, seat.x, lift + i * CHIP_H, seat.z, jitter(i * 3) * 3, SEATS[seat.seat].colour));
+        hand.slice(0, 20).forEach((c, i) => chipAt(s.root, c, seat.x, lift + i * CHIP_H, seat.z, jitter(i * 3) * 3, YOURS));
         shadow.visible = hand.length > 0;
         shadow.position.set(seat.x, FELT + 0.009, seat.z + 0.01).add(s.root.position);
         pointer.visible = !hand.length;
