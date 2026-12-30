@@ -39,27 +39,38 @@ export function pageTurned(page: Element | null, deeper: boolean): void {
   { duration: 130, easing: 'cubic-bezier(0, 0, 0.2, 1)' });
 }
 
-/** The answer to a press that can't work */
-export function refused(button: Element | null): void {
-  say('ui_deny');
-  button?.animate?.(wantsStill()
-    ? [{ opacity: 0.5 }, { opacity: 1 }]
-    : [{ translate: '0 0' }, { translate: '-5px 0' }, { translate: '4px 0' }, { translate: '-2px 0' }, { translate: '0 0' }],
-  { duration: 200, easing: 'ease-out' });
-}
+const PRESS_MS = 120, REFUSE_MS = 200;
+let pressed = { action: '', key: '', at: -Infinity, refused: false };
+const remember = (button: HTMLElement, no: boolean) => {
+  pressed = { action: button.dataset.action ?? '', key: button.dataset.key ?? '', at: performance.now(), refused: no };
+};
 
-const PRESS_MS = 120;
-let pressed = { action: '', key: '', at: -Infinity };
 function sink(button: Element, from = 0): void {
   if (wantsStill()) return;
   const move = button.animate?.([{ translate: '0 3px' }, { translate: '0 3px', offset: 0.35 }, { translate: '0 0' }], { duration: PRESS_MS, easing: 'ease-out' });
   if (move) move.currentTime = from;
 }
 
+function shake(button: Element, from = 0): void {
+  const move = button.animate?.(wantsStill()
+    ? [{ opacity: 0.5 }, { opacity: 1 }]
+    : [{ translate: '0 0' }, { translate: '-5px 0' }, { translate: '4px 0' }, { translate: '-2px 0' }, { translate: '0 0' }],
+  { duration: REFUSE_MS, easing: 'ease-out' });
+  if (move) move.currentTime = from;
+}
+
+/** The answer to a press that can't work */
+export function refused(button: HTMLElement | null): void {
+  say('ui_deny');
+  if (!button) return;
+  remember(button, true);
+  shake(button);
+}
+
 /** A key pressed this button. The mouse gets the same from :active. */
 export function keyPressed(button: HTMLElement | null | undefined): void {
   if (!button) return;
-  pressed = { action: button.dataset.action ?? '', key: button.dataset.key ?? '', at: performance.now() };
+  remember(button, false);
   say('ui_tap');
   sink(button);
 }
@@ -67,10 +78,10 @@ export function keyPressed(button: HTMLElement | null | undefined): void {
 /** Most presses redraw the menu, which throws the pressed button away: carry on with the one that took its place */
 export function carryPress(root: Element): void {
   const age = performance.now() - pressed.at;
-  if (age >= PRESS_MS) return;
+  if (age >= (pressed.refused ? REFUSE_MS : PRESS_MS)) return;
   const same = Array.from(root.querySelectorAll<HTMLElement>('button[data-action]'))
     .find((b) => b.dataset.action === pressed.action && (b.dataset.key ?? '') === pressed.key);
-  if (same) sink(same, age);
+  if (same) (pressed.refused ? shake : sink)(same, age);
 }
 
 /** Mouse presses anywhere inside `root` sound on the way down, so they never feel late */
