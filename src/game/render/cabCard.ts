@@ -1,6 +1,7 @@
 import type { CareerEconomyState } from '../data/types';
 import { CAB_NIGHT_BONUS, callFare, callRefusal, isCabNight, sortedCalls } from '../sim/cabBoard';
 import { FARES, fareMode, farePay, rideComfort, vipRefusal, VIP_WALKOUT, type FareMode } from '../sim/fareModes';
+import { cleanFunds, shortBy } from '../modes/economy';
 import { townHours } from '../sim/simClock';
 import type { SimSnapshot } from '../sim/simulation';
 import { MEDALLION_PRICE, type TaxiShift } from '../sim/taxi';
@@ -44,8 +45,9 @@ const fareFields = (f: FareFields): string =>
 export function cabApp(s: Pick<SimSnapshot, 'career' | 'cabCalls' | 'localVehicle' | 'localAgent' | 'townClock'>): string {
   const c = s.career, car = s.localVehicle, me = car?.pos ?? s.localAgent.pos, hour = townHours(s.townClock);
   if (!c.taxiMedallion) {
+    const short = shortBy(cleanFunds(c), MEDALLION_PRICE);
     return `<h2>Drive a cab</h2><p>Pick up riders all over town, day or night, in any sedan or coupe. It takes a license, called a medallion. You buy it once.</p>
-      <button data-action="cab-buy">Buy the medallion · ${money(MEDALLION_PRICE)}</button>`;
+      <button data-action="cab-buy">Buy the medallion · ${money(MEDALLION_PRICE)}</button>${short ? `<p class="bp-short">${short}</p>` : ''}`;
   }
   const locked = vipRefusal(c, car);
   const rows = sortedCalls(s.cabCalls, me, !!locked).map((call) => {

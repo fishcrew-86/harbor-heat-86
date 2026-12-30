@@ -67,12 +67,12 @@ export class CrewChatHud {
     row.append(label, this.input, this.count);
     const hint = document.createElement('div');
     hint.className = 'cc-hint';
-    hint.textContent = 'ENTER SEND \u00b7 ESC CLOSE';
+    hint.innerHTML = '<span><kbd>Enter</kbd> Send</span><span><kbd>Esc</kbd> Close</span>';
     this.box.append(this.history, row, hint);
     this.calls.className = 'cc-calls';
     this.calls.hidden = true;
-    this.calls.innerHTML = `<span class="cc-calls-title">PING WHERE YOU LOOK</span>${CALLS.map((c, i) =>
-      `<span class="cc-call" style="--tint:${CALL_TINT[c]}"><b>${i + 1}</b>${esc(CALL_TEXT[c])}</span>`).join('')}<span class="cc-calls-x"><b>Y</b>CANCEL</span>`;
+    this.calls.innerHTML = `<span class="cc-calls-title">Ping where you look</span>${CALLS.map((c, i) =>
+      `<span class="cc-call" style="--tint:${CALL_TINT[c]}"><b>${i + 1}</b>${esc(CALL_TEXT[c])}</span>`).join('')}<span class="cc-calls-x"><b>Y</b>Cancel</span>`;
     this.root.append(this.box, this.calls);
     container.appendChild(this.root);
 
@@ -203,25 +203,26 @@ function injectStyle(): void {
     .cc-box-idle { pointer-events: none; }
     .cc-box-idle .cc-row, .cc-box-idle .cc-hint { display: none; }
     .cc-history { display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
-    .cc-line { background: rgba(17,10,31,0.78); padding: 3px 8px; border-left: 2px solid rgba(255,255,255,0.25); text-shadow: 0 1px 2px #000; overflow-wrap: anywhere; }
+    .cc-line { padding: 4px 9px; background: #12222ad9; border-left: 3px solid #8bc8c566; border-radius: 3px 8px 8px 3px; color: #ebfffa; overflow-wrap: anywhere; }
     .cc-line b { font-weight: 800; margin-right: 4px; }
-    .cc-row { display: flex; align-items: center; gap: 6px; background: rgba(17,10,31,0.94); border: 1px solid #05020a; border-left: 4px solid #ffd23f; padding: 5px 8px; box-shadow: 4px 4px 0 rgba(5,2,10,0.5); }
-    .cc-label { font: 800 11px/1 var(--hh-label, system-ui, sans-serif); letter-spacing: 0.14em; color: #ffd23f; }
-    .cc-input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: #fdf3e7; font: inherit; font-size: 14px; }
-    .cc-input::placeholder { color: rgba(253,243,231,0.45); }
-    .cc-count { font: 700 11px/1 ui-monospace, monospace; color: rgba(253,243,231,0.55); }
-    .cc-count-low { color: #ff8f8f; }
-    .cc-hint { margin-top: 3px; font: 700 10px/1 var(--hh-label, system-ui, sans-serif); letter-spacing: 0.12em; color: rgba(253,243,231,0.6); }
-    .cc-calls { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: rgba(17,10,31,0.94); border: 1px solid #05020a; border-top: 3px solid #5ad8ff; box-shadow: 4px 4px 0 rgba(5,2,10,0.5); font: 700 12px/1 var(--hh-ui, system-ui, sans-serif); color: #fdf3e7; white-space: nowrap; }
-    .cc-calls-title { font: 800 10px/1 var(--hh-label, system-ui, sans-serif); letter-spacing: 0.14em; color: #5ad8ff; margin-right: 2px; }
-    .cc-call, .cc-calls-x { display: inline-flex; align-items: center; gap: 5px; }
-    .cc-call b, .cc-calls-x b { display: inline-block; min-width: 16px; padding: 2px 4px; text-align: center; background: var(--tint, #888); color: #141127; border-radius: 2px; }
-    .cc-calls-x { color: rgba(253,243,231,0.6); }
-    .cc-calls-x b { background: rgba(253,243,231,0.35); }
+    .cc-row { display: flex; align-items: center; gap: 8px; padding: 6px; border: 3px solid #17161e; background: linear-gradient(115deg, #484653, #292734 50%, #393749); box-shadow: inset 0 2px #777587, inset 0 -3px #1d1c29, 0 8px 18px #05020a80; border-radius: 14px; }
+    .cc-label { padding: 0 2px 0 7px; font: 700 12px/1 var(--hh-label, system-ui, sans-serif); letter-spacing: 0.1em; color: #66efd0; }
+    .cc-input { flex: 1; min-width: 0; padding: 7px 9px; background: #12222a; border: 0; border-radius: 7px; outline: 0; box-shadow: inset 0 2px #0b1924; color: #ebfffa; font: inherit; font-size: 14px; }
+    .cc-input::placeholder { color: #8fa9b1; }
+    .cc-count { min-width: 24px; padding-right: 5px; text-align: right; font: 700 11px/1 var(--hh-mono, monospace); color: #b9cfd4; }
+    .cc-count-low { color: #ff9fa5; }
+    .cc-hint { display: flex; gap: 14px; width: max-content; margin: 5px 0 0 6px; padding: 4px 8px 5px; background: #12222ad9; border-radius: 7px; font: 600 12px/1 var(--hh-label, system-ui, sans-serif); color: #ebfffa; text-shadow: 0 1px 2px #000; }
+    .cc-hint kbd { display: inline-block; padding: 1px 5px 2px; background: linear-gradient(#f4ead8, #cdbfa9); color: #1c1030; border-radius: 3px; box-shadow: 0 2px #6d5f79; font: 700 11px/1.1 var(--hh-label, system-ui, sans-serif); text-shadow: none; }
+    .cc-calls { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px; border: 3px solid #17161e; background: linear-gradient(115deg, #484653, #292734 50%, #393749); box-shadow: inset 0 2px #777587, inset 0 -3px #1d1c29, 0 8px 18px #05020a80; border-radius: 14px; font: 700 13px/1 var(--hh-label, system-ui, sans-serif); color: #f2eff7; white-space: nowrap; }
+    .cc-calls-title { padding: 0 6px; font: 700 12px/1 var(--hh-label, system-ui, sans-serif); color: #66efd0; }
+    .cc-call, .cc-calls-x { display: inline-flex; align-items: center; gap: 7px; padding: 6px 9px 6px 6px; background: #2b4650; border-radius: 7px; }
+    .cc-call b, .cc-calls-x b { min-width: 20px; padding: 3px 5px 4px; text-align: center; background: var(--tint, #cdbfa9); color: #141529; border-radius: 4px; box-shadow: 0 2px #0b1924; }
+    .cc-calls-x { background: none; color: #b9cfd4; }
+    .cc-calls-x b { background: #cdbfa9; }
     .cc-ping { position: absolute; left: 0; top: 0; width: 0; height: 0; transition: opacity 0.2s; }
-    .cc-ping-tag { position: absolute; left: 0; bottom: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 4px 9px 4px 5px; background: rgba(17,10,31,0.92); border: 2px solid var(--tint); border-left: 6px solid var(--who); box-shadow: 0 0 12px var(--tint); white-space: nowrap; }
+    .cc-ping-tag { position: absolute; left: 0; bottom: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 5px; background: #12222af0; border: 2px solid var(--tint); border-left: 6px solid var(--who); border-radius: 5px 9px 9px 5px; box-shadow: 0 2px 8px #05020a99; white-space: nowrap; }
     .cc-ping-icon { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--tint); color: #141127; font: 900 13px/1 system-ui, sans-serif; }
-    .cc-ping-text { display: flex; flex-direction: column; gap: 1px; font: 700 11px/1.1 var(--hh-ui, system-ui, sans-serif); color: #fdf3e7; }
+    .cc-ping-text { display: flex; flex-direction: column; gap: 1px; font: 700 11px/1.1 var(--hh-ui, system-ui, sans-serif); color: #ebfffa; }
     .cc-ping-text b { color: var(--who); font-weight: 800; font-size: 12px; letter-spacing: 0.04em; }
     .cc-ping-tip { position: absolute; left: -7px; top: -12px; width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-top: 11px solid var(--tint); }
     .cc-ping-edge .cc-ping-tip { display: none; }

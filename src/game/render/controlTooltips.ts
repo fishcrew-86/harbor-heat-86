@@ -2,7 +2,7 @@ import { isGun } from '../data/gunConfig';
 import type { SimSnapshot } from '../sim/simulation';
 
 /**
- * First-time contextual tooltips for the key controls in the [H] Field Manual (#678).
+ * First-time contextual tooltips for the key controls on the [H] Controls page (#678).
  * Each tip fires at most once per player when it first becomes relevant, with a cooldown
  * so tips never stack or spam back-to-back.
  */
@@ -77,8 +77,8 @@ export const CONTROL_TIPS: Record<ControlTipId, ControlTip> = {
   help: {
     id: 'help',
     keys: ['H'],
-    title: 'Field Manual',
-    detail: 'View every control and graphics preset anytime',
+    title: 'Controls',
+    detail: 'See every key, any time',
   },
 };
 

@@ -78,17 +78,14 @@
 .is-note.is-alert { border-color: #ff7989; }
 .is-screen button.is-close { background: #23232e; }
 
-/* --- laptop: lid, hinge, keyboard */
+/* --- laptop: the lid, and the front edge of the base */
 .sr-modal.is-laptop { width: min(760px, 96vw); }
 .is-lid { padding: 10px 16px 6px; border: 3px solid #17161e; border-radius: 18px 18px 6px 6px; background: linear-gradient(115deg, #484653, #292734 50%, #393749); box-shadow: inset 0 3px #777587; }
 .is-brand { padding: 5px 0 0; text-align: center; font: bold 11px var(--hh-mono); letter-spacing: 3px; }
 .is-brand b { background: #ffa466; color: #1e1d2a; padding: 1px 4px; }
-.is-lid .is-content { height: min(390px, calc(96vh - 332px)); padding: 8px 12px; }
+.is-lid .is-content { height: min(520px, calc(96vh / var(--hh-scale, 1) - 228px)); padding: 8px 12px; }
 .is-lid .is-cash { border-radius: 0; border-top: 1px solid #8bc8c533; }
-.is-hinge { height: 10px; margin: 0 60px; background: repeating-linear-gradient(90deg, #13131b 0 40%, #3a3848 40% 60%, #13131b 60% 100%); }
-.is-deck { position: relative; display: flex; align-items: center; gap: 16px; margin: 0 -8px; padding: 8px 20px 10px; border: 3px solid #17161e; border-radius: 6px 6px 16px 16px; background: linear-gradient(#45434f, #2b2937); box-shadow: inset 0 3px #777587, inset 0 -5px #1d1c29; }
-.is-keys { flex: 1; height: 46px; border-radius: 6px; border: 3px solid #13131b; background: linear-gradient(#0000 10px, #13131b 10px 12px) 0 0 / 100% 12px, repeating-linear-gradient(90deg, #5b5969 0 25px, #13131b 25px 28px); }
-.is-ball { width: 34px; aspect-ratio: 1; border-radius: 50%; border: 3px solid #13131b; background: radial-gradient(circle at 35% 30%, #ffc79f, #ffa466 40%, #b65a24); }
+.is-base { height: 16px; margin: 0 -8px; border: 3px solid #17161e; border-radius: 4px 4px 14px 14px; background: linear-gradient(#45434f, #2b2937); box-shadow: inset 0 2px #777587; }
 .is-desktop { display: flex; justify-content: center; gap: 44px; padding-top: 70px; }
 .is-desktop button { position: relative; display: grid; justify-items: center; gap: 10px; background: none; box-shadow: none; font-size: 18px; }
 .is-desktop .is-tile { width: 84px; border-radius: 21px; }
@@ -107,6 +104,9 @@
 .is-card .is-tag { font-size: 10px; padding: 1px 4px; }
 .is-card strong { font: bold 14px var(--hh-mono); }
 .is-card.is-short strong { color: #ff9fa5; }
+.is-card .is-short-by { font: bold 12.5px var(--hh-mono); color: #ffc4c8; }
+.is-laptop .is-shelf .is-card { gap: 2px; padding: 5px 6px; }
+.is-laptop .is-shelf .is-tile { width: 34px; }
 .is-warn { color: #ffd164; }
 .is-parcel { display: flex; align-items: center; gap: 16px; }
 .is-parcel .is-tile { width: 76px; }

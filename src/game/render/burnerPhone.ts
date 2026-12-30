@@ -120,25 +120,39 @@ export function journal(s: SimSnapshot, city: CityConfig) {
   return entries;
 }
 
+/** How long a cancelled job can be taken back (s) */
+export const UNDO_SEC = 6;
+/** What a cancel button points at: 'freight', 'smuggle' or 'street-<order id>' */
+type JobKey = string;
+
+/** Tells the job a cancel was for from another one that came after it */
+function jobRef(c: SimSnapshot['career'], key: JobKey): string | undefined {
+  if (key === 'freight') return c.activeFreightJob?.kind === 'pallet' ? c.activeFreightJob.id : undefined;
+  if (key === 'smuggle') return c.activeSmuggleRun?.dropSiteId;
+  return c.streetOrders?.offers.find(o => key === 'street-' + o.id && o.status === 'accepted')?.id;
+}
+
+const undoRow = (cost = 0) => `<div class="bp-undo"><span>Cancelled${cost ? ` · you pay ${money(cost)}` : ''}</span><button data-action="undo">Undo · <b data-undo>${UNDO_SEC}</b>s</button></div>`;
+
 /** The run you're on, at the top of Jobly */
-export function jobCard(s: SimSnapshot, city: CityConfig) {
+export function jobCard(s: SimSnapshot, city: CityConfig, leaving?: JobKey) {
   if (!s.career.activeFreightJob) return '';
   const [job] = journal(s, city);
   return `<div class="bp-text bp-order"><small>YOUR JOB</small><p>${text(job.detail)}</p>
-    <div><button data-action="job-pin">Map</button><button data-action="Journal">Journal</button><button data-action="cancel-freight">Cancel</button></div></div>`;
+    ${leaving === 'freight' ? undoRow() : `<div><button data-action="job-pin">Map</button><button data-action="Journal">Journal</button>${job.cancel ? '<button data-action="cancel-freight">Cancel</button>' : ''}</div>`}</div>`;
 }
 
 /** One text: what they want, where, for how much, and how long is left */
-function textCard(o: StreetOrder, hour: number) {
+function textCard(o: StreetOrder, hour: number, leaving?: JobKey) {
   const ask = o.handoff === 'meet' ? `Need some ${o.itemLabel}. Meet me at ${o.dropLabel}.` : `Need some ${o.itemLabel}. Leave the package at ${o.dropLabel}.`;
   const open = o.status === 'accepted';
   return `<div class="bp-text bp-order"><header><b>${text(o.buyerName)}</b><strong>${money(streetOrderQuote(o, hour))}</strong></header>
     <p>“${text(ask)}”</p>
     <small>${o.pickedUp ? 'YOU HAVE IT' : `PICKUP: ${text(o.supplierLabel.toUpperCase())}`} · ${open ? `<i data-left="${o.id}">${streetOrderTimeText(o)}</i> LEFT` : `${launderTimeLeft(o.deadlineSec)} LIMIT`}</small>
     <p>${o.pickedUp ? 'Being late' : 'After pickup, being late'} cuts pay until the ${LATE_GRACE_SEC}s grace runs out; lose it or miss grace and you owe the supplier ${money(packageCost(o))}.</p>
-    <div>${open
+    ${leaving === 'street-' + o.id ? undoRow(o.pickedUp ? packageCost(o) : 0) : `<div>${open
       ? `<button data-action="street-pin-${o.id}">Show on map</button><button data-action="street-cancel-${o.id}">Cancel${o.pickedUp ? ` · pay ${money(packageCost(o))}` : ''}</button>`
-      : `<button data-action="street-accept-${o.id}">Accept</button><button data-action="street-decline-${o.id}">Decline</button>`}</div></div>`;
+      : `<button data-action="street-accept-${o.id}">Accept</button><button data-action="street-decline-${o.id}">Decline</button>`}</div>`}</div>`;
 }
 
 function risk(level: number) {
@@ -159,6 +173,10 @@ export class BurnerPhone {
   private homeFocus = 'Jobly';
   private shownApp?: App;
   private pressing = false;
+  /** A cancelled job, still yours until the time to take it back runs out or the phone closes */
+  private leaving: { key: JobKey; ref: string; until: number } | null = null;
+  /** Seconds, replaced in tests */
+  now = () => performance.now() / 1000;
 
   constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onCancelJob' | 'onStreetOrder' | 'onTexts'>, close: () => void) {
     this.menu = new PhoneMenu(actions, close);
@@ -172,17 +190,23 @@ export class BurnerPhone {
       if (!action) return;
       if (action === 'close') return close();
       if (action === 'back') this.menu.app = undefined;
+      else if (action === 'undo') this.leaving = null;
       else if (action.startsWith('cab-')) {
+        this.settle();
         actions.onTaxi(action.slice(4) as TaxiAction);
         if (action !== 'cab-buy') return close(); // with a license in hand, on to the riders
       }
       else if (action.startsWith('street-')) {
         const [, verb, id] = /^street-([a-z]+)-(.+)$/.exec(action)!;
+        if (verb === 'cancel') return this.cancel('street-' + id);
         actions.onStreetOrder(verb as StreetOrderAction, id);
         if (verb === 'pin') return this.menu.map();
         if (verb !== 'decline') return close();
       }
-      else if (action.startsWith('freight-')) return this.menu.accept(Number(action.slice(8)));
+      else if (action.startsWith('freight-')) {
+        this.settle(); // so the new run doesn't ask to replace one you already cancelled
+        return this.menu.accept(Number(action.slice(8)));
+      }
       else if (action === 'open-jobly') this.menu.app = 'Jobly';
       else if (action === 'job-pin') return this.menu.map(jobPin(this.current.career, city) ?? undefined);
       else if (action === 'stop-texts') {
@@ -199,10 +223,7 @@ export class BurnerPhone {
         stepRadioVolume(action === 'volume-up' ? 1 : -1);
         return this.update(this.current);
       }
-      else if (action === 'cancel-freight' || action === 'cancel-smuggle') {
-        actions.onCancelJob(action === 'cancel-freight' ? 'freight' : 'smuggle');
-        return close();
-      }
+      else if (action === 'cancel-freight' || action === 'cancel-smuggle') return this.cancel(action.slice(7));
       else if (action === 'pin') {
         const entry = journal(this.current, city)[this.selected];
         if (!entry?.cancel?.startsWith('street-')) return this.menu.map(entry?.point);
@@ -218,6 +239,27 @@ export class BurnerPhone {
       }
       this.update(this.current, true);
     };
+  }
+
+  /** Nothing is lost yet: the job goes when the time to undo is over, or the phone closes */
+  private cancel(key: JobKey) {
+    this.settle();
+    const ref = jobRef(this.current.career, key);
+    if (ref) this.leaving = { key, ref, until: this.now() + UNDO_SEC };
+    this.update(this.current, true);
+  }
+
+  /** Makes a waiting cancel final, unless that job is over already */
+  private settle() {
+    const gone = this.leaving;
+    this.leaving = null;
+    if (!gone || jobRef(this.current.career, gone.key) !== gone.ref) return;
+    if (gone.key.startsWith('street-')) this.actions.onStreetOrder('cancel', gone.ref);
+    else this.actions.onCancelJob(gone.key as 'freight' | 'smuggle');
+  }
+
+  closed() {
+    this.settle();
   }
 
   open(s: SimSnapshot) {
@@ -262,7 +304,9 @@ export class BurnerPhone {
   update(s: SimSnapshot, reset = false) {
     if (this.pressing && !reset) return;
     this.current = s;
+    if (this.leaving && (this.now() >= this.leaving.until || jobRef(s.career, this.leaving.key) !== this.leaving.ref)) this.settle();
     const c = s.career;
+    const leaving = this.leaving?.key;
     const app = this.menu.app;
     if (app === 'Texts' && (hasNewText(c) || c.welcome?.opened === false)) this.actions.onTexts('read');
     const clock = formatTownClock(s.townClock);
@@ -271,7 +315,7 @@ export class BurnerPhone {
     const orders = c.streetOrders?.offers ?? [];
     const hauling = !!s.localVehicle && hauls(s.localVehicle);
     const onAir = app === 'Radio' && s.radio ? radioLabel(s.radio) : null;
-    const sig = [app, textStage(c), hauling, ...orders.map(o => o.id + o.status + o.pickedUp), onAir?.station, onAir?.track, radioVolume(), inCurfew(townHours(s.townClock)), c.taxiMedallion, app === 'Taxi' && cabAppSig(s), s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
+    const sig = [app, leaving, textStage(c), hauling, ...orders.map(o => o.id + o.status + o.pickedUp), onAir?.station, onAir?.track, radioVolume(), inCurfew(townHours(s.townClock)), c.taxiMedallion, app === 'Taxi' && cabAppSig(s), s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, cashInFrontSafes(c), c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       c.week, c.day, c.paidSecretIds?.length, Object.values(c.secretEmptied ?? {}).join(),
@@ -283,6 +327,9 @@ export class BurnerPhone {
         const order = orders.find(o => o.id === left.dataset.left);
         if (order) left.textContent = streetOrderTimeText(order);
       }
+      const undo = this.leaving && this.root.querySelector('[data-undo]');
+      const secs = String(Math.ceil((this.leaving?.until ?? 0) - this.now()));
+      if (undo && undo.textContent !== secs) undo.textContent = secs;
       return;
     }
     this.previous = sig;
@@ -307,12 +354,12 @@ export class BurnerPhone {
           <span>${text(o.requirement)}</span><em>${locked ? `After ${o.unlock} ${o.unlock === 1 ? 'run' : 'runs'}` : o.illegal ? `Cold for ${o.deadline}s` : `${o.deadline}s · ${o.routeMeters}m`}</em>
         </button>`;
       }).join('');
-      body = jobCard(s, this.city) + `<div class="bp-runs">
+      body = jobCard(s, this.city, leaving) + `<div class="bp-runs">
         <header><small>${c.freightCompleted} DELIVERED</small>
           ${truck ? `<button data-action="truck">Pin ${truck.impounded ? 'impounded' : 'free'} truck</button>` : ''}
         </header>
         <p>Van or truck · Damage cuts pay. Curfew +${CURFEW_BONUS}% 22:00–05:00${inCurfew(townHours(s.townClock)) ? " (included)" : ""}.</p>
-        ${job ? '<p>Select another run twice to replace yours.</p>' : ''}
+        ${job && leaving !== 'freight' ? '<p>Select another run twice to replace yours.</p>' : ''}
         ${rows}
         <p>Late, or a longer drive than listed? −10% each unless listed.</p>
         </div>`;
@@ -342,7 +389,7 @@ export class BurnerPhone {
           + (newest ? t.buttons.map(b => `<button data-action="${b.action}">${b.label}</button>`).join('') + (t.note ? `<p class="bp-note">${text(t.note)}</p>` : '') : '');
       }).join('') + `<button class="bp-quiet" data-action="stop-texts">${textStage(c) === 5 ? 'Delete these texts' : 'Skip all of Sal’s texts'}</button>`;
       if (orders.length) {
-        body += (thread.length ? '<small>CUSTOMERS</small>' : '') + orders.map(o => textCard(o, hour)).join('')
+        body += (thread.length ? '<small>CUSTOMERS</small>' : '') + orders.map(o => textCard(o, hour, leaving)).join('')
           + `<p>The clock starts when you accept. You get Clean Cash, ${CURFEW_BONUS}% more from 22:00 to 05:00${inCurfew(hour) ? ' (included now)' : ''}. Police take the package if they search you.</p>`;
       } else if (!thread.length) {
         body = '<h2>No new texts</h2><p>Customers text now and then while the police leave you alone. Collect the package at a dead-drop, bring it over in time, get Clean Cash.</p>';
@@ -360,7 +407,7 @@ export class BurnerPhone {
       const entry = list[this.selected];
       body = entry ? `<div class="bp-tasks"><div>${list.map((task, i) =>
         `<button data-action="task${i}" aria-current="${this.selected === i}">${task.title}</button>`).join('')}</div>
-        <div><small>${entry.tip ? 'TEXT / NO NUMBER' : `ACTIVE / ${entry.title}`}</small><h2>${text(entry.detail)}</h2>${entry.point ? '<button data-action="pin">Show on map</button>' : ''}${entry.cancel ? `<button data-action="${entry.cancel.startsWith('street-') ? entry.cancel.replace('street-', 'street-cancel-') : 'cancel-' + entry.cancel}">Cancel this job${entry.cost ? ` · pay ${money(entry.cost)}` : ''}</button>` : ''}</div></div>`
+        <div><small>${entry.tip ? 'TEXT / NO NUMBER' : `ACTIVE / ${entry.title}`}</small><h2>${text(entry.detail)}</h2>${entry.cancel && entry.cancel === leaving ? undoRow(entry.cost) : `${entry.point ? '<button data-action="pin">Show on map</button>' : ''}${entry.cancel ? `<button data-action="${entry.cancel.startsWith('street-') ? entry.cancel.replace('street-', 'street-cancel-') : 'cancel-' + entry.cancel}">Cancel this job${entry.cost ? ` · pay ${money(entry.cost)}` : ''}</button>` : ''}`}</div></div>`
         : '<h2>No active work</h2><p>Open Jobly to take a contract, or Taxi to pick up a rider.</p>';
     }
     this.root.style.setProperty('--accent', accent);
@@ -370,7 +417,9 @@ export class BurnerPhone {
       <div class="bp-content">${body}</div></div>
       <button class="bp-return" data-action="${app ? 'back' : 'close'}">${app ? '‹ Back' : 'Close'} <kbd>ESC</kbd></button>`;
     const buttons = this.buttons();
-    const target = reset ? (app === 'Journal' ? 'task' + this.selected : app === 'Jobly' ? (job ? 'job-pin' : 'freight-0') : app ? '' : this.homeFocus) : focus;
+    // when the time is up an Enter meant for Undo must not press something else, so the way back takes its place
+    const undo = buttons.find(b => b.dataset.action === 'undo');
+    const target = focus === 'undo' && !undo && !reset ? 'back' : undo && reset ? 'undo' : reset ? (app === 'Journal' ? 'task' + this.selected : app === 'Jobly' ? (job ? 'job-pin' : 'freight-0') : app ? '' : this.homeFocus) : focus;
     (buttons.find(b => b.dataset.action === target) ?? buttons.find(b => !b.classList.contains('bp-quiet')) ?? buttons[0]).focus({ preventScroll: true });
     if (reset && app === 'Heat') this.root.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
     if (!reset) this.root.querySelector('.bp-content')!.scrollTop = scroll;
