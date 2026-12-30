@@ -136,7 +136,8 @@ void main() {
     if (in_ > 0.0) c = in_ < 6.0 ? tint : card(float(won), at, dx, dy);
     else c += tint * 0.55 * exp(in_ / 16.0);
   }
-  c += tint * flash * exp(-pow((p.x / SIZE.x - 0.5) * 2.6, 2.0));
+  vec2 off = abs(p - vec2(SIZE.x, SIZE.y) * 0.5) / CARD; // the flash is round the prize, not over it
+  c += tint * flash * smoothstep(0.45, 0.6, max(off.x, off.y)) * exp(-pow((p.x / SIZE.x - 0.5) * 2.6, 2.0));
   c *= smoothstep(0.0, 0.07, vUv.x) * smoothstep(0.0, 0.07, 1.0 - vUv.x) * 0.92 + 0.08;
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>

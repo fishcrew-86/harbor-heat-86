@@ -13,6 +13,7 @@ import {
   rollCrate,
 } from '../sim/lockedCrates';
 import { CRATE_SPOTS, OPENING_LABEL } from '../sim/lockedCratesModule';
+import { lootEntries } from '../sim/lootAdvice';
 import { SavedSession } from '../sim/savedSession';
 import { AgentHarness } from './agentHarness';
 import { coop } from './coopRoom';
@@ -174,6 +175,8 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
       expect(loot && loot.kind === 'cyber_stash' && loot.value === reveal.roll.loot.value && loot.label === OPENING_LABEL,
         `the prize should land in hand as a real item: ${loot?.kind} ${loot?.label} ${loot?.value}`);
       expect(!h.observe().events.some((e) => e.includes('CHROME!')), 'no spoiler before the reel stops');
+      h.wait(1);
+      expect(!h.observe().events.some((e) => e.includes('The Fence buys')) && !lootEntries(sim.city, me, sim.vehicles, sim.items).length, 'neither a tip nor the Journal gives it away');
       // [E] again while it spins neither opens the screen over it nor charges
       h.press('interact');
       expect(!sim.screens.open && sim.career.cleanCash === 5000 - CRACKER_FEE, 'the reel has the screen to itself');
