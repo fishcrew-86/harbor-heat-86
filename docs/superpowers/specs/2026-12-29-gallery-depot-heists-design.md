@@ -123,10 +123,11 @@ An atrium joins the floors, watched from balconies. Outside, a quay runs along t
 ### The rest
 
 - **Forgeries are the player's own eye against the painter's.** Some paintings are fakes, and which ones changes each visit. A forgery differs from the original in the picture itself: a missing boat, a wrong signature, a colour that is off. It pays almost nothing.
-  - **The Art Guide** is bought on the laptop and read there, at the Hideout. It shows the genuine version of every painting the Gallery owns, like the manuals for often-faked goods in *Probably Stolen*. It never says what is hanging tonight.
-  - **In the Gallery nothing marks a fake:** no prompt, glow or tool. You remember the pictures, or a friend at home with the guide open describes them to you.
+  - **The Art Guide** is a handbook bought on the laptop. It is an item: carry it, put it on the Quick Bar and hold it up to read, at home or in front of the painting. It takes a slot, fills part of the view, and the guards keep walking.
+  - **It reads like a trade handbook,** after the authenticity handbooks in *Probably Stolen*: one page in a period print style, with a short section for each kind of fault and a genuine example beside a wrong one. Sections: **signature** (spelling, lettering, missing), **colours** (a colour card to compare), **picture** (something added, missing or changed) and **gallery stamp** (missing or broken).
+  - **The player decides.** No prompt, glow, score or tool ever says real or fake, and the guide never says what is hanging tonight. The difference is always visible to someone who looks, never a matter of a few pixels.
   - **The director's list** says how many fakes hang tonight, not which.
-  - **Afterwards** you can hold a stolen canvas against the guide at home, or find out from what it sells for.
+  - **Afterwards** you can check a stolen canvas against the guide, or find out from what it sells for.
 - The vault holds boxed pieces as ordinary bags, for crews that want a loud job.
 - **Ways to play it:** quiet (study frames unmasked, then mask up and cut between rounds), controlled (tie the guards), loud (rip, pry, run).
 - **Ways out:** van bay, front street, and a boat at the quay.
@@ -217,7 +218,7 @@ The casino's full clear is $30,000. Money is Dirty Cash, paid at your Hideout, w
 
 ## Testing
 
-Nights: the same seed gives the same night, each effect applies only on its night, co-op agrees, thunder masks only during the clap. Scenarios per building: a complete quiet run, a loud run, every card and chained-entry variant, reload mid-job, two players. Cameras: detect, loop, shoot, operator. Shutters: drop only on alarm, pry, drill, a route always remains. Gallery: each cut grade from a fixed input, progress kept, the number of forgeries matches the list, and every forgery differs from the guide. Depot: quiet exit delays pings, load changes value and handling, ping stops, crash spill, wrecked truck.
+Nights: the same seed gives the same night, each effect applies only on its night, co-op agrees, thunder masks only during the clap. Scenarios per building: a complete quiet run, a loud run, every card and chained-entry variant, reload mid-job, two players. Cameras: detect, loop, shoot, operator. Shutters: drop only on alarm, pry, drill, a route always remains. Gallery: each cut grade from a fixed input, progress kept, the number of forgeries matches the list, and every forgery has a fault the guide describes. Depot: quiet exit delays pings, load changes value and handling, ping stops, crash spill, wrecked truck.
 
 ## Order
 
@@ -253,12 +254,12 @@ Nights: the same seed gives the same night, each effect applies only on its nigh
 | Every vault has an outer door that slams on an alarm and a barred inner door with a key, drill or thermite | A vault that shuts itself on a timer (#836); a long second drill everywhere |
 | Thermite is fast, loud and used up | Thermite that scorches the loot; drill only |
 | An emergency release inside the vault, so a player alone can get out | Trapped until police open it |
-| Spotting forgeries is player skill, learned from a guide bought on the laptop | A lamp or a list that gives the answer; finding out only at the Hideout |
+| Spotting forgeries is player skill: a handbook bought on the laptop, carried on the Quick Bar and read by hand | A lamp or a list that gives the answer; finding out only at the Hideout |
 | Decisions are documented before building starts | |
 
 **Claude proposed, in the design Noah approved; change freely**
 
-- What differs in a forgery; the director's list giving only the number of fakes; a friend reading the guide at home; canvas grades and values; the rip.
+- What differs in a forgery; the director's list giving only the number of fakes; the guide's four sections; canvas grades and values; the rip.
 - Loading the truck, the 60 s delay, crash spills; the rule that a longer route always stays open past shutters.
 - Which event belongs to which building; events on about one visit in three; each night helps and hurts.
 - One announced surprise per building (a late collector, a truck back early), kept small beside the events.

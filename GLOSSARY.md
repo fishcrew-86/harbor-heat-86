@@ -261,7 +261,7 @@ A painting cut from its frame. Its condition is pristine, scuffed or slashed, wh
 _Avoid_: Art bag, painting loot
 
 **Art Guide**:
-A book bought on the laptop that shows the genuine version of every painting in the Art Gallery.
+A handbook the player carries and reads to tell a genuine painting from a **Forgery**. It shows what faults look like, never which painting is fake.
 _Avoid_: Forgery manual, catalogue
 
 **Forgery**:
