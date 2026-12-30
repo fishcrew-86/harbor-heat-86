@@ -1,5 +1,5 @@
 import type { CopHitWire, CruiserWire } from '../../../server/types';
-import type { AgentState, Vec3, VehicleState } from '../data/types';
+import type { AgentState, CityConfig, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createRemotePeerMotion, stepRemotePeerMotion, type RemotePeerMotion } from '../net/remotePeerState';
 import type { PeerStatePacket } from '../net/roomSync';
@@ -54,7 +54,7 @@ export class FriendCruisers {
   private readonly rammedAt = new Map<string, number>();
   private clock = 0;
 
-  step(peers: Iterable<PeerStatePacket>, dt: number): void {
+  step(peers: Iterable<PeerStatePacket>, dt: number, city?: CityConfig): void {
     this.clock += dt;
     const now = new Set<string>();
     for (const peer of peers) {
@@ -76,7 +76,7 @@ export class FriendCruisers {
     for (const [key, at] of this.rammedAt) if (!now.has(key) || this.clock - at > RAM_GAP_SEC) this.rammedAt.delete(key);
     this.cars = [];
     for (const [key, f] of this.followed) {
-      stepRemotePeerMotion(f.motion, f.packet, dt);
+      stepRemotePeerMotion(f.motion, f.packet, dt, city);
       f.wheelSpin += (f.packet.speed / WHEEL_RADIUS) * dt;
       const { maxHealth } = VEHICLE_ARCHETYPES.police;
       this.cars.push({

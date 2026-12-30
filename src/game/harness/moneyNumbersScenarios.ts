@@ -65,22 +65,21 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     },
   },
   {
-    name: 'City Hall: one bag with three pieces of litter is three pieces, not three bags',
+    name: 'City Hall: the counter pays what its prompt says, for one bag',
     run: (h) => {
       const me = h.sim.getLocalAgent();
       if (me.vehicleId) h.press('enter_exit');
-      const desk = h.sim.city.freightNodes.find((n) => n.kind === 'recycling')!;
+      const desk = h.sim.city.freightNodes.find((n) => n.kind === 'community_service')!;
       h.cheatTeleport(desk.x, desk.z, desk.baseY);
-      for (const [count, words] of [[3, '3 pieces of litter for +$1,800'], [1, '1 piece of litter for +$600']] as const) {
-        h.press('interact'); // the desk hands you a bag
-        const bag = h.sim.items.find((i) => i.kind === 'garbage_bag' && !i.consumed && i.holderId === me.id);
-        expect(bag, 'City Hall gave no bag');
-        me.activeSlot = me.slots.indexOf(bag.id);
-        bag.trashCount = count;
-        h.press('interact');
-        const paid = h.sim.sandbox.eventLog.find((e) => e.text.startsWith('CITY HALL'))?.text;
-        expect(paid?.includes(words), `wrong message: ${paid}`);
-      }
+      h.press('interact'); // the desk hands you a bag
+      const bag = h.sim.items.find((i) => i.kind === 'garbage_bag' && !i.consumed && i.holderId === me.id);
+      expect(bag, 'City Hall gave no bag');
+      bag.trashCount = 10;
+      expect(h.observe().prompt?.includes('$600 Clean'), `prompt: ${h.observe().prompt}`);
+      const before = h.sim.career.cleanCash;
+      h.press('interact');
+      const paid = h.sim.sandbox.eventLog.find((e) => e.text.startsWith('CITY HALL'))?.text;
+      expect(paid?.includes('+$600 Clean Cash') && h.sim.career.cleanCash === before + 600, `wrong message or pay: ${paid}`);
     },
   },
 ];

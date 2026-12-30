@@ -7,6 +7,7 @@ import { FriendOfficers } from '../sim/friendOfficers';
 import { normalizeAngle, type SolidBox } from '../sim/math';
 import type { AgentHarness } from './agentHarness';
 import { coop, type CoopRoom } from './coopRoom';
+import { startTraffic } from './sharedTrafficScenarios';
 
 /** The officers on foot chasing a friend are in your game too: seen, solid, and shot with the hit counted in theirs (#768). */
 
@@ -118,6 +119,36 @@ export const friendOfficerScenarios: { name: string; run: () => void }[] = [
       room.recount(a); // the officer may bust a, and carries a pistol
       room.recount(b);
       room.recount(c);
+    }),
+  },
+  {
+    name: "friend's police (#768): the town's traffic stops for an officer on foot after a friend, instead of driving over them",
+    run: coop('server', (room) => {
+      const [a, b] = ['a', 'b'].map((n) => room.join(n, { delayMs: 40 }));
+      startTraffic(a, b);
+      b.sim.sharedTraffic.age = 100;
+      room.tick(0.5);
+      expect(a.sim.sharedTraffic.leader === 'b', "b's game runs the traffic");
+      const cop = officerOut(room, a);
+      const coming = () => b.sim.traffic!.cars.find((c) => c.speed > 5 && !c.change && c.path.length - c.s > 45);
+      for (let i = 0; i < 100 && !coming(); i++) room.tick(0.1);
+      const car = coming();
+      expect(car, 'a car on its way down a street');
+      // the officer stands in its lane 25 m on, and a beside the road, near them
+      const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+      const at = { x: car.pos.x + fx * 25, y: car.pos.y, z: car.pos.z + fz * 25 };
+      a.cheatTeleport(at.x + fz * 9, at.z - fx * 9, at.y);
+      let front = Infinity;
+      for (let i = 0; i < 100; i++) {
+        if (cop.alive) Object.assign(cop, { pos: { ...at }, vel: { x: 0, y: 0, z: 0 } });
+        room.tick(0.05);
+        const dx = at.x - car.pos.x, dz = at.z - car.pos.z;
+        if (Math.abs(dx * fz - dz * fx) < 1.3) front = Math.min(front, Math.abs(dx * fx + dz * fz));
+      }
+      expect(standIn(b, 'a', cop.id)?.alive, 'b still sees the officer');
+      expect(front < 15, `the car should have come up to them, is ${front.toFixed(1)} m off`);
+      expect(front > 2.2, `the car should stop short of them, but came to ${front.toFixed(1)} m from its middle`);
+      room.recount(a); // the officer may bust a, and carries a pistol
     }),
   },
   {
