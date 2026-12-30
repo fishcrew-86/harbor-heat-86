@@ -1,4 +1,3 @@
-import { REST_BUFF_SEC, restBuffSec } from '../sim/townSupply';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { FLEET_ROUTES, hirePrice } from '../data/fleetConfig';
 import { GUNS, gunAmmoText, isGun } from '../data/gunConfig';
@@ -457,7 +456,7 @@ export class ItemScreenUI {
     const perks = [['120 health', 1], ['Reload 25% faster', 2], ['Jobs pay 10% more', 3]] as const;
     return `<div class="is-radio"><b data-clock></b><span>${c.restedSec > 0 ? `WELL RESTED ${launderTimeLeft(c.restedSec)}` : 'ALARM OFF'}</span></div>
       <div class="is-bedtop is-${kind}"><div class="is-headboard"></div><div class="is-pillows"><i></i><i></i></div>
-        <div class="is-blanket"><b>${esc(ESSENTIALS[kind].label)}</b><small>A rest gives you, for ${restBuffSec(c.townSupply, c.day) / 60} minutes${restBuffSec(c.townSupply, c.day) > REST_BUFF_SEC ? ' (+2: you sold fish today)' : ''}</small>
+        <div class="is-blanket"><b>${esc(ESSENTIALS[kind].label)}</b><small>A rest gives you, for 10 minutes</small>
           ${perks.map(([label, need], i) => `${tier + 1 === need && i ? '<small>A better bed adds</small>' : ''}<span class="${tier >= need ? 'is-has' : ''}">${label}</span>`).join('')}</div></div>
       ${v.rest === null ? mainBtn(v) : `<div class="is-resting">Resting…${bar(Math.round(v.rest * 20) / 20, MINT)}</div>`}
       ${btn('pack', 'Pack up the bed', { cls: 'is-quiet is-wide' })}`;

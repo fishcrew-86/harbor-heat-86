@@ -6,14 +6,11 @@ import { giveItemToAgent, loadOrUnloadVehicleTrunk } from '../sim/itemSystem';
 import {
   activeHubs,
   findReturnLoadOffer,
-  FISH_REST_SEC,
   formatSupplyHud,
   freightRate,
   jobPaidToday,
   recordFishSupply,
   recordFreightSupply,
-  REST_BUFF_SEC,
-  restBuffSec,
   RETURN_LOAD_BONUS,
   suppliedOrderPay,
   supplyMultiplier,
@@ -252,35 +249,6 @@ export const townSupplyScenarios: { name: string; run: (h: AgentHarness) => void
       expect(freightRate({ offerIndex: organ, returnLoadBonus: RETURN_LOAD_BONUS }, c.townSupply, c.day) === 1, 'illegal runs get neither');
       c.day++;
       expect(suppliedOrderPay(500, c) === 500 && jobPaidToday(c)!.payoutClean === 1000, 'gone the next day');
-    },
-  },
-  {
-    name: 'town supply (#732): fish sold at the pier makes Well Rested last two minutes longer that day',
-    run: (h) => {
-      const s = h.sim, c = s.career;
-      const rest = () => {
-        s.wakeAtBed();
-        s.essentialAction('sleep', '');
-        h.wait(3.2);
-        return c.restedSec;
-      };
-      expect(Math.abs(rest() - REST_BUFF_SEC) < 1, 'ten minutes on an ordinary day');
-      const pier = s.fishing.spots[0], me = s.getLocalAgent();
-      const sell = () => {
-        h.cheatTeleport(pier.x, pier.z, pier.y);
-        me.slots = me.slots.map(() => null);
-        c.catches = Array.from({ length: 6 }, () => ({ fish: 'butterfly', lb: 0.8 }));
-        h.press('drop');
-        expect(!c.catches.length, 'the fish should be sold');
-      };
-      const before = c.restedSec;
-      sell();
-      expect(Math.abs(c.restedSec - before - FISH_REST_SEC) < 1, `a rest already running gets the two minutes: ${before} to ${c.restedSec}`);
-      sell();
-      expect(c.restedSec < before + FISH_REST_SEC + 1, 'but only once a day');
-      expect(Math.abs(rest() - REST_BUFF_SEC - FISH_REST_SEC) < 1, 'and the next rest lasts twelve');
-      expect(restBuffSec(recordFishSupply(c.townSupply, 900, c.day).next, c.day) === REST_BUFF_SEC + FISH_REST_SEC, 'more fish is not more minutes');
-      expect(restBuffSec(c.townSupply, c.day + 1) === REST_BUFF_SEC, 'ten again tomorrow');
     },
   },
 ];

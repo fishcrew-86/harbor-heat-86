@@ -11,7 +11,7 @@ import { deliveryPay, inCurfew } from '../data/curfew';
 import { placementSize } from '../data/placementSize';
 import { fitsHideout, blockPrinters } from './placement';
 import { freightQuote } from './freight';
-import { findReturnLoadOffer, recordFreightSupply, RETURN_LOAD_BONUS, RETURN_LOAD_WINDOW_SEC, restBuffSec, supplyMultiplier } from './townSupply';
+import { findReturnLoadOffer, recordFreightSupply, RETURN_LOAD_BONUS, RETURN_LOAD_WINDOW_SEC, supplyMultiplier } from './townSupply';
 import { isParcel, StoreParcel } from './storeParcel';
 import { checkout, homeDock, isDockHome, DROP_LABEL, furnishings, offers } from './storefront';
 import { laptopSlot } from '../data/hideoutCatalog';
@@ -2406,9 +2406,9 @@ export class GameSimulation {
     const bed = activeEssential(c, true);
     if (!bed || !isEssential(bed.kind)) return;
     c.restedTier = ESSENTIALS[bed.kind].tier;
-    c.restedSec = restBuffSec(c.townSupply, c.day);
+    c.restedSec = 600;
     local.health = 120;
-    this.sandbox.pushEvent(`Well Rested · 120 HP for ${c.restedSec / 60} minutes`, 'success');
+    this.sandbox.pushEvent('Well Rested · 120 HP for 10 minutes', 'success');
     saveCareerToStorage(c);
   }
 

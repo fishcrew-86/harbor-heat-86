@@ -3,7 +3,7 @@ import { resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, CareerEconomyState, CityConfig, PlayerInput, Vec3 } from '../data/types';
 import { saveCareerToStorage } from '../modes/economy';
 import { biteWaitScale } from './coopLoops';
-import { FISH_REST_SEC, recordFishSupply } from './townSupply';
+import { recordFishSupply } from './townSupply';
 import { FishFight, ROAM_M, type FightEnd } from './fishFight';
 import { distXZ, querySupportSurface } from './math';
 
@@ -147,7 +147,6 @@ export class Fishing {
       c.catches = [];
       const sup = recordFishSupply(c.townSupply, total, c.day);
       c.townSupply = sup.next;
-      if (sup.newlyStocked && c.restedSec > 0) c.restedSec += FISH_REST_SEC;
       saveCareerToStorage(c);
       report(`Catch sold · +$${total.toLocaleString()} Clean Cash`, 'success');
       if (sup.newlyStocked && sup.message) report(sup.message, 'success');

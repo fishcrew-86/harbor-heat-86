@@ -18,9 +18,6 @@ export const RETURN_LOAD_BONUS = 1.15;
 /** Long enough to park, get out or open the phone (s) */
 export const RETURN_LOAD_WINDOW_SEC = 60;
 export const FISH_SUPPLY_MIN_CLEAN = 200;
-/** How long Well Rested lasts, and how much longer on a day the diners have your fish (s) */
-export const REST_BUFF_SEC = 600;
-export const FISH_REST_SEC = 120;
 
 const HUB_LABELS: Record<SupplyHubId, string> = {
   freight_east_depot: 'East Depot',
@@ -95,7 +92,7 @@ export function recordFishSupply(
   if (soldClean < FISH_SUPPLY_MIN_CLEAN) {
     return { next: { day, stocked: [...activeHubs(supply, day)] }, newlyStocked: false, message: null };
   }
-  return addHub(supply, 'fish_market', day, 'Front revenue +10%, Taxi +5%, Freight +5% & Well Rested +2 min today.');
+  return addHub(supply, 'fish_market', day, 'Front revenue +10%, Taxi +5% & Freight +5% today.');
 }
 
 export function supplyMultiplier(
@@ -139,11 +136,6 @@ export function formatSupplyHud(
 
   const value = hubs.length === 1 ? HUB_LABELS[hubs[0]] : hubs.map((h) => SHORT_HUB_LABELS[h]).join(', ');
   return { label: 'TOWN SUPPLY', value, title };
-}
-
-/** How long a rest lasts today: the diners cook what you sold at the pier */
-export function restBuffSec(supply: TownSupplyState | undefined, day: number): number {
-  return REST_BUFF_SEC + (activeHubs(supply, day).includes('fish_market') ? FISH_REST_SEC : 0);
 }
 
 /** What a return load and today's supply do to a freight run's pay. Illegal runs get neither. */
