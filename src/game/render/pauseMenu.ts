@@ -184,7 +184,7 @@ export class PauseMenu {
     const always = CONTROL_GROUPS.find((g) => g.id === 'any')!;
     const keys = (rows: ControlRow[]) => rows.map((r) => `<div><dt>${keycaps(r.keys)}</dt><dd>${r.does}</dd></div>`).join('');
     return `<div class="fs-tabs">${CONTROL_GROUPS.filter((g) => g !== always).map((g) => `<button data-group="${g.id}" aria-pressed="${g === group}">${g.name}</button>`).join('')}</div>
-      <div class="fs-both"><dl class="fs-keys">${keys(group.rows)}</dl>
-      <h3>${always.name}</h3><dl class="fs-keys">${keys(always.rows)}</dl><p class="fs-tip">${STUNT_TIP}</p></div>`;
+      <div class="fs-both"><section><h3>${group.name}</h3><dl class="fs-keys">${keys(group.rows)}</dl></section>
+      <section><h3>${always.name}</h3><dl class="fs-keys">${keys(always.rows)}</dl><p class="fs-tip">${STUNT_TIP}</p></section></div>`;
   }
 }

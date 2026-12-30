@@ -251,6 +251,11 @@ export class BurnerPhone {
     };
   }
 
+  /** The job you cancelled and can still take back */
+  get cancelling(): JobKey | undefined {
+    return this.leaving?.key;
+  }
+
   /** Nothing is lost yet: the job goes when the time to undo is over, or the phone closes */
   private cancel(key: JobKey) {
     this.settle();

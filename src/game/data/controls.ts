@@ -9,7 +9,7 @@ export type ControlGroupId = 'foot' | 'car' | 'boat' | 'plane' | 'place' | 'any'
 const MOVE = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight'];
 const LOOK_AROUND: ControlRow = { keys: ['Alt'], does: 'Hold to look around with the mouse', codes: ['AltLeft', 'AltRight'] };
 const RADIO: ControlRow = { keys: [',', '.'], does: 'Previous or next radio station', codes: ['Comma', 'Period'] };
-const RECOVER = 'Back to your last safe spot (only at Heat 0)';
+const RECOVER = 'Back to your last safe spot (Heat 0)';
 
 export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRow[] }[] = [
   {
@@ -20,17 +20,16 @@ export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRo
       { keys: ['Mouse'], does: 'Look around' },
       { keys: ['Shift'], does: 'Sprint', codes: ['ShiftLeft', 'ShiftRight'] },
       { keys: ['Space'], does: 'Jump', codes: ['Space'] },
-      { keys: ['E'], does: 'Use, pick up, open, get in, rear trunk / cargo transfer', codes: ['KeyE'] },
-      { keys: ['Hold E'], does: 'Rob someone you hold at gunpoint' },
+      { keys: ['E'], does: 'Use, pick up, open, get in, trunk', codes: ['KeyE'] },
+      { keys: ['Hold E'], does: 'Rob someone at gunpoint' },
       { keys: ['G'], does: 'Drop what you hold', codes: ['KeyG'] },
-      { keys: ['T'], does: 'Hand what you hold to someone close', codes: ['KeyT'] },
+      { keys: ['T'], does: 'Hand it to someone close', codes: ['KeyT'] },
       { keys: ['1', '2', '3'], does: 'Switch hand slot', codes: ['Digit1', 'Digit2', 'Digit3'] },
       { keys: ['Hold X'], does: 'Mask on, or off inside your hideout', codes: ['KeyX'] },
       { keys: ['Left click'], does: 'Fire (mask on)' },
       { keys: ['Right click'], does: 'Hold to aim' },
       { keys: ['R'], does: 'Reload', codes: ['KeyR'] },
       { keys: ['Q'], does: 'Fit or remove the suppressor', codes: ['KeyQ'] },
-      { keys: ['B'], does: 'Start placing items in your hideout', codes: ['KeyB'] },
     ],
   },
   {
@@ -40,7 +39,7 @@ export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRo
       { keys: ['W', 'S'], does: 'Gas, and brake or reverse' },
       { keys: ['A', 'D'], does: 'Steer' },
       { keys: ['Space'], does: 'Handbrake' },
-      { keys: ['E'], does: 'Get out, or use the shop you stopped at' },
+      { keys: ['E'], does: 'Get out, or use the shop here' },
       LOOK_AROUND,
       RADIO,
       { keys: ['K'], does: 'Lock or unlock the doors', codes: ['KeyK'] },
@@ -66,7 +65,7 @@ export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRo
     rows: [
       { keys: ['W', 'S'], does: 'More or less engine power' },
       { keys: ['A', 'D'], does: 'Turn' },
-      { keys: ['↑', '↓'], does: 'Nose up or down (or move the mouse)' },
+      { keys: ['↑', '↓'], does: 'Nose up or down (or the mouse)' },
       { keys: ['Space'], does: 'Wheel brakes on the ground' },
       { keys: ['G'], does: 'Drop a smuggling crate' },
       { keys: ['E'], does: 'Climb out, once you have landed' },
@@ -79,7 +78,7 @@ export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRo
     id: 'place',
     name: 'Placing items',
     rows: [
-      { keys: ['B'], does: 'Start or stop placing, in your hideout' },
+      { keys: ['B'], does: 'Start or stop, in your hideout', codes: ['KeyB'] },
       { keys: ['[', ']'], does: 'Pick another item', codes: ['BracketLeft', 'BracketRight'] },
       { keys: ['R'], does: 'Turn it' },
       { keys: ['G'], does: 'Snap it to the grid, or not' },
@@ -93,10 +92,10 @@ export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRo
       { keys: ['P'], does: 'Phone: work, money, Heat', codes: ['KeyP'] },
       { keys: ['M'], does: 'City map. Click it to set a pin', codes: ['KeyM'] },
       { keys: ['C'], does: 'Switch camera', codes: ['KeyC'] },
-      { keys: ['Enter'], does: 'Crew chat: type a line to your friends in town' },
-      { keys: ['Y'], does: 'Ping where you look, then 1 Here, 2 Danger or 3 Need a ride', codes: ['KeyY'] },
+      { keys: ['Enter'], does: 'Crew chat with friends in town' },
+      { keys: ['Y'], does: 'Ping the spot you look at', codes: ['KeyY'] },
       { keys: ['H'], does: 'This page: every key', codes: ['KeyH'] },
-      { keys: ['Esc'], does: 'Close what is open, or this menu', codes: ['Escape'] },
+      { keys: ['Esc'], does: 'Close what is open, or the menu', codes: ['Escape'] },
       { keys: ['F11'], does: 'Full screen', codes: ['F11'] },
     ],
   },
