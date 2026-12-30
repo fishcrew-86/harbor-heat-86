@@ -1,6 +1,7 @@
 import { raidStatus } from '../modes/frontRaid';
 import { saveCareerToStorage } from '../modes/economy';
 import { isRaidCrew, raidPlan } from '../sim/frontRaidTeam';
+import { createItem } from '../sim/itemSystem';
 import { AgentHarness } from './agentHarness';
 import { withSavedCareer } from './saveFixture';
 
@@ -255,6 +256,23 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       h.wait(1);
       const cars = h.sim.vehicles.filter((v) => isRaidCrew(v.id));
       expect(officers().length === 2 && cars.length === 2 && new Set(cars.map((v) => v.id)).size === 2, `a new crew in a car of its own: ${cars.map((v) => v.id)}`);
+    },
+  },
+  {
+    name: "front raid (#517): goods a player put in the raid cruiser's trunk don't vanish with it",
+    run: (h) => {
+      const { c, cruiser, officers, until } = raided(h, 1000);
+      Object.assign(c.activeRaid!, { stage: 'at_safe' });
+      const car = cruiser()!;
+      const item = createItem('jewelry_bag', car.pos);
+      item.inVehicleTrunkId = car.id;
+      h.sim.items.push(item);
+      car.trunkSlots.push(item.id);
+      for (const o of officers()) Object.assign(o, { alive: false, health: 0 });
+      h.wait(0.5);
+      expect(!c.activeRaid, 'the raid is beaten');
+      until(() => !h.sim.frontRaid.officerIds.length, 200, 'the crew being cleared away');
+      expect(h.sim.vehicles.includes(car) && !car.driverId && car.trunkSlots.includes(item.id), 'the cruiser stays, with the goods in it');
     },
   },
   {

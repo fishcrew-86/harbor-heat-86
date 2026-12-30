@@ -287,7 +287,9 @@ export class FrontRaidTeam {
     if (car && t.car !== 'away' && onFoot === 0 && inCar > 0) t.car = 'away';
     const carGone = !car || ((t.car === 'away' || inCar === 0) && unseen(car.pos) && onFoot === 0) || t.leaveSec > LEAVE_MAX_SEC * 2;
     if (carGone && t.officers.every((o) => !w.agents.some((a) => a.id === o.id))) {
-      if (car) w.removeVehicle(car);
+      // a player's goods in its trunk: the cruiser is left where it stands
+      if (car?.trunkSlots.length) Object.assign(car, { driverId: null, ownerId: null, sirenActive: false });
+      else if (car) w.removeVehicle(car);
       this.team = null;
       this.downedBy.clear();
     }
