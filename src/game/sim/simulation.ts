@@ -167,6 +167,7 @@ import { TunnelHunt } from './tunnelHunt';
 import { CarRadio, type RadioNow } from './carRadio';
 import { coopDeliverySplit, nearbyFishingBuddies, passengersAboard } from './coopLoops';
 import { recordCleanTake, recordHeatEscape, recordReturnLoad, recordScoreMemory, recordStuntMemory } from './worldMemory';
+import { GEAR_RANGE, isPowerGear } from '../data/powerGear';
 import { isWallItem, passesOver, wallSpot } from './wallPlacement';
 import { handsBusy, startMaskUp, stepMaskUp } from './maskUp';
 import { RideAlong } from './rideAlong';
@@ -1340,7 +1341,7 @@ export class GameSimulation {
   private syncLoosePrinters(): boolean {
     const before = this.career.loosePrinters;
     this.career.loosePrinters = this.items.flatMap(({ kind, value, printer, consumed, placedHideoutItemId, holderId }) =>
-      (printer || kind === 'power_cooler') && !consumed && !placedHideoutItemId && (!holderId || holderId === LOCAL_AGENT_ID) ? [{ kind, value, printer }] : []);
+      (printer || isPowerGear(kind)) && !consumed && !placedHideoutItemId && (!holderId || holderId === LOCAL_AGENT_ID) ? [{ kind, value, printer }] : []);
     return before.length !== this.career.loosePrinters.length || before.some((x, i) => x.printer !== this.career.loosePrinters[i].printer);
   }
 
@@ -2664,7 +2665,7 @@ export class GameSimulation {
 
   /** Only Hideout furniture & equipment (never illicit loot crates/duffels) may be stowed in Placeable Inventory (#220 review). */
   private isPlaceableEquipment(kind: ItemKind): boolean {
-    return kind === 'power_cooler' || isPrinter(kind);
+    return isPowerGear(kind) || isPrinter(kind);
   }
 
   /** Stow the active held Hideout equipment item into the Hideout's Placeable Inventory (#220, ADR-022). */
@@ -2782,7 +2783,7 @@ export class GameSimulation {
       valid: true,
       snappedSlotLabel: null,
       snapEnabled: this.placementSnapEnabled,
-      rangeRadiusM: kind === 'power_cooler' ? 3.0 : null,
+      rangeRadiusM: GEAR_RANGE[kind] ?? null,
     };
     this.updatePlacementPreview(local);
     return true;
@@ -2920,7 +2921,7 @@ export class GameSimulation {
     } else if (this.placementSnapEnabled) {
       const slots = getHideoutPlacementSlots(hideout);
       let bestDist = 1.35;
-      const floorOnly = p.kind === 'fleet_screen' || p.kind === 'key_rack' || isBed(p.kind) || p.kind === 'laptop' || p.kind === 'tool_locker' || p.kind === 'rat_pen' || isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
+      const floorOnly = p.kind === 'fleet_screen' || p.kind === 'key_rack' || isBed(p.kind) || p.kind === 'laptop' || p.kind === 'tool_locker' || p.kind === 'rat_pen' || p.kind === 'battery_bank' || isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
       for (const s of slots) {
         if (floorOnly && s.id.startsWith('bench')) continue;
         if (this.placementTaken(p, s.x, s.z, s.yaw + this.placementYawOffset)) continue;
