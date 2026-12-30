@@ -5,6 +5,8 @@ import { validateClientMessage } from '../../../server/validators';
 import { KNOCKDOWN } from '../sim/playerKnockdown';
 import type { AgentHarness } from './agentHarness';
 import { coop } from './coopRoom';
+import { startTraffic } from './sharedTrafficScenarios';
+import { trafficKind } from '../sim/traffic';
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -221,6 +223,30 @@ export const playerKnockdownScenarios: { name: string; run: (h: AgentHarness) =>
       expect(a.sim.knockdown.down, "b's car should knock a down");
       const past = seen!.pos.z + reach - me.pos.z;
       expect(Math.abs(past) < 1, `its bumper should be at you when it hits, not ${past.toFixed(1)} m past`);
+    }),
+  },
+  {
+    name: "knockdown (#719): a friend's traffic (#764) knocks you down, a long pickup too",
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      startTraffic(a);
+      room.tick(4);
+      startTraffic(b);
+      room.tick(1);
+      expect(b.sim.sharedTraffic.following, "b shows a's traffic");
+      const me = b.sim.getLocalAgent();
+      b.sim.getLocalVehicle()!.driverId = null;
+      me.vehicleId = null;
+      const pickup = () => b.sim.traffic!.cars.find((c) => trafficKind(c.id) === 'pickup' && c.speed > 6);
+      for (let t = 0; t < 30 && !pickup(); t += 0.5) room.tick(0.5);
+      const car = pickup();
+      expect(car, 'a pickup should drive by');
+      // stepped out right in front of it: a's car has no time to stop for b
+      const ahead = VEHICLE_ARCHETYPES.pickup.length / 2 + 0.6;
+      me.pos = { x: car.pos.x + Math.sin(car.yaw) * ahead, y: car.pos.y, z: car.pos.z + Math.cos(car.yaw) * ahead };
+      me.health = 100;
+      for (let t = 0; t < 1 && !b.sim.knockdown.down; t += DT) room.tick(DT);
+      expect(b.sim.knockdown.down && me.health < 100, `it should knock b down, not push them along (${me.health} HP)`);
     }),
   },
 ];
