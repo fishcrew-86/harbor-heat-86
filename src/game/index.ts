@@ -411,7 +411,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   scene.add(friendTags);
   scene.add(crowd.root);
   const taxiMeshes = new TaxiMeshes();
-  scene.add(taxiMeshes.traveler.root);
+  scene.add(taxiMeshes.traveler.root, taxiMeshes.vip.root);
 
   // 4. Camera Rig & Diegetic HUD
   const cameraRig = new CameraRig((container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight));
