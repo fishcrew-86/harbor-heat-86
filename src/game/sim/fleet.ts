@@ -1,4 +1,5 @@
 import { FLEET_ROUTES, fleetBay } from '../data/fleetConfig';
+import { RATS, type RatKind } from '../data/ratPen';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, CareerEconomyState, CityConfig, FleetContract, FleetRoute, Vec3, VehicleState } from '../data/types';
 import { saveCareerToStorage } from '../modes/economy';
@@ -15,15 +16,23 @@ export class FleetRun {
   private checked = false;
   private yard: Vec3;
   private destination: Vec3;
+  /** The far end of the last trip */
+  private far: Vec3;
   constructor(readonly slot: number, readonly van: VehicleState, readonly driver: AgentState,
     readonly contract: FleetContract, private city: CityConfig) {
     this.yard = resolveCityPlacementVec3(city, fleetBay(slot));
     this.seconds += (slot - 1) * 2;
-    this.destination = this.yard;
+    this.destination = this.far = this.yard;
   }
 
   get status() {
     return this.stop ?? (this.route ? FLEET_ROUTES[this.route].name : 'Return to yard');
+  }
+
+  /** How far along the van is between the yard (0) and its delivery (1). Straight lines: it drives a little further. */
+  get along(): number {
+    const out = distXZ(this.van.pos, this.yard), left = distXZ(this.van.pos, this.far);
+    return this.far === this.yard ? 0 : out / Math.max(1, out + left);
   }
 
   private wait(stop: Stop, seconds: number) {
@@ -60,13 +69,42 @@ export class FleetRun {
           return this.destination;
         }
         const job = FLEET_ROUTES[this.route!];
-        const fees = Math.min(job.gross - job.upkeep, contract.expenses);
-        const net = job.gross - job.upkeep - fees;
+        let bonus = 0;
+        let extra = '';
+        if (this.route === 'rats') {
+          let sold = 0;
+          const remaining = () => 2 - sold;
+          const takeFrom = (bucket: Record<RatKind, number>, kind: RatKind) => {
+            const take = Math.min(bucket[kind], remaining());
+            if (take <= 0) return;
+            bucket[kind] -= take;
+            sold += take;
+            bonus += take * RATS[kind].price;
+          };
+          for (const placed of c.placedHideoutItems) {
+            if (remaining() <= 0) break;
+            if (placed.kind !== 'rat_pen' || !placed.ratPen) continue;
+            takeFrom(placed.ratPen.boxed, 'fancy');
+            takeFrom(placed.ratPen.boxed, 'feeder');
+            takeFrom(placed.ratPen.grown, 'fancy');
+            takeFrom(placed.ratPen.grown, 'feeder');
+          }
+          if (sold > 0) extra = ` · +${sold} rat${sold === 1 ? '' : 's'} sold`;
+        } else if (this.route === 'fronts') {
+          const fronts = Math.min(4, c.ownedFrontIds.length);
+          if (fronts > 0) {
+            bonus = fronts * 200;
+            c.exposure = Math.max(0, c.exposure - 1);
+            extra = ` · ${fronts} front${fronts === 1 ? '' : 's'} restocked`;
+          }
+        }
+        const fees = Math.min(job.gross + bonus - job.upkeep, contract.expenses);
+        const net = job.gross + bonus - job.upkeep - fees;
         contract.expenses -= fees;
         contract.deliveries++;
         contract.earnings += net;
         c.bankCash += net;
-        report(`Van ${slot} · ${job.name} +$${net.toLocaleString()} banked · $${(job.upkeep + fees).toLocaleString()} costs`, 'success');
+        report(`Van ${slot} · ${job.name} +$${net.toLocaleString()} banked${extra} · $${(job.upkeep + fees).toLocaleString()} costs`, 'success');
         this.route = null;
         this.destination = this.yard;
         this.stop = null;
@@ -79,7 +117,7 @@ export class FleetRun {
         return null;
       } else {
         this.route = contract.assignment;
-        this.destination = resolveCityPlacementVec3(this.city, FLEET_ROUTES[this.route].stop);
+        this.destination = this.far = resolveCityPlacementVec3(this.city, FLEET_ROUTES[this.route].stop);
         this.checked = false;
         this.stop = null;
       }

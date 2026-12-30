@@ -1,4 +1,5 @@
 import type { CityConfig } from '../data/types';
+import { GETAWAY_JOBS } from '../data/getawayJobs';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import { DROP_LABEL } from '../sim/storefront';
 import { isParcel, PARCEL_PIN } from '../sim/storeParcel';
@@ -23,6 +24,11 @@ export const OWN_LEGEND: readonly [OwnMarkerKind, string][] = [
 
 export type OwnMarkerSource = Pick<SimSnapshot, 'career' | 'vehicles' | 'localAgent' | 'fleetRuns' | 'items'>;
 
+const spotOf = (city: CityConfig, placement: string) => {
+  const { x, z } = resolveCityPlacementVec3(city, placement);
+  return { x, z };
+};
+
 /** Worked out from the live game each time, so nothing here can go stale. When badges crowd, later ones make way. */
 export function ownMarkers(city: CityConfig, { career, vehicles, localAgent, fleetRuns, items }: OwnMarkerSource): OwnMarker[] {
   const out: OwnMarker[] = [];
@@ -41,6 +47,13 @@ export function ownMarkers(city: CityConfig, { career, vehicles, localAgent, fle
     const drop = city.freightNodes.find((n) => n.id === job.dropoffNodeId);
     if (pickup) out.push({ kind: 'pickup', label: `PICKUP: ${pickup.name}`, x: pickup.x, z: pickup.z });
     if (drop) out.push({ kind: 'dropoff', label: `${taxi ? 'TAXI DROP' : 'DELIVER'}: ${drop.name}`, x: drop.x, z: drop.z });
+  }
+  const getaway = career.getaway?.run;
+  const drive = getaway && GETAWAY_JOBS.find((j) => j.id === getaway.id);
+  if (drive) {
+    // the labels are the ones the job's own pin has
+    if (getaway.stage === 'pickup') out.push({ kind: 'pickup', label: `GETAWAY CAR: ${drive.car.label}`, ...spotOf(city, drive.pickup) });
+    out.push({ kind: 'dropoff', label: `GETAWAY DROP: ${drive.dropName}`, ...spotOf(city, drive.drop) });
   }
   const run = career.activeSmuggleRun;
   const pad = run && city.sites.find(({ id }) => id === run.dropSiteId)?.nodes.drop;

@@ -1,4 +1,5 @@
 import { MAX_CONNECTIONS, playerIdFor, WRONG_CODE_MS } from '../../../server/crewHost';
+import { takesBrotli } from '../../../server/compressed';
 import { validateClientMessage } from '../../../server/validators';
 import { FrameReader, MAX_MESSAGE_BYTES } from '../../../server/webSocket';
 import { HARBOR_CITY } from '../data/harborCity';
@@ -86,6 +87,38 @@ export const crewServerScenarios: { name: string; run: () => void }[] = [
       expect(sim.sandbox.eventLog.some((e) => e.text === 'Vinnie is in town'), 'the message should show');
     },
   },
+  scenario('a line that dies without a word is noticed, and what was dropped meanwhile arrives (#715)', (room) => {
+    const a = room.join('a', { delayMs: 60 }), b = room.join('b', { delayMs: 60 });
+    room.tick(1);
+    room.player(a).offline = true; // nothing arrives any more, and nobody closes the connection
+    room.tick(6);
+    expect(!said(a, 'Lost the crew server'), 'a few seconds are only a slow network');
+    const me = a.sim.getLocalAgent();
+    if (me.vehicleId) a.press('enter_exit');
+    const gun = a.sim.items.find((i) => i.holderId === me.id)!;
+    a.press('drop');
+    expect(!gun.holderId, 'a should have put the gun down');
+    room.tick(9);
+    expect(said(a, 'Lost the crew server') && !a.sim.roomSync.wsConnected, 'a should know by now');
+    room.back(a);
+    room.tick(5);
+    expect(said(a, 'Back with the crew') && seenBy(a) === 'b' && seenBy(b) === 'a', `a sees "${seenBy(a)}", b sees "${seenBy(b)}"`);
+    expect(b.sim.items.some((i) => i.townLootId && i.kind === gun.kind && !i.consumed), 'b should find the gun');
+    room.recount(a);
+  }),
+  scenario('a quiet town and a tab in the background are not a dead line (#715)', (room) => {
+    const a = room.join('a', { delayMs: 60 });
+    room.tick(1);
+    // in the menu the game sends nothing, so nothing comes back but the server's own word
+    for (let i = 0; i < 40 * 60; i++) room.idle(a);
+    expect(!said(a, 'Lost the crew server') && a.sim.roomSync.wsConnected, 'alone in the menu is no reason to reconnect');
+    const p = room.player(a);
+    p.offline = p.asleep = true; // a laptop that was shut for half a minute, with the connection intact
+    room.tick(30);
+    p.offline = p.asleep = false;
+    room.tick(6);
+    expect(!said(a, 'Lost the crew server'), 'time asleep does not count');
+  }),
   scenario('everyone gets their own bay, and it is still theirs after others joined', (room) => {
     const [a, b] = ['a', 'b'].map((n) => room.join(n));
     expect(bayOf(a) === 1 && bayOf(b) === 2, `bays ${bayOf(a)} and ${bayOf(b)}`);
@@ -275,6 +308,13 @@ export const crewServerScenarios: { name: string; run: () => void }[] = [
       expect(cleanCode(' ab<c>1-2 ') === 'ABC1-2', cleanCode(' ab<c>1-2 '));
       const key = '0123456789abcdef0123456789abcdef';
       expect(/^p_[a-f0-9]{16}$/.test(playerIdFor(key)) && !playerIdFor(key).includes(key.slice(0, 8)), playerIdFor(key));
+    },
+  },
+  {
+    name: 'crew server: the small copy of a file goes only to a browser that can unpack it',
+    run: () => {
+      for (const yes of ['br', 'gzip, deflate, br, zstd', 'gzip, BR;q=0.5']) expect(takesBrotli(yes), `${yes} should get it`);
+      for (const no of [undefined, '', 'gzip, deflate', 'gzip, br;q=0', 'br; q=0.0', 'brotli']) expect(!takesBrotli(no), `${no} should not`);
     },
   },
 ];

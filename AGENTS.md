@@ -127,12 +127,15 @@ src/
 - **`docs/ROADMAP.md`** — The 3 Playable Milestones with checklists and acceptance criteria.
 - **`CONTRIBUTING.md`** — Branching, Pull Request rules, and CI workflow.
 - **`docs/AGENT_SKILLS.md`** — Project skills in `.claude/skills/` (grill-me, grill-with-docs, gauntlet-loop, earshot, real-sound, …) and how to use each.
-- **`docs/research/`** — Design research. **Required reading before planning or changing any heist loop** (Big Scores, Apt Breach, Shakedown, Lab Vault, Bank Vault, armored car, casino, evidence lockup, escape/exit routes):
+- **`docs/research/`** — Design research.
+  - **Required before designing or modifying gameplay loops, co-op mechanics, side hustles or game feel.** Read [Fun Is Not a Feature](docs/research/fun-is-not-a-feature-game-science.md) and use its eight principles to identify what the player should enjoy and how to test it.
+  - **Also required before planning or changing any heist loop** (Big Scores, Apt Breach, Shakedown, Lab Vault, Bank Vault, armored car, casino, evidence lockup, escape/exit routes)
   - `docs/research/heist-replayability-anti-repetition.md` — how Payday/GTA keep heists familiar yet never repetitive (fixed layout + shifting nodes, greed curve, seamless Plan B).
   - `docs/research/heist-stealth-walkthrough-compendium.md` — exhaustive Payday/GTA heist and stealth walkthroughs for reference.
   Cite which ideas you used (or rejected) in the issue/PR plan.
 - **`.claude/skills/baku-models/`** — How to build, animate and load a new 3D model with Blender (Baku), the proposed default for new models (ADR-024).
 - **`docs/AGENT_PLAYTEST.md`** — Headless agent harness: play the game from the CLI (`npm run agent:serve` + `npm run agent -- <cmd>`) and run playable scenario tests (`npm run test:scenarios`). `npm run look` lets agents see models/UI/scenes and analyse sounds. Project skill: `.claude/skills/playtest-harbor-heat/`.
+- **`docs/SOUND_GARDEN.md`** — Shared read-only Sound Garden SFX library (`https://sound.dudeltron14.win`, AI manifest at `/llms.txt`, `/api/search` & `/api/buckets` endpoints, and 11 Harbor Heat category buckets).
 
 ---
 

@@ -1,6 +1,6 @@
 import { CIVILIAN_TUNING as TUNING, vehicleDamage } from '../data/civilianConfig';
 import type { Vec3 } from '../data/types';
-import type { Pedestrian, PedestrianPopulation } from './pedestrians';
+import type { CivilianHit, Pedestrian, PedestrianPopulation } from './pedestrians';
 import type { CarBody } from './propCollision';
 import { hipCentre } from './ragdoll';
 
@@ -66,8 +66,17 @@ function hipSpeed(p: Struck): { x: number; z: number } {
   return { x: (points[i].x - prev[i].x) * 60, z: (points[i].z - prev[i].z) * 60 };
 }
 
-/** Every vehicle against every civilian nearby. Call after the vehicles have moved and before the population steps. */
-export function strikeCivilians(pop: PedestrianPopulation, cars: readonly StrikingCar[], dt: number): void {
+/**
+ * Every vehicle against every civilian nearby. Call after the vehicles have moved and before the population steps.
+ * `told` hears each hit that landed, for the friend whose game runs the crowd (#663).
+ */
+export function strikeCivilians(pop: PedestrianPopulation, cars: readonly StrikingCar[], dt: number,
+  told: (id: number, hit: CivilianHit) => void = () => {}): void {
+  const hit = (id: number, h: CivilianHit) => {
+    const result = pop.hit(id, h);
+    if (result !== 'ignored') told(id, h);
+    return result;
+  };
   for (const car of cars) {
     if (Math.hypot(car.vel.x, car.vel.z) < STILL) continue;
     const reach = car.length / 2 + 2;
@@ -80,12 +89,12 @@ export function strikeCivilians(pop: PedestrianPopulation, cars: readonly Striki
       if (p.ragdoll) {
         // the solver handles the shoving about. One pass is one blow: the next counts once they have come to rest
         if (!knockdown || pop.strikingStill(p.id, car.id) || hipCentre(p.ragdoll).y > p.pos.y + 0.6) continue;
-        pop.hit(p.id, { sourceId: car.id, byPlayer: car.byPlayer, point, damage: vehicleDamage(closing), knockdown, struck: closing,
+        hit(p.id, { sourceId: car.id, byPlayer: car.byPlayer, point, damage: vehicleDamage(closing), knockdown, struck: closing,
           dv: runOver(normal, closing) });
         continue;
       }
       const push = knockdown ? closing * THROW : Math.max(BRUSH_PUSH, closing * 1.2);
-      const result = pop.hit(p.id, { sourceId: car.id, byPlayer: car.byPlayer, point, damage: vehicleDamage(closing), knockdown, struck: knockdown ? closing : undefined,
+      const result = hit(p.id, { sourceId: car.id, byPlayer: car.byPlayer, point, damage: vehicleDamage(closing), knockdown, struck: knockdown ? closing : undefined,
         dv: { x: normal.x * push, y: knockdown ? lift(closing) : 0, z: normal.z * push } });
       if (result !== 'down' && result !== 'killed') continue;
       // what the person gained, the car lost

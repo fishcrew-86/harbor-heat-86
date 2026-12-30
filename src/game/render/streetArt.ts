@@ -18,9 +18,9 @@ const NIGHT_LIFT = 0.32;
 export const DIM_LIFT = 0.16;
 const lifted = new Map<string, THREE.Material>();
 /** The shared art finish with a faint glow of each corner's own colour after dark, as all street furniture has (#76) */
-export function streetMaterial(finish: Finish, lift = NIGHT_LIFT): THREE.Material {
+export function streetMaterial(finish: Finish, lift = NIGHT_LIFT, soft = false): THREE.Material {
   finish = drawnAs(finish);
-  const key = `${finish}:${lift}`;
+  const key = `${finish}:${lift}:${soft}`;
   let m = lifted.get(key);
   if (m) return m;
   if (finish === 'glass') m = artMaterial('glass');
@@ -28,17 +28,18 @@ export function streetMaterial(finish: Finish, lift = NIGHT_LIFT): THREE.Materia
     const s = finish === 'glow'
       ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 })
       : artMaterial(finish).clone() as THREE.MeshStandardMaterial;
+    if (soft) s.flatShading = false;
     s.userData = {}; // litter and barrier arms use it and must stay apart from the static batches
     s.emissive.setHex(0xffffff);
     if (finish === 'glow') glowsAtNight(s, 'emissiveIntensity', 0.4, 1.6);
     else glowsAtNight(s, 'emissiveIntensity', 0, lift);
     // pale concrete and paper are held back, so they sit in the same dark as the ground under them
-    const soft = finish === 'glow' ? '' : ' / (1.0 + 6.0 * dot(vColor.rgb, vec3(0.2126, 0.7152, 0.0722)))';
+    const held = finish === 'glow' ? '' : ' / (1.0 + 6.0 * dot(vColor.rgb, vec3(0.2126, 0.7152, 0.0722)))';
     s.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= vColor.rgb${soft};`);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= vColor.rgb${held};`);
     };
-    describeSurface(s, { glowsOwn: true, soft: !!soft, dimLamps: !!soft }); // it scales the lamps' light too, as that is added first
-    s.customProgramCacheKey = () => `street-lift${soft}`;
+    describeSurface(s, { glowsOwn: true, soft: !!held, dimLamps: !!held }); // it scales the lamps' light too, as that is added first
+    s.customProgramCacheKey = () => `street-lift${held}`;
     if (finish !== 'glow') catchesLamps(readsFinish(s), 0.6);
     s.name = `street-${finish}`;
     m = s;
@@ -76,6 +77,30 @@ const lampBowl = new THREE.MeshStandardMaterial({ color: 0xffe4a0, emissive: 0xf
 /** Too low, thin or leafy for its shadow to be missed; there are thousands of them */
 const NO_SHADOW = /^st_(bed_|bush|flowers|soil|grass|reeds|litter|fence_|rail_|picket|sign_foot|yard_foot|yard_lens|slat|shop_bin|piling)/;
 
+const TREE = /^st_tree_/;
+const softened = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
+/** A tree with its corners' light mostly shared between the faces that meet there: leafy clumps, not cut stone */
+export function softTree(tree: THREE.BufferGeometry): THREE.BufferGeometry {
+  let out = softened.get(tree);
+  if (out) return out;
+  out = tree.clone();
+  const p = out.getAttribute('position');
+  const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const at = (i: number) => [p.getX(i), p.getY(i), p.getZ(i)].map((v) => Math.round(v * 1000)).join();
+  const faces: THREE.Vector3[] = [], shared = new Map<string, THREE.Vector3>();
+  for (let i = 0; i < p.count; i += 3) {
+    a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1).sub(a); c.fromBufferAttribute(p, i + 2).sub(a);
+    const n = new THREE.Vector3().crossVectors(b, c).normalize();
+    faces.push(n);
+    for (let k = i; k < i + 3; k++) shared.set(at(k), (shared.get(at(k)) ?? new THREE.Vector3()).add(n));
+  }
+  const normal = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) a.copy(shared.get(at(i))!).normalize().multiplyScalar(0.75).addScaledVector(faces[Math.floor(i / 3)], 0.25).normalize().toArray(normal, i * 3);
+  out.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  softened.set(tree, out);
+  return out;
+}
+
 const CELL = 120;
 /** Things lower than this are left out beyond SMALL_RANGE, where they are a few pixels tall. The rest show from anywhere, in bigger cells. */
 const SMALL = 2.6;
@@ -97,10 +122,11 @@ export function mergeStreetArt(parent: THREE.Object3D, placements: readonly ArtP
     for (const { geometry, finish } of artParts(p.model, p.tint)) {
       const bowl = p.model === 'st_yard_lens';
       const cast = finish !== 'glass' && finish !== 'glow' && !NO_SHADOW.test(p.model);
-      const key = `${cell}|${bowl ? 'bowl' : finish}|${cast}`;
+      const soft = TREE.test(p.model) && finish === 'matte';
+      const key = `${cell}|${bowl ? 'bowl' : finish}|${cast}|${soft}`;
       let c = cells.get(key);
-      if (!c) cells.set(key, (c = { material: bowl ? lampBowl : streetMaterial(finish, lift), cast, small, parts: [] }));
-      c.parts.push(geometry.clone().applyMatrix4(p.matrix));
+      if (!c) cells.set(key, (c = { material: bowl ? lampBowl : streetMaterial(finish, lift, soft), cast, small, parts: [] }));
+      c.parts.push((soft ? softTree(geometry) : geometry).clone().applyMatrix4(p.matrix));
     }
   }
   for (const { material, cast, small, parts } of cells.values()) {
@@ -157,6 +183,7 @@ function chainLink(): THREE.MeshStandardMaterial | null {
   return glowsAtNight(m, 'emissiveIntensity', 0, 0.12);
 }
 
+const BOAT_TRIM = 0xe6d8b4, BOAT_ROOF = 0xb94a3a;
 /** Yards whose dressing lays its own trim over plain boxes: the depot, casino, lockup and jewellers' yards */
 const trimmedElsewhere = (id: string) => /^(dep|cas)_yard_|^dep_fence|^(lck_yard|gem_alley)_dumpster/.test(id);
 const HIDEOUT_YARD = new RegExp(`^(${HIDEOUT_AREAS.map((a) => a.id).join('|')})_`);
@@ -273,7 +300,8 @@ export class StreetArt {
         if (/_vent_stack$/.test(p.id) && HIDEOUT_YARD.test(p.id)) return this.put('st_vent_stack', x, y, z, 0, w / 2.2, h / 2.2, d / 2.2, shades('metal_paint', color, 1.12, 0.72));
         if (/_empties/.test(p.id)) return this.put('st_wood_crate', x, y, z, 0, w / 1.2, h / 0.8, d / 1.2);
         if (p.id === 'exchange_paper_pallet') return this.put('st_pallet_low', x, y, z, 0, w / 1.2, h / 0.6, d);
-        if (/_boat_\d+_hull$/.test(p.id)) return this.put('st_boat_hull', x, y, z, turn, len / 8, h / 1.75, wid / 2.6, { paint: color });
+        if (/_boat_\d+_hull$/.test(p.id)) return this.put('st_boat_hull', x, y, z, turn, len / 8, h / 1.75, wid / 2.6, { paint: color, paint_lo: shade(color, 0.55), paint_trim: BOAT_TRIM });
+        if (/_boat_\d+_cabin$/.test(p.id)) return this.put('st_boat_house', x, y, z, turn, len / 2.3, h / 3.95, wid / 1.7, { paint: BOAT_ROOF, paint_lo: shade(BOAT_ROOF, 0.55) });
         return false;
       case 'partition':
         if (/_(yard|west)_fence$/.test(p.id)) return run('st_picket_bay', 1, h, 1, shades('board', color, 1.1, 0.75)) > 0;

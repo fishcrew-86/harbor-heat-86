@@ -1,8 +1,12 @@
 import * as THREE from 'three';
 import { HALL_COLUMNS, HALL_COLUMN_LINE, HALL_FLAGPOLES, SIDE_DOOR_Z } from '../data/cityHall';
+import { LITTER_BAG, LITTER_BAG_PAY } from '../data/litterConfig';
 import { hasArt } from './artModels';
 import { eraGrade, glowsAtNight } from './atmosphere';
 import { createRoomArt, hangCeiling, hangPrint, lineWall, mapFurniture, pilasters, tileFloor, type WallStyle } from './landmarkArt';
+
+/** Community Service signs, as green as the litter work's marks elsewhere */
+const SERVICE_GREEN = '#14532d';
 
 /** Harbor City Hall & Courthouse (#209) dressing, in local metres around (CX, CZ). */
 export function dressCityHall(group: THREE.Group): void {
@@ -149,6 +153,8 @@ export function dressCityHall(group: THREE.Group): void {
   box(gold, 4.28, 0.2, 0.44, 0, 3.55, -11.0);
   for (const dz of [-2.05, 2.05]) box(steel, 0.42, 3.55, 0.18, 15.0, 1.77, SIDE_DOOR_Z + dz);
   box(steel, 0.44, 0.2, 4.28, 15.0, 3.55, SIDE_DOOR_Z);
+  // beside the front door: the litter counter is inside (#648)
+  signFace('LITTER BAGS', 'COMMUNITY SERVICE  ·  INSIDE', 1.55, 0.72, 3.14, 2.3, -11.1, Math.PI, SERVICE_GREEN);
   signFace('CITY CLERK', 'COMMUNITY SERVICE  ·  ENTRANCE', 4.0, 0.85, 15.22, 4.3, SIDE_DOOR_Z, Math.PI / 2);
   light(0xffe0a8, 4, 9, 16.4, 3.4, SIDE_DOOR_Z);
 
@@ -199,7 +205,7 @@ export function dressCityHall(group: THREE.Group): void {
   cyl(gold, 1.25, 0.035, 0, 0.073, -6.0, 24);
   cyl(navy, 0.85, 0.04, 0, 0.075, -6.0, 24);
 
-  // City Clerk / Community Service counter
+  // City Clerk, and Community Service across the lobby
   const at = mapFurniture(room, 'bldg_city_hall');
   const clerk = at('ch_clerk_counter');
   if (shaped) {
@@ -210,7 +216,7 @@ export function dressCityHall(group: THREE.Group): void {
     clerk.art('lm_papers', { dx: 1.9, dy, dz: 0.15, yaw: 2.6 });
     for (const dx of [-1.6, 1.4]) clerk.art('lm_court_chair', { dx, dy: 0.06, dz: 1.2, yaw: Math.PI });
   } else {
-    // City Clerk / Community Service counter details
+    // City Clerk counter details
     const { x, z } = clerk;
     box(marble, 5.7, 0.08, 1.12, x, 1.14, z);
     box(gold, 5.7, 0.06, 0.06, x, 1.24, z - 0.48);
@@ -218,17 +224,35 @@ export function dressCityHall(group: THREE.Group): void {
     box(crtGlow, 0.36, 0.26, 0.04, x - 1.3, 1.38, z + 0.22);
     box(white, 0.4, 0.08, 0.3, x + 1, 1.22, z);
   }
-  // Community Service trash-bag dispenser bin beside the clerk desk
+  // Waste bin beside the clerk desk
   box(navy, 0.8, 0.9, 0.7, -12.6, 0.45, -5.8);
   box(gold, 0.84, 0.08, 0.74, -12.6, 0.92, -5.8);
-  signFace('CITY CLERK', 'PERMITS  ·  COMMUNITY SERVICE', 5.2, 0.95, -9.2, 3.6, -1.72, Math.PI);
+  // Community Service: full litter bags come in over this counter
+  const service = at('ch_service_counter');
+  if (shaped) {
+    const dy = service.h + 0.08;
+    service.counter(Math.PI, [0.1, 0.08, 0.12]);
+    service.art('lm_terminal', { dx: 1.7, dy, dz: 0.1 });
+    service.art('lm_papers', { dx: -1.4, dy, yaw: Math.PI });
+    for (const dx of [-1.4, 1.4]) service.art('lm_court_chair', { dx, dy: 0.06, dz: 1.15, yaw: Math.PI });
+  } else {
+    box(marble, 5.7, 0.08, 1.12, service.x, 1.14, service.z);
+    box(gold, 5.7, 0.06, 0.06, service.x, 1.24, service.z - 0.48);
+  }
+  signFace(`FULL BAG  $${LITTER_BAG_PAY}`, `${LITTER_BAG} PIECES OF LITTER`, 2.5, 0.8, service.x, 2.5, -1.72, Math.PI, SERVICE_GREEN);
+  signFace('COMMUNITY SERVICE', 'LITTER BAGS PAID HERE', 4.4, 0.95, service.x, 3.6, -1.72, Math.PI, SERVICE_GREEN);
+  // bags already handed in
+  for (const [dx, dz, y, yaw] of [[0, 0.1, 0.06, 0.4], [-0.55, -0.15, 0.06, 2], [-0.2, 0.05, 0.55, 1.2]] as const) {
+    if (!room.art('item_scrap_bag', 12.3 + dx, y + 0.18, service.z + dz, yaw, 1.1)) box(navy, 0.6, 0.5, 0.6, 12.3 + dx, y + 0.25, service.z + dz);
+  }
+  signFace('CITY CLERK', 'PERMITS  ·  RECORDS', 5.2, 0.95, -9.2, 3.6, -1.72, Math.PI);
   signFace('COURTROOM 1', 'HARBOR COUNTY SUPERIOR COURT', 4.8, 0.9, 0, 4.4, -1.72, Math.PI);
 
   // Lobby waiting benches backs & armrests
   for (const id of ['ch_lobby_bench_n', 'ch_lobby_bench_s']) {
     const bench = at(id);
-    if (bench.art('lm_pew', { yaw: Math.PI, fit: [3.2, 0.55, 0.7] })) continue;
-    box(mahogany, bench.w, 0.55, 0.1, bench.x, 0.82, bench.z + 0.3);
+    if (bench.art('lm_pew', { fit: [3.2, 0.55, 0.7] })) continue;
+    box(mahogany, bench.w, 0.55, 0.1, bench.x, 0.82, bench.z - 0.3);
     for (const dx of [-1.55, 1.55]) box(gold, 0.08, 0.4, 0.65, bench.x + dx, 0.72, bench.z);
   }
   light(0xfff1d6, 44, 32, 0, 4.2, -6.0);
@@ -293,9 +317,8 @@ export function dressCityHall(group: THREE.Group): void {
   signFace('HARBOR COUNTY COURT', 'HON. PRESIDING JUSTICE', 6.8, 1.4, 0, 4.8, 10.55, Math.PI);
   // A past mayor in the lobby, the county's founders in court
   const GILT = 0xc79f58;
-  hangPrint(group, room, 'sunset', 1.3, 0.91, 7.4, 2.8, -1.75, Math.PI, GILT);
-  hangPrint(group, room, 'portrait', 0.95, 1.22, 9.3, 2.8, -1.75, Math.PI, GILT);
-  hangPrint(group, room, 'certificate', 1.2, 0.91, 11.2, 2.8, -1.75, Math.PI, GILT);
+  hangPrint(group, room, 'sunset', 1.3, 0.91, 5.8, 2.8, -10.55, 0, GILT);
+  hangPrint(group, room, 'portrait', 0.95, 1.22, -5.8, 2.8, -10.55, 0, GILT);
   hangPrint(group, room, 'city', 2.6, 1.9, -14.55, 3.1, -8.4, Math.PI / 2, GILT);
   hangPrint(group, room, 'yacht', 1.9, 1.33, 14.55, 3.1, -3, -Math.PI / 2, GILT);
   hangPrint(group, room, 'lighthouse', 1.3, 1.8, 11.2, 3.0, -10.55, 0, GILT);

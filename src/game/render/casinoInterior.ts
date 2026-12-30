@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { eraGrade, glowsAtNight } from './atmosphere';
+import { fitOutCasino } from './casinoRooms';
 
-/** Pierlight Casino & Hotel (#103) dressing, in the building's local metres (see data/casino.ts). */
+/** Pierlight Casino & Hotel (#103) dressing, in the building's local metres (see data/casino.ts). Its walls, floors, ceilings, tables and machines are in casinoRooms.ts. */
 export function dressCasino(group: THREE.Group): void {
   const std = (color: number, roughness: number, metalness = 0) =>
     new THREE.MeshStandardMaterial({ color: eraGrade(color), roughness, metalness });
@@ -10,6 +11,8 @@ export function dressCasino(group: THREE.Group): void {
   const granite = std(0x2e2b2a, 0.45, 0.1);
   const steel = std(0x6a767c, 0.4, 0.55);
   const brass = std(0xd6a24a, 0.35, 0.65);
+  /** Dull enough that the lamps indoors don't glint on it through the wall */
+  const windowBrass = std(0x9a6f34, 0.95);
   const felt = std(0x1d6a45, 0.95);
   const carpet = std(0x6a1630, 0.95);
   const black = std(0x16121a, 0.5);
@@ -100,27 +103,6 @@ export function dressCasino(group: THREE.Group): void {
     box(mat, alongX ? b - a + 0.14 : depth, 0.14, alongX ? depth : b - a + 0.14, alongX ? (a + b) / 2 : at, base + 3, alongX ? at : (a + b) / 2);
   };
 
-  const doorGlass = new THREE.MeshStandardMaterial({ color: 0xbfe3e8, roughness: 0.08, transparent: true, opacity: 0.35, depthWrite: false });
-  /** A pair of glass doors standing open outward, hinged at the gap's ends; along x for north/south walls */
-  const openDoors = (alongX: boolean, a: number, b: number, at: number, out: number) => {
-    for (const [hingeAt, dir] of [[a, 1], [b, -1]] as const) {
-      const leaf = new THREE.Group();
-      leaf.position.set(alongX ? hingeAt : at + out * 0.2, 0, alongX ? at + out * 0.2 : hingeAt);
-      // open about 70 degrees outward: the leaf's local +x runs from the hinge out past the wall
-      const closed = alongX ? (dir > 0 ? 0 : Math.PI) : (dir > 0 ? -Math.PI / 2 : Math.PI / 2);
-      const swing = alongX ? -dir * out * 1.22 : dir * out * 1.22;
-      leaf.rotation.y = closed + swing;
-      const pane = new THREE.Mesh(new THREE.BoxGeometry(1.7, 2.7, 0.06), doorGlass);
-      pane.position.set(0.85, 1.4, 0);
-      const rim = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.08, 0.08), brass);
-      rim.position.set(0.85, 2.76, 0);
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.06, 0.1), brass);
-      bar.position.set(0.85, 1.1, 0.05);
-      leaf.add(pane, rim, bar);
-      group.add(leaf);
-    }
-  };
-
   /* ---------------- outside ---------------- */
   // cornice all round, and stone base split around every exterior doorway (front, hotel side, deliveries north)
   for (const [w, d, x, z] of [[34.4, 0.3, 0, -11.12], [34.4, 0.3, 0, 11.12], [0.3, 22.4, -17.12, 0], [0.3, 22.4, 17.12, 0]] as const) {
@@ -153,7 +135,6 @@ export function dressCasino(group: THREE.Group): void {
   for (let i = 0; i < 16; i++) box(bulbs, 0.14, 0.14, 0.14, 19.42, 3.3, -3.75 + i * 0.5);
   for (const z of [-3.8, 3.8]) box(brass, 0.16, 3.4, 0.16, 19.2, 1.7, z);
   frame(brass, false, -1.86, 1.86, 16.86);
-  openDoors(false, -1.86, 1.86, 17, 1);
   sign('Pierlight', 'CASINO  ·  HOTEL  ·  SINCE 1958', 12, 2.2, 17.2, 5.8, 0, Math.PI / 2);
   for (const dy of [-1.2, 1.2]) box(goldNeon, 0.08, 0.08, 12.4, 17.36, 5.8 + dy, 0);
   light(0xffd9a0, 6, 10, 19.5, 2.6, 0);
@@ -161,8 +142,8 @@ export function dressCasino(group: THREE.Group): void {
   const slotGlass = glowsAtNight(new THREE.MeshStandardMaterial({ color: eraGrade(0x3a2236), emissive: 0xff5fa8, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.4, depthWrite: false }), 'emissiveIntensity', 0.05, 0.5);
   for (const z of [-7.4, 7.4]) {
     box(slotGlass, 0.06, 2.2, 4.2, 17.04, 1.75, z);
-    for (const dz of [-2.15, 0, 2.15]) box(brass, 0.14, 2.4, 0.12, 17.1, 1.75, z + dz);
-    box(brass, 0.3, 0.12, 4.5, 17.15, 2.9, z);
+    for (const dz of [-2.15, 0, 2.15]) box(windowBrass, 0.14, 2.4, 0.12, 17.1, 1.75, z + dz);
+    box(windowBrass, 0.3, 0.12, 4.5, 17.15, 2.9, z);
     for (let i = 0; i < 3; i++) box(slotScreens[i], 0.04, 0.5, 0.6, 16.95, 1.5, z - 1.2 + i * 1.2);
   }
   for (const z of [-8.6, 8.6]) {
@@ -435,169 +416,16 @@ export function dressCasino(group: THREE.Group): void {
   }
 
   /* ---------------- the casino floor ---------------- */
-  // patterned carpet, crystal chandeliers, gold trim on the staff wall
-  box(carpet, 23, 0.02, 22, 5.5, 0.07, 0);
-  for (const z of [-10.5, 10.5]) box(brass, 22.6, 0.025, 0.12, 5.5, 0.085, z);
-  for (const [x, z] of [[4, 0], [12, 0], [8, 6.5]] as const) {
-    box(brass, 0.08, 1.6, 0.08, x, 8.0, z);
-    box(bulbs, 1.6, 0.5, 1.6, x, 7.0, z);
-    box(bulbs, 1.0, 0.4, 1.0, x, 6.6, z);
-    light(0xffe8c0, 14, 14, x, 6.4, z);
-  }
-  // table games: felt tops, chip stacks, dealers' racks; roulette wheel; craps rail
-  for (const [x, z, w, d] of [[1, -3.5, 2.6, 1.3], [1, 3.5, 2.6, 1.3], [6, -3.5, 2.6, 1.3], [6, 3.5, 3.4, 1.6]] as const) {
-    box(felt, w - 0.2, 0.04, d - 0.2, x, 0.93, z);
-    for (let k = 0; k < 4; k++) {
-      const sx = x - w / 2 + 0.4 + k * ((w - 0.8) / 3);
-      const sz = z + d / 2 + 0.45;
-      box(brass, 0.06, 0.7, 0.06, sx, 0.35, sz);
-      box(std(0x8a1a3a, 0.8), 0.42, 0.1, 0.42, sx, 0.72, sz);
-    }
-    box(brass, w, 0.06, 0.08, x, 0.94, z + d / 2);
-    box(black, 0.8, 0.08, 0.3, x, 0.98, z - d / 2 + 0.2);
-    for (let i = 0; i < 4; i++) box(std([0xd9475f, 0x2f6fb4, 0xe3a72d, 0xf4f1ea][i], 0.5), 0.12, 0.04 + 0.03 * i, 0.12, x - 0.6 + i * 0.4, 0.97 + 0.015 * i, z + 0.2);
-  }
-  for (const z of [-1.8, 1.8]) {
-    box(felt, 2.4, 0.04, 1.1, 11.5, 0.93, z);
-    box(brass, 2.6, 0.06, 0.08, 11.5, 0.94, z + (z > 0 ? 0.65 : -0.65));
-    for (let i = 0; i < 5; i++) box(std(0xf4f1ea, 0.5), 0.32, 0.01, 0.22, 10.6 + i * 0.45, 0.96, z);
-  }
-  for (const [x, z] of [[-3, -5.5]] as const) {
-    const w2 = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.6, 0.18, 24), std(0x4e2a1a, 0.5));
-    w2.position.set(x, 1.04, z);
-    group.add(w2);
-    const r2 = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.05, 8, 24), brass);
-    r2.position.set(x, 1.14, z);
-    r2.rotation.x = Math.PI / 2;
-    group.add(r2);
-  }
-  for (let i = 0; i < 4; i++) {
-    for (const side of [-1, 1]) {
-      box(slotScreens[(i + (side > 0 ? 2 : 1)) % slotScreens.length], 0.7, 0.55, 0.04, -0.5 + i * 1, 1.35, 6.5 + side * 0.47);
-      box(brass, 0.12, 0.3, 0.2, -0.2 + i * 1, 0.85, 6.5 + side * 0.55);
-    }
-  }
-  box(pinkNeon, 3.8, 0.4, 0.2, 1, 2.15, 6.5);
-  box(brass, 3.9, 0.06, 0.26, 1, 2.38, 6.5);
-  for (const [cx, cz, n] of [[5.5, -7.2, 4], [6.2, 6.5, 3], [1.2, -1.65, 3], [8.75, 1.65, 2], [4.6, 1.65, 2], [5, -1.65, 2]] as const) {
-    for (let i = 0; i < n; i++) {
-      for (const side of [-1, 1]) {
-        box(slotScreens[(i + (side > 0 ? 3 : 0)) % slotScreens.length], 0.7, 0.55, 0.04, cx - (n - 1) / 2 + i, 1.35, cz + side * 0.47);
-        box(brass, 0.12, 0.3, 0.2, cx - (n - 1) / 2 + 0.3 + i, 0.85, cz + side * 0.55);
-      }
-      box(brass, 0.04, 1.85, 0.96, cx - n / 2 + i, 1.0, cz);
-    }
-    box(brass, 0.04, 1.85, 0.96, cx + n / 2, 1.0, cz);
-    box(pinkNeon, n - 0.2, 0.36, 0.2, cx, 2.12, cz);
-    box(brass, n - 0.1, 0.06, 0.26, cx, 2.33, cz);
-    box(brass, n - 0.1, 0.06, 0.26, cx, 1.91, cz);
-  }
-  const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.6, 0.18, 24), std(0x4e2a1a, 0.5));
-  wheel.position.set(-2.5, 1.04, 0.2);
-  group.add(wheel);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.05, 8, 24), brass);
-  rim.position.set(-2.5, 1.14, 0.2);
-  rim.rotation.x = Math.PI / 2;
-  group.add(rim);
-  // slot banks: four machines a side, lit screens and a jackpot sign on top
-  for (const lz of [-5.5, 5.5]) {
-    for (let i = 0; i < 4; i++) {
-      for (const side of [-1, 1]) {
-        box(slotScreens[(i + (side > 0 ? 1 : 0)) % slotScreens.length], 0.7, 0.55, 0.04, 10 + i * 1, 1.35, lz + side * 0.47);
-        box(brass, 0.12, 0.3, 0.2, 10.3 + i * 1, 0.85, lz + side * 0.55);
-      }
-    }
-    box(pinkNeon, 3.8, 0.4, 0.2, 11.5, 2.15, lz);
-  }
-  canvasFace((ctx) => {
-    ctx.fillStyle = '#140a12';
-    ctx.fillRect(0, 0, 512, ctx.canvas.height);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffd27a';
-    ctx.font = 'bold 90px Arial';
-    ctx.fillText('JACKPOT $250,000', 256, 110, 490);
-  }, 3.6, 0.9, 11.5, 2.9, -5.95, Math.PI);
-  // the change booths either side of the aisle (data/casino.ts): brass-framed glass kiosks with lit CHANGE signage
-  for (const [x, z, w] of [[7, -1.75, 1.2], [6.7, 1.75, 1]] as const) {
-    box(brass, w + 0.1, 0.08, 1.08, x, 1.62, z);
-    box(brass, w + 0.08, 0.06, 1.06, x, 0.92, z);
-    box(walnut, w - 0.04, 0.88, 1.02, x, 0.46, z);
-    box(doorGlass, w - 0.16, 0.62, 1.03, x, 1.26, z);
-    for (const sx of [-(w / 2 - 0.05), w / 2 - 0.05]) box(brass, 0.06, 0.66, 1.06, x + sx, 1.26, z);
-    canvasFace((ctx) => {
-      const h = ctx.canvas.height;
-      ctx.fillStyle = '#140a12';
-      ctx.fillRect(0, 0, 512, h);
-      ctx.strokeStyle = '#ffd27a';
-      ctx.lineWidth = 8;
-      ctx.strokeRect(6, 6, 500, h - 12);
-      ctx.fillStyle = '#ffd27a';
-      ctx.font = `bold ${Math.round(h * 0.64)}px Arial`;
-      ctx.textAlign = 'center';
-      ctx.fillText('CHANGE', 256, h * 0.74, 460);
-    }, w, 0.34, x, 1.85, z + (z > 0 ? -0.52 : 0.52), z > 0 ? Math.PI : 0);
-    box(black, w + 0.04, 0.38, 0.08, x, 1.85, z + (z > 0 ? -0.47 : 0.47));
-  }
-  // people for scale: dealers behind the tables, players on the stools, a cashier at a change booth (#182)
-  const skin = std(0xc89a78, 0.8);
-  const hair = std(0x2a1d14, 0.9);
-  const person = (x: number, z: number, yaw: number, shirt: THREE.Material, seated = false) => {
-    const p = new THREE.Group();
-    p.position.set(x, 0, z);
-    p.rotation.y = yaw;
-    const add = (mat: THREE.Material, w: number, h: number, d: number, px: number, py: number, pz: number) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      m.position.set(px, py, pz);
-      p.add(m);
-    };
-    const hip = seated ? 0.75 : 0.9;
-    for (const sx of [-0.1, 0.1]) {
-      if (seated) {
-        add(black, 0.15, 0.15, 0.45, sx, hip, 0.2);
-        add(black, 0.15, 0.6, 0.15, sx, 0.4, 0.4);
-      } else add(black, 0.16, 0.9, 0.18, sx, 0.45, 0);
-    }
-    add(shirt, 0.38, 0.3, 0.24, 0, hip + 0.17, 0);
-    add(shirt, 0.48, 0.34, 0.26, 0, hip + 0.48, 0);
-    for (const sx of [-0.29, 0.29]) {
-      add(shirt, 0.1, 0.5, 0.12, sx, hip + 0.38, 0.06);
-      add(skin, 0.09, 0.1, 0.1, sx, hip + 0.09, 0.1);
-    }
-    add(skin, 0.1, 0.08, 0.1, 0, hip + 0.69, 0);
-    add(skin, 0.22, 0.24, 0.22, 0, hip + 0.84, 0);
-    add(hair, 0.24, 0.08, 0.24, 0, hip + 0.98, -0.01);
-    add(hair, 0.24, 0.14, 0.05, 0, hip + 0.9, -0.11);
-    group.add(p);
-  };
-  const dealerShirt = std(0xf1ede2, 0.8);
-  const vest = std(0x6a1630, 0.7);
-  const dealer = (x: number, z: number) => {
-    person(x, z, 0, dealerShirt);
-    box(vest, 0.48, 0.4, 0.2, x, 1.3, z + 0.05);
-    box(std(0x8a1a3a, 0.6), 0.14, 0.05, 0.04, x, 1.62, z + 0.15);
-  };
-  dealer(1, -4.55);
-  dealer(1, 2.45);
-  dealer(6, -4.55);
-  dealer(6.3, 2.3);
-  person(11.5, 2.85, Math.PI, dealerShirt);
-  box(vest, 0.48, 0.4, 0.2, 11.5, 1.3, 2.8);
-  person(11.5, -2.85, 0, dealerShirt);
-  box(vest, 0.48, 0.4, 0.2, 11.5, 1.3, -2.8);
-  person(0.7, 4.6, Math.PI, std(0x2f6fb4, 0.8), true);
-  person(1.9, 4.6, Math.PI, std(0xb8452e, 0.8), true);
-  person(6.4, -2.6, Math.PI, std(0x6b8a3a, 0.8), true);
-  // the hotel desk: a bell, a key rack and the HOTEL sign on the wall behind it
-  box(brass, 0.18, 0.1, 0.18, 14, 1.18, -9.6);
-  box(walnut, 3, 1.4, 0.1, 14.5, 2.2, -10.58);
-  for (let i = 0; i < 12; i++) box(brass, 0.05, 0.14, 0.04, 13.2 + (i % 6) * 0.5, 2.5 - Math.floor(i / 6) * 0.5, -10.5);
+  fitOutCasino(group);
+  for (const [x, z] of [[4, 0], [12, 0], [8, 6.5]] as const) light(0xffe2b4, 32, 19, x, 4.8, z);
+  // the hotel desk's sign
   placard('HOTEL', 'RECEPTION  ·  ROOMS UPSTAIRS', 2.6, 14.5, 3.4, -10.55);
 
   // the cashier cage: bars over the counter window, a CASHIER sign, a light inside
   for (let i = 0; i < 13; i++) box(steel, 0.05, 1.9, 0.05, -5.95, 2.1, -4.9 + i * 0.4);
   box(steel, 0.12, 0.08, 5.1, -5.95, 3.06, -2.5);
   sign('CASHIER', 'CHIPS  ·  CASH  ·  MARKERS', 4.6, 0.9, -5.8, 3.7, -2.5, Math.PI / 2);
-  light(0xfff0d0, 6, 8, -9, 3.2, -4);
+  light(0xfff0d0, 13, 12, -8.8, 2.8, -3.2);
   // the staff door into the cage (keycard), and its twin upstairs off the mezzanine
   frame(brass, false, -10, -7.6, -6);
   reader(-5.8, 1.4, -7.1, 1, 0);
@@ -605,23 +433,8 @@ export function dressCasino(group: THREE.Group): void {
   frame(brass, false, -10.6, -8.4, -6, 4.5);
   reader(-5.8, 5.9, -8.0, 1, 0);
   placard('PRIVATE', 'SECURITY  ·  HOTEL STAFF', 2.2, -5.78, 7.95, -9.5, Math.PI / 2);
-  // the cage inside: drawers, a safe, a money counter
-  box(steel, 0.8, 0.9, 0.8, -11, 0.45, -10.2);
-  box(black, 0.5, 0.3, 0.4, -9.5, 1.25, -6.6);
-
-  // the count room: money counters and bagged cash on the table, a sign over the door
-  for (const z of [-8.4, -7.7, -7]) box(black, 0.5, 0.25, 0.4, -16, 1.03, z);
-  // piles of banded notes, two deep and of different heights
-  [3, 5, 2, 4, 5, 3].forEach((bundles, i) => {
-    const x = -16.2 + (i % 2) * 0.4, z = -6.62 + Math.floor(i / 2) * 0.17;
-    for (let n = 0; n < bundles; n++) {
-      const y = 0.93 + n * 0.055;
-      box(cash, 0.32, 0.05, 0.14, x, y, z);
-      box(white, 0.07, 0.053, 0.145, x, y, z);
-    }
-  });
-  placard('COUNT ROOM', 'TWO-PERSON RULE', 2.2, -12.17, 3.2, -2.8, -Math.PI / 2);
-  light(0xf4f8ff, 6, 7, -14.5, 3.6, -5);
+  placard('COUNT ROOM', 'TWO-PERSON RULE', 2.2, -12.17, 3.2, -3.7, -Math.PI / 2);
+  light(0xf4f8ff, 11, 11, -14.2, 2.7, -8.2);
 
   // the vault: a round blast door standing open off the count room, cash on the racks, a VAULT sign
   // the blast door: a round steel door a foot thick, swung open on its hinge into the vault, its locking wheel
@@ -629,6 +442,7 @@ export function dressCasino(group: THREE.Group): void {
   const hinge = new THREE.Group();
   hinge.position.set(-13.15, 1.6, 0.6);
   hinge.rotation.y = 1.45;
+  hinge.scale.setScalar(0.84); // as wide as fits between its hinge and the deliveries wall
   const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 0.45, 32), steel);
   disc.rotation.x = Math.PI / 2;
   disc.position.set(1.45, 0, 0.25);
@@ -702,21 +516,9 @@ export function dressCasino(group: THREE.Group): void {
   dayGate.add(gateLock);
   group.add(dayGate);
   placard('DAY GATE', 'CLOSE AND LOCK AT ALL TIMES', 2.2, -12, 2.9, 1.24, 0, '#20282a');
-  // the racks' shelves face the aisle: bundled cash on each, gold bars on the cart, bagged cash on a pallet
-  const gold = std(0xe3b341, 0.3, 0.8);
-  for (const [lx, face] of [[-15.5, 1], [-8.5, -1]] as const) {
-    for (let row = 0; row < 4; row++) {
-      box(steel, 0.1, 0.05, 5, lx + face * 0.52, 0.35 + row * 0.6, 7);
-      for (let i = 0; i < 6; i++) {
-        box(cash, 0.28, 0.22, 0.6, lx + face * 0.62, 0.49 + row * 0.6, 4.95 + i * 0.82);
-        box(white, 0.3, 0.23, 0.1, lx + face * 0.62, 0.49 + row * 0.6, 4.95 + i * 0.82);
-      }
-    }
-  }
-  for (let i = 0; i < 8; i++) box(gold, 0.36, 0.12, 0.18, -12.4 + (i % 4) * 0.28, 1.06 + Math.floor(i / 4) * 0.12, 9.5);
   box(walnut, 1.3, 0.14, 1.1, -9.8, 0.07, 3.4);
   for (let i = 0; i < 4; i++) box(std(0xcfc4a6, 0.9), 0.5, 0.5, 0.45, -10.1 + (i % 2) * 0.6, 0.4 + Math.floor(i / 2) * 0.5, 3.4);
-  light(0xf4f8ff, 7, 9, -12, 3.6, 6);
+  for (const z of [3.8, 8.2]) light(0xf4f8ff, 10, 13, -12, 2.7, z);
 
   // the grand stair: dark stringers and a stepped base, brass newel posts
   const stairLen = Math.hypot(12, UPPER_Y);
@@ -727,25 +529,15 @@ export function dressCasino(group: THREE.Group): void {
   for (const dz of [-1.28, 1.28]) box(brass, 0.2, 1.3, 0.2, 9.4, 0.65, 9.2 + dz);
   // the mezzanine: HIGH LIMIT over the lounge, gold-shaded lamps
   sign('High Limit', 'SALON PRIVÉ', 4.4, 1, 5, 7.6, -10.55, 0);
-  for (const x of [3, 11]) {
-    box(brass, 0.1, 0.6, 0.1, x, 5.65, -10.05);
-    box(goldNeon, 0.6, 0.25, 0.6, x, 6.05, -10.05);
-  }
-  light(0xffd9a0, 6, 9, 7, 7.4, -9.3);
-  for (const x of [0, 4, 8, 12, 15.5]) box(opal, 0.9, 0.03, 0.3, x, 4.235, -9.1);
-  for (const z of [-4, 0, 4, 8]) box(opal, 0.3, 0.03, 0.9, -4.25, 4.235, z);
-  for (const [x, z] of [[3, -9], [11, -9], [-4.3, -2], [-4.3, 5], [15.5, -9], [-1, -9], [-4.3, -7.5]] as const) light(0xffe0b8, 4, 6, x, 3.9, z);
-  for (const z of [-7.5, -5.5]) box(opal, 0.3, 0.03, 0.9, -4.25, 4.235, z);
-  // the mezzanine's far ends: brass wall sconces along the back wall and a lamp at each end (#182)
-  for (const x of [-4, 1, 7, 13, 16]) {
-    box(brass, 0.3, 0.06, 0.2, x, 6.2, -10.55);
-    box(goldNeon, 0.22, 0.3, 0.14, x, 6.4, -10.5);
-  }
-  light(0xffd9a0, 6, 9, 15, 6.6, -9.2);
-  light(0xffd9a0, 6, 9, -4, 6.6, -9.2);
-  light(0xffd9a0, 5, 9, -4.3, 6.6, 2);
-  // the grand stair's landing on the west gallery: brass newels with globe lamps at the top, walnut wainscoting,
-  // framed art-deco wall pieces, brass sconces, and a carpet runner across the landing
+  light(0xffd9a0, 11, 11, 7, 6.7, -8.9);
+  light(0xffe0b8, 9, 7, 13.8, 3.1, -8.6);
+  for (const [x, z] of [[3, -9], [11, -9], [-4.3, -2], [-4.3, 5], [-1, -9]] as const) light(0xffe0b8, 9, 9, x, 2.7, z);
+  light(0xffe0b8, 8, 9, -3.6, 3.3, -6.6);
+  light(0xffd9a0, 12, 11, 15, 6.6, -9.2);
+  light(0xffd9a0, 12, 11, -4, 6.6, -9.2);
+  light(0xffd9a0, 12, 11, -4.1, 6.6, 2);
+  // the grand stair's landing on the west gallery: brass newels with globe lamps at the top, and a runner
+  // across the landing
   for (const dz of [-1.28, 1.28]) {
     box(brass, 0.22, 1.3, 0.22, -2.6, 5.15, 9.2 + dz);
     const globe = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8), bulbs);
@@ -754,33 +546,14 @@ export function dressCasino(group: THREE.Group): void {
   }
   box(carpet, 3.4, 0.02, 2.2, -4.25, 4.52, 9.2);
   for (const dz of [-1.12, 1.12]) box(brass, 3.4, 0.025, 0.08, -4.25, 4.535, 9.2 + dz);
-  // walnut wainscoting & brass chair-rail along the south landing wall and west gallery wall (wall face at x=-5.8)
-  box(walnut, 3.6, 1.15, 0.06, -4.25, 5.1, 10.62);
-  box(brass, 3.6, 0.08, 0.09, -4.25, 5.7, 10.61);
-  box(walnut, 0.06, 1.15, 16.0, -5.78, 5.1, 2.5);
-  box(brass, 0.09, 0.08, 16.0, -5.76, 5.7, 2.5);
-  // framed art-deco gallery panels & warm brass sconces along the upper west wall and landing
-  for (const gz of [2.5, 6.2]) {
-    box(brass, 0.06, 1.45, 2.1, -5.78, 6.7, gz);
-    box(std(0x28162a, 0.7), 0.06, 1.25, 1.9, -5.75, 6.7, gz);
-    box(goldNeon, 0.04, 0.52, 0.52, -5.72, 6.7, gz);
-  }
-  for (const gz of [0.6, 4.4, 8.2]) {
-    box(brass, 0.18, 0.08, 0.26, -5.72, 6.35, gz);
-    box(goldNeon, 0.14, 0.28, 0.18, -5.68, 6.55, gz);
-  }
-  for (const sx of [-5.5, -3.0]) {
-    box(brass, 0.24, 0.08, 0.18, sx, 6.3, 10.52);
-    box(goldNeon, 0.16, 0.26, 0.14, sx, 6.48, 10.48);
-  }
   placard('MEZZANINE', 'HIGH LIMIT  ·  SUITES', 2.2, -4.25, 6.45, 10.57, Math.PI);
-  light(0xffe0b8, 7, 10, -3.8, 6.6, 9.2);
+  light(0xffe0b8, 12, 11, -3.6, 6.6, 9);
 
   /* ---------------- upstairs: the security hub and the hotel suite ---------------- */
   const feeds = ['FLOOR', 'CAGE DOOR', 'COUNT', 'VAULT DOOR', 'VAULT', 'SIDE DOOR'];
   for (let n = 0; n < 6; n++) {
     const z = -7.6 + (n % 3) * 1.1;
-    const y = 6.05 + Math.floor(n / 3) * 0.75;
+    const y = 6.25 + Math.floor(n / 3) * 0.72;
     box(black, 0.2, 0.65, 1.0, -16.6, y, z);
     canvasFace((ctx) => {
       const h = ctx.canvas.height;
@@ -799,37 +572,7 @@ export function dressCasino(group: THREE.Group): void {
       ctx.fillText(`CAM ${n + 1} ${feeds[n]}`, 16, 52);
     }, 0.9, 0.55, -16.48, y, z, Math.PI / 2);
   }
-  // the hub's furniture: filing cabinets, a tape-deck rack, a phone, coffee, a floor plan pinned on the wall
-  for (let i = 0; i < 3; i++) box(std(0x7d8a8c, 0.6, 0.3), 0.6, 1.3, 0.7, -16.2, 5.15, -1 - i * 0.75);
-  for (let i = 0; i < 4; i++) box(black, 0.5, 0.14, 0.4, -12.5 + i * 0.01, 4.82 + i * 0.16, -10.3);
-  box(std(0x3a3a3a, 0.5), 0.3, 0.12, 0.2, -12, 5.36, -2.2);
-  box(white, 0.08, 0.12, 0.08, -12.9, 5.36, -2.1);
-  box(white, 2.4, 1.4, 0.02, -11, 6.4, -10.6);
-  for (const [x, y, w, h] of [[-11.6, 6.6, 0.8, 0.5], [-10.6, 6.2, 1, 0.7], [-11.5, 6.0, 0.5, 0.3]] as const) box(std(0x2f6fb4, 0.8), w, h, 0.01, x, y, -10.58);
-  box(std(0x5a4a3a, 0.7), 2.2, 0.08, 0.9, -12.5, 5.3, -9.9);
-  for (const dx of [-1.05, 1.05]) box(walnut, 0.08, 0.78, 0.86, -12.5 + dx, 4.89, -9.9);
-  box(walnut, 2.1, 0.5, 0.04, -12.5, 5.0, -10.3);
-  // a banker's desk lamp: a brass foot and stem, a green shade lit underneath
-  box(brass, 0.24, 0.04, 0.18, -11.7, 5.36, -9.95);
-  box(brass, 0.03, 0.3, 0.03, -11.7, 5.52, -10.0);
-  box(std(0x1f5a3c, 0.4, 0.2), 0.42, 0.1, 0.16, -11.7, 5.7, -9.92);
-  box(goldNeon, 0.36, 0.02, 0.1, -11.7, 5.645, -9.92);
-  // the console desk (data/casino.ts hub_console): sloped switchboard, PTZ joystick, desktop CRT, server rack &
-  // illuminated SECURITY OPERATIONS header above the 6-screen CCTV wall
-  placard('SECURITY OPERATIONS', 'CCTV  ·  VAULT & FLOOR MONITORING', 3.4, -16.6, 7.55, -6.5, Math.PI / 2, '#142026');
-  const panelTop = box(std(0x2f3438, 0.5, 0.3), 0.9, 0.08, 3.8, -16.25, 5.44, -6);
-  panelTop.rotation.z = 0.35;
-  for (let i = 0; i < 16; i++) box(i % 4 ? std([0xd9475f, 0x46c46a, 0xe3a72d][i % 3], 0.4) : readerGlow, 0.08, 0.05, 0.08, -16.3 + (i % 2) * 0.25, 5.52 - (i % 2) * 0.09, -7.7 + Math.floor(i / 2) * 0.42);
-  // PTZ camera joystick + desktop terminal monitor + under-lip status strip
-  box(black, 0.26, 0.08, 0.26, -15.62, 5.42, -6.75);
-  box(steel, 0.04, 0.18, 0.04, -15.62, 5.54, -6.75);
-  box(black, 0.08, 0.08, 0.08, -15.62, 5.64, -6.75);
-  box(std(0xd2cec2, 0.5), 0.4, 0.36, 0.42, -16.05, 5.62, -4.55);
-  box(readerGlow, 0.03, 0.24, 0.3, -15.84, 5.64, -4.55);
-  box(std(0x2a2a2a, 0.5), 0.3, 0.04, 1.2, -15.6, 5.42, -5.6);
-  box(walnut, 0.04, 0.7, 3.9, -15.38, 4.85, -6);
-  box(brass, 0.06, 0.05, 3.92, -15.36, 5.22, -6);
-  box(std(0x3a3a3a, 0.5), 0.25, 0.1, 0.2, -15.7, 5.45, -7.4);
+  placard('SECURITY OPERATIONS', 'CCTV  ·  VAULT & FLOOR MONITORING', 3.4, -16.55, 7.75, -6.5, Math.PI / 2, '#142026');
   // tall steel CCTV tape/server rack beside the console
   box(std(0x22262b, 0.5, 0.5), 0.75, 2.2, 0.85, -16.2, 5.6, -9.2);
   for (let r = 0; r < 5; r++) {
@@ -837,26 +580,12 @@ export function dressCasino(group: THREE.Group): void {
     box(r % 2 ? readerGlow : led, 0.05, 0.05, 0.05, -15.8, 4.95 + r * 0.35, -9.45);
   }
   placard('SECURITY', 'AUTHORIZED STAFF ONLY', 2.2, -6.17, 7.6, -5, -Math.PI / 2, '#20282a');
-  // the operator's chair
-  box(black, 0.6, 0.12, 0.6, -14.6, 5.05, -6.6);
-  box(black, 0.12, 0.7, 0.6, -14.25, 5.45, -6.6);
-  box(steel, 0.08, 0.5, 0.08, -14.6, 4.75, -6.6);
-  for (let i = 0; i < 5; i++) {
-    const leg = box(steel, 0.5, 0.05, 0.06, -14.6, 4.55, -6.6);
-    leg.rotation.y = (i * Math.PI * 2) / 5;
-  }
-  // the hatch ladder down from the roof, a white tube light
+  // the hatch ladder down from the roof
   for (const dx of [-0.4, 0.4]) box(steel, 0.06, 5.6, 0.06, -9.75 + dx, 7.3, -9.4);
   box(steel, 0.86, 0.06, 0.06, -9.75, 10.1, -9.4);
   for (let i = 0; i < 9; i++) box(steel, 0.8, 0.05, 0.05, -9.75, 4.9 + i * 0.5, -9.4);
-  box(opal, 1.5, 0.03, 0.18, -13, 8.2, -4);
-  light(0xf4f8ff, 8, 9, -13, 7.6, -4);
-  // the suite: a rug, a bedside lamp, a painting
-  box(std(0x3a5a7a, 0.95), 5, 0.02, 4, -12, 4.53, 7);
-  box(goldNeon, 0.4, 0.4, 0.4, -16, 5.4, 9.5);
-  box(brass, 2.2, 1.4, 0.06, -12, 6.4, 10.58);
-  box(std(0x2f6fb4, 0.8), 2.0, 1.2, 0.02, -12, 6.4, 10.54);
-  light(0xffe0b0, 5, 8, -12, 7.4, 6);
+  light(0xe8f1ff, 17, 14, -12, 6.5, -4.4);
+  light(0xffe0b0, 17, 14, -11.5, 6.5, 6);
 
   /* ---------------- cameras ---------------- */
   const camWhite = std(0xece8df, 0.45);
