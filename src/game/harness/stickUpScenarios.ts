@@ -197,7 +197,7 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
       holdTill(h, shop, nearlySec);
       const ring = h.sim.holdView();
       expect(ring?.label === 'EMPTYING THE TILL'
-        && Math.abs(ring.progress - nearlySec / CLERK_MOODS.steady.tillSec) < 0.05, `the ring should show the till nearly empty: ${JSON.stringify(ring)}`);
+        && Math.abs(ring.part - nearlySec / CLERK_MOODS.steady.tillSec) < 0.05, `the ring should show the till nearly empty: ${JSON.stringify(ring)}`);
       h.wait(0.1, { ...AIM, interactHeld: true, fireSidearm: true });
       const bang = h.sim.shotEvents.length;
       expect(handsBusy(a) && !a.aiming && !bang, `the gun is away while you hold [E]: aiming=${a.aiming}, shots=${bang}`);

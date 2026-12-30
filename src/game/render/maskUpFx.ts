@@ -6,11 +6,11 @@ import type { MaskUpState } from '../data/types';
 import { playGameSfx } from '../audio/sfxPlayer';
 import { MASK_HOLD_SEC, maskHold, maskPull } from '../sim/maskUp';
 import { CREW_LOOKS, crewColor, crewLookIndex } from './crewLooks';
-import { HoldRing, type HoldView } from './holdRing';
+import type { HoldView } from './holdRing';
 import { pullAt, track, type Key } from './maskPose';
 
 /**
- * Your own mask-up (#545): the ring while [X] is held (shared with every other hold, #869), its sounds, and in first person the gloved hands (art/baku/maskUp.js)
+ * Your own mask-up (#545): what the hold ring says while [X] is held, its sounds, and in first person the gloved hands (art/baku/maskUp.js)
  * that show the mask, turn it round and pull it over the lens. The third-person pull is in maskPose.ts.
  */
 
@@ -65,12 +65,16 @@ const DARK_SHADER = {
     }`,
 };
 
+/** The ring while [X] is held, before the mask moves */
+export function maskHoldView(m: MaskUpState | undefined): HoldView | null {
+  return m && maskPull(m) === null ? { part: maskHold(m), left: MASK_HOLD_SEC - m.sec, label: m.to ? 'PREPARING MASK' : 'REMOVING MASK' } : null;
+}
+
 export class MaskUpFx {
   private readonly view = new THREE.Group();
   private readonly mask = new THREE.Group();
   private readonly hands: [side: 1 | -1, hand: THREE.Group][] = [];
   private readonly sleeves: THREE.MeshStandardMaterial[] = [];
-  private readonly ring: HoldRing;
   /** Cloth over the lens. Switched off when there is none, so it costs nothing. */
   public readonly dark = new ShaderPass(DARK_SHADER);
   /** The same cloth to blend over the picture on low quality, which has no passes */
@@ -88,14 +92,13 @@ export class MaskUpFx {
   private readonly basis = new THREE.Matrix4();
   private readonly axes = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] as const;
 
-  constructor(scene: THREE.Scene, overlayRoot: HTMLElement) {
+  constructor(scene: THREE.Scene) {
     this.view.visible = false;
     this.view.scale.setScalar(SCALE);
     this.mask.rotation.order = 'YXZ';
     this.view.add(this.mask);
     scene.add(this.view);
     this.dark.enabled = false;
-    this.ring = new HoldRing(overlayRoot);
     new GLTFLoader().loadAsync(url).then(({ scene: model }) => this.dress(model)).catch((err) => console.warn('Could not load the mask-up hands', err));
   }
 
@@ -122,12 +125,10 @@ export class MaskUpFx {
     }
   }
 
-  /** Call after the camera has moved. `hold`: any other press-and-hold, which shares the ring. `firstPerson`: the player sees through the character's eyes and has both hands free. */
-  public update(m: MaskUpState | undefined, camera: THREE.Camera, firstPerson: boolean, bay: number, overlays: boolean, hold: HoldView | null): void {
+  /** Call after the camera has moved. `firstPerson`: the player sees through the character's eyes and has both hands free. */
+  public update(m: MaskUpState | undefined, camera: THREE.Camera, firstPerson: boolean, bay: number): void {
     const pull = maskPull(m);
     this.playCues(m, pull);
-    const holding = Boolean(m) && pull === null;
-    this.ring.show(m && holding && overlays ? { progress: maskHold(m), leftSec: MASK_HOLD_SEC - m.sec, label: m.to ? 'PREPARING MASK' : 'REMOVING MASK' } : hold && overlays ? hold : null);
     const t = pullAt(m);
     this.view.visible = Boolean(m) && firstPerson;
     this.dark.enabled = t !== null && firstPerson && t > DARK[0][0];
@@ -175,9 +176,5 @@ export class MaskUpFx {
     const now = pull ?? -1;
     if (m && now > this.lastPull) for (const [at, sfx] of m.to ? CUES : CUES_OFF) if (at > this.lastPull && at <= now) playGameSfx(sfx);
     this.lastPull = now;
-  }
-
-  public setVisible(visible: boolean): void {
-    if (!visible) this.ring.show(null);
   }
 }
