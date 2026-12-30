@@ -51,6 +51,9 @@ function styleOf(b: BuildingDef): Style {
   return BRICK.test(b.id) ? 'brick' : SEA.test(b.id) ? 'sea' : WORKS.test(b.id) ? 'works' : 'office';
 }
 
+/** The buildings whose walls catch their own floodlights at night */
+export const lampLitWalls = (city: CityConfig): Set<string> => new Set(city.buildings.filter((b) => styleOf(b) === 'unit').map((b) => b.id));
+
 /** Lapped boards, painted on (see `sidingMaterial`): 1 m of one 0.3 m board */
 const SIDING = 'siding';
 

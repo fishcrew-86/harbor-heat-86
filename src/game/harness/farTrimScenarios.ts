@@ -1,7 +1,10 @@
 import * as THREE from 'three';
+import { HARBOR_CITY } from '../data/harborCity';
 import { packCity } from '../render/cityPack';
+import { lampLitWalls } from '../render/exteriorArt';
 import { roofTrim, TRIM_SIDES, wallTrim } from '../render/farTrim';
 import { FLOORS, SHADES } from '../render/roomPatterns';
+import { softTree } from '../render/streetArt';
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -57,6 +60,29 @@ export const farTrimScenarios: { name: string; run: () => void }[] = [
         const column = arcs.filter((a) => a.x === x && a.r === 25).sort((a, b) => a.y - b.y);
         expect(column[0].y - 25 <= 0 && column.at(-1)!.foot >= 100, `the arches at ${x} leave the tile's top or foot bare`);
         column.slice(1).forEach((a, i) => expect(column[i].foot >= a.y, `legs at ${x} stop ${a.y - column[i].foot} short of the next arch`));
+      }
+    },
+  },
+  {
+    name: 'shed fronts: the lamps light hideout sheds, and never a house, whose walls stay as they were',
+    run: () => {
+      const lit = lampLitWalls(HARBOR_CITY);
+      expect(lit.size > 0, 'no shed catches its lamps');
+      for (const b of HARBOR_CITY.buildings) if (lit.has(b.id)) expect(b.interior?.role === 'hideout' && !b.houseRoof, `${b.id} is no shed`);
+      expect(HARBOR_CITY.buildings.some((b) => b.houseRoof), 'there are no houses to compare with');
+    },
+  },
+  {
+    name: 'trees: shading is shared between neighbouring leaves, and the shape stays the same',
+    run: () => {
+      const ball = new THREE.IcosahedronGeometry(1, 1);
+      const soft = softTree(ball);
+      expect(soft !== ball && softTree(ball) === soft, 'the shared model was changed, or is worked out again for every tree');
+      const p = soft.getAttribute('position'), n = soft.getAttribute('normal');
+      for (let i = 0; i < p.count; i++) {
+        expect(p.getX(i) === ball.getAttribute('position').getX(i), 'a corner moved');
+        const out = p.getX(i) * n.getX(i) + p.getY(i) * n.getY(i) + p.getZ(i) * n.getZ(i);
+        expect(out > 0.97, `a corner of a round crown faces ${out.toFixed(2)} outwards`);
       }
     },
   },
