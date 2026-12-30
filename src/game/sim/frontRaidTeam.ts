@@ -46,6 +46,10 @@ const STUCK_SEC = 3;
 /** Gone for good once out of sight and this far away, or after this long */
 const UNSEEN_M = 60;
 const LEAVE_MAX_SEC = 90;
+/** Metres an officer walks in a second, turns and the door included */
+const WALK_MPS = 3.8;
+/** Metres left to the curb and the speed from there on, nearest first: how `drive` slows the cruiser down */
+const APPROACH: [number, number][] = [[14, PARK_SPEED], [35, PARK_SPEED * 2], [Infinity, ROAD_SPEED]];
 
 export interface RaidPlan {
   curb: Point & { y: number; yaw: number };
@@ -127,6 +131,8 @@ interface Team {
   leaving: boolean;
   leaveSec: number;
   start: Point;
+  /** Metres of road left to the curb */
+  roadLeft: number;
 }
 
 let serial = 0;
@@ -167,10 +173,42 @@ export class FrontRaidTeam {
     const goal = t.car === 'in' ? t.plan.curb : t.start;
     const lastLeg = t.car === 'in' ? t.plan.roadIn : [t.start];
     const near = distXZ(v.pos, goal);
+    if (t.car === 'in' && near < 14) t.roadLeft = near;
     if (t.car === 'in' && near < 14) return paced(v, steerToward(v, goal, PARK_SPEED), PARK_SPEED);
     const route = [...roadRoute(city, v.pos, { x: lastLeg[0].x, y: 0, z: lastLeg[0].z }), ...lastLeg];
+    if (t.car === 'in') t.roadLeft = lengthOf(route);
     const speed = t.car === 'in' && near < 35 ? PARK_SPEED * 2 : ROAD_SPEED;
     return paced(v, steerToward(v, aimAlong(route, v.pos), speed), speed);
+  }
+
+  /**
+   * The owner is back after `awaySec` out of the game. The police carried on without them: they are that much further
+   * along, or they have been in the safe and are gone.
+   */
+  public catchUp(city: CityConfig, career: CareerEconomyState, awaySec: number, push: PushEvent): void {
+    const raid = career.activeRaid;
+    if (!raid) return;
+    const front = city.frontBusinesses.find((f) => f.id === raid.frontId);
+    const plan = front && career.ownedFrontIds.includes(front.id) ? raidPlan(city, front) : null;
+    if (!raid.active || !plan) {
+      career.activeRaid = null; // a Front that's gone from the map: its cash went back to the player on loading
+      return;
+    }
+    const walk = lengthOf(plan.walkIn) / WALK_MPS;
+    // a save from before `toSafeSec` only has the stage
+    const toSafe = raid.stage === 'at_safe' ? 0 : raid.toSafeSec ?? walk + (raid.stage === 'inside' ? 0 : driveSec(START_M.best));
+    if (awaySec >= toSafe + raid.timeRemainingSec) {
+      this.seized.set(raid.frontId, loseFrontRaid(career, push));
+      return;
+    }
+    if (awaySec < toSafe) {
+      raid.toSafeSec = toSafe - awaySec;
+      if (raid.toSafeSec <= walk) raid.stage = 'inside';
+    } else {
+      raid.toSafeSec = 0;
+      raid.stage = 'at_safe';
+      raid.timeRemainingSec -= awaySec - toSafe;
+    }
   }
 
   public step(w: RaidWorld, dt: number): void {
@@ -194,7 +232,9 @@ export class FrontRaidTeam {
       const a = agent(o);
       if (!o.down && (!a || !a.alive)) {
         o.down = true;
-        if (!t.leaving) w.addHeat(1, `${this.downedBy.get(o.id) ?? 'You'} took down a raiding officer!`);
+        const friend = this.downedBy.get(o.id);
+        if (!t.leaving && friend) w.push(`${friend} took down a raiding officer!`, 'success');
+        else if (!t.leaving) w.addHeat(1, 'You took down a raiding officer!');
         if (car?.driverId === o.id) car.driverId = null;
       }
     }
@@ -255,6 +295,8 @@ export class FrontRaidTeam {
       raid.stage = stage;
     }
     raid.working = atSafe;
+    raid.toSafeSec = atSafe ? 0 : this.secToSafe(w, t);
+    if (standing.length < 2) raid.officersLeft = standing.length;
     if (atSafe) raid.timeRemainingSec = Math.max(0, raid.timeRemainingSec - dt);
     if (raid.emptied && distXZ(w.local.pos, front) > RAID_GETAWAY_M) {
       winFrontRaid(w.career, 'getaway', w.push);
@@ -269,6 +311,15 @@ export class FrontRaidTeam {
       saveCareerToStorage(w.career);
       this.leave(w);
     }
+  }
+
+  /** How long until the officer going for the safe is there */
+  private secToSafe(w: RaidWorld, t: Team): number {
+    const lead = t.officers.find((o) => o.role === 0 && !o.down);
+    const a = lead && w.agents.find((x) => x.id === lead.id);
+    if (!lead || !a) return 0;
+    if (lead.mode === 'riding') return driveSec(t.roadLeft) + lengthOf(t.lead) / WALK_MPS;
+    return lengthOf([a.pos, ...lead.path.slice(lead.next)]) / WALK_MPS;
   }
 
   private stepLeaving(w: RaidWorld, t: Team, car: VehicleState | undefined, dt: number): void {
@@ -408,14 +459,18 @@ export class FrontRaidTeam {
     const there = raid.stage === 'inside' || raid.stage === 'at_safe';
     // where they come from, and drive back to when it's over
     const start = startPoint(w, plan);
+    const ways = sideBySide(plan, w.colliders);
+    const route = [start, ...roadRoute(w.city, { x: start.x, y: 0, z: start.z }, { x: plan.roadIn[0].x, y: 0, z: plan.roadIn[0].z }), ...plan.roadIn];
+    // a reloaded raid whose cruiser was under way: as far from the curb as it was
+    const from = raid.toSafeSec === undefined || there ? start : lastMetres(route, driveMetres(raid.toSafeSec - lengthOf(ways.lead) / WALK_MPS))[0];
     const carId = `${RAID_CREW_PREFIX}cruiser_${n}`;
-    const car = w.spawnCruiser(carId, there ? plan.curb : { x: start.x, y: 0, z: start.z, yaw: Math.atan2(plan.curb.x - start.x, plan.curb.z - start.z) });
+    const car = w.spawnCruiser(carId, there ? plan.curb : { x: from.x, y: 0, z: from.z, yaw: Math.atan2(plan.curb.x - from.x, plan.curb.z - from.z) });
     car.sirenActive = true;
     const t: Team = {
-      frontId: front.id, plan, ...sideBySide(plan, w.colliders), carId, car: 'in', officers: [], sec: 0, leaving: false, leaveSec: 0,
-      start: { x: start.x, z: start.z },
+      frontId: front.id, plan, ...ways, carId, car: 'in', officers: [], sec: 0, leaving: false, leaveSec: 0,
+      start: { x: start.x, z: start.z }, roadLeft: distXZ(from, plan.curb),
     };
-    for (const role of [0, 1] as const) {
+    for (const role of ([0, 1] as const).slice(0, raid.officersLeft)) {
       const id = `${RAID_CREW_PREFIX}officer_${n}_${role}`;
       w.addAgent(officerAgent(id, role === 0 ? 'Raid Officer Kowalski' : 'Raid Officer Reyes', car));
       t.officers.push({ id, mode: 'riding', path: [], next: 0, role, stuck: 0, last: { x: car.pos.x, z: car.pos.z }, down: false });
@@ -433,6 +488,17 @@ export class FrontRaidTeam {
           a.pos = { x: spot.x, y: plan.curb.y, z: spot.z };
           a.yaw = plan.safeYaw;
           o.mode = 'post';
+        }
+      } else if (raid.toSafeSec !== undefined) {
+        // on their way in: each as far from the safe as they were
+        for (const o of t.officers) {
+          const a = w.agents.find((x) => x.id === o.id)!;
+          const way = [{ x: a.pos.x, z: a.pos.z }, ...o.path];
+          const [at, ...rest] = lastMetres(way, raid.toSafeSec * WALK_MPS);
+          if (rest.length === way.length - 1) continue; // still at the cruiser
+          a.pos = { x: at.x, y: a.pos.y, z: at.z };
+          a.yaw = Math.atan2(rest[0].x - at.x, rest[0].z - at.z);
+          this.sendTo(w, o, rest);
         }
       }
     }
@@ -519,6 +585,40 @@ function sideBySide(plan: RaidPlan, boxes: readonly SolidBox[]): { lead: Point[]
   lead.push(safe);
   side.push(shift(safe, Math.cos(plan.safeYaw), -Math.sin(plan.safeYaw), BESIDE_M, sign, false)[0]);
   return { lead, side };
+}
+
+const lengthOf = (path: readonly Point[]): number => path.reduce((sum, p, i) => sum + (i ? distXZ(path[i - 1], p) : 0), 0);
+
+/** The last `metres` of a path: where that starts, then the points still ahead. The whole path when it's shorter. */
+function lastMetres(path: readonly Point[], metres: number): Point[] {
+  let left = Math.max(0.01, metres);
+  for (let i = path.length - 1; i > 0; i--) {
+    const a = path[i - 1], b = path[i], d = distXZ(a, b);
+    if (d >= left) return [{ x: b.x + ((a.x - b.x) * left) / d, z: b.z + ((a.z - b.z) * left) / d }, ...path.slice(i)];
+    left -= d;
+  }
+  return [...path];
+}
+
+/** How long the cruiser takes over its last `metres` to the curb */
+function driveSec(metres: number): number {
+  let sec = 0, from = 0;
+  for (const [to, speed] of APPROACH) {
+    sec += Math.max(0, Math.min(metres, to) - from) / speed;
+    from = to;
+  }
+  return sec;
+}
+
+/** The other way round: how far from the curb it is, that long before it gets there */
+function driveMetres(sec: number): number {
+  let left = Math.max(0, sec), from = 0;
+  for (const [to, speed] of APPROACH) {
+    if (left <= (to - from) / speed) return from + left * speed;
+    left -= (to - from) / speed;
+    from = to;
+  }
+  return from;
 }
 
 /** The rest of a path from the point on it nearest to `pos` */

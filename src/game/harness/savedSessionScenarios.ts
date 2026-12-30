@@ -8,6 +8,7 @@ import { pedestrianCrossings } from '../data/streetLayout';
 import { LAB_ID } from '../data/synchemLab';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { saveCareerToStorage } from '../modes/economy';
+import { FRONT_DAILY_LAUNDER_CAP, putInFrontSafe } from '../modes/frontSafe';
 import { isRaidCrew } from '../sim/frontRaidTeam';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { distXZ, querySupportSurface } from '../sim/math';
@@ -138,7 +139,140 @@ const scenario = (name: string, play: (p: Page) => void) => ({
   }),
 });
 
+const LAUNDROMAT = 'front_laundromat', PAWN = 'front_pawn';
+const HOUR = 60 * 60 * 1000;
+const raidCrew = (p: Page) => ({ cars: p.sim.vehicles.filter((v) => isRaidCrew(v.id)).length, officers: p.sim.agents.filter((a) => isRaidCrew(a.id)).length });
+
+/** A raid on the laundromat with $5,000 in its safe, and $3,000 in the pawn shop's. The player is far away. */
+function raidOn(p: Page, stage: 'coming' | 'at_safe', secLeft = 120): void {
+  p.sim.frontRaid.clear();
+  p.sim.agents = p.sim.agents.filter((a) => !isRaidCrew(a.id));
+  p.sim.vehicles = p.sim.vehicles.filter((v) => !isRaidCrew(v.id));
+  Object.assign(p.career, { ownedFrontIds: [LAUNDROMAT, PAWN], frontSafes: {}, launderedTodayByFront: {}, dirtyCash: 700, bankCash: 0 });
+  putInFrontSafe(p.career, PAWN, 3000);
+  p.h.cheatFrontRaid(LAUNDROMAT, 5000);
+  Object.assign(p.career.activeRaid!, { stage, timeRemainingSec: secLeft });
+  p.h.wait(0.5);
+}
+
+/** The police have been: the raided safe is empty, nothing else was touched, and nobody is there any more */
+function expectRaidLost(p: Page, when: string): void {
+  const c = p.career;
+  expect(!c.activeRaid && !c.frontSafes[LAUNDROMAT], `${when}: the safe should be empty and the raid over: ${JSON.stringify([c.activeRaid, c.frontSafes])}`);
+  expect(c.frontSafes[PAWN]?.dirty === 3000 && c.dirtyCash === 700 && c.bankCash === 0, `${when}: only that safe: ${JSON.stringify(c.frontSafes)}, $${c.dirtyCash} on you, $${c.bankCash} banked`);
+  expect(p.sim.frontRaid.seized.get(LAUNDROMAT) === 5000 && p.sim.sandbox.eventLog.some((e) => /^RAID LOST .*seized \$5,000/.test(e.text)), `${when}: you are told, and the counter shows it`);
+  p.h.wait(1);
+  expect(raidCrew(p).cars === 0 && raidCrew(p).officers === 0, `${when}: no police left`);
+}
+
 export const savedSessionScenarios = [
+  scenario('time away counts against a Front Raid: a quick reload finds the officer that much further (#517)', (p) => {
+    raidOn(p, 'at_safe', 100);
+    const left = p.career.activeRaid!.timeRemainingSec;
+    p.reload({ awayMs: 30_000 });
+    const now = p.career.activeRaid!;
+    expect(now?.stage === 'at_safe' && Math.abs(left - 30 - now.timeRemainingSec) < 0.1, `30 s away should be 30 s less, ${left} -> ${now?.timeRemainingSec}`);
+    p.h.wait(1);
+    expect(now.working && p.career.frontSafes[LAUNDROMAT]?.dirty === 5000 && raidCrew(p).officers === 2, 'both back at the safe, nothing taken yet');
+    p.h.wait(now.timeRemainingSec + 0.5);
+    expect(!p.career.activeRaid && !p.career.frontSafes[LAUNDROMAT], 'and it ends on that clock');
+  }),
+  scenario('gone longer than the officers need: back to an emptied safe and no police, once (#517)', (p) => {
+    for (const awayMs of [60_000, 3 * HOUR]) {
+      raidOn(p, 'at_safe', 50);
+      p.career.activeRaid!.fromDrop = true;
+      p.reload({ awayMs });
+      expect(p.resumed === awayMs < RESUME_WITHIN_MS, 'the rest of the session as ever');
+      expectRaidLost(p, `${awayMs / 1000} s away`);
+      expect(p.career.launderedTodayByFront[LAUNDROMAT] === FRONT_DAILY_LAUNDER_CAP, 'a raid from a drop shuts the counter');
+      // what goes in afterwards is not taken again, and what was taken doesn't come back
+      putInFrontSafe(p.career, LAUNDROMAT, 400);
+      p.reload({ awayMs });
+      expect(p.career.frontSafes[LAUNDROMAT]?.dirty === 400 && p.career.dirtyCash === 700, `taken once: ${JSON.stringify(p.career.frontSafes)}`);
+    }
+  }),
+  scenario('a Front Raid saved before the officers were in: they come closer while you are away, and get the safe if it is long enough (#517)', (p) => {
+    const secToSafe = (reloads: boolean) => {
+      raidOn(p, 'coming');
+      let sec = 0.5;
+      while (p.career.activeRaid!.stage !== 'at_safe' && sec < 90) {
+        p.h.wait(1.5);
+        sec += 1.5;
+        if (!reloads) continue;
+        p.reload({ awayMs: 1500 });
+        sec += 1.5;
+        expect(p.career.activeRaid, 'still on');
+      }
+      return sec;
+    };
+    const straight = secToSafe(false), stalled = secToSafe(true);
+    expect(Math.abs(stalled - straight) < 8, `reloading again and again doesn't hold them up: ${stalled} s, ${straight} s without`);
+    raidOn(p, 'coming');
+    p.reload({ awayMs: straight * 1000 + 40_000 });
+    const raid = p.career.activeRaid;
+    expect(raid?.stage === 'at_safe' && Math.abs(raid.timeRemainingSec - 80) < 8, `about 40 s at the safe by now: ${JSON.stringify(raid)}`);
+    raidOn(p, 'coming');
+    p.reload({ awayMs: (straight + 110) * 1000 });
+    expect(p.career.activeRaid && p.career.frontSafes[LAUNDROMAT]?.dirty === 5000, 'not in the safe yet');
+    raidOn(p, 'coming');
+    p.reload({ awayMs: (straight + 130) * 1000 });
+    expectRaidLost(p, 'long enough to drive up, walk in and open it');
+  }),
+  scenario('a Front Raid and a clock that went back: it goes on where it was, the cash neither saved nor taken (#517)', (p) => {
+    for (const awayMs of [-HOUR, -3 * HOUR]) {
+      raidOn(p, 'at_safe', 50);
+      const left = p.career.activeRaid!.timeRemainingSec;
+      p.reload({ awayMs });
+      expect(p.career.activeRaid?.timeRemainingSec === left && p.career.frontSafes[LAUNDROMAT]?.dirty === 5000, `${awayMs / HOUR} h: ${JSON.stringify(p.career.activeRaid)}`);
+      p.h.wait(left + 1);
+      expect(!p.career.activeRaid && !p.career.frontSafes[LAUNDROMAT], 'the police still get there');
+    }
+  }),
+  scenario('a Front Raid in an older save: with a time in it it counts, without one the raid goes on where it was (#517)', (p) => {
+    raidOn(p, 'coming');
+    p.session.leave();
+    edit((save) => delete save.activeRaid.toSafeSec);
+    p.reload({ awayMs: 3 * HOUR, killed: true });
+    expectRaidLost(p, 'saved under the two-hour rule');
+    raidOn(p, 'at_safe', 50);
+    p.session.leave();
+    edit((save) => delete (save as { session?: unknown }).session);
+    p.reload({ awayMs: 3 * HOUR, killed: true });
+    expect(!p.resumed && p.career.activeRaid?.stage === 'at_safe' && p.career.frontSafes[LAUNDROMAT]?.dirty === 5000, `no session: ${JSON.stringify(p.career.activeRaid)}`);
+    // a session nobody can read, but with its time
+    raidOn(p, 'at_safe', 50);
+    p.session.leave();
+    edit((save) => { save.session.me.pos = null; });
+    p.reload({ awayMs: 60_000, killed: true });
+    expect(!p.resumed, 'that session is void');
+    expectRaidLost(p, 'an unreadable session');
+  }),
+  scenario('leaving a Front Raid with the safe emptied, with one officer down, or the moment it starts (#517)', (p) => {
+    raidOn(p, 'at_safe', 50);
+    p.walkTo(p.sim.city.frontBusinesses.find((f) => f.id === LAUNDROMAT)!);
+    p.career.dirtyCash += 5000;
+    delete p.career.frontSafes[LAUNDROMAT];
+    p.career.activeRaid!.emptied = true;
+    p.reload({ awayMs: 60_000 });
+    expect(!p.career.activeRaid && p.career.dirtyCash === 5700 && !p.career.frontSafes[LAUNDROMAT], `cash you took out stays on you, once: $${p.career.dirtyCash}`);
+
+    raidOn(p, 'at_safe', 50);
+    Object.assign(p.sim.agents.find((a) => isRaidCrew(a.id))!, { alive: false, health: 0 });
+    p.h.wait(3);
+    p.reload();
+    p.h.wait(1);
+    const raidWorking = () => p.career.activeRaid?.working;
+    expect(raidWorking() && raidCrew(p).officers === 1, `the one you took down stays down: ${raidCrew(p).officers} officers`);
+
+    raidOn(p, 'coming');
+    p.career.activeRaid = null;
+    p.h.wait(1);
+    p.session.leave();
+    p.h.cheatFrontRaid(LAUNDROMAT, 0);
+    p.h.wait(1 / 60);
+    p.reload({ killed: true });
+    expect(p.career.activeRaid, 'killing the page as a raid starts does not call it off');
+  }),
   scenario('a Front Raid goes on with one cruiser and two officers, and they still drive off when it is over (#517)', (p) => {
     const crew = () => ({ cars: p.sim.vehicles.filter((v) => isRaidCrew(v.id)), officers: p.sim.agents.filter((a) => isRaidCrew(a.id)) });
     const start = (stage: 'coming' | 'inside' | 'at_safe') => {
@@ -396,9 +530,9 @@ export const savedSessionScenarios = [
     p.sim.policeStop = { carId: null, anchor: { ...p.me.pos }, pullOverSec: 4, progress: 0.4, rate: 1 };
     p.career.impoundedVehicleIds = ['spawn_player_sedan'];
     p.sim['parkInImpoundLot'](p.sim.vehicles.find((v) => v.id === 'spawn_player_sedan')!);
-    p.reload({ awayMs: 60 * 60 * 1000 });
+    p.reload({ awayMs: 10_000 });
     expect(p.sim.policeStop?.progress === 0.4, 'the search goes on');
-    expect(p.career.activeRaid?.timeRemainingSec === 30, 'the raid clock stood still while you were away');
+    expect(p.career.activeRaid?.timeRemainingSec === 30, 'the raid goes on: ten seconds is not enough for the drive');
     const car = p.sim.vehicles.find((v) => v.id === 'spawn_player_sedan')!;
     expect(car.impounded && distXZ(car.pos, p.site('impound_lot')) < 30, 'the car is still in the lot');
     p.h.wait(1);

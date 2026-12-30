@@ -664,6 +664,10 @@ export interface ActiveRaidState {
   working?: boolean;
   /** The player emptied the safe first: getting away with the cash beats the raid */
   emptied?: boolean;
+  /** About how many seconds the police still need to reach the safe, for the time the owner is out of the game */
+  toSafeSec?: number;
+  /** Officers still standing, when one is down */
+  officersLeft?: number;
 }
 
 /** A smuggling run by air (#256): crates flown from a private hangar to an island drop, paid in Clean Cash per crate */

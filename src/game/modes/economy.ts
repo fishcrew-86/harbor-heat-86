@@ -238,7 +238,6 @@ function readCareerFromStorage(bayIndex: number, key: string): CareerEconomyStat
       heat: 0,
       bustedTimer: 0,
       blockedBridgeIds: [],
-      activeRaid: null,
     };
     if (parsed.session) suspendedSaves.set(career, raw);
     return career;

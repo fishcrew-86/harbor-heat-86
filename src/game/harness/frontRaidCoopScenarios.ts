@@ -125,6 +125,7 @@ export const frontRaidCoopScenarios: { name: string; run: () => void }[] = [
       room.tick(0.5);
       const { c, office } = raid(room, a, 'at_safe');
       room.tick(2);
+      const friendHeat = b.sim.career.heat;
       const real = cruiser(a)!, [first, second] = crew(a);
       const left = c.activeRaid!.timeRemainingSec;
       expect(left < 119, `the officer should be working on the safe, ${left} s left`);
@@ -132,7 +133,7 @@ export const frontRaidCoopScenarios: { name: string; run: () => void }[] = [
       expect(c.activeRaid && seenOfficer(b, 'a', second.id)?.alive, 'one down: the raid is still on, for both');
       room.tick(0.3);
       expect(!seenOfficer(b, 'a', first.id)?.alive, 'b sees the one who fell');
-      expect(said(a, 'Marisol took down a raiding officer!'), 'the owner is told who did it');
+      expect(said(a, 'Marisol took down a raiding officer!') && c.heat === 0, `the owner is told who did it, and gets no Heat for it (${c.heat})`);
       // a bat works on them as it does on your own
       const bat = createItem('bat', me(b).pos);
       b.sim.items.push(bat);
@@ -147,6 +148,8 @@ export const frontRaidCoopScenarios: { name: string; run: () => void }[] = [
       expect(!second.alive, `the bat should take down the other one too, ${second.health} HP left`);
       room.tick(0.5);
       expect(!c.activeRaid && c.frontSafes[ID]?.dirty > SAFE - 100 && said(a, 'RAID BEATEN'), `the owner keeps the cash: ${JSON.stringify(c.frontSafes)}`);
+      expect(c.heat === 0, `no Heat for the owner from the second one either (${c.heat})`);
+      expect(b.sim.career.heat > friendHeat, 'the friend has their own Heat for it, from their own game');
       expect(said(b, "Vinnie's Spin-Cycle Laundromat is safe"), 'and the friend hears it worked');
       // the cruiser doesn't vanish in front of the friend, however far away its owner is
       onFoot(b, { x: real.pos.x + 8, z: real.pos.z });
@@ -203,7 +206,7 @@ export const frontRaidCoopScenarios: { name: string; run: () => void }[] = [
       const storage = room.leave(a);
       room.tick(0.5);
       expect(!b.sim.friendOfficers.people.length && !b.sim.friendCruisers.cars.length, 'no police stay behind without their raid');
-      // and comes back within two hours: the raid goes on where it was, with one crew
+      // and comes back at once: the raid goes on where it was, with one crew
       const again = room.join('a', { delayMs: 40, storage });
       expect(room.click(again, (sim) => new SavedSession(sim).start()), 'the session should resume');
       room.recount(again);
@@ -211,7 +214,25 @@ export const frontRaidCoopScenarios: { name: string; run: () => void }[] = [
       const now = again.sim.career.activeRaid;
       expect(now?.working && Math.abs(now.timeRemainingSec - left) < 3, `the raid should go on: ${JSON.stringify(now)}`);
       expect(again.sim.vehicles.filter((v) => isRaidCrew(v.id)).length === 1 && sees(b, again), `b should see one cruiser and two officers, sees ${raidCars(b, 'a')} and ${b.sim.friendOfficers.people.length}`);
-      // and their line dies: friends don't keep seeing officers nobody runs
+      // away longer than the officers need, with b still in town: the safe is empty and nobody is raiding it
+      const later = room.join('a', { delayMs: 40, storage: room.leave(again) });
+      room.click(later, (sim) => new SavedSession(sim, () => Date.now() + 10 * 60 * 1000).start());
+      room.recount(later);
+      room.tick(1);
+      expect(!later.sim.career.activeRaid && !later.sim.career.frontSafes[ID] && !crew(later).length, `the police have been: ${JSON.stringify(later.sim.career.activeRaid)}`);
+      expect(!b.sim.friendOfficers.people.length && !raidCars(b, 'a'), 'and b sees no police either');
+    }),
+  },
+  {
+    name: 'front raid co-op (#517): when the owner crashes, friends do not keep seeing officers nobody runs',
+    run: coop('server', (room) => {
+      const [again, b] = ['a', 'b'].map((n) => room.join(n, { delayMs: 40 }));
+      room.tick(0.5);
+      const { office } = raid(room, again, 'at_safe');
+      onFoot(b, office);
+      room.tick(1);
+      expect(b.sim.friendOfficers.people.length === 2, 'b sees them while the owner is there');
+      // their line dies: friends don't keep seeing officers nobody runs
       room.recount(again);
       room.crash(again);
       room.tick(45);
