@@ -5,7 +5,7 @@ import { OUTSIDE_SOLID_ID } from '../data/roomSolids';
 import { airDropBeacons, beaconFootBoxes, marshTrailGate, WAYFINDING_POST_ID } from '../data/wayfindingPosts';
 import { streetLayout } from '../data/streetLayout';
 import { batchStaticMeshes, fillsLater } from '../render/staticBatcher';
-import { sampleRampSurface } from '../sim/math';
+import { isOverCanalWater, sampleRampSurface } from '../sim/math';
 import type { AgentHarness } from './agentHarness';
 
 /** Things around town that look solid are solid, and ramps go where they lead. Discovered and run by scenarios.ts. */
@@ -24,12 +24,13 @@ const signLegs = (h: AgentHarness): Spot[] => h.sim.city.gantries.flatMap((g) =>
 })));
 const hallColumns = (h: AgentHarness): Spot[] => h.sim.city.props.filter((p) => p.id.startsWith(HALL_COLUMN_ID));
 
-/** Go straight at each post from the north and from the west; lists those whose middle someone got within `reach` of */
+/** Go straight at each post along z and along x, starting on dry land; lists those whose middle someone got within `reach` of */
 function throughPosts(h: AgentHarness, posts: Spot[], body: { pos: { x: number; z: number } }, reach: number): string[] {
   const me = h.sim.getLocalAgent();
   const wrong: string[] = [];
   for (const p of posts) {
-    for (const yaw of [0, Math.PI / 2]) {
+    for (const way of [0, Math.PI / 2]) {
+      const yaw = isOverCanalWater(h.sim.city, p.x - Math.sin(way) * 4, p.z - Math.cos(way) * 4) ? way + Math.PI : way;
       h.cheatTeleport(p.x - Math.sin(yaw) * 4, p.z - Math.cos(yaw) * 4, 0, yaw);
       let nearest = Infinity;
       for (let i = 0; i < 90; i++) {
@@ -61,11 +62,11 @@ export const worldSolidsScenarios: { name: string; run: (h: AgentHarness) => voi
     },
   },
   {
-    name: "world: nobody walks or drives through the gas price sign, the marsh gate's feet or the air-drop beacons",
+    name: "world: nobody walks or drives through the gas price sign, the marsh gate's feet, the rod racks or the air-drop beacons",
     run: (h) => {
       const posts: Spot[] = h.sim.city.props.filter((p) => p.id.startsWith(WAYFINDING_POST_ID));
       const beacons = beaconFootBoxes(h.sim.city).map((b): Spot => ({ id: b.id, x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 }));
-      expect(posts.length === 4 && beacons.length === 6, `${posts.length} posts and ${beacons.length} beacon parts found`);
+      expect(posts.length === 7 && beacons.length === 6, `${posts.length} posts and ${beacons.length} beacon parts found`);
       const drove = throughPosts(h, posts, h.sim.getLocalVehicle()!, 1);
       expect(!drove.length, `drove through ${drove.join(', ')}`);
       h.press('enter_exit');
