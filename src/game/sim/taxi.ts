@@ -1,5 +1,5 @@
 import { payRate } from '../data/essentials';
-import type { FreightNodeDef, VehicleState } from '../data/types';
+import type { AgentState, FreightNodeDef, VehicleState } from '../data/types';
 import { callFare, sortedCalls, type CabCall, type CabRider } from './cabBoard';
 import { cabStanding, FARES, fareBudget, fareMode, farePay, feelRide, LATE_SEC, rideComfort, standingAfter, vipRefusal, VIP_STANDING, type FareMode, type Jolt } from './fareModes';
 import { lowerExposure, payClean, saveCareerToStorage } from '../modes/economy';
@@ -99,6 +99,7 @@ export function taxiAction(sim: GameSimulation, action: TaxiAction) {
   if (c.activeFreightJob && !(action === 'skip' && sim.taxi && !c.activeFreightJob.pickedUp)) {
     return say('Finish your freight job first, or cancel it in the phone\'s Journal.');
   }
+  if (sim.getaway.run) return say('Finish your getaway job first, or cancel it in the phone.');
   if (c.activeSmuggleRun) return say('Finish your smuggling run first, or cancel it in the phone\'s Journal.');
   const budget = fareBudget(mode, call.meters);
   const payoutClean = callFare(call, townHours(sim.townClock));
@@ -114,6 +115,28 @@ export function taxiAction(sim: GameSimulation, action: TaxiAction) {
   c.pinnedWaypoint = { label: 'PICKUP: ' + pickup.name, x: pickup.x, z: pickup.z };
   saveCareerToStorage(c);
   say(`${rider === 'Wanted' ? 'WANTED RIDER' : `${FARES[mode].name.toUpperCase()} FARE`}: ${name}, ${pickup.name} to ${destination.name}, $${payoutClean.toLocaleString()}. ${FARES[mode].pitch}`);
+}
+
+/** Beside or parked at a cab stand, with no other job on */
+function atStand(sim: GameSimulation, me: AgentState) {
+  const c = sim.career, car = sim.getLocalVehicle();
+  if (c.activeFreightJob || c.activeSmuggleRun || (car && Math.hypot(car.vel.x, car.vel.z) > 1.5)) return false;
+  const at = car?.pos ?? me.pos;
+  return sim.city.freightNodes.some((n) => n.kind === 'taxi_stand' && distance(at, n) < n.radius && Math.abs(at.y - n.baseY) < 2);
+}
+
+/** What a cab stand says: how to get a license, what to bring, or [E] to start (#648) */
+export function cabStandPrompt(sim: GameSimulation, me: AgentState): string | null {
+  if (!atStand(sim, me)) return null;
+  if (!sim.career.taxiMedallion) return `Cab stand · Get a cab license in the Taxi app on your phone · $${MEDALLION_PRICE} Clean`;
+  return isCab(sim.getLocalVehicle()) ? '[E] Take the nearest cab fare' : 'Cab stand · Drive up in a sedan or coupe to pick up fares';
+}
+
+/** [E] in your car at a cab stand. True if it started a fare. */
+export function pressCabStand(sim: GameSimulation, me: AgentState): boolean {
+  if (!sim.career.taxiMedallion || !isCab(sim.getLocalVehicle()) || !atStand(sim, me)) return false;
+  taxiAction(sim, 'start');
+  return !!sim.taxi;
 }
 
 export function stepTaxi(sim: GameSimulation, dt: number) {

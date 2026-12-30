@@ -16,16 +16,16 @@ const DT = 1 / 60;
 const WIDTH = 1.9, LENGTH = 4.4;
 const gap = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z);
 
-const parked = (pos: Vec3, yaw: number): TrafficBody =>
+export const parked = (pos: Vec3, yaw: number): TrafficBody =>
   ({ pos, vel: { x: 0, y: 0, z: 0 }, radius: LENGTH / 2 + 0.35, vehicle: { yaw, width: WIDTH }, parked: true });
 
 /** Is a person's middle within 0.1 m of the bodywork? */
-function touches(car: TrafficBody, p: Vec3): boolean {
+export function touches(car: TrafficBody, p: Vec3): boolean {
   const { yaw } = car.vehicle!, s = Math.sin(yaw), k = Math.cos(yaw), dx = p.x - car.pos.x, dz = p.z - car.pos.z;
   return Math.abs(dx * k - dz * s) < WIDTH / 2 + 0.1 && Math.abs(dx * s + dz * k) < LENGTH / 2 + 0.1;
 }
 
-function streets(h: AgentHarness) {
+export function streets(h: AgentHarness) {
   const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
   return { data, nav: gridProvider(data), crossings: pedestrianCrossings(h.sim.city) };
 }
@@ -33,7 +33,7 @@ function streets(h: AgentHarness) {
 type Nav = ReturnType<typeof gridProvider>;
 
 /** A straight 3 m pavement running north-south for 12 m either way of its middle, with nothing standing on it */
-function pavement(h: AgentHarness, nav: Nav): { x: number; z: number; side: number; y: number }[] {
+export function pavement(h: AgentHarness, nav: Nav): { x: number; z: number; side: number; y: number }[] {
   const found: ReturnType<typeof pavement> = [];
   for (const r of h.sim.city.roads) {
     if (r.shape === 'circle' || r.depth < r.width) continue;

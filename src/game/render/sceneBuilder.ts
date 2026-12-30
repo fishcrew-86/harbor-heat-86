@@ -42,7 +42,7 @@ import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
 import { lampPart, StreetArt } from './streetArt';
 import { addConstructionSiteArt, drawsWorks } from './constructionSiteArt';
-import { buildGarbageBinGroups } from './garbageTruckMesh';
+import { buildGarbageBinGroups } from './garbageBins';
 import { buildAsciiBillboards } from './asciiBillboard';
 import { extractInteriorDetails, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
 import { STAIR_RAIL_HEIGHT, STAIR_RAIL_INSET } from '../sim/rampSides';
@@ -50,6 +50,7 @@ import { applyWorldTopUVs, getAsphaltMaps, getPavingMap, getSoilMap, getWaterMap
 import { bakeLinearAO, bakeVerticalAO } from './vertexAO';
 import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, getSharedWindowMaterial, glowsAtNight, neonMaterial, eraGrade, radialTexture } from './atmosphere';
 import { HALL_COLUMN_ID } from '../data/cityHall';
+import { resolveCityPlacementVec3 } from '../data/sites';
 import { ROOM_SOLID_ID } from '../data/roomSolids';
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, RampDef, RoadDef, StreetGantryDef } from '../data/types';
 
@@ -1462,7 +1463,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   // 9. Freight / Chop Shop / Recycling / Front Business Ground Pads
   const nodeRings: THREE.Mesh[] = [];
   for (const fn of city.freightNodes) {
-    const col = fn.kind === 'chop_shop' ? 0xf97316 : fn.kind === 'recycling' ? 0x22c55e : fn.kind === 'taxi_stand' ? 0xfacc15 : 0x38bdf8;
+    const col = fn.kind === 'chop_shop' ? 0xf97316 : fn.kind === 'recycling' || fn.kind === 'community_service' ? 0x22c55e : fn.kind === 'taxi_stand' ? 0xfacc15 : 0x38bdf8;
     const ring = new THREE.Mesh(
       // A thin painted kerb line rather than a big flat neon disc: it marks the spot without shouting over the scene.
       new THREE.RingGeometry(Math.min(fn.radius, 2.2) * 0.88, Math.min(fn.radius, 2.2), 40), // a spot marker, not a zone border
@@ -1473,22 +1474,23 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     ring.position.set(fn.x, fn.baseY + 0.04, fn.z);
     root.add(ring);
     nodeRings.push(ring);
+  }
 
-    if (fn.kind === 'recycling' && fn.id === 'recycle_outskirts') {
-      // City Hall community-service signboard on two posts
-      const postMat = flatMat(0x3f4650);
-      if (!streetArt.serviceBoard(fn.x, fn.baseY, fn.z - 3.4)) for (const side of [-1, 1]) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 4.2, 0.3), postMat);
-        post.position.set(fn.x + side * 2.6, fn.baseY + 2.1, fn.z - 3.4);
-        post.castShadow = true;
-        root.add(post);
-      }
-      const tex = createSignTexture('CITY HALL', 'COMMUNITY SERVICE', '#14532d');
-      const signMat = tex ? new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, emissive: 0x14532d, emissiveIntensity: 0.35 }) : flatMat(0x14532d);
-      const board = new THREE.Mesh(new THREE.BoxGeometry(5.8, 1.5, 0.25), signMat);
-      board.position.set(fn.x, fn.baseY + 3.9, fn.z - 3.4);
-      root.add(board);
+  {
+    // City Hall's signboard on two posts: the Community Service counter is inside, across the highway
+    const { x, y, z } = resolveCityPlacementVec3(city, 'community_service_sign');
+    const postMat = flatMat(0x3f4650);
+    if (!streetArt.serviceBoard(x, y, z - 3.4)) for (const side of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 4.2, 0.3), postMat);
+      post.position.set(x + side * 2.6, y + 2.1, z - 3.4);
+      post.castShadow = true;
+      root.add(post);
     }
+    const tex = createSignTexture('CITY HALL', 'COMMUNITY SERVICE INSIDE', '#14532d');
+    const signMat = tex ? new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, emissive: 0x14532d, emissiveIntensity: 0.35 }) : flatMat(0x14532d);
+    const board = new THREE.Mesh(new THREE.BoxGeometry(5.8, 1.5, 0.25), signMat);
+    board.position.set(x, y + 3.9, z - 3.4);
+    root.add(board);
   }
 
   for (const fb of city.frontBusinesses) {
@@ -1638,7 +1640,8 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   streetArt.build(root);
   const csLitterGroups = addConstructionSiteArt(root);
-  const garbageBinGroups = buildGarbageBinGroups();
+  const { groups: garbageBinGroups, staticGroup: garbageBinsStatic } = buildGarbageBinGroups();
+  root.add(garbageBinsStatic);
   for (const g of garbageBinGroups.values()) root.add(g);
   if (tunnels) {
     addTunnelArt(root, tunnels, city);
@@ -1695,21 +1698,21 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   const dressing = buildStreetDressing(city);
   root.add(dressing.group); // sidewalks, street furniture, entrances, lots, dock clutter (#33)
-  // Knocked props (prop library): redraw the ones flying or sliding, and the ones that just landed or stood back up
+  // Knocked props (prop library): redraw every one that is somewhere else than it was drawn. The sim gives a moved prop a new `pos`.
   const layoutProps = new Map(streetLayout(city).props.map((p) => [p.id, p]));
-  const shown = new Map<string, 'standing' | 'moving' | 'resting'>();
+  const shown = new Map<string, object>();
   const pose = new THREE.Matrix4();
   const updateProps = (bodies: readonly PropFallState[]) => {
     for (const b of bodies) {
-      const state = !b.rigid ? 'standing' : b.rigid.asleep ? 'resting' : 'moving';
-      const was = shown.get(b.id) ?? 'standing';
-      if (state === was && state !== 'moving') continue;
+      const at = b.rigid?.pos;
+      if (at === shown.get(b.id)) continue;
       const p = layoutProps.get(b.id);
       if (!p) continue;
       propPose(p, b, pose);
-      if (p.asset === 'street_lamp') lighting.setLampPose(b.id, pose, state === 'standing');
+      if (p.asset === 'street_lamp') lighting.setLampPose(b.id, pose, !b.rigid);
       else dressing.props.setPose(b.id, pose);
-      shown.set(b.id, state);
+      if (at) shown.set(b.id, at);
+      else shown.delete(b.id);
     }
   };
 
