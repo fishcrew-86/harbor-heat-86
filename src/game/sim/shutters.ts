@@ -47,7 +47,7 @@ const fresh = (): ShutterState => ({ dropped: false, forced: 0, drill: null });
 
 export function shutterDoors(set: ShutterSet): DoorState[] {
   return set.shutters.map((s): DoorState => ({
-    def: { ...s, buildingId: set.buildingId, kind: 'rollup', shutter: true, wallThickness: 0.3, accent: 0x5d666c },
+    def: { ...s, buildingId: set.buildingId, kind: 'rollup', shutter: true, wallThickness: 0.3, accent: 0xcccbc2 },
     open: 1, hold: 0, moving: 0,
   }));
 }
