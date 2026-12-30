@@ -211,7 +211,7 @@ export class SecurityCameras {
       watched = this.watch(net, me, rays, dt) || watched;
       this.stepOperator(net, me, rays, dt);
     }
-    if (watched && !this.warned) this.w.say('A camera has you in view! Get out of its light.', 'alert');
+    if (watched && !this.warned) this.w.say('A camera sees your mask! Get out of its light.', 'alert');
     this.warned = watched;
     this.stepHold(me, interactHeld, dt);
   }

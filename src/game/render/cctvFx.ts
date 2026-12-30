@@ -13,6 +13,8 @@ import type { CameraStatus, SecurityCamera, SecurityCameras } from '../sim/secur
  * from belong to each building's interior.
  */
 const SHOW = 55;
+/** Width of the line round the patch (m) */
+const RIM = 0.1;
 const RAYS = 28;
 const PITCH = 0.35;
 const LIVE = new THREE.Color(0xffc861), ALERT = new THREE.Color(0xff2a1a), LOOPED = new THREE.Color(0x46e08a);
@@ -23,6 +25,7 @@ interface Drawn {
   lamp: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   floor: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   beam: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  rim: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   status: CameraStatus;
   /** When it broke while you were there (s) */
   brokeAt: number;
@@ -51,12 +54,13 @@ export class CctvFx {
         lamp.position.set(0.105, 0.075, 0.355);
         head.add(lamp);
         const light = () => new THREE.MeshBasicMaterial({ color: LIVE, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-        const { floor, beam } = this.reach(cam, net.walls);
-        const d: Drawn = { cam, head, lamp, floor: new THREE.Mesh(floor, light()), beam: new THREE.Mesh(beam, light()), status: cameras.status(cam), brokeAt: -10, tick: 0 };
+        const { floor, beam, rim } = this.reach(cam, net.walls);
+        const d: Drawn = { cam, head, lamp, floor: new THREE.Mesh(floor, light()), beam: new THREE.Mesh(beam, light()), rim: new THREE.Mesh(rim, light()), status: cameras.status(cam), brokeAt: -10, tick: 0 };
         d.floor.renderOrder = 2;
-        d.beam.renderOrder = 3;
+        d.rim.renderOrder = 3;
+        d.beam.renderOrder = 4;
         d.beam.material.blending = THREE.AdditiveBlending; // a shaft of light: it must not darken the room when you stand in it
-        this.root.add(head, d.floor, d.beam);
+        this.root.add(head, d.floor, d.rim, d.beam);
         this.drawn.push(d);
       }
       const group = new THREE.Group();
@@ -79,12 +83,16 @@ export class CctvFx {
     this.root.add(this.sparks);
   }
 
-  /** The floor a camera covers, and the faint shaft from its lens to the edge of it */
-  private reach(cam: SecurityCamera, walls: SecurityCameras['networks'][number]['walls']): { floor: THREE.BufferGeometry; beam: THREE.BufferGeometry } {
+  /** The floor a camera covers, a line round it, and the faint shaft from its lens to the edge of it */
+  private reach(cam: SecurityCamera, walls: SecurityCameras['networks'][number]['walls']): Record<'floor' | 'beam' | 'rim', THREE.BufferGeometry> {
     const world = { colliders: walls, vehicles: [], agents: [], ignoreAgentId: null };
     const lens = { x: cam.pos.x + Math.sin(cam.yaw) * 0.5, y: cam.pos.y, z: cam.pos.z + Math.cos(cam.yaw) * 0.5 };
-    const down = castRay(world, lens, { x: 0, y: -1, z: 0 }, 8);
-    const y = (down.kind === 'world' ? down.point.y : Math.floor(cam.pos.y / 4) * 4) + 0.045;
+    // the floor in front of it: a plant or a bench may stand right below, so the lowest of a few points
+    const floors = [0, 1, 2, 3].flatMap((far) => {
+      const hit = castRay(world, { x: lens.x + Math.sin(cam.yaw) * far, y: lens.y, z: lens.z + Math.cos(cam.yaw) * far }, { x: 0, y: -1, z: 0 }, 5);
+      return hit.kind === 'world' ? [hit.point.y] : [];
+    });
+    const y = (floors.length ? Math.min(...floors) : Math.floor(cam.pos.y / 4) * 4) + 0.1; // the drawn floors indoors lie up to 8 cm above the ground people walk on
     const edge: Vec3[] = [];
     for (let i = 0; i <= RAYS; i++) {
       const yaw = cam.yaw + CCTV.halfAngle * (i / RAYS * 2 - 1), dir = { x: Math.sin(yaw), y: 0, z: Math.cos(yaw) };
@@ -98,7 +106,21 @@ export class CctvFx {
       for (let i = 0; i < RAYS; i++) for (const p of [from, edge[i], edge[i + 1]]) pos.push(p.x, p.y, p.z);
       return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     };
-    return { floor: fan({ ...lens, y }), beam: fan({ x: cam.pos.x + Math.sin(cam.yaw) * 0.55, y: cam.pos.y - 0.18, z: cam.pos.z + Math.cos(cam.yaw) * 0.55 }) };
+    // the line round it: a strip just inside every edge
+    const start = { ...lens, y }, line: number[] = [];
+    const strip = (a: Vec3, b: Vec3, mid: Vec3) => {
+      const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      let nx = -(b.z - a.z) / len, nz = (b.x - a.x) / len;
+      if (nx * (mid.x - a.x) + nz * (mid.z - a.z) < 0) { nx = -nx; nz = -nz; }
+      const up = 0.01, A = [a.x + nx * RIM, y + up, a.z + nz * RIM], B = [b.x + nx * RIM, y + up, b.z + nz * RIM];
+      line.push(a.x, y + up, a.z, b.x, y + up, b.z, ...A, b.x, y + up, b.z, ...B, ...A);
+    };
+    const middle = edge[RAYS / 2];
+    strip(start, edge[0], middle);
+    strip(start, edge[RAYS], middle);
+    for (let i = 0; i < RAYS; i++) strip(edge[i], edge[i + 1], start);
+    const rim = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(line, 3));
+    return { rim, floor: fan({ ...lens, y }), beam: fan({ x: cam.pos.x + Math.sin(cam.yaw) * 0.55, y: cam.pos.y - 0.18, z: cam.pos.z + Math.cos(cam.yaw) * 0.55 }) };
   }
 
   /** `night` 0 by day to 1 after dark, when the same light looks much brighter */
@@ -120,7 +142,7 @@ export class CctvFx {
       d.status = status;
       d.head.visible = near;
       const watching = near && (status === 'live' || status === 'looped');
-      d.floor.visible = d.beam.visible = watching;
+      d.floor.visible = d.beam.visible = d.rim.visible = watching;
       if (!near) continue;
       const broken = status === 'broken';
       const droop = broken ? 1.05 : status === 'dead' ? 0.75 : PITCH;
@@ -135,8 +157,10 @@ export class CctvFx {
         const strength = (me.masked ? 1 : 0.6) * (1 - night * 0.45);
         d.floor.material.color.copy(color).lerp(ALERT, status === 'live' ? level : 0);
         d.beam.material.color.copy(d.floor.material.color);
-        d.floor.material.opacity = (0.2 + level * 0.3) * strength;
-        d.beam.material.opacity = (0.05 + level * 0.05) * strength;
+        d.rim.material.color.copy(d.floor.material.color);
+        d.floor.material.opacity = (0.09 + level * 0.3) * strength;
+        d.rim.material.opacity = (0.6 + level * 0.3) * strength;
+        d.beam.material.opacity = (0.015 + level * 0.05) * strength;
       }
       if (level > 0 && time >= d.tick) {
         d.tick = time + 0.42 - level * 0.28;

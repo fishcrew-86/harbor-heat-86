@@ -91,7 +91,7 @@ export const securityCameraScenarios: { name: string; run: (h: AgentHarness) => 
       v.me.masked = true;
       h.wait(1.5);
       expect(v.cams.level(c) > 0.5 && !v.zones(), `it should be filling: ${v.cams.level(c)}`);
-      expect(h.observe().events.some((e) => e.includes('camera has you in view')), 'and say so');
+      expect(h.observe().events.some((e) => e.includes('camera sees your mask')), 'and say so');
       v.stand({ x: c.pos.x - Math.sin(c.yaw) * 30, y: 0, z: c.pos.z - Math.cos(c.yaw) * 30 }, 0);
       h.wait(CCTV.drainSec + 0.5);
       expect(v.cams.level(c) === 0 && !v.zones(), 'out of view it forgets');
