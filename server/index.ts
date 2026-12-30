@@ -5,6 +5,7 @@ import type { Duplex } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { takesBrotli } from './compressed';
 import { CrewHost, type Caller } from './crewHost';
 import { DiskSaveStore } from './diskStore';
 import { answerNote, garagesCommand } from './garages';
@@ -70,8 +71,23 @@ function serve(req: http.IncomingMessage, res: http.ServerResponse): void {
   if (!file.startsWith(DIST + path.sep) || rel.includes('\0')) return send(404, 'text/plain', 'Not found');
   fs.stat(file, (err, stat) => {
     if (err || !stat.isFile()) return send(404, 'text/plain', 'Not found');
+    // the smaller copy the build made, unless only a part is asked for: parts are counted in the full file's bytes
+    if (!req.headers.range && takesBrotli(req.headers['accept-encoding'])) {
+      return fs.stat(`${file}.br`, (none, small) => (none ? whole(stat) : packed(small)));
+    }
+    whole(stat);
+  });
+  const about = () => ({
+    'Content-Type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream', Vary: 'Accept-Encoding',
     // built files have their contents' hash in their name; anything else may change with the next build
-    const hashed = rel.startsWith('/assets/');
+    'Cache-Control': rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache', 'X-Content-Type-Options': 'nosniff',
+  });
+  const packed = (stat: fs.Stats) => {
+    res.writeHead(200, { ...about(), 'Content-Encoding': 'br', 'Content-Length': stat.size });
+    if (req.method === 'HEAD') return void res.end();
+    fs.createReadStream(`${file}.br`).on('error', () => res.destroy()).pipe(res);
+  };
+  const whole = (stat: fs.Stats) => {
     // browsers ask for a part of a file to start a song midway
     const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '');
     const start = range ? Number(range[1]) : 0;
@@ -82,12 +98,11 @@ function serve(req: http.IncomingMessage, res: http.ServerResponse): void {
     }
     res.writeHead(range ? 206 : 200, {
       ...(range && { 'Content-Range': `bytes ${start}-${end}/${stat.size}` }), 'Accept-Ranges': 'bytes',
-      'Content-Type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'Content-Length': end - start + 1,
-      'Cache-Control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache', 'X-Content-Type-Options': 'nosniff',
+      ...about(), 'Content-Length': end - start + 1,
     });
     if (req.method === 'HEAD' || !stat.size) return void res.end();
     fs.createReadStream(file, { start, end }).on('error', () => res.destroy()).pipe(res);
-  });
+  };
 }
 
 function upgrade(host: CrewHost, req: http.IncomingMessage, socket: Duplex, early: Buffer): void {

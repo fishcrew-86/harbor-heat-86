@@ -149,6 +149,7 @@ export function applyCopHit(
 ): { officer: AgentState; damage: number } | null {
   const car = vehicles.find((v) => v.id === hit.car);
   if (!car || car.archetype !== 'police' || !chasing(car.id) || !friendAt) return null;
+  if (!hit.at || !hit.dv) return null;
   const nums = [hit.damage, hit.at.x, hit.at.y, hit.at.z, hit.dv.x, hit.dv.y, hit.dv.z];
   if (!nums.every(Number.isFinite) || hit.damage < 0) return null;
   if (distXZ(hit.at, car.pos) > NEAR_CAR || Math.abs(hit.at.y - car.pos.y) > NEAR_CAR) return null;
