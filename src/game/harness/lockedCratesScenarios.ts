@@ -159,23 +159,23 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
       h.press('interact');
       expect(!crate.consumed && sim.career.cleanCash === CRACKER_FEE - 1 && sim.career.dirtyCash === 5000 && !revealNow(), 'nothing opened, nothing paid');
 
-      // staged to a Chrome roll: the fee is paid, the crate is gone, the prize is in the same hand
+      // staged to a Deluxe roll: the fee is paid, the crate is gone, the prize is in the same hand
       sim.career.cleanCash = 5000;
-      const seed = seedFor('crate_dockside', 'chrome');
+      const seed = seedFor('crate_dockside', 'deluxe');
       sim.lockedCrates.forcedSeed = seed;
       const slot = me.slots.indexOf(crate.id);
       h.wait(0.2);
       expect(h.observe().prompt === `[E] Open the Dockside Crate · $${CRACKER_FEE.toLocaleString()} Clean`, `the price is on the prompt: ${h.observe().prompt}`);
       h.press('interact');
       const reveal = revealNow();
-      expect(reveal && reveal.roll.seed === seed && reveal.roll.rarity === 'chrome', `he should roll the staged seed: ${JSON.stringify(reveal?.roll.rarity)}`);
+      expect(reveal && reveal.roll.seed === seed && reveal.roll.rarity === 'deluxe', `he should roll the staged seed: ${JSON.stringify(reveal?.roll.rarity)}`);
       expect(sim.career.cleanCash === 5000 - CRACKER_FEE, `the fee is $${CRACKER_FEE}: ${sim.career.cleanCash} left`);
       expect(crate.consumed && !me.slots.includes(crate.id), 'the crate is gone');
       expect(h.observe().prompt === 'Opening the Dockside Crate…', `the prompt follows the reel: ${h.observe().prompt}`);
       const loot = sim.items.find((i) => i.id === me.slots[slot]);
       expect(loot && loot.kind === 'cyber_stash' && loot.value === reveal.roll.loot.value && loot.label === OPENING_LABEL,
         `the prize should land in hand as a real item: ${loot?.kind} ${loot?.label} ${loot?.value}`);
-      expect(!h.observe().events.some((e) => e.includes('CHROME!')), 'no spoiler before the reel stops');
+      expect(!h.observe().events.some((e) => e.includes('DELUXE!')), 'no spoiler before the reel stops');
       h.wait(1);
       expect(!h.observe().events.some((e) => e.includes('The Fence buys')) && !lootEntries(sim.city, me, sim.vehicles, sim.items).length, 'neither a tip nor the Journal gives it away');
       // [E] again while it spins neither opens the screen over it nor charges
@@ -184,7 +184,7 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
       h.wait(REEL_SPIN_SEC + 0.2);
       expect(loot.label === OPENING_LABEL, `the hands stay empty while the prize floats over the bench: ${loot.label}`);
       const won = reveal.roll.loot.label;
-      expect(h.observe().events.some((e) => e.includes('CHROME!') && e.includes(won)), `the reel's end announces the prize: ${h.observe().events.slice(-3)}`);
+      expect(h.observe().events.some((e) => e.includes('DELUXE!') && e.includes(won)), `the reel's end announces the prize: ${h.observe().events.slice(-3)}`);
 
       h.wait(PRIZE_OUT_SEC);
       expect(loot.label === won, `the hands show the prize once it has floated out: ${loot.label}`);
@@ -334,7 +334,7 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
       h.cheatTeleport(bench.x, bench.z, bench.y);
       h.sim.career.cleanCash = 5000;
       h.cheatGiveItem('crate_dockside');
-      h.sim.lockedCrates.forcedSeed = seedFor('crate_dockside', 'chrome');
+      h.sim.lockedCrates.forcedSeed = seedFor('crate_dockside', 'deluxe');
       const { loot } = h.sim.lockedCrates.open()!;
       h.wait(1);
       h.sim.session!.leave();

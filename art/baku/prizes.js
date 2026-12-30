@@ -54,17 +54,17 @@ turned('vcr_parts', 'chrome', 'y', [-0.36, 0.23, 0], [[0, 0.1], [0.1, 0.1], [0.1
 path('vcr_parts', 'copper', [[0.3, 0.27, 0.1], [0.42, 0.44, 0.24], [0.52, 0.3, 0.38], [0.44, 0.03, 0.44], [0.6, 0.03, 0.5]], 0.022);
 path('vcr_parts', 'band', [[0.2, 0.27, 0.1], [0.28, 0.4, 0.28], [0.34, 0.16, 0.4], [0.2, 0.03, 0.48]], 0.022);
 // brick cell phone
-box('chrome_phone', 'black', 0.36, 0.86, 0.2, 0, 0.44, 0, 0.03);
-box('chrome_phone', 'grey', 0.33, 0.82, 0.03, 0, 0.44, 0.1, 0.012);
-box('chrome_phone', 'ink', 0.27, 0.13, 0.02, 0, 0.7, 0.118);
-box('chrome_phone', 'screen', 0.24, 0.1, 0.012, 0, 0.7, 0.128);
-range(3).forEach((i) => box('chrome_phone', 'ink', 0.045, 0.06, 0.008, -0.07 + i * 0.07, 0.7, 0.136));
-range(4).forEach((r) => range(3).forEach((c) => box('chrome_phone', r === 3 && c === 2 ? 'rec' : r === 3 && c === 0 ? 'screen' : 'keys', 0.075, 0.062, 0.03, -0.096 + c * 0.096, 0.55 - r * 0.09, 0.125, 0.008)));
-range(3).forEach((i) => box('chrome_phone', 'ink', 0.14, 0.012, 0.01, 0, 0.8 + i * 0.022, 0.12));
-range(4).forEach((i) => box('chrome_phone', 'ink', 0.1, 0.01, 0.01, 0, 0.1 + i * 0.022, 0.12));
-turned('chrome_phone', 'ink', 'y', [0.115, 0.86, -0.03], [[0, 0.045], [0.06, 0.04], [0.07, 0.027], [0.46, 0.024], [0.47, 0.033], [0.51, 0.03]], 10);
+box('deluxe_phone', 'black', 0.36, 0.86, 0.2, 0, 0.44, 0, 0.03);
+box('deluxe_phone', 'grey', 0.33, 0.82, 0.03, 0, 0.44, 0.1, 0.012);
+box('deluxe_phone', 'ink', 0.27, 0.13, 0.02, 0, 0.7, 0.118);
+box('deluxe_phone', 'screen', 0.24, 0.1, 0.012, 0, 0.7, 0.128);
+range(3).forEach((i) => box('deluxe_phone', 'ink', 0.045, 0.06, 0.008, -0.07 + i * 0.07, 0.7, 0.136));
+range(4).forEach((r) => range(3).forEach((c) => box('deluxe_phone', r === 3 && c === 2 ? 'rec' : r === 3 && c === 0 ? 'screen' : 'keys', 0.075, 0.062, 0.03, -0.096 + c * 0.096, 0.55 - r * 0.09, 0.125, 0.008)));
+range(3).forEach((i) => box('deluxe_phone', 'ink', 0.14, 0.012, 0.01, 0, 0.8 + i * 0.022, 0.12));
+range(4).forEach((i) => box('deluxe_phone', 'ink', 0.1, 0.01, 0.01, 0, 0.1 + i * 0.022, 0.12));
+turned('deluxe_phone', 'ink', 'y', [0.115, 0.86, -0.03], [[0, 0.045], [0.06, 0.04], [0.07, 0.027], [0.46, 0.024], [0.47, 0.033], [0.51, 0.03]], 10);
 // shoulder TV camera
-const cam = 'chrome_camera';
+const cam = 'deluxe_camera';
 box(cam, 'grey', 0.36, 0.38, 0.72, 0, 0.42, -0.08, 0.03);
 box(cam, 'black', 0.38, 0.12, 0.66, 0, 0.27, -0.08, 0.02);
 box(cam, 'amber', 0.375, 0.035, 0.6, 0, 0.52, -0.08);

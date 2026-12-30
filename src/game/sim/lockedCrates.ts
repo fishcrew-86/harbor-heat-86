@@ -9,19 +9,19 @@ import { createSimRng } from './simClock';
  * Every prize is an item that already sells today:
  * - Scrap: an E-Waste bag with one load in it (Recycling, Clean Cash) or a few loose bills
  * - Street: a wad of Dirty Cash (stash it at home like any other)
- * - Chrome / Prototype / Mythic: a Tech Stash Crate under a new name, worth what it says (the Fence pays item value)
+ * - Deluxe / Prototype / Mythic: a Tech Stash Crate under a new name, worth what it says (the Fence pays item value)
  */
 
 export const LOCKED_CRATE_KINDS: readonly LockedCrateKind[] = ['crate_dockside', 'crate_syndicate', 'crate_vault'];
 export const isLockedCrate = (kind: ItemKind): kind is LockedCrateKind => (LOCKED_CRATE_KINDS as readonly string[]).includes(kind);
 
-export type CrateRarity = 'scrap' | 'street' | 'chrome' | 'prototype' | 'mythic';
-export const RARITIES: readonly CrateRarity[] = ['scrap', 'street', 'chrome', 'prototype', 'mythic'];
+export type CrateRarity = 'scrap' | 'street' | 'deluxe' | 'prototype' | 'mythic';
+export const RARITIES: readonly CrateRarity[] = ['scrap', 'street', 'deluxe', 'prototype', 'mythic'];
 
 export const RARITY_STYLE: Record<CrateRarity, { label: string; color: string }> = {
   scrap: { label: 'SCRAP', color: '#8d939c' },
   street: { label: 'STREET', color: '#2fd6d0' },
-  chrome: { label: 'CHROME', color: '#4d8dff' },
+  deluxe: { label: 'DELUXE', color: '#4d8dff' },
   prototype: { label: 'PROTOTYPE', color: '#ff2e88' },
   mythic: { label: 'MYTHIC', color: '#ffd23f' },
 };
@@ -33,9 +33,9 @@ export const RARITY_STYLE: Record<CrateRarity, { label: string; color: string }>
  * harder-to-reach crates give back more.
  */
 export const CRATE_ODDS: Record<LockedCrateKind, Record<CrateRarity, number>> = {
-  crate_dockside: { scrap: 0.85, street: 0.135, chrome: 0.012, prototype: 0.0025, mythic: 0.0005 },
-  crate_syndicate: { scrap: 0.85, street: 0.12, chrome: 0.022, prototype: 0.006, mythic: 0.002 },
-  crate_vault: { scrap: 0.865, street: 0.09, chrome: 0.03, prototype: 0.012, mythic: 0.003 },
+  crate_dockside: { scrap: 0.85, street: 0.135, deluxe: 0.012, prototype: 0.0025, mythic: 0.0005 },
+  crate_syndicate: { scrap: 0.85, street: 0.12, deluxe: 0.022, prototype: 0.006, mythic: 0.002 },
+  crate_vault: { scrap: 0.865, street: 0.09, deluxe: 0.03, prototype: 0.012, mythic: 0.003 },
 };
 
 export interface CrateLoot {
@@ -59,9 +59,9 @@ export const CRATE_LOOT: Record<CrateRarity, readonly CrateLoot[]> = {
     { id: 'street_wad', rarity: 'street', kind: 'cash_dirty', label: '$1,500 Street Wad', value: 1500 },
     { id: 'street_roll', rarity: 'street', kind: 'cash_dirty', label: '$2,200 Rubber-Banded Roll', value: 2200 },
   ],
-  chrome: [
-    { id: 'chrome_phone', rarity: 'chrome', kind: 'cyber_stash', label: 'Brick Cell Phone', value: 4000 },
-    { id: 'chrome_camera', rarity: 'chrome', kind: 'cyber_stash', label: 'TV Studio Camera', value: 4800 },
+  deluxe: [
+    { id: 'deluxe_phone', rarity: 'deluxe', kind: 'cyber_stash', label: 'Brick Cell Phone', value: 4000 },
+    { id: 'deluxe_camera', rarity: 'deluxe', kind: 'cyber_stash', label: 'TV Studio Camera', value: 4800 },
   ],
   prototype: [
     { id: 'proto_console', rarity: 'prototype', kind: 'cyber_stash', label: 'Prototype Game Console', value: 9500 },

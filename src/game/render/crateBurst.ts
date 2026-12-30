@@ -20,7 +20,7 @@ interface Show {
 const SHOWS: Record<CrateRarity, Show> = {
   scrap: { glow: 0.4, rays: 0, shaft: 0.13, light: 1, dim: 0.12, motes: 14, sparks: 0, stars: 0, coins: 0, rings: 0, size: 0.58 },
   street: { glow: 0.65, rays: 0.12, shaft: 0.35, light: 2.3, dim: 0.3, motes: 30, sparks: 14, stars: 0, coins: 0, rings: 0, size: 0.56 },
-  chrome: { glow: 0.8, rays: 0.6, shaft: 0.5, light: 4.2, dim: 0.45, motes: 60, sparks: 50, stars: 0, coins: 0, rings: 1, size: 0.62 },
+  deluxe: { glow: 0.8, rays: 0.6, shaft: 0.5, light: 4.2, dim: 0.45, motes: 60, sparks: 50, stars: 0, coins: 0, rings: 1, size: 0.62 },
   prototype: { glow: 0.85, rays: 1.2, shaft: 0.6, light: 5.6, dim: 0.6, motes: 100, sparks: 110, stars: 26, coins: 0, rings: 2, size: 0.68 },
   mythic: { glow: 0.6, rays: 2.1, shaft: 0.55, light: 7, dim: 0.68, motes: 110, sparks: 200, stars: 40, coins: 60, rings: 3, size: 0.92 },
 };
