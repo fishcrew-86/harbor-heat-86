@@ -160,7 +160,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **New ground:** a desert (with the dirt airstrip that doubles as a dragstrip) and a small mountain range beside the Outskirts, inside the same 2 km².
   - **Harbor and supply sites:** the container port becomes a working harbor, and farms, a quarry, an oil field and plants give freight real places to run between. Supplying them is an optional bonus (ADR-002).
   - **Fronts and targets are separate buildings:** a building a player can buy as a Front is never a heist or robbery target, for players or rival gangs, so Quick Stops are never for sale. Only the police can raid a Front.
-  - **Order:** the Outskirts move first. The west shore, port and islands move only if a crew playtest likes the longer getaway. The working harbor, desert, mountains and supply sites are built either way.
+  - **Order:** the Outskirts move first. A crew playtest of the longer getaway then tunes how far the west shore, port and islands move, not whether they do.
 - **Rationale:** Explicit placement keeps game systems portable between layouts. Testing streets and elevated routes together lets the player experience determine their scale. Today every Big Score is 26 seconds or less from the starter garages at a sedan's top speed, too short for a chase (#399), and towing and car delivery wait for longer roads (#797). Moving districts adds that distance and keeps the interiors already built.
 - **Considered Options:** 4 km² or more of land now (rejected: five times today's land, thin for 2–3 players online, and it needs whole new districts; look again after the 2 km² map is playtested). Keeping today's size and adding detail only (rejected: getaways stay too short).
 
