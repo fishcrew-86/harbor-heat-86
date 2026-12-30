@@ -142,7 +142,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Busts** confiscate only **Illicit Goods** on you and in your vehicle, including dirty cash, weapons and contraband tools (ADR-025). Legit cargo is kept. A fine scaled to the offense is paid from Clean Cash, with any shortfall added to Loan Shark Debt, and the vehicle is **impounded** until a fee is paid.
   - **Exposure** measures how much the police can tie crimes to you personally. Being caught with Illicit Goods raises it (ADR-027). It decays slowly over time and faster through bribes, changing your look, moving hideouts, community service and legit work.
   - **Hideout Raids** become more likely as Exposure rises. They confiscate all illicit goods and dirty cash that the player has not put in **Hidden Storage**. The starter garage has little hidden storage; upgraded hideouts add hidden storage and secret rooms.
-  - **Going down** (0 health): you bleed out first and a friend can help you up (ADR-032). If nobody does, police shooting you ends in a **Bust**. Gangs and accidents end in the hospital with a bill; you lose illicit goods and dirty cash on you, and a gang that downs you also takes the clean cash in your Wallet.
+  - **Going down** (0 health): you are critically injured, and a friend can help you up (ADR-032). If nobody does, police shooting you ends in a **Bust**. A friend's shot or car costs nothing at low Heat (ADR-032). Gangs and accidents end in the hospital with a bill; you lose illicit goods and dirty cash on you, and a gang that downs you also takes the clean cash in your Wallet.
   - **Dirty Cash vs. Clean Cash (#729):** Dirty Cash comes from bank/vault/Big Score heists and money printers, and **cannot be spent** directly on items, tools, fronts, or property. Mugging pedestrians at gunpoint and selling illegal goods (Fence, Tunnel Fence Truck, street orders) pay **Clean Cash**.
   - **Laundering (#729):** Happens through **Front Businesses** (steady, capped daily, raid risk; Dirty Cash sits in the front's safe and reaches the Bank bit by bit) **or** by **gambling Dirty Cash at the Pierlight Casino** (fast and risky, with no daily cap). Slot machines, tables and every other game there take Dirty Cash directly for each play and pay winnings in Clean Cash. Chips are only part of the game being played: none are bought ahead or cashed in later, so no money is cleaned without being bet. On average the casino returns a little less than the worst Front.
 - **Rationale:** In the blind QA pass, busts cost nothing (cash untouched, vehicle repaired, heat reset), the mask only added heat, and the hideout was perfectly safe, so the crime loop had no stakes. Making cash and goods physical gives every carry, stash and hideout upgrade a meaning. Exposure separates *how hot you are right now* (heat) from *how much the police know about you* (Exposure), which gives the mask and legit work (Play Your Way, ADR-001) a real purpose. Builds on ADR-006's hideout raids.
@@ -447,15 +447,16 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ---
 
-## ADR-032: Parties, Bleeding Out & the Heist Cut Vote
+## ADR-032: Parties, Critical Injury & the Heist Cut Vote
 - **Status:** Proposed
 - **Decision:**
   - **Party:** formed by invite and accept. Players outside it stay rivals. Only the Cut vote needs one.
-  - **Bleeding out:** at 0 health you go down and bleed out for about 30 seconds. **Any** friend can help you up by holding a key over you; no party is needed. Alone, or to save time, press a key to give up at once.
-  - **If nobody helps, the cause decides:**
+  - **Knocked down:** a hit you survive can throw you limp, such as a car running into you. You get up by yourself after a moment, and it costs only the health it took.
+  - **Critically injured:** at 0 health, whatever the cause, you bleed out for about 30 seconds. **Any** friend can help you up by holding a key over you; no party is needed. Alone, or to save time, press a key to give up at once.
+  - **If nobody helps a critically injured player, the cause decides:**
     - **Police:** an officer walks over to cuff you, which takes several seconds and ends in a **Bust** (ADR-015). A friend can stop the officer or reach you first.
-    - **Gangs and accidents** (crashes, falls, drowning): the hospital.
-    - **A friend's shot or car** never costs you anything: you get up by yourself, hurt.
+    - **Gangs and accidents** (crashes, being run over, falls, drowning): the hospital, with its bill and losses.
+    - **A friend's shot or car:** at low Heat you wake at the hospital with no bill and nothing lost. At high Heat (3 or more, when police shoot) it is a **Bust**, so a friend can't get you out of a chase by shooting you.
   - **Prices:** a Bond always costs more than the hospital bill, so being shot is never the cheap way out of an arrest.
   - **Cut vote:** after a party's heist, the members who were on it split the take. Each proposes every member's share, totalling 100%, so lowering one share means giving it to someone else. Everyone sees every proposal live. A **Lock In** button confirms a choice, and only locked choices count. A locked choice can't be changed. The split pays as soon as more than half lock the same one (both of two). After 60 seconds without that, the take splits evenly.
 - **Rationale:** Invites keep rival and allied crews possible. Bleeding out rewards playing together, and a race against the cuffs makes a rescue something to retell. Letting anyone help keeps two friends who never made a party from standing there useless. A visible vote lets friends argue over the cut without anyone being able to take it alone or stall it.

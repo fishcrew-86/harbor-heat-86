@@ -73,9 +73,13 @@ Where the police hold a busted player's vehicle until a fee is paid.
 A police search of a player's **Hideout** that confiscates **Illicit Goods** not in **Hidden Storage**.
 _Avoid_: Raid (on its own)
 
-**Bleeding Out**:
-Lying at 0 health, when a friend can still help you up. If nobody does, it ends in a **Bust** or at the hospital, depending on what put you there.
-_Avoid_: Knocked, downed state, dying
+**Knocked Down**:
+Thrown off your feet by a hit you survived. The player gets up by themselves.
+_Avoid_: Downed, stunned
+
+**Critically Injured**:
+At 0 health and bleeding out, when a friend can still help the player up. If nobody does, it ends in a **Bust** or at the hospital, depending on the cause.
+_Avoid_: Knocked down, downed, dying
 
 **Cracker**:
 The hidden man in the tunnels who opens locked crates for a fee.
