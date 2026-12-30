@@ -6,7 +6,7 @@ import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import type { ItemKind, PrinterStatus, UtilityToolId } from '../data/types';
 import { DEBT_DAILY_GROWTH, IMPOUND_FEE, debtTomorrow, equippedTools, hiddenCashCap, isIllicit } from '../modes/economy';
 import { FRONT_DAILY_LAUNDER_CAP, launderTimeLeft } from '../modes/frontSafe';
-import { CASINO_BETS } from '../modes/casinoGamble';
+import { CASINO_BETS, CASINO_GAMES, casinoOddsText } from '../modes/casinoGamble';
 import type { ScreenView } from '../sim/itemScreens';
 import { corkNotes } from '../sim/corkboard';
 import { paidAtHideout } from '../sim/lootAdvice';
@@ -592,7 +592,7 @@ export class ItemScreenUI {
     ).join('');
     return `<div class="is-split-left" style="width:100%">
       <div class="is-mat"><div class="is-plate">PIERLIGHT CASINO — DIRTY CASH TABLE</div>
-        <div class="is-empty">"Dirty chips go in. Clean winnings come out."<small>Wager Dirty Cash at the table (48% win 2× Clean · 8% push 80% Clean · 44% house wins).</small></div>
+        <div class="is-empty">"Dirty Cash goes in. Clean winnings come out."<small>Wager Dirty Cash at the table (${casinoOddsText(CASINO_GAMES.table)}).</small></div>
         <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:12px 0">${buttons}</div>
       </div>
       ${mainBtn(v)}${cashChips(s)}</div>`;

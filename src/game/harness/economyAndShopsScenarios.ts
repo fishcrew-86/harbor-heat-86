@@ -1,5 +1,5 @@
 import { createInitialCareerState, buyFrontBusiness } from '../modes/economy';
-import { gambleDirtyCash } from '../modes/casinoGamble';
+import { CASINO_GAMES, casinoReturn, gambleDirtyCash } from '../modes/casinoGamble';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import { HARBOR_CITY } from '../data/harborCity';
 import { checkout, offers } from '../sim/storefront';
@@ -33,7 +33,7 @@ export const economyAndShopsScenarios: { name: string; run: (h: AgentHarness) =>
       const lose = gambleDirtyCash(c, 1000, () => 0.9);
       expect(lose.ok && !lose.won && lose.payoutClean === 0 && dirty() === 48000 && clean() === 2000,
         `expected casino loss to burn dirty cash: ${JSON.stringify(lose)}`);
-      const push = gambleDirtyCash(c, 1000, () => 0.5);
+      const push = gambleDirtyCash(c, 1000, () => 0.4);
       expect(push.ok && push.payoutClean === 800 && dirty() === 47000 && clean() === 2800,
         `expected casino push to clean 80%: ${JSON.stringify(push)}`);
 
@@ -46,6 +46,26 @@ export const economyAndShopsScenarios: { name: string; run: (h: AgentHarness) =>
       h.press('interact');
       expect(h.sim.career.cleanCash > 0 && h.sim.career.dirtyCash === 0,
         `expected fence sale to pay Clean Cash (clean=${h.sim.career.cleanCash}, dirty=${h.sim.career.dirtyCash})`);
+    },
+  },
+  {
+    name: 'casino (#868): the house wins over time, every game returns less than the lowest Front',
+    run: () => {
+      const lowestFront = Math.min(...HARBOR_CITY.frontBusinesses.map((f) => f.launderRate));
+      for (const [id, game] of Object.entries(CASINO_GAMES)) {
+        const back = casinoReturn(game);
+        expect(back >= 0.75 && back <= 0.8 && back < lowestFront,
+          `${id} should return 75-80 cents per $1, below the lowest Front (${lowestFront}): ${back}`);
+      }
+      // Play the real payout code across evenly spread rolls, so the table and the payout can't drift apart
+      const c = createInitialCareerState();
+      const plays = 1000;
+      c.cleanCash = 0;
+      c.dirtyCash = 1000 * plays;
+      for (let i = 0; i < plays; i++) gambleDirtyCash(c, 1000, () => (i + 0.5) / plays);
+      const paid = c.cleanCash / (1000 * plays);
+      expect(c.dirtyCash === 0 && Math.abs(paid - casinoReturn(CASINO_GAMES.table)) < 0.005,
+        `the table paid ${paid} per $1, expected ${casinoReturn(CASINO_GAMES.table)}`);
     },
   },
   {
