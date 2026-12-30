@@ -624,6 +624,8 @@ export interface AgentState {
   /** Utility belt (Mask + contextual heist tools) */
   utilityBelt: Record<UtilityToolId, boolean>;
   masked: boolean;
+  /** In the orange vest of community service (#804) */
+  serviceVest?: boolean;
   /** Putting the mask on or taking it off right now (sim/maskUp.ts) */
   maskUp?: MaskUpState;
   insideBuildingId: string | null;

@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import { SIDEWALK_TOP } from '../data/streetLayout';
-import type { CustodyView } from '../sim/custody';
 import type { WaitingCab } from '../sim/quickCab';
 import { createVehicleRig, type ItemRig, type VehicleRig } from './entityMeshes';
 import { catchesLamps } from './lampLight';
@@ -66,27 +64,5 @@ export class QuickCabMesh {
     new CabKit().fit(rig);
     this.scene.add(rig.root);
     return rig;
-  }
-}
-
-/** Glowing rings on the pavement round the litter of a community service (#804): a few scraps are hard to see at night */
-export class LitterRings {
-  private readonly rings: THREE.Mesh[] = [];
-  private readonly shape = new THREE.RingGeometry(0.62, 0.78, 28).rotateX(-Math.PI / 2);
-  private readonly glow = new THREE.MeshBasicMaterial({ color: 0x8fd18a, transparent: true, opacity: 0.85, depthWrite: false });
-
-  constructor(private readonly scene: THREE.Scene) {}
-
-  update(custody: CustodyView | null): void {
-    const spots = custody?.stage === 'service' && !custody.bin ? custody.targets : [];
-    while (this.rings.length < spots.length) {
-      const ring = new THREE.Mesh(this.shape, this.glow);
-      this.rings.push(ring);
-      this.scene.add(ring);
-    }
-    this.rings.forEach((ring, i) => {
-      ring.visible = i < spots.length;
-      if (ring.visible) ring.position.set(spots[i].x, SIDEWALK_TOP + 0.02, spots[i].z);
-    });
   }
 }

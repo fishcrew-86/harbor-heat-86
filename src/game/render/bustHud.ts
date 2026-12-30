@@ -97,17 +97,17 @@ export class BustHud {
     const { custody } = snap;
     this.service.hidden = !visible || custody?.stage !== 'service' || Boolean(snap.screen);
     if (custody?.stage === 'service') {
-      const next = custody.bin ? `Bag full: drop it in a bin <b>${Math.round(custody.bin.away)} m</b>` : `Community service <b>${custody.picked}/${custody.needed}</b> litter`;
+      const next = custody.bin ? `Bag full: drop it in a bin <b>${Math.round(custody.bin.away)} m</b>` : `Community service <b>${custody.picked}/${custody.needed}</b> litter found`;
       const html = `${next}<span>Vehicle keys and Bank frozen until done</span>`;
       if (html !== this.serviceHtml) this.service.innerHTML = this.serviceHtml = html;
     }
     this.choice.hidden = !visible || custody?.stage !== 'cell' || Boolean(snap.screen);
     if (custody?.stage === 'cell') {
-      const have = `you have ${usd(custody.wallet)} on you and ${usd(custody.bank)} in the Bank`;
+      const have = `you have ${usd(custody.wallet)} on you${custody.frozen ? '. Your Bank is frozen' : ` and ${usd(custody.bank)} in the Bank`}`;
       const html = `<h3>HOW DO YOU WANT OUT?</h3><div>
         <section class="bh-opt${custody.canPay ? '' : ' bh-off'}"><strong>${custody.canPay ? '<kbd>E</kbd>' : ''}Pay bond ${usd(custody.bond)}</strong>${custody.canPay
           ? `Walk out now: ${have}.` : `<i>Not enough: ${have}.</i>`}</section>
-        <section class="bh-opt"><strong><kbd>G</kbd>Community service</strong>Bin a bag of ${SERVICE_LITTER} pieces of litter. Your vehicle keys and Bank are frozen until it's done.</section></div>`;
+        <section class="bh-opt"><strong><kbd>G</kbd>Community service</strong>Find ${SERVICE_LITTER} pieces of litter in the streets and bin them. Friends can help. Your vehicle keys and Bank are frozen until it's done.</section></div>`;
       if (html !== this.choiceHtml) this.choice.innerHTML = this.choiceHtml = html;
     }
     if (snap.cabRides !== this.rides) {

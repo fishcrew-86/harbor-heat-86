@@ -9,7 +9,7 @@ import type { SimSnapshot } from '../sim/simulation';
 import type { Waypoint } from './gpsMinimap';
 
 /** What's yours on the map (#398): your Hideout, vehicles and fronts, and where the job you're on wants you. */
-export type OwnMarkerKind = 'hideout' | 'vehicle' | 'impounded' | 'pickup' | 'dropoff' | 'front' | 'seized' | 'cab' | 'litter' | 'bin';
+export type OwnMarkerKind = 'hideout' | 'vehicle' | 'impounded' | 'pickup' | 'dropoff' | 'front' | 'seized' | 'cab' | 'bin';
 /** The label is also what the waypoint is called when you pin it, so jobs use the same words as their own pins. */
 export interface OwnMarker extends Waypoint {
   kind: OwnMarkerKind;
@@ -26,7 +26,6 @@ export const OWN_LEGEND: readonly [OwnMarkerKind, string][] = [
   ['dropoff', 'Job drop-off'],
   ['seized', 'Seized goods, time left'],
   ['cab', 'Cab waiting for you'],
-  ['litter', 'Litter to pick up'],
   ['bin', 'Bin for your bag'],
 ];
 
@@ -45,9 +44,7 @@ export function ownMarkers(city: CityConfig, { career, vehicles, localAgent, fle
     out.push({ kind: 'seized', label: mine ? DUFFEL_PIN : `${name}'s seized goods`, x: pos.x, z: pos.z, note: clockText(leftSec) });
   }
   if (quickCab) out.push({ kind: 'cab', label: 'Cab back into town', x: quickCab.pos.x, z: quickCab.pos.z });
-  if (custody?.stage === 'service') {
-    for (const { x, z } of custody.targets) out.push(custody.bin ? { kind: 'bin', label: SERVICE_PIN, x, z } : { kind: 'litter', label: SERVICE_PIN, x, z });
-  }
+  if (custody?.stage === 'service' && custody.bin) out.push({ kind: 'bin', label: SERVICE_PIN, x: custody.bin.x, z: custody.bin.z });
   for (const front of city.frontBusinesses) {
     if (career.ownedFrontIds.includes(front.id)) out.push({ kind: 'front', label: `${front.name} · yours`, x: front.x, z: front.z });
   }
@@ -120,7 +117,7 @@ const INK = '#202524', CREAM = '#f9f3e6', GOLD = '#ffd15b', RED = '#e2574a', BLU
 /** Yours are round, jobs are square, and each has its own picture, so no two depend on colour. */
 export function drawOwnIcon(ctx: CanvasRenderingContext2D, kind: OwnMarkerKind, x: number, y: number, r: number): void {
   const jobIcon = kind === 'pickup' || kind === 'dropoff';
-  const fill = kind === 'impounded' ? RED : kind === 'seized' ? BLUE : kind === 'cab' ? GOLD : kind === 'litter' || kind === 'bin' ? GREEN : CREAM;
+  const fill = kind === 'impounded' ? RED : kind === 'seized' ? BLUE : kind === 'cab' ? GOLD : kind === 'bin' ? GREEN : CREAM;
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(r / 9, r / 9);
@@ -177,11 +174,6 @@ export function drawOwnIcon(ctx: CanvasRenderingContext2D, kind: OwnMarkerKind, 
     ctx.beginPath();
     ctx.arc(0, -0.6, 3.2, Math.PI, 0);
     ctx.stroke();
-  } else if (kind === 'litter') {
-    // a crumpled can
-    ctx.fillRect(-2.8, -4.4, 5.6, 8.8);
-    ctx.fillStyle = GREEN;
-    ctx.fillRect(-2.8, -1.4, 5.6, 1.4);
   } else if (kind === 'bin') {
     // a bin with its lid
     ctx.fillRect(-4.8, -4.8, 9.6, 1.7);

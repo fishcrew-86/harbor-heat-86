@@ -67,7 +67,7 @@ Clean Cash paid to leave the cell at once after a **Bust**.
 _Avoid_: Fine, bail
 
 **Community Service**:
-Filling one bag with litter and putting it in a city bin, to leave the cell without paying a **Bond**. Until it is done the player's vehicle keys are held and their **Bank** is frozen.
+Finding six pieces of litter in the streets, in an orange vest, and putting the bag in a city bin, to leave the cell without paying a **Bond**. Until it is done the player's vehicle keys are held and their **Bank** is frozen.
 
 **Seized Duffel**:
 A bag near the spot of a **Bust** with the goods the police took. Any player can take them back before its time runs out. It never holds cash.

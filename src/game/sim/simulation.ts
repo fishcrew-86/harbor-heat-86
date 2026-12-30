@@ -834,6 +834,7 @@ export class GameSimulation {
           saveCareerToStorage(this.career);
           this.sandbox.pushEvent(`CREW ASSIST PAYOUT: +$${amount.toLocaleString()} ${currency === 'dirty' ? 'Dirty' : 'Clean'} Cash (${label})!`, 'gold');
         },
+        onLitterHelp: (peerId, litter) => this.custody.takeHelp(this.roomSync.peers.get(peerId), litter),
         onHelpUp: (peerId) => {
           const helper = this.roomSync.peers.get(peerId);
           if (takeHelpUp(this.knockdown, this.getLocalAgent(), helper)) this.sandbox.pushEvent(`${helper!.name} helped you up. (${Math.round(this.getLocalAgent().health)} HP)`, 'success');
@@ -4201,6 +4202,7 @@ export class GameSimulation {
         heldSuppressed: (!lv && shown?.suppressor === 'fitted') || undefined,
         keycard: this.career.utilityBelt.keycard,
         labBadge: labVisit(this.career).badge,
+        ...this.custody.news,
         pin: this.crewPin && this.crewPin === this.career.pinnedWaypoint ? { x: this.crewPin.x, z: this.crewPin.z } : undefined,
         parked: this.friendCars.news(local, this.vehicles, (car) => this.carRadio.playingIn(car)),
         riding: this.rideAlong.ride ?? undefined,
@@ -6480,7 +6482,7 @@ export class GameSimulation {
       currentDistrict: getDistrictAt(this.city, local.pos.x, local.pos.z),
       inOutskirts: isInOutskirts(this.city, local.pos.z),
       contextPrompt: this.computeContextPrompt(local),
-      robProgress: this.custody.progress ?? (this.robHold ? Math.min(1, this.robHold.sec / HOLD_UP.takeSec) : (this.robbery.progress ?? this.stickUps.progress)),
+      robProgress: this.robHold ? Math.min(1, this.robHold.sec / HOLD_UP.takeSec) : (this.robbery.progress ?? this.stickUps.progress),
       store: this.robbery.state,
       storeAlarmSec: this.robbery.countdown(local),
       drillOut: this.robbery.drillOut,

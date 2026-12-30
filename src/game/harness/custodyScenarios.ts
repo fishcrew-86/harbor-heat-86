@@ -1,3 +1,4 @@
+import { validateClientMessage } from '../../../server/validators';
 import { GARBAGE_BINS } from '../data/garbageRoute';
 import { CELL_HALF, cellDoorId } from '../data/policeStation';
 import { resolveCityPlacementVec3 } from '../data/sites';
@@ -67,24 +68,30 @@ function walkTo(h: AgentHarness, to: { x: number; z: number }, radius: number): 
   throw new Error(`stuck at ${JSON.stringify(me(h).pos)} on the way to ${to.x},${to.z}`);
 }
 
-/** Walks the pinned route: every piece of litter, then the bin. Returns the seconds it took. */
-function doService(h: AgentHarness, pieces = SERVICE_LITTER): number {
+/** The nearest litter still lying in town: what a player who looks round would walk to */
+function nextLitter(h: AgentHarness): { id: string; x: number; z: number } {
+  const gone = h.sim['collectedLitterIds'] as Set<string>;
+  const { x, z } = me(h).pos;
+  return allCollectableLitter(h.sim.city).filter((p) => !gone.has(p.id)).sort((p, q) => Math.hypot(p.x - x, p.z - z) - Math.hypot(q.x - x, q.z - z))[0];
+}
+
+/** Finds the litter, then follows the pin to the bin. Returns the seconds it took. */
+function doService(h: AgentHarness): number {
   let sec = 0;
-  for (let i = 0; i <= pieces; i++) {
-    const pin = h.sim.career.pinnedWaypoint;
-    expect(pin?.label === SERVICE_PIN, `the way on is pinned: ${pin?.label}`);
-    const before = h.sim.career.custody!.service!.picked;
-    sec += walkTo(h, pin, before < SERVICE_LITTER ? 2.45 : 3);
-    if (before === SERVICE_LITTER) {
-      expect(h.observe().prompt === '[E] Drop the bag in the bin', `bin: ${h.observe().prompt}`);
-      h.press('interact');
-      return sec;
-    }
+  for (let i = h.sim.career.custody!.service!.picked; i < SERVICE_LITTER; i++) {
+    expect(h.sim.career.pinnedWaypoint?.label !== SERVICE_PIN, 'nothing points at the litter');
+    sec += walkTo(h, nextLitter(h), 2.45);
     expect(h.observe().prompt?.startsWith('[E] Hold to pick up litter'), `litter: ${h.observe().prompt}`);
     h.hold({ interact: true }, 1.3);
     sec += 1.3;
-    expect(h.sim.career.custody!.service!.picked === before + 1, `picked ${h.sim.career.custody!.service!.picked}`);
+    expect(h.sim.career.custody!.service!.picked === i + 1, `picked ${h.sim.career.custody!.service!.picked}`);
   }
+  h.wait(0.1);
+  const pin = h.sim.career.pinnedWaypoint;
+  expect(pin?.label === SERVICE_PIN, `the bin is pinned: ${pin?.label}`);
+  sec += walkTo(h, pin, 3);
+  expect(h.observe().prompt === '[E] Drop the bag in the bin', `bin: ${h.observe().prompt}`);
+  h.press('interact');
   return sec;
 }
 
@@ -161,10 +168,10 @@ export const custodyScenarios: { name: string; run: (h: AgentHarness) => void }[
     },
   },
   {
-    name: 'custody (#804): the bond follows Heat and goods, never falls below $500, and is paid from the Wallet, then the Bank',
+    name: 'custody (#804): the bond follows Heat and goods, always costs more than a hospital bill, and is paid from the Wallet, then the Bank',
     run: (h) => {
       const c = h.sim.career;
-      expect(bondFor(0) === BOND_MIN && bondFor(5250) === 5250, 'the floor, and above it the old fine');
+      expect(bondFor(0) === BOND_MIN && BOND_MIN > 750 && bondFor(5250) === 5250, 'the floor, and above it the old fine');
       const debt = c.loanSharkDebt;
       c.heat = 0;
       arrest(h);
@@ -237,7 +244,7 @@ export const custodyScenarios: { name: string; run: (h: AgentHarness) => void }[
     },
   },
   {
-    name: 'custody (#804): the whole bag on foot from the cell takes 2 to 4 minutes, led by the GPS',
+    name: 'custody (#804): the whole bag on foot from the cell takes 1 to 3 minutes, in a vest, and nothing points at the litter',
     run: (h) => {
       h.press('enter_exit');
       arrest(h);
@@ -245,26 +252,71 @@ export const custodyScenarios: { name: string; run: (h: AgentHarness) => void }[
       h.sim.career.pinnedWaypoint = null;
       service(h);
       const out = walkOut(h);
-      const marks = ownMarkers(h.sim.city, h.sim.getSnapshot());
-      expect(marks.filter((m) => m.kind === 'litter').length === 6, 'the next pieces are on the map');
+      const marks = () => ownMarkers(h.sim.city, h.sim.getSnapshot());
+      expect(me(h).serviceVest && !marks().some((m) => m.label === SERVICE_PIN), 'in the vest, with no litter on the map');
       const sec = out + doService(h);
+      expect(!me(h).serviceVest, 'the vest is off');
       expect(!h.sim.career.custody && !h.sim.career.pinnedWaypoint, `finished: ${last(h)}`);
-      expect(sec > 100 && sec < 240, `took ${sec.toFixed(0)} s`);
+      expect(sec > 50 && sec < 180, `took ${sec.toFixed(0)} s`);
     },
   },
   {
-    name: 'custody (#804): with the streets scooped clean there is still enough litter, and full hands are no problem',
+    name: 'custody (#804): picked-up litter stays gone, and a town picked clean only asks for the bin',
     run: (h) => {
       const gone = h.sim['collectedLitterIds'] as Set<string>;
-      for (const p of allCollectableLitter(h.sim.city)) gone.add(p.id);
+      const all = allCollectableLitter(h.sim.city);
+      for (const p of all.slice(1)) gone.add(p.id);
       arrest(h);
       broke(h);
-      me(h).slots = ['a', 'b', 'c'];
+      me(h).slots = ['a', 'b', 'c']; // full hands are no problem
       service(h);
-      expect(allCollectableLitter(h.sim.city).filter((p) => !gone.has(p.id)).length >= SERVICE_LITTER, 'litter to fill a bag');
-      const pin = h.sim.career.pinnedWaypoint;
+      expect(gone.size === all.length - 1, 'starting service puts nothing back');
+      h.cheatTeleport(all[0].x + 1, all[0].z, 0);
+      h.hold({ interact: true }, 1.4);
+      const view = h.sim.getSnapshot().custody;
+      expect(view?.stage === 'service' && view.picked === 1 && view.bin, `the last piece in town: ${JSON.stringify(view)}`);
+      h.cheatTeleport(view.bin.x + 1.5, view.bin.z, 0);
       h.wait(0.1);
-      expect(h.sim.career.pinnedWaypoint?.label === SERVICE_PIN, `${pin?.label}`);
+      h.press('interact');
+      expect(!h.sim.career.custody, `one piece will do: ${last(h)}`);
+    },
+  },
+  {
+    name: 'custody (#804): a friend nearby can put litter in your bag, once a piece, and only while you owe one',
+    run: () => {
+      for (const kind of ['server', 'relay'] as const) coop(kind, (room: CoopRoom) => {
+        const [a, b] = ['a', 'b'].map((n) => room.join(n, { delayMs: 40 }));
+        room.tick(0.5);
+        room.click(b, () => b.press('enter_exit'));
+        const picked = () => a.sim.career.custody?.service?.picked;
+        const gone = (h: AgentHarness) => h.sim['collectedLitterIds'] as Set<string>;
+        room.click(a, () => { broke(a); arrest(a); });
+        room.tick(1.2);
+        room.click(a, () => a.press('drop'));
+        room.tick(0.3);
+        const [one, two] = allCollectableLitter(a.sim.city);
+        room.click(a, () => a.cheatTeleport(one.x + 8, one.z, 0));
+        room.click(b, () => { b.cheatTeleport(one.x + 1, one.z, 0); me(b).slots = [null, null, null]; });
+        room.tick(0.6);
+        expect(b.observe().prompt === `[E] Hold to pick up litter for ${me(a).name}`, `${kind}: ${b.observe().prompt}`);
+        const peer = b.sim.roomSync.peers.get(a.sim.roomSync.peerId);
+        expect(peer?.serviceVest && !peer.serviceFull && !me(b).serviceVest, `${kind}: b sees a's vest and wears none`);
+        room.tick(1.5, [[b, { interact: true, interactHeld: true }]]);
+        room.tick(0.4);
+        expect(picked() === 1 && gone(a).has(one.id) && gone(b).has(one.id), `${kind}: in a's bag, ${picked()}`);
+        // said again, from too far, or about nothing: no more in the bag
+        for (const id of [one.id, two.id, 'nothing']) room.click(b, (sim) => sim.roomSync.sendLitterHelp(a.sim.roomSync.peerId, id));
+        room.tick(0.4);
+        expect(picked() === 1, `${kind}: still one: ${picked()}`);
+        room.click(a, () => { a.sim.career.custody!.service!.picked = SERVICE_LITTER; });
+        room.click(b, () => b.cheatTeleport(two.x + 1, two.z, 0));
+        room.tick(0.6);
+        expect(!b.observe().prompt?.includes(' for '), `${kind}: a full bag takes no more: ${b.observe().prompt}`);
+        [a, b].forEach((h) => room.recount(h));
+      })();
+      for (const bad of [{ to: 'b' }, { to: '../b', litter: 'litter_1' }, { to: 'b', litter: 7 }, { to: 'b', litter: 'x'.repeat(200) }]) {
+        expect(!validateClientMessage({ type: 'litter_help', ...bad }).ok, `turned down: ${JSON.stringify(bad)}`);
+      }
     },
   },
   {
@@ -298,16 +350,18 @@ export const custodyScenarios: { name: string; run: (h: AgentHarness) => void }[
       h.wait(0.2);
       expect(c.custody?.cell?.bond === bond && c.heat === 0, 'the same bond, and no Heat in here');
       service(h);
-      c.custody!.service!.picked = 7;
+      c.custody!.service!.picked = 4;
       h.cheatTeleport(-54, 60, 0);
       arrest(h);
       h.wait(0.2);
-      expect(cellOf(h) && c.custody?.cell && c.custody.service?.picked === 7, 'back in a cell, with the bag you had');
+      expect(cellOf(h) && c.custody?.cell && c.custody.service?.picked === 4, 'back in a cell, with the bag you had');
+      const view = h.sim.getSnapshot().custody;
+      expect(view?.stage === 'cell' && view.frozen && !me(h).serviceVest, 'the choice says the Bank is frozen');
       // paying this bond does not buy off the earlier service
       broke(h, c.custody.cell.bond, 5000);
       h.wait(1);
       h.press('interact');
-      expect(!c.custody.cell && c.custody.service?.picked === 7 && bankFrozen(c), 'the first bag is still owed');
+      expect(!c.custody.cell && c.custody.service?.picked === 4 && bankFrozen(c), 'the first bag is still owed');
       c.heat = 0;
       arrest(h);
       broke(h);
@@ -318,7 +372,7 @@ export const custodyScenarios: { name: string; run: (h: AgentHarness) => void }[
   {
     name: 'custody (#804): a reload or a crash keeps you in the cell, then on your service, and an old save loads free',
     run: savedGame((g) => {
-      me(g.h).slots = [null, null, null]; // no duffel, so the pin is for the litter
+      me(g.h).slots = [null, null, null]; // no duffel
       arrest(g.h);
       broke(g.h);
       g.h.wait(0.5);
@@ -334,8 +388,7 @@ export const custodyScenarios: { name: string; run: (h: AgentHarness) => void }[
       expect(!g.h.sim.career.custody?.cell && g.h.sim.career.custody?.service?.picked === 0, 'out, and on service');
       // closed while still standing in the cell: the door lets you out
       if (cellOf(g.h)) walkOut(g.h);
-      const spot = g.h.sim.career.pinnedWaypoint!;
-      expect(spot.label === SERVICE_PIN, 'the way on is still pinned');
+      const spot = nextLitter(g.h);
       g.h.cheatTeleport(spot.x + 0.5, spot.z, 0);
       g.h.hold({ interact: true }, 1.3);
       expect(g.h.sim.career.custody!.service!.picked > 0, 'one in the bag');

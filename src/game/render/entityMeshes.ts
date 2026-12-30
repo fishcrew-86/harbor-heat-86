@@ -9,6 +9,7 @@ import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
 import * as THREE from 'three';
+import { wearServiceVest } from './serviceVest';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { batchStaticMeshes } from './staticBatcher';
 import { isGun } from '../data/gunConfig';
@@ -521,6 +522,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   rig.root.scale.setScalar(1); // and full height again after a low car
   rig.head.rotation.x = 0;
   setMasked(rig, a.masked);
+  wearServiceVest(rig, Boolean(a.serviceVest));
   if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = true;
   if (rig.stance) rememberArms(rig);
 

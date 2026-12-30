@@ -37,7 +37,7 @@ export function isValidId(raw: unknown): raw is string {
 
 const isMapId = (raw: unknown): raw is string => typeof raw === 'string' && MAP_ID_RE.test(raw);
 
-const FLAGS = ['masked', 'aiming', 'carryingBulk', 'heldSuppressed', 'keycard', 'labBadge'] as const;
+const FLAGS = ['masked', 'aiming', 'carryingBulk', 'heldSuppressed', 'keycard', 'labBadge', 'serviceVest', 'serviceFull'] as const;
 const MAX_SEATS = 8;
 const MAX_MASK_UP_SEC = 4;
 const isColor = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 0xffffff;
@@ -549,6 +549,10 @@ export function validateClientMessage(
     case 'help_up': {
       if (!isValidId(m.to)) return { ok: false, error: 'invalid_help_up' };
       return { ok: true, msg: { type: 'help_up', to: m.to } };
+    }
+    case 'litter_help': {
+      if (!isValidId(m.to) || !isMapId(m.litter)) return { ok: false, error: 'invalid_litter_help' };
+      return { ok: true, msg: { type: 'litter_help', to: m.to, litter: m.litter } };
     }
     case 'glass': {
       if (!Array.isArray(m.ids) || m.ids.length === 0 || m.ids.length > MAX_BROKEN_GLASS) {

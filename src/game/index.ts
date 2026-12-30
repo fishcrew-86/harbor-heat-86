@@ -119,7 +119,7 @@ import { batchStaticMeshes, collectAtlasTextures, freezeStaticSubtree } from './
 import { crewMarkers } from './render/crewMarkers';
 import { ownMarkers } from './render/ownMarkers';
 import { BustHud } from './render/bustHud';
-import { QuickCabMesh, LitterRings } from './render/bustMeshes';
+import { QuickCabMesh } from './render/bustMeshes';
 import { GpsMinimap } from './render/gpsMinimap';
 import { shouldShowCornerMinimap } from './render/hudMinimal';
 import { createShaderWarmup, setAsyncShaderPrewarmer } from './render/shaderWarmup';
@@ -492,7 +492,6 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   // Crew chat [Enter] and quick calls [Y] (#760): the box has the keyboard while it is open
   const bustHud = new BustHud(container);
   const cabMesh = new QuickCabMesh(scene);
-  const litterRings = new LitterRings(scene);
   const crewHud = new CrewChatHud(container, (text) => sim.crewChat.say(text), () => {
     if (!menuOpen() && !gps.open) grabMouse();
   });
@@ -560,7 +559,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const updateMaskUp = () => {
     const me = poses.agent(sim.getLocalAgent(), true);
     maskUpFx.update(me.maskUp, cameraRig.camera, cameraRig.isFirstPersonInterior && !me.vehicleId && !cameraRig.carryingBulk, sim.career.bayIndex);
-    holdRing.update(overlaysVisible ? maskHoldView(me.maskUp) ?? sim.helpUp.view() : null);
+    holdRing.update(overlaysVisible ? maskHoldView(me.maskUp) ?? sim.helpUp.view() ?? sim.custody.holdView() : null);
   };
   const placementPreviewMesh = new PlacementPreviewRenderer(scene);
   let overlaysVisible = true;
@@ -1332,7 +1331,6 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     hud.update(snap);
     bustHud.update(snap, overlaysVisible && !gps.open);
     cabMesh.update(snap.quickCab);
-    litterRings.update(snap.custody);
     crewHud.update(dt, sim.crewChat.lines, sim.crewChat.pings, cameraRig.camera, snap.localVehicle?.pos ?? snap.localAgent.pos, overlaysVisible && !gps.open);
     textToast.update(snap, sim.elapsedSec, hud.phoneOpen);
     pauseMenu.update();

@@ -6,29 +6,39 @@ import { bankFrozen, cleanFunds, saveCareerToStorage } from '../modes/economy';
 import { BUST_CARD_SEC } from './bustPenalty';
 import { pressDoor } from './doors';
 import { allCollectableLitter, type CollectableLitter } from './garbageHustle';
+import type { PeerStatePacket } from '../net/roomSync';
 import { distXZ, getContainingInteriorBuilding } from './math';
 import type { GameSimulation } from './simulation';
 
 /**
  * Under arrest (#804). You wake up in a cell and either pay a bond or do community service: one full bag of litter,
- * dropped in a city bin. Until it is done the police hold your vehicle keys and your Bank account.
+ * dropped in a city bin. Until it is done the police hold your vehicle keys and your Bank account, and you wear an
+ * orange vest. The litter is whatever lies in town: you look for it yourself, and friends can put theirs in your bag.
  * It all hangs on `career.custody`, so a reload, a dropped connection or going down can't open the cell or lose the way out.
  */
-export const BOND_MIN = 500;
+/** More than a hospital bill, so being shot is never the cheap way out of an arrest */
+export const BOND_MIN = 1000;
 /** Pieces of litter in a full service bag */
-export const SERVICE_LITTER = 12;
+export const SERVICE_LITTER = 6;
 export const SERVICE_PIN = 'COMMUNITY SERVICE';
 const PICK_SEC = 1.2;
 const CARD_AFTER_SEC = 2;
 const PICK_REACH = 2.6;
 const BIN_REACH = 3.4;
-/** Litter shown on the map at once */
-const LITTER_SHOWN = 6;
+/** A friend this close to you puts what they pick up in your bag (m) */
+export const HELP_RANGE = 40;
+/** Room for the delay when a friend says what they picked up (m) */
+const HELP_SLACK = 5;
 /** The key you were pressing when they got you doesn't choose for you */
 const THINK_SEC = 0.8;
-/** The route keeps to the streets around the precinct: a metre away from it counts this much extra */
-const STAY_CLOSE = 1.6;
 const CELLS = [1, 2, 3];
+/** What turns up in the litter, now and then */
+const FINDS = [
+  'a mixtape marked "DO NOT PLAY"', 'half a set of false teeth', 'a parking ticket from 1974', 'a love letter to a parking meter',
+  'one roller skate', 'a lottery ticket, one number off', 'a business card: "Definitely Not A Fence"', 'a sandwich, still warm',
+  'a map to a treasure, minus the treasure', 'a left shoe. The right one is out there somewhere', 'your own wanted poster. Bad photo',
+  'a police whistle. Best leave it', 'a fortune cookie: "Crime does not pay well"', 'a leg warmer. Just the one',
+];
 const usd = (n: number): string => `$${n.toLocaleString()}`;
 
 /** What it costs to walk out: the old fine for your Heat and what they found on you, and never less than the floor */
@@ -48,14 +58,12 @@ export function payBond(c: CareerEconomyState, bond: number): string | null {
 
 /** For the screen and the map */
 export type CustodyView =
-  | { stage: 'cell'; bond: number; wallet: number; bank: number; funds: number; canPay: boolean }
-  | { stage: 'service'; picked: number; needed: number; bin: { name: string; away: number } | null; targets: { x: number; z: number }[] };
+  | { stage: 'cell'; bond: number; wallet: number; bank: number; frozen: boolean; funds: number; canPay: boolean }
+  | { stage: 'service'; picked: number; needed: number; bin: { name: string; away: number; x: number; z: number } | null };
 
 export class CustodyDesk {
   /** 0 to 1 while you hold [E] at a piece of litter */
-  picking: { id: string; sec: number } | null = null;
-  /** How full the bag was when the route was set */
-  private pinnedFor = -1;
+  picking: { id: string; sec: number; friend: string | null } | null = null;
   private think = 0;
   private litter: CollectableLitter[] | null = null;
 
@@ -63,7 +71,6 @@ export class CustodyDesk {
 
   reset(): void {
     this.picking = null;
-    this.pinnedFor = -1;
     this.think = 0;
   }
 
@@ -88,6 +95,7 @@ export class CustodyDesk {
   step(local: AgentState, input: PlayerInput, dt: number): PlayerInput {
     const { career } = this.sim;
     this.openForTheFree(local);
+    local.serviceVest = keysHeld(career) && !this.locked;
     const cell = career.custody?.cell;
     if (cell) {
       if (local.vehicleId || !this.inCell(cell.n, local.pos)) this.lockUp(local);
@@ -102,7 +110,7 @@ export class CustodyDesk {
         fireSidearm: false, fireHeld: false, aim: false, recover: false,
       };
     }
-    if (!career.custody?.service) return input;
+    if (!career.custody?.service) return this.collect(local, input, dt);
     this.handOverKeys(local);
     this.guide(local);
     return this.collect(local, input, dt);
@@ -125,13 +133,11 @@ export class CustodyDesk {
     const { career } = this.sim;
     const { caughtAt } = career.custody!.cell!;
     career.custody = { service: { picked: 0 } };
-    this.layOutLitter();
-    this.release(local, caughtAt, `COMMUNITY SERVICE: fill a bag with ${SERVICE_LITTER} pieces of litter and drop it in a bin. Your keys and Bank are held until then`, 'gold');
+    this.release(local, caughtAt, `COMMUNITY SERVICE: find ${SERVICE_LITTER} pieces of litter in the streets, then drop the bag in a bin. Your keys and Bank are held until then`, 'gold');
   }
 
   private release(local: AgentState, caughtAt: Vec3, text: string, tone: 'success' | 'gold'): void {
     const { sim } = this;
-    this.pinnedFor = -1;
     const outside = resolveCityPlacementVec3(sim.city, 'impound_counter');
     const cab = sim.quickCab.call({ city: sim.city, colliders: sim.staticColliders, vehicles: sim.vehicles }, outside, caughtAt);
     this.openForTheFree(local);
@@ -198,21 +204,6 @@ export class CustodyDesk {
     return this.allLitter.filter((p) => !this.gone.has(p.id)).sort((a, b) => far(a) - far(b));
   }
 
-  /** The pieces in the order to fetch them: close to you and not far from the precinct */
-  private round(from: { x: number; z: number }): CollectableLitter[] {
-    const home = resolveCityPlacementVec3(this.sim.city, 'impound_counter');
-    const cost = (p: CollectableLitter) => Math.hypot(p.x - from.x, p.z - from.z) + STAY_CLOSE * Math.hypot(p.x - home.x, p.z - home.z);
-    return this.left(from).sort((a, b) => cost(a) - cost(b));
-  }
-
-  /** There is always enough lying near the precinct, also when you have scooped the streets clean today */
-  private layOutLitter(): void {
-    const { x, z } = resolveCityPlacementVec3(this.sim.city, 'impound_counter');
-    const near = [...this.allLitter].sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).slice(0, SERVICE_LITTER + 4);
-    for (const p of near) this.gone.delete(p.id);
-    this.saveLitter();
-  }
-
   private saveLitter(): void {
     const { career } = this.sim;
     career.scoopedLitter = { week: career.week, day: career.day, ids: [...this.gone] };
@@ -222,12 +213,25 @@ export class CustodyDesk {
     return GARBAGE_BINS.map((def) => ({ def, away: Math.hypot(def.x - from.x, def.z - from.z) })).sort((a, b) => a.away - b.away)[0];
   }
 
+  /** Six pieces, or fewer on a day the whole town has been picked clean */
   private full(): boolean {
-    return (this.sim.career.custody?.service?.picked ?? 0) >= SERVICE_LITTER;
+    const service = this.sim.career.custody?.service;
+    return Boolean(service) && (service!.picked >= SERVICE_LITTER || this.allLitter.every((p) => this.gone.has(p.id)));
+  }
+
+  /** The friend whose bag you would fill: the nearest one on service, unless you owe a bag or carry one of your own */
+  private friendToHelp(local: AgentState): PeerStatePacket | null {
+    if (this.sim.career.custody || local.slots.some((id) => id && this.sim.items.some((i) => i.id === id && i.kind === 'garbage_bag'))) return null;
+    let best: PeerStatePacket | null = null, reach = HELP_RANGE;
+    for (const p of this.sim.roomSync.peers.values()) {
+      const away = distXZ(p.pos, local.pos);
+      if (p.serviceVest && !p.serviceFull && away < reach) [best, reach] = [p, away];
+    }
+    return best;
   }
 
   private litterInReach(local: AgentState): CollectableLitter | null {
-    if (this.full() || local.vehicleId || !local.alive || local.pos.y > 1.5) return null;
+    if (this.full() || local.vehicleId || !local.alive || local.insideBuildingId || local.pos.y > 1.5) return null;
     const [p] = this.left(local.pos);
     return p && Math.hypot(p.x - local.pos.x, p.z - local.pos.z) < PICK_REACH ? p : null;
   }
@@ -239,72 +243,108 @@ export class CustodyDesk {
   }
 
   prompt(local: AgentState): string | null {
-    if (!keysHeld(this.sim.career) || this.locked) return null;
-    if (this.litterInReach(local)) return `[E] Hold to pick up litter (${this.sim.career.custody!.service!.picked}/${SERVICE_LITTER})`;
+    if (this.locked) return null;
+    const service = this.sim.career.custody?.service;
+    const friend = service ? null : this.friendToHelp(local);
+    if (!service && !friend) return null;
+    if (this.litterInReach(local)) return friend ? `[E] Hold to pick up litter for ${friend.name}` : `[E] Hold to pick up litter (${service!.picked}/${SERVICE_LITTER})`;
     return this.binInReach(local) ? '[E] Drop the bag in the bin' : null;
   }
 
-  get progress(): number | null {
-    return this.picking ? Math.min(1, this.picking.sec / PICK_SEC) : null;
+  /** While holding [E], for the ring every press-and-hold shows (render/holdRing.ts) */
+  holdView(): { part: number; left: number; label: string } | null {
+    const p = this.picking;
+    return p && { part: Math.min(1, p.sec / PICK_SEC), left: Math.max(0, PICK_SEC - p.sec), label: 'PICKING UP LITTER' };
   }
 
   private collect(local: AgentState, input: PlayerInput, dt: number): PlayerInput {
     if (this.sim.screens.open) return input;
     if (input.interact && this.binInReach(local)) {
-      this.finish();
+      this.finish(local);
       return { ...input, interact: false };
     }
-    const litter = this.litterInReach(local);
-    if (input.interact && litter) this.picking = { id: litter.id, sec: 0 };
+    const service = this.sim.career.custody?.service;
+    const friend = service ? null : this.friendToHelp(local);
+    const litter = service || friend ? this.litterInReach(local) : null;
+    if (input.interact && litter && this.picking?.id !== litter.id) this.picking = { id: litter.id, sec: 0, friend: friend?.peerId ?? null };
     if (!this.picking) return input;
-    if (litter?.id !== this.picking.id || !(input.interactHeld || input.interact)) {
+    if (litter?.id !== this.picking.id || (friend?.peerId ?? null) !== this.picking.friend || !(input.interactHeld || input.interact)) {
       this.picking = null;
       return { ...input, interact: false };
     }
     this.picking.sec += dt;
     if (this.picking.sec >= PICK_SEC) {
-      const service = this.sim.career.custody!.service!;
-      this.gone.add(litter.id);
-      service.picked++;
       this.picking = null;
+      this.gone.add(litter.id);
       this.saveLitter();
-      saveCareerToStorage(this.sim.career);
-      if (this.full()) this.sim.sandbox.pushEvent('The bag is full. Drop it in a bin: the nearest is on your map.', 'gold');
+      if (friend) {
+        this.sim.roomSync.sendLitterHelp(friend.peerId, litter.id);
+        saveCareerToStorage(this.sim.career);
+        this.sim.sandbox.pushEvent(`Into ${friend.name}'s bag.${this.found(litter.id)}`, 'success');
+      } else this.bagged(litter.id);
     }
     return { ...input, interact: false, interactHeld: false };
   }
 
-  private finish(): void {
+  private bagged(litterId: string, by?: string): void {
+    const service = this.sim.career.custody!.service!;
+    service.picked++;
+    saveCareerToStorage(this.sim.career);
+    const count = `${by ? `${by} put litter in your bag` : 'In the bag'} (${service.picked}/${SERVICE_LITTER}).`;
+    this.sim.sandbox.pushEvent(this.full() ? `${count} It's full: drop it in a bin. The nearest is on your map.` : `${count}${this.found(litterId)}`, this.full() ? 'gold' : 'success');
+  }
+
+  /** Every third piece or so is worth a second look; the same one all day */
+  private found(litterId: string): string {
+    let n = this.sim.career.day * 7 + this.sim.career.week * 31;
+    for (const ch of litterId) n = (n * 33 + ch.charCodeAt(0)) % 100_003;
+    return n % 5 < 2 ? ` You found ${FINDS[Math.floor(n / 5) % FINDS.length]}.` : '';
+  }
+
+  /** A friend says they picked this piece up for you. It counts once, while it still lies here and they stand by it. */
+  takeHelp(helper: PeerStatePacket | undefined, litterId: string): void {
+    const piece = this.allLitter.find((p) => p.id === litterId);
+    if (!helper || !piece || !keysHeld(this.sim.career) || this.locked || this.full() || this.gone.has(litterId)) return;
+    if (helper.inVehicle || helper.riding || Math.hypot(helper.pos.x - piece.x, helper.pos.z - piece.z) > PICK_REACH + HELP_SLACK) return;
+    this.gone.add(litterId);
+    this.saveLitter();
+    this.bagged(litterId, helper.name);
+  }
+
+  /** What friends' games are told: you wear the vest, and whether the bag takes any more */
+  get news(): { serviceVest?: boolean; serviceFull?: boolean } {
+    return keysHeld(this.sim.career) && !this.locked ? { serviceVest: true, serviceFull: this.full() } : {};
+  }
+
+  private finish(local: AgentState): void {
     const { career, sandbox } = this.sim;
     career.custody = undefined;
+    local.serviceVest = false;
     if (career.pinnedWaypoint?.label === SERVICE_PIN) career.pinnedWaypoint = null;
     this.reset();
     saveCareerToStorage(career);
     sandbox.pushEvent('COMMUNITY SERVICE DONE: your keys and your Bank account are yours again.', 'success');
   }
 
-  /** Pins the next piece, or the bin. Your own pin and the one on your seized goods stay. */
+  /** Pins the bin once the bag is full; the litter is yours to find. Your own pin and the one on your seized goods stay. */
   private guide(local: AgentState): void {
     const pin = this.sim.career.pinnedWaypoint;
-    const { picked } = this.sim.career.custody!.service!;
-    if (pin?.label === SERVICE_PIN && this.pinnedFor === picked) return;
-    const useless = !pin || pin.label === SERVICE_PIN || pin.label.startsWith('IMPOUND ·') || this.sim.vehicles.some((v) => v.ownerId === local.id && v.label === pin.label);
-    const [next] = !useless ? [] : this.full() ? [this.bin(local.pos).def] : this.round(local.pos);
-    if (!next) return;
-    this.pinnedFor = picked;
-    this.sim.career.pinnedWaypoint = { label: SERVICE_PIN, x: next.x, z: next.z };
+    if (!this.full()) {
+      if (pin?.label === SERVICE_PIN) this.sim.career.pinnedWaypoint = null; // from an older save
+      return;
+    }
+    if (pin?.label === SERVICE_PIN) return;
+    if (pin && !pin.label.startsWith('IMPOUND ·') && !this.sim.vehicles.some((v) => v.ownerId === local.id && v.label === pin.label)) return;
+    const { x, z } = this.bin(local.pos).def;
+    this.sim.career.pinnedWaypoint = { label: SERVICE_PIN, x, z };
   }
 
   view(local: AgentState): CustodyView | null {
     const { career } = this.sim;
     const { cell, service } = career.custody ?? {};
-    if (cell) return { stage: 'cell', bond: cell.bond, wallet: career.cleanCash, bank: bankFrozen(career) ? 0 : career.bankCash, funds: cleanFunds(career), canPay: cleanFunds(career) >= cell.bond };
+    if (cell) return { stage: 'cell', bond: cell.bond, wallet: career.cleanCash, bank: bankFrozen(career) ? 0 : career.bankCash, frozen: bankFrozen(career), funds: cleanFunds(career), canPay: cleanFunds(career) >= cell.bond };
     if (!service) return null;
     const { def, away } = this.bin(local.pos);
-    return {
-      stage: 'service', picked: service.picked, needed: SERVICE_LITTER, bin: this.full() ? { name: def.name, away } : null,
-      targets: this.full() ? [def] : this.round(local.pos).slice(0, LITTER_SHOWN).map(({ x, z }) => ({ x, z })),
-    };
+    return { stage: 'service', picked: service.picked, needed: SERVICE_LITTER, bin: this.full() ? { name: def.name, away, x: def.x, z: def.z } : null };
   }
 }
-
