@@ -188,7 +188,11 @@ export class CrewLink implements RoomTransport {
       case 'crew_ping':
       case 'bridge_smashed':
       case 'shot':
+      case 'crowd':
+      case 'crowd_hit':
+      case 'crowd_act':
       case 'cop_hit':
+      case 'officer_hit':
       case 'elevators':
       case 'elevator_call':
       case 'traffic':
@@ -254,8 +258,16 @@ export class CrewLink implements RoomTransport {
         return { type: 'bridge_smashed', bridgeId: msg.bridgeId };
       case 'shot':
         return { type: 'shot', shot: msg.shot };
+      case 'crowd':
+        return { type: 'crowd', crowd: msg.crowd };
+      case 'crowd_hit':
+        return { type: 'crowd_hit', hit: msg.hit };
+      case 'crowd_act':
+        return { type: 'crowd_act', act: msg.act };
       case 'cop_hit':
         return { type: 'cop_hit', hit: msg.hit };
+      case 'officer_hit':
+        return { type: 'officer_hit', hit: msg.hit };
       case 'elevators':
         return { type: 'elevators', lifts: msg.lifts };
       case 'elevator_call':
