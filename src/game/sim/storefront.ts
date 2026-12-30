@@ -6,13 +6,14 @@ import { BELT_SLOTS, equippedTools, payClean } from '../modes/economy';
 import { DEAD_DROPS } from '../data/placements';
 
 // Only list Essentials registered by the active item catalog (#308, #309).
-const homeProducts = new Set<string>(['fleet_screen', 'power_cooler', 'rat_pen', 'tool_locker', 'bed_mid', 'bed_top', 'shoebox', 'lockbox', 'strongbox']);
+const homeProducts = new Set<string>(['fleet_screen', 'power_cooler', 'rat_pen', 'tool_locker', 'corkboard', 'bed_mid', 'bed_top', 'shoebox', 'lockbox', 'strongbox']);
 export const furnishings = Object.values(ITEM_TEMPLATES).filter(item => homeProducts.has(item.kind));
 
 /** What it does, for things whose name alone doesn't say */
 const ABOUT: Partial<Record<ItemKind, string>> = {
   power_cooler: '+25% within 3 m, 1 power',
   rat_pen: 'breeds rats to sell, 1 power',
+  corkboard: 'hangs on a wall, shows your records',
 };
 
 export const DELIVERY_SEC = 15;
@@ -31,40 +32,42 @@ export function offers(c: CareerEconomyState, held: ItemEntity[], locker: boolea
   const rows: Offer[] = [];
   for (const product of Object.keys(UTILITY_TOOL_SHOP) as UtilityToolId[]) {
     const tool = UTILITY_TOOL_SHOP[product];
-    const dirty = product !== 'rod' && c.dirtyCash >= tool.costDirty;
     const owned = c.utilityBelt[product] || c.storedGear.some(g => 'tool' in g && g.tool === product);
-    rows.push({ tab: 'Tools', product, label: tool.label, dirty, price: dirty ? tool.costDirty : tool.costClean,
-      illicit: !['rod', 'mask', 'lockpick', 'cutters'].includes(product), bulky: false, refill: false,
+    // Dirty Cash cannot be spent on items or tools (#729)
+    rows.push({ tab: 'Tools', product, label: tool.label, dirty: false, price: tool.costClean,
+      illicit: !['rod', 'mask', 'lockpick', 'cutters', 'crowbar'].includes(product), bulky: false, refill: false,
       blocked: owned ? 'Already owned' : product !== 'mask' && !locker && equippedTools(c.utilityBelt).length >= BELT_SLOTS ? 'Place a Tool Locker first' : undefined });
   }
   // One-shot key for Locked Smuggled Crates (#15): buy as many as you like, one delivery at a time
   const keyDirty = c.dirtyCash >= DECRYPTER_KEY.costDirty;
   rows.push({ tab: 'Tools', product: 'decrypter_key', label: `${DECRYPTER_KEY.label} (cracks 1 locked crate)`, dirty: keyDirty,
     price: keyDirty ? DECRYPTER_KEY.costDirty : DECRYPTER_KEY.costClean, illicit: true, bulky: false, refill: false });
+  rows.push({ tab: 'Tools', product: 'bat' as StoreProduct, label: 'Baseball Bat', dirty: false, price: 50,
+    illicit: false, bulky: false, refill: false, about: 'Non-illicit fallback weapon. Smashes glass, car windows, and hits peds/cops.' });
   for (const product of GUN_ITEM_KINDS) {
     const spec = GUNS[product];
     const gun = held.find(i => i.kind === product);
     const full = gun && (gun.ammo ?? 0) >= spec.magazine && (gun.spareAmmo ?? 0) >= spareRounds(product);
     rows.push({ tab: 'Weapons', product, label: gun ? `${spec.shortLabel} ammo` : spec.label,
-      price: gun ? spec.ammoCost : spec.cost, dirty: !gun || c.dirtyCash >= spec.ammoCost,
+      price: gun ? spec.ammoCost : spec.cost, dirty: false,
       illicit: true, bulky: false, refill: !!gun, blocked: full ? 'Ammo already full' : undefined });
     if (spec.suppressorCost && gun) {
       rows.push({ tab: 'Weapons', product: `suppressor:${product}`, label: `${spec.shortLabel} suppressor`,
-        price: spec.suppressorCost, dirty: true, illicit: true, bulky: false, refill: false,
+        price: spec.suppressorCost, dirty: false, illicit: true, bulky: false, refill: false,
         blocked: gun.suppressor ? 'Already fitted' : undefined });
     }
   }
   for (const product of Object.keys(PRINTER_CATALOG) as PrinterKind[]) {
     const spec = PRINTER_CATALOG[product];
     rows.push({ tab: 'Hideout', product, label: spec.label, price: spec.costDirty,
-      dirty: true, illicit: true, bulky: true, refill: false });
+      dirty: false, illicit: true, bulky: true, refill: false });
   }
   for (const item of furnishings) {
     // One of each is enough, also while it's packed for Moving Day (#484)
-    const single = item.kind === 'fleet_screen' || item.kind === 'tool_locker';
+    const single = item.kind === 'fleet_screen' || item.kind === 'tool_locker' || item.kind === 'corkboard';
     const owned = single && [...c.placedHideoutItems, ...c.placeableInventory, ...(c.moving ?? []).flatMap(p => p.furniture)].some(i => i.kind === item.kind);
     rows.push({ tab: 'Hideout', product: item.kind as StoreProduct, label: item.shortLabel ?? item.label, about: ABOUT[item.kind],
-      price: item.value, dirty: false, illicit: false, bulky: !['shoebox', 'lockbox'].includes(item.kind),
+      price: item.value, dirty: false, illicit: false, bulky: !['shoebox', 'lockbox', 'corkboard'].includes(item.kind),
       refill: false, blocked: owned ? 'Already owned' : undefined });
   }
   // Dock-only homes receive flat-packed goods that travel with the buyer by boat.
@@ -86,9 +89,8 @@ export function homeDock(c: Pick<CareerEconomyState, 'activeHideoutId'>) {
 export function checkout(c: CareerEconomyState, offer: Offer): string | null {
   if (c.order) return 'Complete the current delivery first.';
   if (offer.blocked) return offer.blocked;
-  const { price, dirty, label, product, refill, bulky, illicit } = offer;
-  if (dirty ? c.dirtyCash < price : !payClean(c, price)) return `Need $${price.toLocaleString()} ${dirty ? 'Dirty' : 'Clean'} Cash.`;
-  if (dirty) c.dirtyCash -= price;
-  c.order = { product, label, refill, bulky, illicit, price, dirty, remaining: DELIVERY_SEC, carrier: null, drop: DEAD_DROPS[0] };
+  const { price, label, product, refill, bulky, illicit } = offer;
+  if (!payClean(c, price)) return `Need $${price.toLocaleString()} Clean Cash. Dirty Cash cannot be spent — clean it at the Casino or a Front.`;
+  c.order = { product, label, refill, bulky, illicit, price, dirty: false, remaining: DELIVERY_SEC, carrier: null, drop: DEAD_DROPS[0] };
   return null;
 }

@@ -423,8 +423,8 @@ function build(area: HideoutArea, firstBay: number) {
       // the first slips' boats are real speedboats you can take out (#233); the rest stay tied up
       ...(i < DRIVABLE_BOATS ? [] : [
         prop(box(`boat_${i + 1}_hull`, 'crate', u + 3.2, back + WALK + SLIP / 2, 2.6, 8, 1.75, [0xe8e4da, 0x2f5f8a, 0xb94a3a][i % 3]), WATER_Y),
-        // the wheelhouse rises out of the hull from the waterline
-        { ...prop(box(`boat_${i + 1}_cabin`, 'crate', u + 3.2, back + WALK + SLIP / 2 + 1, 2, 2.6, 2.9, 0xd9d6cc), WATER_Y), solid: false },
+        // the wheelhouse rises out of the hull, forward of the middle
+        prop(box(`boat_${i + 1}_cabin`, 'crate', u + 3.2, back + WALK + SLIP / 2 + 1, 1.7, 2.3, 3.95, 0xd9d6cc), WATER_Y),
       ]),
       prop(box(`slip_${i + 1}_post`, 'bollard', u + 1, far - 0.4, 0.35, 0.35, 0.9, 0x5a4a38), JETTY_Y),
       // a dock lamp at the end of each slip
