@@ -3,8 +3,8 @@ import type { BuildingDef, CityConfig, DeckSlabDef, PropDef, RoadDef } from './t
 
 /**
  * Harbor Recycling Plant (#725): east of Outskirts Freight Dispatch HQ, south of County Airstrip Road.
- * Provides a drive-through tipping bay for the Municipal Garbage Truck, a truck purchase kiosk,
- * and an on-foot drop-off for Community Service litter bags.
+ * Provides a drive-through tipping bay for the Municipal Garbage Truck and a truck purchase kiosk.
+ * It takes trucks only: Community Service litter bags go to the counter in City Hall (cityHall.ts).
  */
 const PLANT_ID = 'bldg_recycling_plant';
 const CX = 192;

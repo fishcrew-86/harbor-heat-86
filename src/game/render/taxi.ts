@@ -24,7 +24,9 @@ function taxiPanel(checks: boolean) {
 
 /** A single local shift owns the removable cab kit and the passenger at its pinned stand. */
 export class TaxiMeshes {
+  /** Who waves at the stand: a VIP wears a dark suit */
   readonly traveler = createAgentRig(0xffb322, 0x167777);
+  readonly vip = createAgentRig(0x1b1d2b, 0x14151f);
   private kit = new THREE.Group();
   private yellow = new THREE.MeshStandardMaterial({ color: 0xffb900 });
   private checks = taxiPanel(true);
@@ -33,8 +35,10 @@ export class TaxiMeshes {
   private lamp = new THREE.Group();
 
   constructor() {
-    this.traveler.root.visible = false;
-    this.traveler.maskMesh.visible = false;
+    for (const rig of [this.traveler, this.vip]) {
+      rig.root.visible = false;
+      rig.maskMesh.visible = false;
+    }
     this.kit.add(this.lamp);
     this.lamp.add(new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.27, 0.3), this.yellow));
     for (const side of [-1, 1]) {
@@ -53,13 +57,15 @@ export class TaxiMeshes {
     const fare = s.taxi;
     const rig = fare && rigs.get(fare.carId);
     const v = s.localVehicle;
-    const person = this.traveler;
-    person.root.visible = false;
+    const vip = fare?.mode === 'vip', person = vip ? this.vip : this.traveler;
+    this.traveler.root.visible = this.vip.root.visible = false;
     if (!fare || !rig || !v || v.id !== fare.carId) {
       this.kit.removeFromParent();
       return;
     }
-    if (this.kit.parent !== rig.bodyGroup) {
+    // a VIP rides in a private car: no sign on the roof, no checks down the side
+    if (vip) this.kit.removeFromParent();
+    else if (this.kit.parent !== rig.bodyGroup) {
       rig.bodyGroup.add(this.kit);
       const [x, y] = rig.side ?? [0.97, 0.67];
       this.lamp.position.set(0, (rig.roof ?? 1.42) + 0.12, -0.35);
@@ -80,7 +86,7 @@ export class TaxiMeshes {
     this.kit.removeFromParent();
     this.sign.map?.dispose();
     this.checks.map?.dispose();
-    for (const root of [this.kit, this.traveler.root]) root.traverse(o => {
+    for (const root of [this.kit, this.traveler.root, this.vip.root]) root.traverse(o => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();
         o.material.dispose();
