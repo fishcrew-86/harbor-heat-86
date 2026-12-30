@@ -84,6 +84,9 @@ export function catchesLamps<T extends THREE.MeshStandardMaterial>(material: T, 
 	#ifdef USE_INSTANCING
 		lampAt = instanceMatrix * lampAt;
 	#endif
+	#ifdef USE_BATCHING
+		lampAt = batchingMatrix * lampAt;
+	#endif
 	vLampAt = (modelMatrix * lampAt).xyz;`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vLampAt;

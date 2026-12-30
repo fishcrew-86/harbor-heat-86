@@ -7,6 +7,7 @@ import type { Vec3 } from '../data/types';
 import { SLIDE_PANEL_OFFSETS, SWING_ANGLE, securityLeaves, slidePanels, type DoorDef, type DoorState } from '../sim/doors';
 import { eraGrade, glowsAtNight } from './atmosphere';
 import { DrawnTogether } from './drawTogether';
+import { catchesLamps } from './lampLight';
 import { holdStill } from './nearDetail';
 
 /**
@@ -176,13 +177,15 @@ function buttonSpots(def: DoorDef, t: number): [number, number][] {
   return def.kind !== 'slide' ? [[t / 2 + 0.05, 1], [-t / 2 - 0.05, -1]] : [[SLIDE_PANEL_OFFSETS[1] + 0.7, 1], [-t - 0.05, -1]];
 }
 
-export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Group; update: (doors: readonly DoorState[], ear: Vec3, viewer?: Vec3) => void } {
+/** `lampLitWalls` names the buildings whose walls catch the lamps (see exteriorArt.ts): their doors do too */
+export function createDoorMeshes(doors: readonly DoorState[], lampLitWalls: ReadonlySet<string> = new Set()): { root: THREE.Group; update: (doors: readonly DoorState[], ear: Vec3, viewer?: Vec3) => void } {
   const root = new THREE.Group();
   const places = new THREE.Group(); // where everything is. Nothing in it is drawn, so three.js needn't look inside
   places.visible = false;
   holdStill(places);
   root.add(places);
   const steel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, flatShading: true });
+  const floodlit = catchesLamps(steel.clone(), 0.5); // or a shutter is a black hole in a lit wall
   const lamp = (color: number) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.1 });
   const shut = lamp(0xd8432f);
   const opened = lamp(0x4fc06a);
@@ -199,6 +202,7 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
   };
 
   const steelFrames: THREE.BufferGeometry[] = [];
+  const floodlitFrames: THREE.BufferGeometry[] = [];
   const shopFrames: THREE.BufferGeometry[] = [];
   const frameMtx = new THREE.Matrix4();
   // `part` only holds the place, and one call draws all of them that share a surface
@@ -238,7 +242,8 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
         glass: [transom, ...leaves.map((l) => l.window)], parts: [transom, ...leaves.flatMap((l) => [l.leaf, l.window])],
       };
     }
-    steelFrames.push(frame(def).applyMatrix4(frameMtx));
+    const inLight = lampLitWalls.has(def.buildingId);
+    (inLight ? floodlitFrames : steelFrames).push(frame(def).applyMatrix4(frameMtx));
     const bulbs = mergeGeometries(buttonSpots(def, def.wallThickness).map(([z, side]) =>
       new THREE.BoxGeometry(0.1, 0.1, 0.06).translate(def.width / 2 + 0.55, 1.46, z + side * 0.06)));
     const lights = [own(g, bulbs, shut), own(g, bulbs, opened)];
@@ -256,7 +261,7 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
     }
     // a curtain part of the way up is drawn on its own, as slats go missing from its top; shut, it joins the others
     const geometry = curtain(def);
-    const face = def.buildingId === CHOP_ID ? lampLit : steel;
+    const face = def.buildingId === CHOP_ID ? lampLit : inLight ? floodlit : steel;
     const rolling = new THREE.Mesh(geometry, face);
     rolling.receiveShadow = true;
     root.add(rolling);
@@ -271,25 +276,15 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
   }
   const show = ({ drawn }: Part, on: boolean) => drawn!.by.show(drawn!.i, on);
 
-  if (steelFrames.length) {
-    const merged = mergeGeometries(steelFrames, false);
+  for (const [frames, surface] of [[steelFrames, steel], [floodlitFrames, floodlit], [shopFrames, shopMetal]] as const) {
+    const merged = frames.length ? mergeGeometries([...frames], false) : null;
     if (merged) {
-      const m = new THREE.Mesh(merged, steel);
+      const m = new THREE.Mesh(merged, surface);
       m.castShadow = false;
       m.receiveShadow = true;
       root.add(m);
     }
-    for (const f of steelFrames) f.dispose();
-  }
-  if (shopFrames.length) {
-    const merged = mergeGeometries(shopFrames, false);
-    if (merged) {
-      const m = new THREE.Mesh(merged, shopMetal);
-      m.castShadow = false;
-      m.receiveShadow = true;
-      root.add(m);
-    }
-    for (const f of shopFrames) f.dispose();
+    for (const f of frames) f.dispose();
   }
 
   const place = (rig: (typeof rigs)[number]) => {

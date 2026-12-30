@@ -131,7 +131,7 @@ export function addConstructionSiteArt(root: THREE.Object3D): Map<string, THREE.
   addHalos(root);
 
   // light on the ground: floodlights on the sand, bulbs on the floors
-  setSiteLamps('works', POOLS.filter(([, , radius]) => radius < 20).map(([x, z]) => ({ x, z })));
+  setSiteLamps('construction', POOLS.filter(([, , radius]) => radius < 20).map(([x, z]) => ({ x, z })));
   const flat = (map: THREE.Texture, color: number, spots: { x: number; y: number; z: number; w: number; d: number; k?: number }[], opacity: [number, number] | number) => {
     const m = new THREE.MeshBasicMaterial({ map, color, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
     if (typeof opacity === 'number') m.opacity = opacity; else { m.blending = THREE.AdditiveBlending; glowsAtNight(m, 'opacity', ...opacity); }
