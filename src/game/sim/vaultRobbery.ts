@@ -336,6 +336,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
       if (outer.release !== null) return step(`The door opens in ${store.releaseLeft} s`, store.ringing ? 'Be ready: the police are gathering outside' : '');
       return step('Pull the red emergency release next to the door', store.ringing ? 'A friend can drill from outside. The police open it too, and arrest you.' : '');
     }
+    if (outer?.way === 'ajar' && store.ringing && store.inVault(me.pos)) return step('Slip out through the gap in the door', 'The police are gathering outside. The longer you stay, the more of them.');
     const bags = `${store.left} ${store.left === 1 ? 'bag' : 'bags'} left`;
     const inHand = this.w.items().some((it) => this.mine(it) && me.slots.includes(it.id));
     if (inHand) return step('Carry it out to a vehicle in the yard', `Back for more, or drive off: ${bags}`);

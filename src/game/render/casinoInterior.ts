@@ -458,7 +458,7 @@ export function dressCasino(group: THREE.Group): void {
   bars(x0, GATE_Z, GATE_X - width / 2, GATE_Z);
   bars(GATE_X + width / 2, GATE_Z, x1, GATE_Z);
   bars(x1, 1.23, x1, GATE_Z);
-  for (const x of [GATE_X - width / 2, GATE_X + width / 2, x1]) box(std(0x3b4448, 0.5, 0.5), 0.1, UPPER_Y - 0.24, 0.1, x, (UPPER_Y - 0.24) / 2, GATE_Z);
+  for (const x of [GATE_X - width / 2, GATE_X + width / 2, x1]) box(std(0x20262a, 0.95), 0.1, UPPER_Y - 0.24, 0.1, x, (UPPER_Y - 0.24) / 2, GATE_Z);
   box(std(0x3b4448, 0.5, 0.5), x1 - x0, 0.14, 0.12, (x0 + x1) / 2, 3.1, GATE_Z);
   box(walnut, 1.3, 0.14, 1.1, -9.8, 0.07, 3.4);
   for (let i = 0; i < 4; i++) box(std(0xcfc4a6, 0.9), 0.5, 0.5, 0.45, -10.1 + (i % 2) * 0.6, 0.4 + Math.floor(i / 2) * 0.5, 3.4);

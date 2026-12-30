@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GATE_X, VAULT_BARS } from '../data/casino';
 import { BLAST_DOOR, DRILL, VAULT, type DoorId } from '../data/vaultHeist';
 import type { AgentState, Vec3 } from '../data/types';
 import type { DoorState } from '../sim/doors';
@@ -153,7 +154,7 @@ export class VaultHeistFx {
       const { release } = places;
       if (release) {
         const box = new THREE.Group();
-        box.position.set(release.x, release.y + 1.35, release.z);
+        box.position.set(release.x, release.y + 1.22, release.z);
         box.rotation.y = release.yaw;
         this.lever = mesh(releaseLever());
         this.lever.position.set(0, 0.12, 0.17);
@@ -172,7 +173,9 @@ export class VaultHeistFx {
       this.gates = [-1, 1].map((side) => mesh(gateLeaf(side).scale(width / 2.4, 1, 1)));
       for (const g of this.gates) { g.rotation.y = turn; this.root.add(g); }
       // the rail they run on, behind the bars
-      const rail = mesh(join([block(DARK, width * 2.04, 0.1, 0.12, 0, 3.07, -0.14), block(DARK, width * 2.04, 0.02, 0.1, 0, 0.075, -0.14)]));
+      // (the casino's runs the length of its fixed bars; the cage's stops at the door frame, clear of the mesh)
+      const { x0, x1 } = VAULT_BARS, [long, off] = id === 'casino' ? [x1 - x0, GATE_X - (x0 + x1) / 2] : [width, 0];
+      const rail = mesh(join([block(DARK, long, 0.1, 0.12, off, 3.07, -0.14), block(DARK, long, 0.02, 0.1, off, 0.075, -0.14)]));
       rail.position.set(x, 0, z);
       rail.rotation.y = turn;
       this.root.add(rail);
@@ -188,8 +191,14 @@ export class VaultHeistFx {
       this.grille.add(mesh(grilleShape(z0, z1)));
       this.grille.position.set(roof.x, roof.y + 0.61, roof.z);
       const lock2 = mesh(chainShape(1.5, 0.12));
-      lock2.position.set(0, 0.02, id === 'casino' ? z1 + 0.03 : z0 - 0.03);
-      if (id !== 'casino') lock2.rotation.y = Math.PI;
+      if (id === 'casino') { // its sign hides the grille's edge: the chain lies across the top
+        lock2.position.set(0, 0.1, 0.35);
+        lock2.rotation.x = -Math.PI / 2;
+        lock2.scale.setScalar(1.5);
+      } else {
+        lock2.position.set(0, 0.02, z0 - 0.03);
+        lock2.rotation.y = Math.PI;
+      }
       this.grille.add(lock2);
       this.chain.add(mesh(chainShape(1.5, 0.16)));
     }
