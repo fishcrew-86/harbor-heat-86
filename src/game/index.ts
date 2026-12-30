@@ -462,6 +462,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       onProvokeChase: () => sim.provokeBotChase(),
       onSetDebugCamera: (target, angle) => cameraRig.setVerificationView(target, angle),
       onTaxi: action => sim.taxiAction(action),
+      onGetaway: (action, id) => { sim.dispatchCommand(sim.localPlayerId, { type: 'getaway', payload: { action, id } }); },
       onFleet: order => { sim.dispatchCommand(sim.localPlayerId, { type: 'fleet', payload: order }); },
       onStreetOrder: (action, id) => { sim.dispatchCommand(sim.localPlayerId, { type: 'street_order', payload: { action, id } }); },
       onPhoneMap: (point) => {
