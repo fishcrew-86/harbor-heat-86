@@ -12,6 +12,10 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
   private told: { visit: number; stage: string; cut: boolean; jam: boolean; drillJam: boolean; safe: boolean; closed: boolean; officers: boolean };
   private askSec = 0;
   private behindSec = 0;
+  /** With friends this long, the robbery is the room's; alone this long, it is your own again */
+  private static readonly TOGETHER_SEC = 3;
+  /** Seconds since friends came or the last one left */
+  private withSec = 0;
   private saveSec = 0;
   private savedAs = '';
   private readonly closing: DoorState[];
@@ -63,10 +67,11 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
 
   onState(next: StoreState): void {
     const net = this.w.net();
-    if (next.epoch !== this.state.epoch) this.lastGrant = 0;
-    if (this.store.receive(next)) {
-      if (net.isHost) this.store.dirty = true; // taken over from the last host: tell the rest
-    } else if (!net.isHost && this.behindSec <= 0) {
+    const { epoch } = this.state, given = next.nextGrant - 1, newer = this.store.receive(next);
+    // what it gave out before you came has been paid, and it may have counted less far than your own did
+    if (newer) this.lastGrant = next.epoch === epoch ? Math.min(this.lastGrant, given) : given;
+    if (net.isHost) this.store.dirty = true; // taken over from the last host, or ours stands: tell the rest
+    else if (!newer && this.behindSec <= 0) {
       this.behindSec = 1;
       net.sendStore(this.state, [net.peerId, ...net.peers.keys()].sort()[0]); // the host missed something we saw
     }
@@ -103,6 +108,12 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
     if (me.swingSec) me.swingSec = Math.max(0, me.swingSec - dt);
     this.stepHold(me, interactHeld, dt);
     this.behindSec -= dt;
+    const together = net.peers.size > 0;
+    this.withSec = Boolean(this.state.shared) === together ? 0 : this.withSec + dt;
+    if (this.withSec > StoreRobbery.TOGETHER_SEC && net.isHost) {
+      this.state.shared = together;
+      this.store.dirty = true;
+    }
     this.askSec -= dt;
     if (this.askSec <= 0 && this.store.nearby(me.pos, 60)) {
       this.askSec = 0.1;
