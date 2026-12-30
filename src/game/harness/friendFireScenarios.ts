@@ -4,7 +4,8 @@ import { startCarLockpick } from '../sim/carLockpick';
 import { KNOCKDOWN } from '../sim/playerKnockdown';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { validateClientMessage } from '../../../server/validators';
-import type { AgentHarness } from './agentHarness';
+import { createRemotePeerMotion, stepRemotePeerMotion, type RemotePeerMotion } from '../net/remotePeerState';
+import { TICK_DT, type AgentHarness } from './agentHarness';
 import { coop, type CoopRoom } from './coopRoom';
 
 function expect(cond: unknown, msg: string): asserts cond {
@@ -51,6 +52,34 @@ export const friendFireScenarios: { name: string; run: (h: AgentHarness) => void
       expect(a.sim.getLocalAgent().health === 100 && !b.sim.knockdown.down, 'nobody else is hurt, and one shot does not knock you down');
     }),
   })),
+  {
+    name: 'friend fire (#720): on a slow connection, aiming right at a friend who runs past hits them',
+    run: coop('relay', (room) => {
+      const a = room.join('a', { delayMs: 75 }), b = room.join('b', { delayMs: 75 });
+      room.tick(0.5);
+      faceOff(room, a, b, 'sidearm', 12);
+      const you = b.sim.getLocalAgent(), me = a.sim.getLocalAgent();
+      you.pos.x -= 5;
+      you.yaw = Math.PI / 2;
+      room.tick(1);
+      const before = you.health;
+      let seen: RemotePeerMotion | null = null;
+      for (let t = 0; t < 1; t += TICK_DT) {
+        room.tick(TICK_DT, [[b, { throttle: 1, sprint: true }]]);
+        const packet = a.sim.roomSync.peers.get('b')!;
+        seen ??= createRemotePeerMotion(packet);
+        stepRemotePeerMotion(seen, packet, TICK_DT, a.sim.city);
+      }
+      expect(seen!.smoothedSpeed > 5, `b runs (${seen!.smoothedSpeed.toFixed(1)} m/s)`);
+      const eye = { x: me.pos.x, y: me.pos.y + 1.6, z: me.pos.z };
+      const to = { x: seen!.pos.x - eye.x, y: seen!.pos.y + 1 - eye.y, z: seen!.pos.z - eye.z }, far = Math.hypot(to.x, to.y, to.z);
+      me.yaw = Math.atan2(to.x, to.z);
+      room.tick(TICK_DT, [[a, { fireSidearm: true, aimOrigin: eye, aimDir: { x: to.x / far, y: to.y / far, z: to.z / far } }], [b, { throttle: 1, sprint: true }]]);
+      room.tick(0.5);
+      expect(a.sim.shotEvents.at(-1)?.hit === 'agent', `a aimed at the middle of b, and should hit them, not ${a.sim.shotEvents.at(-1)?.hit}`);
+      expect(you.health < before, `b's own game counts it (${you.health} HP)`);
+    }),
+  },
   {
     name: 'friend fire (#720): at 0 HP you are knocked down, lose nothing, and get up on low health',
     run: coop('server', (room) => {

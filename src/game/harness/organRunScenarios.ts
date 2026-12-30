@@ -50,14 +50,16 @@ function aboard(h: AgentHarness, archetype: VehicleArchetypeId = 'coupe') {
 
 export const organRunScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
-    name: 'organ run (#396): rides in a small car, pays Dirty Cash in full when cold and whole, and is no honest work',
+    name: 'organ run (#396): rides in a small car, pays Clean Cash in full when cold and whole, and is no honest work',
     run: (h) => {
-      const { c, cooler, deliver } = aboard(h);
+      const { c, s, cooler, deliver } = aboard(h);
       const { dirtyCash, cleanCash } = c;
       c.exposure = 3;
       deliver();
       expect(!c.activeFreightJob && cooler.consumed, 'it should be delivered');
       expect(c.cleanCash === cleanCash + offer.payoutClean && c.dirtyCash === dirtyCash, `paid ${c.dirtyCash - dirtyCash} dirty, ${c.cleanCash - cleanCash} clean`);
+      const told = s.sandbox.eventLog.find((e) => e.text.startsWith('ORGAN COOLER DELIVERED'))?.text;
+      expect(told?.includes('Clean Cash'), `the message names the money you got: ${told}`);
       expect(c.exposure === 3 && c.freightCompleted === offer.unlock + 1, 'it counts as a run but never makes you look honest');
     },
   },
