@@ -11,6 +11,7 @@ import { cancelSmuggleRun } from './smuggleHazards';
 import { isSoundSession, takeKnownGoods } from '../modes/saveGuard';
 import { AGENT_RADIUS, bodyFits, liftAshore, nearestDryGround, PITCH_LIMIT } from './agentPhysics';
 import { pressDoor } from './doors';
+import { isRaidCrew } from './frontRaidTeam';
 import { createItem, fillTrashBag } from './itemSystem';
 import { clamp, footprintsOverlap, getContainingInteriorBuilding, querySupportSurface, resolveHorizontalCollisions } from './math';
 import type { Perception } from './perception';
@@ -79,6 +80,8 @@ function saveCars(sim: GameSimulation, bots: AgentState[]): SavedCar[] {
   return sim.vehicles.flatMap((car) => {
     const hire = hireSlot(sim, car);
     const mine = me.vehicleId === car.id;
+    // a Front Raid under way brings its own crew back (#517)
+    if (car.id === sim.frontRaid.carId && !mine) return [];
     const spawn = sim.city.spawns.find((s) => s.id === car.id);
     const moved = !spawn || Math.hypot(car.pos.x - spawn.x, car.pos.z - spawn.z) > 1;
     const wanted = mine || car.trunkSlots.length > 0 || car.id === sim.career.order?.carrier
@@ -94,7 +97,7 @@ function saveCars(sim: GameSimulation, bots: AgentState[]): SavedCar[] {
 function save(sim: GameSimulation, at: number, tab: string, robbedBefore: number[]): Session {
   const me = sim.getLocalAgent();
   // Resume dismounted crews in their own car so the pursuit can continue after reload.
-  const bots = sim.agents.filter((a) => a.isBot && !a.isFleetDriver).map((bot) => {
+  const bots = sim.agents.filter((a) => a.isBot && !a.isFleetDriver && !isRaidCrew(a.id)).map((bot) => {
     const carId = sim['crewOnFoot'].members.get(bot.id)?.carId;
     return carId && bot.alive && !bot.vehicleId && sim.vehicles.some(v => v.id === carId && !v.driverId)
       ? { ...bot, vehicleId: carId } : bot;

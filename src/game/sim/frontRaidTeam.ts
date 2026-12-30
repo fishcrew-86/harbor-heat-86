@@ -83,6 +83,10 @@ export interface RaidWorld {
   doors: readonly DoorState[];
   /** In front of the player with nothing in the way */
   inView: (p: Vec3) => boolean;
+  /** Where a friend would see something come or go */
+  friendSees: (p: Vec3) => boolean;
+  /** A line for the friends in town */
+  tellFriends: (text: string) => void;
   /** A police cruiser at this spot */
   spawnCruiser: (id: string, at: Vec3 & { yaw: number }) => VehicleState;
   removeVehicle: (v: VehicleState) => void;
@@ -113,7 +117,8 @@ interface Team {
   /** The officers' ways in, side by side so the two never stack up: the first ends at the safe, the second beside it */
   lead: Point[];
   side: Point[];
-  carId: string;
+  /** Null once a player has driven off in it: from then on it's just their car */
+  carId: string | null;
   /** in: driving there; parked; away: driving off */
   car: 'in' | 'parked' | 'away';
   officers: Officer[];
@@ -130,6 +135,8 @@ export class FrontRaidTeam {
   private team: Team | null = null;
   /** What the police took from each Front's safe in its last raid, for the counter to show */
   public readonly seized = new Map<string, number>();
+  /** Officers a friend took down, and who */
+  private readonly downedBy = new Map<string, string>();
 
   /** The raid team's agent ids, for tests and tools */
   public get officerIds(): string[] {
@@ -140,9 +147,16 @@ export class FrontRaidTeam {
     return this.team?.carId ?? null;
   }
 
-  /** Forget everyone (the world was rebuilt) */
+  /** Forget everyone, and what was taken (the world was rebuilt) */
   public clear(): void {
     this.team = null;
+    this.seized.clear();
+    this.downedBy.clear();
+  }
+
+  /** A friend's bullets or bat took this officer down */
+  public creditFriend(officerId: string, friend: string): void {
+    if (this.officerIds.includes(officerId)) this.downedBy.set(officerId, friend);
   }
 
   /** The cruiser's driving, while it belongs to a raid; undefined for every other car */
@@ -168,7 +182,11 @@ export class FrontRaidTeam {
     if (!t && raid && front) t = this.team = this.spawn(w, front);
     if (!t) return;
     t.sec += dt;
-    const car = w.vehicles.find((v) => v.id === t!.carId);
+    let car = w.vehicles.find((v) => v.id === t!.carId);
+    if (car?.driverId && !t.officers.some((o) => o.id === car!.driverId)) {
+      this.loseCar(w, t, car);
+      car = undefined;
+    }
     const agent = (o: Officer) => w.agents.find((a) => a.id === o.id);
 
     // officers downed since the last tick
@@ -176,13 +194,13 @@ export class FrontRaidTeam {
       const a = agent(o);
       if (!o.down && (!a || !a.alive)) {
         o.down = true;
-        if (!t.leaving) w.addHeat(1, 'You took down a raiding officer!');
+        if (!t.leaving) w.addHeat(1, `${this.downedBy.get(o.id) ?? 'You'} took down a raiding officer!`);
         if (car?.driverId === o.id) car.driverId = null;
       }
     }
 
     if (t.car === 'in' && car) {
-      const late = t.sec > LATE_SEC && !w.inView(car.pos) && !w.inView({ ...t.plan.curb });
+      const late = t.sec > LATE_SEC && !seen(w, car.pos) && !seen(w, t.plan.curb);
       if (late) Object.assign(car, { pos: { ...t.plan.curb }, yaw: t.plan.curb.yaw, vel: { x: 0, y: 0, z: 0 }, speed: 0 });
       const there = distXZ(car.pos, t.plan.curb) < PARKED_M || (distXZ(car.pos, t.plan.curb) < 8 && Math.abs(car.speed) < 0.6 && t.sec > 3);
       if (there || late || car.disabled || !car.driverId) this.getOut(w, t, car);
@@ -215,6 +233,7 @@ export class FrontRaidTeam {
     const standing = t.officers.filter((o) => !o.down);
     if (!standing.length) {
       winFrontRaid(w.career, 'officers', w.push);
+      w.tellFriends(`${w.local.name}'s ${front.name} is safe: the raiding officers are down.`);
       saveCareerToStorage(w.career);
       return this.leave(w);
     }
@@ -239,11 +258,14 @@ export class FrontRaidTeam {
     if (atSafe) raid.timeRemainingSec = Math.max(0, raid.timeRemainingSec - dt);
     if (raid.emptied && distXZ(w.local.pos, front) > RAID_GETAWAY_M) {
       winFrontRaid(w.career, 'getaway', w.push);
+      w.tellFriends(`${w.local.name} got the cash out of ${front.name}. The raid is over.`);
       saveCareerToStorage(w.career);
       return this.leave(w);
     }
     if (atSafe && raid.timeRemainingSec <= 0) {
-      this.seized.set(front.id, loseFrontRaid(w.career, w.push));
+      const took = loseFrontRaid(w.career, w.push);
+      this.seized.set(front.id, took);
+      w.tellFriends(`The police opened the safe at ${w.local.name}'s ${front.name}${took > 0 ? ' and took the cash' : ' and found it empty'}.`);
       saveCareerToStorage(w.career);
       this.leave(w);
     }
@@ -251,7 +273,7 @@ export class FrontRaidTeam {
 
   private stepLeaving(w: RaidWorld, t: Team, car: VehicleState | undefined, dt: number): void {
     t.leaveSec += dt;
-    const unseen = (p: Vec3) => distXZ(p, w.local.pos) > UNSEEN_M && !w.inView(p);
+    const unseen = (p: Vec3) => distXZ(p, w.local.pos) > UNSEEN_M && !seen(w, p);
     for (const o of t.officers) {
       const a = w.agents.find((x) => x.id === o.id);
       if (!a) continue;
@@ -267,6 +289,19 @@ export class FrontRaidTeam {
     if (carGone && t.officers.every((o) => !w.agents.some((a) => a.id === o.id))) {
       if (car) w.removeVehicle(car);
       this.team = null;
+      this.downedBy.clear();
+    }
+  }
+
+  /** A player drove off in the cruiser: it's theirs, and anyone still sitting in it is out on the street */
+  private loseCar(w: RaidWorld, t: Team, car: VehicleState): void {
+    t.carId = null;
+    for (const o of t.officers) {
+      const a = w.agents.find((x) => x.id === o.id);
+      if (!a || o.down || a.vehicleId !== car.id) continue;
+      a.vehicleId = null;
+      a.pos = { ...doorSpot(car, o.role), y: car.pos.y };
+      o.mode = 'post';
     }
   }
 
@@ -326,7 +361,7 @@ export class FrontRaidTeam {
       o.stuck = 0;
     } else if ((o.stuck += dt) > STUCK_SEC) {
       o.stuck = 0;
-      if (!w.inView({ x: target.x, y: a.pos.y, z: target.z })) a.pos = { x: target.x, y: a.pos.y, z: target.z };
+      if (!seen(w, { x: target.x, y: a.pos.y, z: target.z })) a.pos = { x: target.x, y: a.pos.y, z: target.z };
       o.next++;
     }
     return false;
@@ -364,10 +399,13 @@ export class FrontRaidTeam {
     const plan = raidPlan(w.city, front);
     const raid = w.career.activeRaid!;
     if (!plan) return null;
-    const n = ++serial;
+    // a cruiser a player took from an earlier raid keeps its id, also over a reload
+    do serial++; while (w.vehicles.some((v) => v.id === `${RAID_CREW_PREFIX}cruiser_${serial}`));
+    const n = serial;
     // already there in a reloaded raid: parked at the curb, officers in place
     const there = raid.stage === 'inside' || raid.stage === 'at_safe';
-    const start = there ? plan.curb : startPoint(w, plan);
+    // where they come from, and drive back to when it's over
+    const start = startPoint(w, plan);
     const carId = `${RAID_CREW_PREFIX}cruiser_${n}`;
     const car = w.spawnCruiser(carId, there ? plan.curb : { x: start.x, y: 0, z: start.z, yaw: Math.atan2(plan.curb.x - start.x, plan.curb.z - start.z) });
     car.sirenActive = true;
@@ -382,6 +420,7 @@ export class FrontRaidTeam {
     }
     car.driverId = t.officers[0].id;
     car.ownerId = t.officers[0].id;
+    if (raid.stage === 'coming') w.tellFriends(`Police are on their way to raid ${w.local.name}'s ${front.name}. Two officers are after the safe.`);
     if (there) {
       this.getOut(w, t, car);
       if (raid.stage === 'at_safe') {
@@ -398,6 +437,9 @@ export class FrontRaidTeam {
     return t;
   }
 }
+
+/** Whether the player or a friend would see something come, go or jump at a spot */
+const seen = (w: RaidWorld, p: Vec3): boolean => w.inView(p) || w.friendSees(p);
 
 /** Beside the driver's door (role 0) or the passenger's (role 1) */
 function doorSpot(car: VehicleState, role: 0 | 1): Point {
@@ -423,8 +465,8 @@ function startPoint(w: RaidWorld, plan: RaidPlan): Point {
   const score = (n: Point) => {
     const d = distXZ(n, plan.curb);
     const off = d < START_M.min || d > START_M.max ? 1000 : 0;
-    const seen = w.inView({ x: n.x, y: 0, z: n.z }) || distXZ(n, w.local.pos) < 30 ? 200 : 0;
-    return off + seen + Math.abs(d - START_M.best);
+    const watched = seen(w, { x: n.x, y: 0, z: n.z }) || distXZ(n, w.local.pos) < 30 ? 200 : 0;
+    return off + watched + Math.abs(d - START_M.best);
   };
   return [...nodes].sort((a, b) => score(a) - score(b))[0] ?? plan.roadIn[0];
 }

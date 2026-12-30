@@ -186,4 +186,93 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       h.dispose();
     }),
   },
+  {
+    name: 'front raid (#517): a raid picked up again at the safe ends with the cruiser driving away, not sitting at the curb',
+    run: (h) => {
+      const { c, front, cruiser, officers, until } = raided(h, 1000);
+      h.sim.frontRaid.clear();
+      h.sim.agents = h.sim.agents.filter((a) => !isRaidCrew(a.id));
+      h.sim.vehicles = h.sim.vehicles.filter((v) => !isRaidCrew(v.id));
+      Object.assign(c.activeRaid!, { stage: 'at_safe', timeRemainingSec: 1 });
+      h.wait(0.1);
+      const { curb } = raidPlan(h.sim.city, front)!;
+      // the player watches from across the forecourt: nothing is taken away while they look
+      if (h.sim.getLocalVehicle()) h.press('enter_exit');
+      h.cheatTeleport(curb.x + 14, curb.z, undefined, -Math.PI / 2);
+      const off = () => Math.hypot(cruiser()!.pos.x - curb.x, cruiser()!.pos.z - curb.z);
+      expect(cruiser() && off() < 2, 'the cruiser stands at the curb');
+      until(() => !c.activeRaid, 5, 'the raid ending');
+      until(() => officers().every((a) => a.vehicleId), 60, 'the officers getting in');
+      until(() => Boolean(cruiser()) && off() > 40, 30, 'the cruiser driving away');
+    },
+  },
+  {
+    name: 'front raid (#517): a new career forgets what the police took in the old one',
+    run: (h) => {
+      const { c, until } = raided(h, 1000);
+      Object.assign(c.activeRaid!, { stage: 'at_safe', timeRemainingSec: 1 });
+      until(() => !c.activeRaid, 90, 'the raid ending');
+      expect(h.sim.frontRaid.seized.get(ID) === 1000, 'the counter remembers what was taken');
+      h.sim.resetWorld();
+      expect(!h.sim.frontRaid.seized.size, 'a new career starts with nothing seized');
+    },
+  },
+  {
+    name: 'front raid (#517): officers who pull up beside a wanted player still go for the safe, not after the player',
+    run: (h) => {
+      const { c, front, officers, until } = raided(h);
+      const { curb } = raidPlan(h.sim.city, front)!;
+      if (h.sim.getLocalVehicle()) h.press('enter_exit');
+      h.cheatTeleport(curb.x + 9, curb.z);
+      const crewOut = (h.sim as unknown as { crewOnFoot: { isOut: (id: string) => boolean } }).crewOnFoot;
+      for (let t = 0; t < 90 && c.activeRaid?.stage !== 'at_safe'; t += 0.1) {
+        Object.assign(c, { heat: 2, bustedTimer: 0 });
+        h.wait(0.1);
+        expect(!officers().some((a) => crewOut.isOut(a.id)), 'the raid crew has its own job');
+      }
+      expect(c.activeRaid?.stage === 'at_safe', 'an officer should reach the safe');
+    },
+  },
+  {
+    name: 'front raid (#517): a player who drives off in the raid cruiser keeps it, and the next raid still comes',
+    run: (h) => {
+      const { c, cruiser, officers, until } = raided(h, 1000);
+      Object.assign(c.activeRaid!, { stage: 'at_safe', timeRemainingSec: 60 });
+      until(() => officers().every((a) => !a.vehicleId), 90, 'the officers getting out');
+      const car = cruiser()!, me = h.sim.getLocalAgent();
+      if (h.sim.getLocalVehicle()) h.press('enter_exit');
+      h.cheatTeleport(car.pos.x + 2.4, car.pos.z);
+      h.press('enter_exit');
+      expect(me.vehicleId === car.id, 'the player should be at the wheel of the cruiser');
+      for (const o of officers()) Object.assign(o, { alive: false, health: 0 });
+      for (let t = 0; t < 200; t++) {
+        Object.assign(c, { heat: 0, bustedTimer: 0 }); // no other police in this
+        h.wait(1);
+      }
+      expect(h.sim.vehicles.includes(car) && me.vehicleId === car.id, 'the car must not vanish from under them');
+      expect(!officers().length && !h.sim.frontRaid.officerIds.length, 'the old crew is gone');
+      h.cheatFrontRaid(ID, 1000);
+      h.wait(1);
+      const cars = h.sim.vehicles.filter((v) => isRaidCrew(v.id));
+      expect(officers().length === 2 && cars.length === 2 && new Set(cars.map((v) => v.id)).size === 2, `a new crew in a car of its own: ${cars.map((v) => v.id)}`);
+    },
+  },
+  {
+    name: 'front raid (#517): the officers reach the safe at every Front',
+    run: (h) => {
+      for (const f of h.sim.city.frontBusinesses) {
+        const { c, until } = raided(h, 0);
+        h.sim.frontRaid.clear();
+        h.sim.agents = h.sim.agents.filter((a) => !isRaidCrew(a.id));
+        h.sim.vehicles = h.sim.vehicles.filter((v) => !isRaidCrew(v.id));
+        h.cheatFrontRaid(f.id, 1000);
+        c.activeRaid!.stage = 'inside';
+        h.wait(0.1);
+        until(() => c.activeRaid?.working === true, 40, `an officer working on the safe at ${f.name}`);
+        const { walkIn } = raidPlan(h.sim.city, f)!, safe = walkIn[walkIn.length - 1];
+        const off = Math.min(...h.sim.agents.filter((a) => isRaidCrew(a.id)).map((a) => Math.hypot(a.pos.x - safe.x, a.pos.z - safe.z)));
+        expect(off < 0.3, `they should have walked all the way at ${f.name}, are ${off.toFixed(1)} m off`);
+      }
+    },
+  },
 ];

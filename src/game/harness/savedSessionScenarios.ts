@@ -8,6 +8,7 @@ import { pedestrianCrossings } from '../data/streetLayout';
 import { LAB_ID } from '../data/synchemLab';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { saveCareerToStorage } from '../modes/economy';
+import { isRaidCrew } from '../sim/frontRaidTeam';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { distXZ, querySupportSurface } from '../sim/math';
 import { createPopulation } from '../sim/pedestrians';
@@ -138,6 +139,35 @@ const scenario = (name: string, play: (p: Page) => void) => ({
 });
 
 export const savedSessionScenarios = [
+  scenario('a Front Raid goes on with one cruiser and two officers, and they still drive off when it is over (#517)', (p) => {
+    const crew = () => ({ cars: p.sim.vehicles.filter((v) => isRaidCrew(v.id)), officers: p.sim.agents.filter((a) => isRaidCrew(a.id)) });
+    const start = (stage: 'coming' | 'inside' | 'at_safe') => {
+      p.sim.frontRaid.clear();
+      p.sim.agents = p.sim.agents.filter((a) => !isRaidCrew(a.id));
+      p.sim.vehicles = p.sim.vehicles.filter((v) => !isRaidCrew(v.id));
+      p.h.cheatFrontRaid('front_laundromat', 5000);
+      p.career.activeRaid!.stage = stage;
+      p.h.wait(1);
+    };
+    for (const stage of ['coming', 'inside', 'at_safe'] as const) {
+      start(stage);
+      expect(crew().cars.length === 1 && crew().officers.length === 2, `a raid is on (${stage})`);
+      p.reload();
+      expect(p.resumed, 'the session should resume');
+      p.h.wait(1);
+      expect(p.career.activeRaid?.stage === stage, `the raid goes on where it was: ${JSON.stringify(p.career.activeRaid)}`);
+      const { cars, officers } = crew();
+      expect(cars.length === 1 && officers.length === 2, `${stage}: ${cars.length} cruisers and ${officers.length} officers after a reload`);
+      expect(cars[0].id === p.sim.frontRaid.carId, "the cruiser is the raid's own");
+    }
+    // over, with the officers on their way out: a reload leaves nobody behind
+    p.career.activeRaid!.timeRemainingSec = 0.5;
+    p.h.wait(3);
+    expect(!p.career.activeRaid && crew().cars.length === 1, 'they are leaving');
+    p.reload();
+    p.h.wait(1);
+    expect(!crew().cars.length && !crew().officers.length, `${crew().cars.length} cruisers and ${crew().officers.length} officers left behind`);
+  }),
   scenario('garbage route keeps its load and emptied bins after a reload', (p) => {
     p.career.cleanCash = GARBAGE_TRUCK_COST_CLEAN;
     const truck = p.sim.buyGarbageTruck().vehicle;

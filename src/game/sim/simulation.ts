@@ -228,7 +228,7 @@ import {
 import { sameLevel } from './belowGround';
 import { CHOP_ID } from '../data/chopShop';
 import { ChopLift } from './chopLift';
-import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
+import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, reachAhead, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
 import { cashAdvice, LootAdvice } from './lootAdvice';
 import { emptyStash, restock, stashTips } from './secretStash';
 import { findShortcuts } from './shortcutDiscovery';
@@ -1455,9 +1455,11 @@ export class GameSimulation {
       }
     }
     // Hit hostile/police agents in melee cone
-    for (const a of this.agents) {
+    for (const a of [...this.agents, ...this.friendOfficers.people]) {
       if (a.id === local.id || !a.alive || !inBatCone(local.pos, local.yaw, a.pos)) continue;
-      this.shootAgent(a, BAT_DAMAGE);
+      // a friend's officer: their game applies it
+      if (this.friendOfficers.has(a)) for (const hit of this.friendOfficers.shot([{ t: 0, point: { ...a.pos }, kind: 'agent', agent: a, vehicle: null }], BAT_DAMAGE)) this.roomSync.sendOfficerHit(hit);
+      else this.shootAgent(a, BAT_DAMAGE);
       if (a.isPolice) this.addCrimeHeat(2, 'Assaulted an officer with a bat!');
       break;
     }
@@ -2236,7 +2238,7 @@ export class GameSimulation {
       ...bots.map((v) => ({ pos: v.pos, yaw: v.yaw, speed: v.speed, driving: true, ownsBuildingId: null })),
     ];
     const bodies: DoorBody[] = [
-      ...this.agents.filter((a) => a.alive && !a.vehicleId).map((a) => ({ pos: a.pos, radius: 0.5, vel: a.vel })),
+      ...[...this.agents, ...this.friendOfficers.people].filter((a) => a.alive && !a.vehicleId).map((a) => ({ pos: a.pos, radius: 0.5, vel: a.vel })),
       ...[...this.vehicles, ...this.friendCars.cars].map((v) => ({ pos: v.pos, radius: VEHICLE_ARCHETYPES[v.archetype].length / 2, vel: v.vel })),
       ...peers.map((p) => ({ pos: p.pos, radius: p.inVehicle ? VEHICLE_ARCHETYPES[p.archetype].length / 2 : 0.5,
         vel: { x: Math.sin(p.yaw) * p.speed, z: Math.cos(p.yaw) * p.speed } })),
@@ -2250,6 +2252,8 @@ export class GameSimulation {
         bodies.push({ pos: { x: local.pos.x - Math.sin(local.yaw) * back, y: local.pos.y, z: local.pos.z - Math.cos(local.yaw) * back }, radius: 0.9, camera: true });
       }
     }
+    // a friend's raid officers push the shop door open here too, as they do in the friend's game (#517)
+    for (const p of this.friendOfficers.people) if (p.alive) reachAhead(this.doors, p.pos, p.vel, dt);
     const doorsMoved = stepDoors(this.doors, users, bodies, dt);
     const shared = this.sharedLifts.step(this.elevators, local, this.career.heat, this.roomSync.peers, dt);
     if (shared.send) this.roomSync.sendElevators(shared.send);
@@ -3264,6 +3268,8 @@ export class GameSimulation {
     return {
       city: this.city, career: this.career, local, agents: this.agents, vehicles: this.vehicles, colliders, doors: this.doors,
       inView: (p) => this.inPlayerView(local, p),
+      friendSees: this.friendSees(),
+      tellFriends: (text) => { if (this.roomSync.peers.size) this.roomSync.sendNews(text); },
       spawnCruiser: (id, at) => {
         const sp = this.city.spawns.find((s) => s.archetype === 'police')!;
         this.spawnVehicle({ ...sp, id, label: 'Raid Cruiser', x: at.x, baseY: at.y, z: at.z, yaw: at.yaw });
@@ -4150,8 +4156,8 @@ export class GameSimulation {
         parked: this.friendCars.news(local, this.vehicles, (car) => this.carRadio.playingIn(car)),
         riding: this.rideAlong.ride ?? undefined,
         ...this.sharedHeists.news(this.activeHeist?.nodeId),
-        ...this.sharedPolice.news(local, this.agents, this.vehicles, this.elapsedSec, (id) => this.crewOnFoot.leftCar(id)),
-        ...this.sharedOfficers.news(local, this.agents, this.elapsedSec, (id) => this.crewOnFoot.isOut(id)),
+        ...this.sharedPolice.news(local, this.agents, this.vehicles, this.elapsedSec, (id) => this.crewOnFoot.leftCar(id) || id === this.frontRaid.carId),
+        ...this.sharedOfficers.news(local, this.agents, this.elapsedSec, (id) => this.crewOnFoot.isOut(id) || isRaidCrew(id)),
         car: lv ? { color: lv.color, accent: lv.accentColor, ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, damaged: lv.disabled || lv.health < lv.maxHealth * SMOKES_BELOW, ...(hasCrate ? { hasCrate: true } : {}) } : undefined,
         radio: lv ? this.carRadio.now() ?? undefined : undefined,
         town: this.townTime.news(this.townClock),
@@ -4467,14 +4473,16 @@ export class GameSimulation {
 
   /** A friend rammed or shot one of the cruisers after this player (#763) */
   private copHitByFriend(peerId: string, hit: CopHitWire): void {
-    const shot = applyCopHit(hit, this.roomSync.peers.get(peerId)?.pos, this.vehicles, this.agents, (id) => this.sharedPolice.chasing(id));
-    if (shot) this.shootAgent(shot.officer, shot.damage);
+    this.friendShot(peerId, applyCopHit(hit, this.roomSync.peers.get(peerId)?.pos, this.vehicles, this.agents, (id) => this.sharedPolice.chasing(id)));
   }
 
   /** A friend shot one of the officers on foot after this player (#768) */
   private officerHitByFriend(peerId: string, hit: OfficerHitWire): void {
-    const shot = applyOfficerHit(hit, this.roomSync.peers.get(peerId)?.pos, this.agents, (id) => this.sharedOfficers.sharing(id));
-    if (shot) this.shootAgent(shot.officer, shot.damage);
+    this.friendShot(peerId, applyOfficerHit(hit, this.roomSync.peers.get(peerId)?.pos, this.agents, (id) => this.sharedOfficers.sharing(id)));
+  }
+
+  private friendShot(peerId: string, shot: { officer: AgentState; damage: number } | null): void {
+    if (shot && this.shootAgent(shot.officer, shot.damage)) this.frontRaid.creditFriend(shot.officer.id, this.roomSync.peers.get(peerId)?.name || 'A friend');
   }
 
   /** Returns true when it kills them */
