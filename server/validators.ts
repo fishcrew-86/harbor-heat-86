@@ -521,6 +521,10 @@ export function validateClientMessage(
       const label = typeof m.label === 'string' ? m.label.slice(0, 80) : 'crew assist';
       return { ok: true, msg: { type: 'coop_payout', toPeerId: m.toPeerId, amount: Math.round(m.amount), currency: m.currency, label } };
     }
+    case 'help_up': {
+      if (!isValidId(m.to)) return { ok: false, error: 'invalid_help_up' };
+      return { ok: true, msg: { type: 'help_up', to: m.to } };
+    }
     case 'glass': {
       if (!Array.isArray(m.ids) || m.ids.length === 0 || m.ids.length > MAX_BROKEN_GLASS) {
         return { ok: false, error: 'invalid_glass_ids' };
