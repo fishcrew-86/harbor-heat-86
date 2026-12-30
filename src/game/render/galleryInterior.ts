@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GALLERY_LINTELS, GALLERY_SITE, GALLERY_VOLUMES, GALLERY_WELLS, GALLERY_Y } from '../data/artGallery';
 import { hasArt } from './artModels';
+import { eraGrade } from './atmosphere';
 import { createInteriorKit, mergeStatic, type Draw } from './interiorKit';
 import { drawFittings, placed } from './roomArt';
 
@@ -18,7 +19,7 @@ function frameOf(group: THREE.Group, key: keyof typeof GALLERY_VOLUMES): THREE.G
   const v = GALLERY_VOLUMES[key], g = GALLERY_VOLUMES.ground, room = new THREE.Group();
   room.position.set(g.x - v.x, -GALLERY_Y[key], g.z - v.z);
   for (const { x, z, w, h, d, y, color } of GALLERY_LINTELS[key]) {
-    const over = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: 0.8 }));
+    const over = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: eraGrade(color), roughness: 0.85, flatShading: true }));
     over.position.set(x, y + h / 2, z);
     over.receiveShadow = true;
     room.add(over);
@@ -248,7 +249,7 @@ function dressVault(room: THREE.Group, m: Omit<Kit, 'sheet' | 'tube' | 'track' |
   if (!hasArt('lm_safe_vault')) return;
   drawFittings(room, [
     placed('lm_safe_vault', 11.8, 0.07, -1.2, Math.PI), placed('files_bay', 6.72, 0.07, -1, Math.PI), placed('files_bay', 7.35, 0.07, -1, Math.PI), placed('files_bay', 7.98, 0.07, -1, Math.PI),
-    placed('files_boxes', 7.0, 1.47, -1, Math.PI), placed('item_sample_case', 7.95, 1.47, -1, Math.PI + 0.3), placed('item_freight_glass', 12.45, 0.07, -6.05, -Math.PI / 2),
+    placed('files_boxes', 7.2, 0.07, -1, Math.PI), placed('item_sample_case', 7.95, 1.59, -1, Math.PI + 0.3), placed('item_freight_glass', 12.45, 0.07, -6.05, -Math.PI / 2),
     placed('room_extinguisher', 12.97, 0.62, -2.4, -Math.PI / 2), placed('room_thermostat', 12.97, 1.5, -5.6, -Math.PI / 2), placed('room_vent', 11, high, -5.6), placed('room_sprinkler', 9.6, high, -5), placed('room_smoke', 9.6, high, -2.6),
   ]);
 }
@@ -290,7 +291,7 @@ function dressOffice(room: THREE.Group, y: number, m: Omit<Kit, 'sheet' | 'tube'
   box(dark, 0.8, 0.06, 1.5, -7.35, y + 0.4, -5.9); for (const dx of [-0.32, 0.32]) for (const dz of [-0.66, 0.66]) box(dark, 0.06, 0.38, 0.06, -7.35 + dx, y + 0.2, -5.9 + dz);
   box(green, 0.34, 0.05, 0.44, -7.4, y + 0.455, -6.2); box(m.paper, 0.3, 0.04, 0.38, -7.38, y + 0.5, -6.2); box(rug, 0.32, 0.05, 0.42, -7.3, y + 0.455, -5.45); turned(m.plaster, -7.35, y + 0.43, -5.85, [[0, 0], [0.13, 0.03], [0.17, 0.09], [0.15, 0.09], [0, 0.04]], 18);
   // pictures: a big one over the sofa, studies by the door, and two leaning on the wall, not yet hung
-  framed(study(5, -28), 2.4, 1.45, x0, y + 2.25, -5.9, Math.PI / 2);
+  framed(study(5, 12), 2.4, 1.45, x0, y + 2.25, -5.9, Math.PI / 2);
   framed(study(3, 170), 0.8, 0.8, -2.2, y + 2, z1, Math.PI, m.black); framed(study(7, 150), 0.8, 0.8, -3.35, y + 2, z1, Math.PI, m.black); framed(study(1, -60), 0.8, 0.8, -4.5, y + 2, z1, Math.PI, m.black);
   framed(study(0, 120), 1.5, 0.95, -7, y + 2.1, z1, Math.PI);
   for (const [k, x, w, h, z] of [[4, -7.6, 1.1, 0.85, -8.3], [2, -7.1, 0.8, 0.62, -8.14]] as const) {
