@@ -5,7 +5,7 @@ import { copyNightGlow, glowsAtNight, nightGlowSignature } from '../render/atmos
 import { packAtlasRects, remapUvToAtlas } from '../render/canvasAtlas';
 import { createDockDressing } from '../render/dockDressing';
 import { stepDistanceFlag } from '../render/farCar';
-import { buildGarbageBinGroups } from '../render/garbageTruckMesh';
+import { buildGarbageBinGroups } from '../render/garbageBins';
 import { extractInteriorDetails, updateInteriorVisibility } from '../render/interiorCuller';
 import { buildPropMeshes, type PropMaterialKey } from '../render/propMeshes';
 import { batchStaticMeshes, freezeStaticSubtree } from '../render/staticBatcher';
