@@ -189,7 +189,7 @@ export function createCanvasRig(scene: THREE.Scene, cutting: CanvasCutting) {
   const follow = new THREE.Vector2();
   let now: CanvasFrame | null = null;
   let near = 0;
-  let tick = 0;
+  let tick = 0, heard = '';
   let strained = false;
 
   function hang(frame: CanvasFrame, image: HTMLCanvasElement): void {
@@ -292,12 +292,14 @@ export function createCanvasRig(scene: THREE.Scene, cutting: CanvasCutting) {
   function sounds(cut: CanvasCutState, dt: number): void {
     if (cut.rip > 0 && !strained && !cut.done) playGameSfx('canvas_strain', 0.8);
     strained = cut.rip > 0;
-    tick += dt * (cut.cutting ? 4.5 + 5 * cut.push : 0);
-    if (tick < 1) return;
+    // a whole snip each time; straying off the line is heard sooner than the next one is due
+    tick += dt * (1.2 + 0.7 * cut.push);
+    if (!cut.cutting) return;
+    const now = cut.scraping ? 'canvas_wood' : cut.off > MARGIN_M ? 'canvas_paint' : 'canvas_cut';
+    if (tick < (now === heard ? 1 : 0.35)) return;
     tick = 0;
-    if (cut.scraping) playGameSfx('canvas_wood', 0.7);
-    else if (cut.off > MARGIN_M) playGameSfx('canvas_paint', Math.min(1, 0.55 + (cut.off - MARGIN_M) * 12));
-    else playGameSfx('canvas_cut', 0.35 + 0.45 * cut.push);
+    heard = now;
+    playGameSfx(now, now === 'canvas_wood' ? 0.7 : now === 'canvas_paint' ? Math.min(1, 0.55 + (cut.off - MARGIN_M) * 12) : 0.45 + 0.35 * cut.push);
   }
 
   function pose(frame: CanvasFrame, cut: CanvasCutState, taut: boolean, eye: THREE.Vector3): void {
