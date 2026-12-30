@@ -1,6 +1,6 @@
 """Builds the roll-up garage door sounds in src/assets/sounds/feedback from real recordings (#714).
 
-    <python with numpy, scipy, soundfile> art/sounds/garage.py <recordings> <out> [roller | electric | clanging]
+    <python with numpy, scipy, soundfile> art/sounds/garage.py <recordings> <out> [clanging | backwards | roller | electric]
 
 <recordings> holds the Freesound previews named by number (202666.mp3 ...). The game's door takes 1.6 s to open and
 2.2 s to shut (sim/doors.ts), so each sound is the start of a real run faded into the end of the same run, with the
@@ -75,17 +75,21 @@ def low(x, hz):
     return sosfiltfilt(butter(4, hz, 'low', fs=SR, output='sos'), x)
 
 
-def clunk(y, at, db):
-    """The first door's own stop at the top, laid at `at` s"""
-    x = load('202666')
-    i = int(hit(x, 11.0, 11.7) * SR) - int(0.003 * SR)
-    x = x[i:i + int(0.5 * SR)] * np.exp(-np.arange(int(0.5 * SR)) / SR / 0.12)
-    x = x / np.sqrt((x[:int(0.08 * SR)] ** 2).mean()) * 10 ** (db / 20)
-    i = int(at * SR)
-    y = y.copy()
-    n = min(len(x), len(y) - i)
-    y[i:i + n] += x[:n]
-    return y
+def mirror(y, at):
+    """The run up to `at` s with its hits in the opposite order, each still played forwards"""
+    x = y[:int(at * SR)]
+    n, step = int(0.005 * SR), int(0.13 * SR)
+    loud = np.convolve(np.abs(x), np.ones(n) / n, 'same')
+    cuts = [0] + [k + int(np.argmin(loud[k:k + step])) for k in range(step // 2, len(x) - step, step)] + [len(x)]
+    lap, out = int(0.012 * SR), np.zeros(len(x) + int(0.05 * SR))
+    pos = 0
+    for a, b in reversed(list(zip(cuts, cuts[1:]))):
+        part = x[a:min(len(x), b + lap)].copy()
+        part[:n] *= np.linspace(0, 1, n)
+        part[-lap:] *= np.linspace(1, 0, lap)
+        out[pos:pos + len(part)] += part[:len(out) - pos]
+        pos += b - a
+    return out
 
 
 def settle(y, at, sec):
@@ -122,16 +126,28 @@ def build(kind):
         thump = 11
     else:
         o, c = load('815469'), load('593200')
-        # the same door both ways: the other recording's motor whines at 3.9 kHz, so its panels are kept below that here
-        opening = soften(norm(run(c, hit(c, 2.3, 3.0) - 0.02, 4.75, OPEN, 0.5)), 0.3, 6)
-        opening += 0.5 * norm(low(run(o, 6.0, 12.0, OPEN, 0.5), 2600))[:len(opening)]
-        opening = clunk(settle(norm(opening, 0.2, 1.4), OPEN + 0.03, 0.18), OPEN, 11)
         shutting = soften(norm(run(c, hit(c, 2.3, 3.0) - 0.02, 4.75, SHUT, 0.5)), 0.5, 9)
         panels = norm(run(o, 6.0, 12.0, SHUT, 0.5))  # loose panels under the ratchet
         shutting += 0.5 * panels[:len(shutting)]
         thump = 10
+        # opening is the same door the other way: up off the concrete, the same hits in the opposite order, then the same thud at the top
+        way = soften(norm(run(c, hit(c, 2.3, 3.0) - 0.02, 4.75, OPEN, 0.5)), 0.5, 9)
+        way += 0.5 * norm(low(run(o, 6.0, 12.0, OPEN, 0.5), 2600))[:len(way)]
+        way = norm(way, 0.2, 1.4)
+        if kind == 'backwards':  # the closing itself, played in reverse
+            opening = thud(settle(way, OPEN + 0.03, 0.18), OPEN, 10)[:int((OPEN + 0.22) * SR)][::-1].copy()
+        else:
+            opening = thud(mirror(way, OPEN), 0, 7)
+        dull = np.clip((np.arange(len(opening)) / SR - 0.8) / 0.4, 0, 1)  # nothing bright as it comes to rest
+        opening = opening * (1 - dull) + low(opening, 2800) * dull
+        opening = np.concatenate([opening, np.zeros(int(0.05 * SR))])
     shutting = thud(settle(norm(shutting, 0.2, 1.8), SHUT + 0.03, 0.18), SHUT, thump)
-    return finish(norm(opening), -19), finish(shutting, -20)
+    opening = norm(opening)
+    if kind in ('clanging', 'backwards'):
+        opening = thud(opening, OPEN, thump)
+        n = int(0.004 * SR)
+        opening[:n] *= np.linspace(0, 1, n)  # no tick as it starts
+    return finish(opening, -19), finish(shutting, -20)
 
 
 os.makedirs(out, exist_ok=True)

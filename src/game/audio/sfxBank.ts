@@ -252,8 +252,8 @@ export const SFX_BANK: Record<string, SfxDef> = {
     },
   },
   garage_door_open: {
-    description: 'Roll-up garage door opening: a real motor and rattling panels, a clunk as it stops at the top',
-    durationSec: 2.2,
+    description: 'Roll-up garage door opening: a real motor and rattling panels, then the same thud as the closing as it stops at the top',
+    durationSec: 2.5,
     ...sampleOrFallback('garage_door_open', (ctx, out, t0) => rollupDoor(ctx, out, t0, 1.55, 1), 0.75),
   },
   garage_door_close: {
