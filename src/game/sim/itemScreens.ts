@@ -9,7 +9,7 @@ import {
   BANK_WITHDRAWAL, FIRST_FRONT_DIRTY_MULTIPLIER, FRONT_REFUSES_AT_HEAT, IMPOUND_FEE, buyFrontBusiness, depositWallet, hiddenCashCap,
   launderAtFront, payImpoundFee, payLoanSharkDebt, saveCareerToStorage, withdrawFromBank,
 } from '../modes/economy';
-import { flipBreaker, powerLimit, poweredItems, raiseBreaker } from '../modes/coolerPower';
+import { flipBreaker, powerLimit, powerNow, poweredItems, raiseBreaker } from '../modes/coolerPower';
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, launderSecLeft } from '../modes/frontSafe';
 import { baitCounter, baitShopMain, baitShopNote, baitShopView, buyRod, sellCatch, type BaitShopView } from './baitShop';
 import { fleetDesk } from './fleetApp';
@@ -517,7 +517,8 @@ export class ItemScreens {
 
       case 'fuse_box:flip':
       case 'fuse_box:up':
-        if ((action === 'flip' ? flipBreaker : raiseBreaker)(c, key)) saveCareerToStorage(c);
+      case 'fuse_box:power':
+        if ((action === 'flip' ? flipBreaker : action === 'up' ? raiseBreaker : powerNow)(c, key)) saveCareerToStorage(c);
         return;
 
       case 'front:buy': return say(buyFrontBusiness(c, sim.city, open.ref, key === 'dirty' ? 'dirty' : key === 'clean' ? 'clean' : undefined));

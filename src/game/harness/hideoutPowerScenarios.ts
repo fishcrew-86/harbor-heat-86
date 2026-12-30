@@ -82,9 +82,8 @@ export const hideoutPowerScenarios: { name: string; run: (h: AgentHarness) => vo
       h.screen('flip', 't_a');
       h.screen('up', 't_c');
       expect(states(h) === 't_a:on t_c:no_room t_b:on', `one step up: ${states(h)}`);
-      h.screen('up', 't_c');
-      h.screen('up', 't_c');
-      expect(states(h) === 't_c:on t_a:no_room t_b:on', `the top breaker goes first: ${states(h)}`);
+      h.screen('power', 't_c');
+      expect(states(h) === 't_c:on t_a:no_room t_b:on', `"Power this" moves it up until it runs: ${states(h)}`);
       expect(fuseRows(c).map((r) => r.label).join() === 'Medium Printer 2,Medium Printer 1,Power Cooler', `names stay put: ${fuseRows(c).map((r) => r.label)}`);
       h.screen('flip', 't_b');
       h.screen('close');

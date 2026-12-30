@@ -7,14 +7,14 @@ import { btn, esc, mainBtn } from './itemScreenParts';
 
 /** The hideout's fuse box (#806): a breaker for each rig, fed from the top down. */
 
-const STATE: Record<FuseRow['state'], string> = { on: 'ON', off: 'OFF', no_room: 'NO POWER LEFT' };
+const STATE: Record<FuseRow['state'], string> = { on: 'ON', off: 'OFF', no_room: 'WAITING FOR POWER' };
 
 function breaker(r: FuseRow, i: number): string {
   const noise = r.state === 'on' && r.noise ? `<em class="fx-${r.noise}">${r.noise === 'loud' ? 'LOUD' : 'QUIET'}</em>` : '';
   return `<li class="fx-row is-${r.state}"><b class="fx-no">${i + 1}</b><span class="is-tile" style="--ink:${r.state === 'on' ? '#66efd0' : '#8b8894'}">${icon(r.kind)}</span>
     <div><strong>${esc(r.label)}</strong><small>${r.draw} power · ${STATE[r.state]}${noise}</small></div>
-    ${btn('up', '▲ Up', { key: r.id, cls: 'is-quiet', off: i === 0 })}
-    ${btn('flip', `<i></i><span>${r.state === 'off' ? 'Switch on' : 'Switch off'}</span>`, { key: r.id, cls: 'fx-switch' })}</li>`;
+    ${r.state === 'no_room' && i > 0 ? btn('power', '▲ Power this', { key: r.id, cls: 'fx-power' }) : btn('up', '▲ Move up', { key: r.id, cls: 'is-quiet', off: i === 0 })}
+    ${btn('flip', `<i></i><span>${{ on: 'Switch off', off: 'Switch on', no_room: 'Leave off' }[r.state]}</span>`, { key: r.id, cls: 'fx-switch' })}</li>`;
 }
 
 export function fuseBoxScreen(c: CareerEconomyState, v: ScreenView): string {
@@ -28,6 +28,6 @@ export function fuseBoxScreen(c: CareerEconomyState, v: ScreenView): string {
       ${rows.length ? `<ol class="fx-rows is-scroll">${rows.map(breaker).join('')}</ol>` : '<p class="fx-none">Nothing here needs power yet. Printers, Power Coolers and Rat Pens show up when you place them.</p>'}
     </div>
     ${mainBtn(v)}
-    ${rows.length ? `<p class="is-dim">${waiting ? 'Not enough power for everything. It goes to the top breakers first.' : 'Power goes to the top breakers first.'}
-      ${loud ? c.exposure > 0 ? ` Loud printers add ${risk}% to today’s raid chance. Put a Vent Filter near them.` : ' Loud printers draw raids once you have Exposure.' : ''}</p>` : ''}`;
+    ${rows.length ? `<p class="is-dim">${waiting ? 'Not enough power for everything. The top breakers get it first, so move up what matters most.' : 'Power goes to the top breakers first.'}
+      ${loud ? c.exposure > 0 ? ` LOUD printers together add ${risk}% to today’s raid chance. A Vent Filter near them keeps them QUIET.` : ' LOUD printers draw raids once you have Exposure.' : ''}</p>` : ''}`;
 }

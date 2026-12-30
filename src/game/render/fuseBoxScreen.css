@@ -25,7 +25,9 @@
 .is-screen .fx-switch { display: flex; align-items: center; gap: 9px; width: 120px; padding: 6px 11px; font-size: 13px; }
 .fx-switch i { position: relative; flex: none; width: 16px; height: 26px; border-radius: 4px; background: #11111b; }
 .fx-switch i::after { content: ''; position: absolute; inset: 2px 2px 12px; border-radius: 3px; background: #66efd0; }
-.fx-row.is-no_room .fx-switch i::after { background: #ff7989; }
+/* tripped: halfway, like a real breaker */
+.fx-row.is-no_room .fx-switch i::after { inset: 7px 2px; background: #ff7989; }
 .fx-row.is-off .fx-switch i::after { inset: 12px 2px 2px; background: #8b8894; }
+.is-screen .fx-power { padding: 7px 10px; background: #ffd164; color: #141529; font-size: 13px; }
 .fx-none { margin: 0; padding: 18px 14px; border-radius: 7px; background: #262735; text-align: center; }
 .is-fuse_box button.is-main kbd { background: #141529; color: #ffd164; }

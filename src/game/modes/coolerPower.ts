@@ -104,3 +104,10 @@ export function raiseBreaker(c: Home, id: string): boolean {
   [all[at], all[above]] = [all[above], all[at]];
   return true;
 }
+
+/** Moves a waiting rig up just far enough to run. Whatever it passes may lose its power instead. */
+export function powerNow(c: Home, id: string): boolean {
+  let moved = false;
+  while (!poweredItems(c).powered.has(id) && raiseBreaker(c, id)) moved = true;
+  return moved;
+}

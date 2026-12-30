@@ -74,7 +74,7 @@ if (params.kind === 'battery') {
     const at = (k) => [fx + Math.cos(k * Math.PI / 10) * r, fy + Math.sin(k * Math.PI / 10) * r, 0.294];
     rod(F, 'dark', at(i), at(i + 1), 0.005, 0.005);
   }
-  for (const a of [Math.PI / 4, 3 * Math.PI / 4]) rod(F, 'dark', [fx - Math.cos(a) * 0.2, fy - Math.sin(a) * 0.2, 0.294], [fx + Math.cos(a) * 0.2, fy + Math.sin(a) * 0.2, 0.294], 0.007, 0.007);
+  for (const a of [Math.PI / 4, 3 * Math.PI / 4]) rod(F, 'dark', [fx - Math.cos(a) * 0.182, fy - Math.sin(a) * 0.182, 0.294], [fx + Math.cos(a) * 0.182, fy + Math.sin(a) * 0.182, 0.294], 0.007, 0.007);
   // pleated filters in a drawer below
   b('green', 0.5, 0.17, 0.014, 0, 0.185, 0.224, 0.004);
   b('black', 0.44, 0.115, 0.01, 0, 0.18, 0.229);
@@ -86,6 +86,6 @@ if (params.kind === 'battery') {
   }
   // the ribbed duct
   for (let i = 0; i < 6; i++) turned(F, i % 2 ? 'steel' : 'pale', 'y', [0, 0.78 + i * 0.02, -0.03], [[0, 0.13 - (i % 2) * 0.014], [0.02, 0.13 - (i % 2) * 0.014]], 18);
-  turned(F, 'black', 'y', [0, 0.9, -0.03], [[-0.005, 0.105], [0, 0.105]], 18);
+  turned(F, 'black', 'y', [0, 0.898, -0.03], [[0, 0.105], [0.008, 0.105]], 18);
 }
 await ba.asset.export(await finish(params.out));
