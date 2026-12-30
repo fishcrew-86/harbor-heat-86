@@ -195,7 +195,7 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
       expect(h.sim.holdView() === null, 'no ring before the hold (#869)');
       holdTill(h, shop, nearlySec);
       const ring = h.sim.holdView();
-      expect(ring?.label === 'EMPTYING THE TILL' && Math.abs(ring.leftSec - 0.5) < 0.1
+      expect(ring?.label === 'EMPTYING THE TILL'
         && Math.abs(ring.progress - nearlySec / CLERK_MOODS.steady.tillSec) < 0.05, `the ring should show the till nearly empty: ${JSON.stringify(ring)}`);
       h.wait(0.1, AIM);
       expect(h.sim.holdView() === null, 'letting go should hide the ring');

@@ -1481,10 +1481,10 @@ export class GameSimulation {
   }
 
   /** The [E] hold under way, for the ring: a wallet, a till or a store heist's job */
-  public holdView(): { progress: number; leftSec: number; label: string } | null {
+  public holdView(): { progress: number; label: string } | null {
     const rob = this.robHold && { sec: this.robHold.sec, need: HOLD_UP.takeSec, label: 'Taking the wallet' };
     const hold = rob || this.robbery.holding || this.stickUps.holding;
-    return hold && { progress: Math.min(1, hold.sec / hold.need), leftSec: hold.need - hold.sec, label: hold.label.toUpperCase() };
+    return hold && { progress: Math.min(1, hold.sec / hold.need), label: hold.label.toUpperCase() };
   }
 
   /**

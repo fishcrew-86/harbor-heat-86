@@ -546,7 +546,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   postFx.addEffect(maskUpFx.dark, maskUpFx.darkOverlay);
   const updateMaskUp = () => {
     const me = poses.agent(sim.getLocalAgent(), true);
-    maskUpFx.update(me.maskUp, cameraRig.camera, cameraRig.isFirstPersonInterior && !me.vehicleId && !cameraRig.carryingBulk, sim.career.bayIndex, overlaysVisible, menuOpen() ? null : sim.holdView(), Boolean(me.aiming));
+    maskUpFx.update(me.maskUp, cameraRig.camera, cameraRig.isFirstPersonInterior && !me.vehicleId && !cameraRig.carryingBulk, sim.career.bayIndex, overlaysVisible, menuOpen() ? null : sim.holdView());
   };
   const placementPreviewMesh = new PlacementPreviewRenderer(scene);
   let overlaysVisible = true;

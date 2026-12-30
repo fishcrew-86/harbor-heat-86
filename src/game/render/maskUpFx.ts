@@ -123,11 +123,11 @@ export class MaskUpFx {
   }
 
   /** Call after the camera has moved. `hold`: any other press-and-hold, which shares the ring. `firstPerson`: the player sees through the character's eyes and has both hands free. */
-  public update(m: MaskUpState | undefined, camera: THREE.Camera, firstPerson: boolean, bay: number, overlays: boolean, hold: HoldView | null, aiming: boolean): void {
+  public update(m: MaskUpState | undefined, camera: THREE.Camera, firstPerson: boolean, bay: number, overlays: boolean, hold: HoldView | null): void {
     const pull = maskPull(m);
     this.playCues(m, pull);
     const holding = Boolean(m) && pull === null;
-    this.ring.show(m && holding && overlays ? { progress: maskHold(m), leftSec: MASK_HOLD_SEC - m.sec, label: m.to ? 'PREPARING MASK' : 'REMOVING MASK' } : hold && overlays ? hold : null, hold !== null && aiming);
+    this.ring.show(m && holding && overlays ? { progress: maskHold(m), leftSec: MASK_HOLD_SEC - m.sec, label: m.to ? 'PREPARING MASK' : 'REMOVING MASK' } : hold && overlays ? hold : null);
     const t = pullAt(m);
     this.view.visible = Boolean(m) && firstPerson;
     this.dark.enabled = t !== null && firstPerson && t > DARK[0][0];
