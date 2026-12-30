@@ -101,7 +101,8 @@ export class CctvFx {
     return { floor: fan({ ...lens, y }), beam: fan({ x: cam.pos.x + Math.sin(cam.yaw) * 0.55, y: cam.pos.y - 0.18, z: cam.pos.z + Math.cos(cam.yaw) * 0.55 }) };
   }
 
-  update(time: number, me: AgentState): void {
+  /** `night` 0 by day to 1 after dark, when the same light looks much brighter */
+  update(time: number, me: AgentState, night = 0): void {
     const dt = Math.min(0.1, Math.max(0, time - this.last));
     this.last = time;
     const play = (id: string, at: Vec3, reach: number, loud = 1) => {
@@ -131,11 +132,11 @@ export class CctvFx {
         // a looped camera's patch blinks through its last five seconds
         const ending = status === 'looped' && this.cameras.loopLeft(cam) < 5 && time % 0.5 < 0.25;
         const color = status === 'looped' && !ending ? LOOPED : LIVE;
-        const strength = me.masked ? 1 : 0.6;
+        const strength = (me.masked ? 1 : 0.6) * (1 - night * 0.45);
         d.floor.material.color.copy(color).lerp(ALERT, status === 'live' ? level : 0);
         d.beam.material.color.copy(d.floor.material.color);
         d.floor.material.opacity = (0.2 + level * 0.3) * strength;
-        d.beam.material.opacity = (0.05 + level * 0.1) * strength;
+        d.beam.material.opacity = (0.05 + level * 0.05) * strength;
       }
       if (level > 0 && time >= d.tick) {
         d.tick = time + 0.42 - level * 0.28;

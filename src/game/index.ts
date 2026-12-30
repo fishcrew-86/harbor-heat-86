@@ -1182,7 +1182,6 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     labFx.update(sim.lab, sim.career, sim.elapsedSec, snap.localAgent.pos);
     glassFx.update(sim.glass, sim.elapsedSec, snap.localAgent.pos, camPos);
     heistFx.update(sim.elapsedSec, snap.localAgent);
-    cctvFx.update(sim.elapsedSec, snap.localAgent);
     feedbackFx.update(drawnSnap, sim.elapsedSec, itemRigs, vehicleRigs, camPos);
     // what you carry is put away while both hands are on the mask
     const inHand = snap.localAgent.slots[snap.localAgent.activeSlot];
@@ -1231,6 +1230,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const curHour = townHours(sim.townClock);
     const watchLight = curfewLight(curHour);
     const nightAmt = curHour >= 21 || curHour < 5 ? 1 : curHour >= 18 ? (curHour - 18) / 3 : curHour < 7 ? 1 - (curHour - 5) / 2 : 0;
+    cctvFx.update(sim.elapsedSec, sim.getLocalAgent(), nightAmt);
     coastGuard.update(sim.elapsedSec, inCurfew(curHour), nightAmt, sim.patrolClock, cameraRig.camera.position);
     for (const [bridgeId, handle] of cityScene.bridgeHandles) {
       handle.watchMat.emissiveIntensity = watchLight * 0.65;
