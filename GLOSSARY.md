@@ -279,3 +279,11 @@ _Avoid_: Sky hideout, tower base
 **Skybridge**:
 An elevated enclosed or open walkway connecting upper floors (`F2–F4`) or rooftops between neighbouring buildings.
 _Avoid_: Catwalk bridge, air tunnel
+
+**Time Trial**:
+A run against the clock, or for drift points, through the gates of a marked circuit, started by stopping at its start line.
+_Avoid_: Street race, race mission
+
+**Medal**:
+Gold, silver or bronze for a finished Time Trial. It pays Clean Cash once a day on each circuit.
+_Avoid_: Trophy, star rating

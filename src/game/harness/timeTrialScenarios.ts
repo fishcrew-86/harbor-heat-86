@@ -247,6 +247,32 @@ export const timeTrialScenarios: { name: string; run: (h: AgentHarness) => void 
     },
   },
   {
+    name: 'time trial (#810): on a circuit the police let your speed be, but not a stolen car',
+    run: (h) => {
+      const car = atStart(h, street);
+      const officer = h.sim.agents.find((a) => a.isPolice)!;
+      const seen = (stolen: boolean) => {
+        car.isStolen = stolen;
+        h.sim['nextStopCheck'] = 0;
+        h.sim.policeStop = null;
+        for (let t = 0; t < 0.6 && !h.sim.policeStop; t += DT) {
+          // synthetic fixture: an officer on the road ahead, looking at you doing 90 km/h
+          Object.assign(car, { pos: { x: 20, y: 0, z: 48 }, vel: { x: -25, y: 0, z: 0 }, speed: 25, yaw: -Math.PI / 2 });
+          Object.assign(officer, { alive: true, vehicleId: null, pos: { x: 5, y: 0, z: 48 }, vel: { x: 0, y: 0, z: 0 }, yaw: Math.PI / 2 });
+          h.wait(DT);
+        }
+        return h.sim.policeStop !== null;
+      };
+      expect(seen(false), 'without a race, 90 km/h past an officer gets you stopped');
+      h.sim.policeStop = null;
+      officer.alive = false;
+      toStart(h, street, car);
+      go(h);
+      expect(view(h)?.stage === 'run' && !seen(false), 'in a race it does not');
+      expect(seen(true), 'a stolen car still does');
+    },
+  },
+  {
     name: 'time trial (#810): records survive a save, and a save that was tampered with cannot break them',
     run: (h) => {
       const career = JSON.parse(JSON.stringify(h.sim.career));

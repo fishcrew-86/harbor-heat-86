@@ -50,7 +50,7 @@ export const TRIAL_CIRCUITS: readonly TrialCircuit[] = [
   {
     id: 'slide', name: 'Neon Slide', kind: 'drift', district: 'Scrapyard & Auto District', laps: 2, limitSec: 75,
     medals: { gold: 2600, silver: 1600, bronze: 800 }, pay: { gold: 600, silver: 400, bronze: 200 },
-    gates: [gate(40, -44, 'east', 18), gate(120, 0, 'south', 16), gate(60, 48, 'west', 16), gate(0, 0, 'north', 18)],
+    gates: [gate(40, -44, 'east', 18), gate(120, 0, 'south', 16), gate(28, 48, 'west', 16), gate(0, 0, 'north', 18)],
   },
 ];
 
