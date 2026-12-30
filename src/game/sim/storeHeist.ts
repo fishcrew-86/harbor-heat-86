@@ -1,5 +1,6 @@
 import { BOX_SPOTS, CASE_SIZE, GEM, GEM_ID, gemPlaces, type GemPlaces } from '../data/jewelryHeist';
 import type { CityConfig, Vec3 } from '../data/types';
+import { compareStores } from '../../../server/storeRank';
 import { createBigScoreHeist, stepHeistEngine, triggerHeistDetection, type HeistRunState } from './heistEngine';
 import { newCrew, StoreCrew, type CrewMember, type CrewWorld } from './storeCrew';
 
@@ -32,6 +33,8 @@ export interface StoreState {
   empty: number;
   grants: StoreGrant[];
   nextGrant: number;
+  /** Friends have been in this one together for a while, so a newcomer's own robbery gives way to it */
+  shared: boolean;
 }
 
 export type StoreGrant = { seq: number; to: string; value: number } & (
@@ -71,6 +74,8 @@ const roll = (seed: number, salt: number) => {
   return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
 };
 const KEEP_GRANTS = 24;
+/** Not from the town's own dice: those fall the same in every game, and friends' robberies must be told apart */
+const newEpoch = () => Math.floor(Math.random() * 2 ** 31);
 
 export function newStore(seed: number, epoch = seed, visit = 0, lastBox = -1, rev = 0): StoreState {
   // never the same spot twice running
@@ -84,7 +89,7 @@ export function newStore(seed: number, epoch = seed, visit = 0, lastBox = -1, re
     safe: { open: false, loot: true, drilled: 0, jams },
     drill: null,
     alarm: { run: createBigScoreHeist({ siteId: GEM_ID, seed }), cut: false, jammed: false, rung: 0 },
-    bags: [], nextBag: 1, crew: [], closed: 0, empty: 0, grants: [], nextGrant: 1,
+    bags: [], nextBag: 1, crew: [], closed: 0, empty: 0, grants: [], nextGrant: 1, shared: false,
   };
 }
 
@@ -97,7 +102,7 @@ export class StoreHeist {
 
   constructor(city: CityConfig, private readonly random: () => number) {
     this.places = gemPlaces(city);
-    this.state = newStore(Math.floor(random() * 2 ** 31));
+    this.state = newStore(Math.floor(random() * 2 ** 31), newEpoch());
     this.crew = new StoreCrew(this);
     if (this.places) this.state.crew = newCrew(this.state.seed, this.places);
   }
@@ -105,31 +110,27 @@ export class StoreHeist {
   /** Fresh stock, fresh guards, and a new place for the alarm box */
   restock(): void {
     const { state: s } = this;
-    this.state = { ...newStore(Math.floor(this.random() * 2 ** 31), s.epoch, s.visit + 1, s.box, s.rev), grants: s.grants, nextGrant: s.nextGrant };
+    this.state = { ...newStore(Math.floor(this.random() * 2 ** 31), s.epoch, s.visit + 1, s.box, s.rev), grants: s.grants, nextGrant: s.nextGrant, shared: s.shared };
     if (this.places) this.state.crew = newCrew(this.state.seed, this.places);
     this.crew.reset();
     this.dirty = true;
   }
 
   /**
-   * Another player's store: the host's word, or the room's when joining. A different robbery (another `epoch`) is replaced.
-   * Within one, the newer state wins and whatever either side saw taken stays taken, so two halves of a dropped connection
-   * can't both leave the same tray for later. Returns false when ours is the newer and the sender should hear it.
+   * Another player's store: the host's word, or the room's when joining. Of two robberies or visits one stands, and both
+   * sides pick the same (`compareStores`). Within one, the newer state wins and whatever either side saw taken stays taken,
+   * so two halves of a dropped connection can't both leave the same tray for later. Returns false when ours stands and the
+   * sender should hear it.
    */
   receive(next: StoreState): boolean {
-    const old = this.state;
-    if (next.epoch !== old.epoch) {
+    const old = this.state, newer = compareStores(next, old) >= 0;
+    if (next.epoch !== old.epoch || next.visit !== old.visit) {
+      if (!newer) return false;
       this.crew.reset();
       this.state = next;
       return true;
     }
-    if (next.visit !== old.visit) {
-      if (next.visit < old.visit) return false;
-      this.crew.reset();
-      this.state = next;
-      return true;
-    }
-    const newer = next.rev >= old.rev, [to, other] = newer ? [next, old] : [old, next];
+    const [to, other] = newer ? [next, old] : [old, next];
     to.cases.forEach((c, i) => {
       const o = other.cases[i];
       c.broken ||= o.broken;
@@ -146,6 +147,9 @@ export class StoreHeist {
   restore(saved: StoreState, me: string, mine: boolean): void {
     this.state = structuredClone(saved);
     this.state.grants = [];
+    // saves from before `shared` all have one and the same epoch
+    if (this.state.shared === undefined) this.state.epoch = newEpoch();
+    this.state.shared = false;
     if (this.state.drill && mine) this.state.drill.by = me;
     this.crew.reset();
   }

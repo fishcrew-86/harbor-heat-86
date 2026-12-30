@@ -113,7 +113,7 @@ export const getawayScenarios: { name: string; run: (h: AgentHarness) => void }[
       if (h.sim.getLocalVehicle()) h.press('enter_exit');
       setHour(h, 12);
       h.menu(`getaway:${GETAWAY_JOBS[0].id}`);
-      expect(!run(h) && getawayRows(c, h.sim.townClock.day, 12).includes('20:00'), 'by day the phone says when they come in');
+      expect(!run(h) && getawayRows(c, h.sim.townClock.day, 12).note.includes('20:00'), 'by day the phone says when they come in');
       const seen = new Set<string>();
       for (let day = 1; day <= GETAWAY_JOBS.length; day++) {
         const tonight = getawayOffers(c, day, 23);

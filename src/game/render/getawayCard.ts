@@ -21,18 +21,20 @@ export function getawayCard(g: GetawayView): { kicker: string; main: string; sub
   };
 }
 
-/** Tonight's getaway jobs for the phone, or when they come in */
-export function getawayRows(career: CareerEconomyState, day: number, now: number): string {
-  const when = `${hour(GETAWAY_NIGHT.from)}–${hour(GETAWAY_NIGHT.to)}`;
-  if (!isGetawayHour(now)) return `<p>Getaway driver: jobs come in from ${when}.</p>`;
-  if (career.getaway?.run) return '';
+/** Tonight's getaway jobs for the phone, or a line saying when they come in */
+export function getawayRows(career: CareerEconomyState, day: number, now: number): { rows: string; note: string } {
+  if (career.getaway?.run) return { rows: '', note: '' };
+  if (!isGetawayHour(now)) return { rows: '', note: `<p>Getaway jobs: ${hour(GETAWAY_NIGHT.from)}–${hour(GETAWAY_NIGHT.to)}.</p>` };
   const offers = getawayOffers(career, day, now);
-  if (!offers.length) return '<p>Getaway driver: no more jobs tonight.</p>';
-  return `<header><small>GETAWAY DRIVER · TONIGHT</small></header>
+  if (!offers.length) return { rows: '', note: '<p>No more getaway jobs tonight.</p>' };
+  return {
+    rows: `<header><small>GETAWAY · TONIGHT</small></header>
     ${offers.map((j) => `<button class="bp-load" data-action="getaway-accept-${j.id}">
       <b>${j.car.label}</b><strong>${money(j.pay)}</strong>
       <span>${j.pickupName} → ${j.dropName}</span><em>${j.limitSec}s</em></button>`).join('')}
-    <p>Full pay for a car nobody saw and without a scratch. Police seeing it or damage cuts pay.</p>`;
+    <p>Less pay if police see the car or you damage it.</p>`,
+    note: '',
+  };
 }
 
 /** One line for the Journal and the phone's own job card */
