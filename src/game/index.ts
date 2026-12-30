@@ -1011,7 +1011,6 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     syncDeadDrop(snap.career.order);
     streetOrderMeshes.update(snap);
     docks.update(snap.vehicles);
-    crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position, throughEarth)) playGameSfx(sound.id, sound.volume);
     for (const id of sim.drainSfx()) playGameSfx(id, 0.75);
     witnesses.visible = overlaysVisible;
@@ -1314,9 +1313,11 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     cameraRig.showingCatch = fishingRig.showing;
   };
   // Cull against the final camera for this frame, including debug camera jumps.
-  const updateTrafficMeshes = () => {
+  const updateStreetLife = () => {
+    const { camera } = cameraRig, people = (cachedSnap ?? sim.getSnapshot()).pedestrians;
+    crowd.update(people, camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha, camera);
     if (traffic?.root.visible && sim.traffic)
-      traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, townHours(sim.townClock), cameraRig.camera);
+      traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, townHours(sim.townClock), camera);
   };
   const renderOnce = () => {
     poses.alpha = 1;
@@ -1327,7 +1328,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     updateCameraFocus();
     for (let i = 1; i < camSteps; i++) cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle() ?? rideView(), sim.vehicles[0], 1 / 60);
     cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle() ?? rideView(), sim.vehicles[0], 1 / 60);
-    updateTrafficMeshes();
+    updateStreetLife();
     skyDome.position.copy(cameraRig.camera.position);
     hud.updateObjectiveMarker(cameraRig.camera);
     feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec, cameraRig.insideVehicleId !== null);
@@ -1595,7 +1596,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         ? { ...me, yaw: me.yaw - mouseLookX * LOOK_SENS_X, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, me.pitch - mouseLookY * LOOK_SENS_Y)) }
         : me;
     cameraRig.update(viewAgent, localVeh, sim.vehicles[0] && poses.vehicle(sim.vehicles[0]), frameDt);
-    updateTrafficMeshes();
+    updateStreetLife();
     const tCam = prof ? performance.now() : 0;
     const { camera } = cameraRig;
     camera.updateMatrixWorld();
