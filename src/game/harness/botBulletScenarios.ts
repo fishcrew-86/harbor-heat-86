@@ -154,7 +154,7 @@ export const botBulletScenarios: { name: string; run: () => void }[] = [
       expect(near(car.health, car.maxHealth - 2 * PER) && me(b).health === 100, `the coupe takes both (${car.health}) and b none (${me(b).health})`);
       // 30 m/s, and the news is a while on its way
       room.player(a).delayMs = room.player(b).delayMs = 120;
-      const drive = (steps: number) => { for (let i = 0; i < steps; i++) { Object.assign(car, { yaw: 0, speed: 30, vel: { x: 0, y: 0, z: 30 } }); room.tick(1 / 60); } };
+      const drive = (steps: number) => { for (let i = 0; i < steps; i++) { Object.assign(car, { yaw: 0, speed: 30, vel: { x: 0, y: 0, z: 30 } }); room.tick(1 / 60); } }; // synthetic fixture
       Object.assign(car, { pos: { ...car.pos, z: car.pos.z - 40 } });
       drive(45);
       const was = car.health, ride = a.sim.rideAlong.car!;
@@ -240,6 +240,39 @@ export const botBulletScenarios: { name: string; run: () => void }[] = [
       expect(cop.health === health && !b.sim.shotEvents.some((e) => e.killed), 'and its officer nothing');
     }),
   },
+  ...(['a', 'b'] as const).map((owner) => ({
+    name: `bot bullets (#750): the host's police hurt the cruiser of ${owner === 'a' ? "the host's own" : "a friend's"} raid once, and shot out on the way there its officers walk on to the safe`,
+    run: coop('server', (room) => {
+      const a = room.join('a', { delayMs: 40 }), b = room.join('b', { delayMs: 40 }), h = owner === 'a' ? a : b;
+      [a, b].forEach(onFoot);
+      room.click(h, () => h.cheatFrontRaid('front_laundromat', 5000));
+      room.recount(h);
+      room.tick(0.5);
+      const stage = () => h.sim.career.activeRaid?.stage, real = own(h, h.sim.frontRaid.carId!), officers = h.sim.frontRaid.officerIds.map((id) => h.sim.agents.find((o) => o.id === id)!);
+      const { buildingId } = h.sim.city.frontBusinesses.find((f) => f.id === 'front_laundromat')!;
+      const curb = h.sim.city.sites.find((s) => s.id === buildingId)!.nodes.raid_curb!;
+      const seen = () => (h === a ? real : a.sim.friendCruisers.cars.find((v) => v.id === `cop_b_${real.id}`)!);
+      // held still where the forecourt meets the street, short of the curb
+      const spot = { ...curb.approach!.via![0], y: curb.baseY };
+      const hold = () => { if (!real.disabled) Object.assign(real, { pos: { ...spot }, yaw: curb.yaw, ...still }); };
+      for (let i = 0; i < 30; i++) { hold(); room.tick(1 / 60); }
+      expect(stage() === 'coming' && officers.every((o) => o.vehicleId === real.id), 'they are on their way');
+      const bot = shooter(a), was = real.health;
+      const target = () => { hold(); room.tick(1 / 60); return seen(); };
+      fire(room, a, bot, target);
+      expect(near(real.health, was - PER), `one hit costs it ${PER}: ${was} to ${real.health}`);
+      expect(officers.every((o) => o.health === 100), 'and the officers in it nothing');
+      real.health = PER / 2;
+      room.tick(0.3);
+      fire(room, a, bot, target);
+      expect(real.disabled, 'the last one stops it');
+      bot.alive = false; // done shooting
+      for (const p of [a, b]) p.cheatTeleport(STREET.x, STREET.z, STREET.baseY);
+      for (let t = 0; t < 60 && stage() !== 'at_safe'; t++) room.tick(1);
+      expect(stage() === 'at_safe', `its officers should still reach the safe: ${stage()}`);
+      for (const p of [a, b]) room.recount(p);
+    }),
+  })),
   {
     name: "bot bullets (#750): the Gem Exchange's officers hurt a car that stands in their way too",
     run: coop('server', (room) => {
@@ -260,7 +293,7 @@ export const botBulletScenarios: { name: string; run: () => void }[] = [
   {
     name: 'bot bullets (#750): the crew server keeps sound news of them and drops the rest, and forged ones hurt nothing',
     run: coop('relay', (room) => {
-      const at = { x: 1, y: 0, z: 2 }; // synthetic fixture
+      const at = { x: STREET.x, y: STREET.baseY, z: STREET.z };
       const ok = (extra: object) => validateClientMessage({ type: 'bot_bullet', bullet: { from: at, to: at, ...extra } }).ok;
       for (const good of [{ peer: 'b' }, { peer: 'b', cop: 'spawn_police_1' }, { traffic: 3 }]) expect(ok(good), `refused: ${JSON.stringify(good)}`);
       for (const bad of [{}, { peer: 7 }, { peer: 'b', traffic: 3 }, { cop: 'spawn_police_1' }, { cop: 'spawn_police_1', traffic: 3 }, { peer: 'b', cop: '<b>' }, { traffic: -1 }, { traffic: 1.5 }, { traffic: 1e9 }, { peer: 'b', to: null }, { peer: 'b', from: { x: NaN, y: 0, z: 0 } }]) {

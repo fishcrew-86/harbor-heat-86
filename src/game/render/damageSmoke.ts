@@ -28,7 +28,7 @@ const SHEET = 1.45;
 const shape = new THREE.BufferGeometry().copy(new THREE.PlaneGeometry(1, 1));
 
 /** Grey for a hurt car, charcoal for a badly hurt one, black for a wreck */
-const TIERS = [0xb9bcc1, 0x5d6065, 0x3e4045];
+const TIERS = [0xb9bcc1, 0x74777d, 0x5a5c62];
 /** What each shade glows after dark: a dim grey even for the black, so it still shows over a dark street */
 const NIGHT_GLOW = [0xa9adb3, 0x7c8188, 0x565a61];
 
@@ -108,13 +108,13 @@ function smokes(material: THREE.MeshLambertMaterial): THREE.MeshLambertMaterial 
 	float cloud = smoothstep(0.0, 0.42, 0.85 - rim + (lump - 0.5) * 1.5 - age * 0.12) * smoothstep(1.0, 0.8, rim);
 	diffuseColor.a *= cloud * vPuff.w;
 	if (diffuseColor.a < 0.004) discard;
-	diffuseColor.rgb *= 0.35 + 1.3 * lump;`)
+	diffuseColor.rgb *= 0.05 + 1.9 * lump * lump * 1.6;`)
       .replace('#include <normal_fragment_begin>', /* glsl */ `
 	float faceDirection = 1.0;
 	vec2 slope = (big.gb - 0.5) * 1.5 + (fine.gb - 0.5) * 0.9;
 	vec3 normal = normalize(vec3(vSheet * 0.9 + slope * 1.6 * turned, 0.6));
 	vec3 nonPerturbedNormal = normal;
-	totalEmissiveRadiance *= 0.35 + 1.3 * lump;
+	totalEmissiveRadiance *= 0.05 + 1.9 * lump * lump * 1.6;
 ${LAMP_FRAGMENT('0.55')}`);
   };
   return material;
@@ -125,7 +125,7 @@ let paints: THREE.MeshLambertMaterial[] | undefined;
 const paint = (tier: number) =>
   (paints ??= TIERS.map((c, i) =>
     // dark smoke glows a dim grey after dark, or it would vanish into the night road
-    glowsAtNight(new THREE.MeshLambertMaterial({ color: c, emissive: NIGHT_GLOW[i], transparent: true, depthWrite: false }), 'emissiveIntensity', [0.1, 0.03, 0.02][i], [0.15, 0.13, 0.1][i])
+    glowsAtNight(new THREE.MeshLambertMaterial({ color: c, emissive: NIGHT_GLOW[i], transparent: true, depthWrite: false }), 'emissiveIntensity', [0.1, 0.03, 0.02][i], [0.1, 0.1, 0.22][i])
   ))[tier];
 
 /** How bad it is, 0 (just smoking) to 1 (a wreck) */
@@ -176,9 +176,9 @@ export function createDamageSmoke(engine: [number, number], roof: number): Damag
         own.emissive.copy(paint(t).emissive);
       }
       own.emissiveIntensity = paint(t).emissiveIntensity;
-      const shown = Math.round(14 + s * (PUFFS - 14));
-      const rise = roof - y0 + 1.6 + s * 1.6;
-      const swell = 0.9 + s * 0.9;
+      const shown = Math.round(18 + s * (PUFFS - 18));
+      const rise = roof - y0 + 1.9 + s * 1.3;
+      const swell = 1.15 + s * 0.65;
       const trail = Math.max(-4, Math.min(4, v.speed)) * 0.45;
       const solid = 0.62 + s * 0.3;
       for (const [i, p] of puffs.entries()) {
@@ -189,7 +189,7 @@ export function createDamageSmoke(engine: [number, number], roof: number): Damag
         const up = 1 - (1 - phase) * (1 - phase);
         p.at.set(wob + drift * 1.1 * phase, y0 + up * rise, z0 - phase * phase * (0.9 + trail * 1.6) + drift * 0.5 * phase);
         p.size = (0.35 + phase * 1.25) * swell * (0.85 + ((i * 0.381) % 1) * 0.3);
-        p.alpha = i >= shown ? 0 : solid * Math.min(1, phase / 0.06) * (1 - THREE.MathUtils.smoothstep(phase, 0.35, 1));
+        p.alpha = i >= shown ? 0 : solid * Math.min(1, phase / 0.05) * (1 - THREE.MathUtils.smoothstep(phase, 0.35, 1));
         cells.set([p.alpha > 0 ? p.size * SHEET : 0, i * 2.4 + phase * (i % 2 ? 0.9 : -0.9), phase, 0, i * 0.37 + seed, p.alpha, 0, 0, 0, 0, 0, 0, p.at.x, p.at.y, p.at.z, 1], i * 16);
       }
       cloud.instanceMatrix.needsUpdate = true;

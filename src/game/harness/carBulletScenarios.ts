@@ -364,4 +364,40 @@ export const carBulletScenarios: { name: string; run: () => void }[] = [
       expect(near(town.health, max - GUNS.sidearm.damage * CAR_BULLETS.share), `one bullet a pistol shot, it has ${town.health} of ${max}`);
     }),
   },
+  ...(['a', 'b'] as const).map((shooter) => ({
+    name: `car bullets (#750): a raid's cruiser takes the same shots as any police car, ${shooter === 'a' ? 'your own' : "a friend's"}, and wrecked it doesn't stop the raid`,
+    run: coop('server', (room) => {
+      const [a, b] = ['a', 'b'].map((n) => room.join(n, { delayMs: 40 }));
+      [a, b].forEach(onFoot);
+      room.click(a, () => a.cheatFrontRaid('front_laundromat', 5000));
+      const c = a.sim.career, raid = c.activeRaid!;
+      raid.stage = 'at_safe'; // the cruiser stands at the curb, both officers are at the safe
+      room.recount(a);
+      room.tick(0.5);
+      const real = parked(a, a.sim.frontRaid.carId!), officers = a.sim.frontRaid.officerIds;
+      const seen = () => b.sim.friendCruisers.cars.find((v) => v.id === `cop_a_${real.id}`);
+      const by = shooter === 'a' ? a : b;
+      Object.assign(me(by), { pos: { ...real.pos, x: real.pos.x + 8 } });
+      room.tick(0.5);
+      const want = Math.ceil(real.maxHealth / bulletDamage('sidearm', false) / CAR_BULLETS.share);
+      const struck: (string | null)[] = [];
+      shotsToStop(() => { struck.push(shootAt(room, by, by === a ? real : seen()!)); }, () => real.disabled, 'the raid cruiser');
+      const id = by === a ? real.id : `cop_a_${real.id}`, shots = struck.filter((t) => t === id).length; // officers may walk into one
+      expect(shots === want, `${want} hits should stop it, not ${shots}`);
+      room.tick(0.5);
+      expect(c.activeRaid?.stage === 'at_safe' && officers.length === 2 && officers.every((id) => a.sim.agents.find((o) => o.id === id)?.alive), 'the officers carry on at the safe');
+      expect(seen()?.disabled, 'and b sees the wreck');
+      room.recount(a);
+      raid.timeRemainingSec = 0.2;
+      room.tick(1);
+      expect(!c.activeRaid && !c.frontSafes.front_laundromat, 'the raid ends as it would have: the safe is seized');
+      room.recount(a);
+      const away = HARBOR_CITY.spawns.find((v) => v.id === 'spawn_burner_2')!;
+      for (const h of [a, b]) h.cheatTeleport(away.x, away.z, away.baseY);
+      for (const o of a.sim.agents) if (o.isPolice && !officers.includes(o.id)) o.alive = false; // or they arrest `a` for the shooting
+      c.heat = 0;
+      for (let t = 0; t < 200 && a.sim.frontRaid.officerIds.length; t += 5) room.tick(5);
+      expect(!a.sim.frontRaid.officerIds.length && !parked(a, real.id), 'with no car to leave in, the officers and the wreck are still gone in the end');
+    }),
+  })),
 ];
