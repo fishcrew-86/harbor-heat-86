@@ -50,6 +50,32 @@ const PIT_RANGE_M = 28;
 const PIT_MIN_SPEED = 6;
 /** Bot cars stop this far short of a blockade (m) */
 const HOLD_SHORT_M = 3;
+/** A cruiser starts round a blockade this far before it (m), and at this speed (m/s) */
+const PASS_FROM_M = 45;
+const PASS_SPEED = 9;
+/** Its middle passes the end of the barrier by at least this, and at most this (m) */
+const PASS_CLEAR_M = 1.8;
+const PASS_WIDE_M = 8;
+/** The lane it takes there is open this wide either side of its middle, and this far before and after the barrier (m) */
+const PASS_HALF_M = 1.4;
+const PASS_ALONG_M = 7;
+
+type Point = Pick<Vec3, 'x' | 'z'>;
+
+/** The lanes past a barrier, one round each end that has room for a car: how far they are from its middle, along it */
+export function lanesRound(r: Pick<Roadblock, 'x' | 'z' | 'axis' | 'half'>, walls: readonly SolidBox[]): number[] {
+  const mid = r.axis === 'x' ? r.x : r.z, line = r.axis === 'x' ? r.z : r.x;
+  const near = walls.flatMap((b) => {
+    const [from, to, before, after] = r.axis === 'x' ? [b.minX, b.maxX, b.minZ, b.maxZ] : [b.minZ, b.maxZ, b.minX, b.maxX];
+    return b.maxY > 0.4 && b.minY < 2 && after > line - PASS_ALONG_M && before < line + PASS_ALONG_M ? [[from - mid, to - mid]] : [];
+  });
+  return [1, -1].flatMap((side) => {
+    for (let d = r.half + PASS_CLEAR_M; d <= r.half + PASS_WIDE_M; d += 0.4) {
+      if (!near.some(([from, to]) => to > side * d - PASS_HALF_M && from < side * d + PASS_HALF_M)) return [side * d];
+    }
+    return [];
+  });
+}
 
 function flat(a: { x: number; z: number }, b: { x: number; z: number }): number {
   return Math.hypot(a.x - b.x, a.z - b.z);
@@ -100,6 +126,8 @@ export class PoliceResponse {
   private spin: Spin | null = null;
   private readonly pitReadyAt = new Map<string, number>();
   private readonly shotReadyAt = new Map<string, number>();
+  /** the lane past a blockade each cruiser is taking: `<cruiser> <blockade>` -> lane */
+  private readonly passing = new Map<string, number>();
   private nextDeploySec = 0;
   private seq = 0;
 
@@ -109,6 +137,7 @@ export class PoliceResponse {
     this.spin = null;
     this.pitReadyAt.clear();
     this.shotReadyAt.clear();
+    this.passing.clear();
     this.nextDeploySec = 0;
   }
 
@@ -122,7 +151,7 @@ export class PoliceResponse {
   }
 
   /** Lay down and clear roadblocks, and shred the tyres of cars that cross a spike strip */
-  public step(city: CityConfig, heat: number, localCar: VehicleState | null, vehicles: readonly VehicleState[], nowSec: number, traffic: readonly { pos: Vec3 }[] = []): PoliceResponseEvent[] {
+  public step(city: CityConfig, heat: number, localCar: VehicleState | null, vehicles: readonly VehicleState[], nowSec: number, traffic: readonly { pos: Vec3 }[] = [], walls: readonly SolidBox[] = []): PoliceResponseEvent[] {
     const events: PoliceResponseEvent[] = [];
     this.roadblocks = this.roadblocks.filter((r) =>
       r.untilSec > nowSec && heat >= (r.kind === 'blockade' ? HEAT.blockade : HEAT.spikes));
@@ -138,7 +167,8 @@ export class PoliceResponse {
         const along = sp.axis === 'x' ? v.pos.z - sp.z : v.pos.x - sp.x;
         return Math.abs(across) < sp.half + 2 && Math.abs(along) < 6;
       });
-      if (kind && spot && clear(spot) && !this.roadblocks.some((r) => flat(r, spot) < 20)) {
+      // ...or a blockade where their own cruisers couldn't get round it
+      if (kind && spot && clear(spot) && (kind === 'spikes' || lanesRound(spot, walls).length) && !this.roadblocks.some((r) => flat(r, spot) < 20)) {
         this.roadblocks.push({ id: `${kind}_${++this.seq}`, kind, ...spot, untilSec: nowSec + T.roadblockSec });
         this.nextDeploySec = nowSec + T.deployEverySec;
         events.push({ text: kind === 'spikes' ? 'SPIKE STRIP AHEAD!' : 'POLICE BLOCKADE AHEAD!', tone: 'alert' });
@@ -196,6 +226,54 @@ export class PoliceResponse {
       return { ...cmd, throttle: ahead - nose > HOLD_SHORT_M && v.speed < 2 ? Math.min(cmd.throttle, 0.3) : Math.min(cmd.throttle, v.speed > 0.5 ? -1 : 0), handbrake: ahead - nose <= HOLD_SHORT_M };
     }
     return cmd;
+  }
+
+  /**
+   * A cruiser whose way (the points it drives through) crosses a blockade goes round the end of it instead (#47): first
+   * beside the end, then straight past. Null when nothing is in its way.
+   */
+  public wayRound(v: VehicleState, way: readonly Point[], walls: readonly SolidBox[]): { aim: Point; speed: number } | null {
+    for (const r of this.roadblocks) {
+      if (r.kind !== 'blockade') continue;
+      // along: distance to the barrier line, positive ahead of it on the side the cruiser is on; across: from its middle
+      const split = (p: Point) => (r.axis === 'x' ? { along: p.z - r.z, across: p.x - r.x } : { along: p.x - r.x, across: p.z - r.z });
+      const key = `${v.id} ${r.id}`;
+      const me = split(v.pos);
+      const near = Math.sign(me.along) || 1;
+      if (Math.abs(me.along) > PASS_FROM_M || Math.abs(me.across) > r.half + PASS_WIDE_M + 6) {
+        this.passing.delete(key);
+        continue;
+      }
+      let from = me, crosses = false;
+      for (const p of way) {
+        const to = split(p);
+        if (Math.sign(to.along) !== near && Math.abs(to.along) > 0.1) {
+          const t = from.along / (from.along - to.along || 1);
+          crosses = Math.abs(from.across + (to.across - from.across) * t) < r.half + PASS_CLEAR_M;
+          break;
+        }
+        from = to;
+      }
+      if (!crosses) {
+        this.passing.delete(key);
+        continue;
+      }
+      let lane = this.passing.get(key);
+      if (lane === undefined) {
+        const taken = (l: number) => Number([...this.passing].some(([k, x]) => x === l && k.endsWith(` ${r.id}`)));
+        // The nearer one, unless another cruiser is on its way through it and the other is free
+        [lane] = lanesRound(r, walls).sort((a, b) => taken(a) - taken(b) || Math.abs(me.across - a) - Math.abs(me.across - b));
+        if (lane === undefined) continue; // walled in on both sides: it waits like any other car
+        this.passing.set(key, lane);
+      }
+      const lined = Math.abs(me.across - lane) < 1;
+      const along = lined || Math.abs(me.along) < 4 && Math.abs(me.across) > r.half + 1 ? -near * 8 : near * Math.min(9, Math.max(5.5, Math.abs(me.along) - 8));
+      return {
+        aim: r.axis === 'x' ? { x: r.x + lane, z: r.z + along } : { x: r.x + along, z: r.z + lane },
+        speed: lined ? PASS_SPEED : Math.max(PASS_SPEED, Math.abs(me.along) * 0.5),
+      };
+    }
+    return null;
   }
 
   /**

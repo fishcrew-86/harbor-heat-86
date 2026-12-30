@@ -5,6 +5,7 @@ import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { HOSPITAL_BILL } from '../sim/hospital';
 import { HELI_ALTITUDE, PoliceHelicopter } from '../sim/policeHelicopter';
 import { AgentHarness } from './agentHarness';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { withSavedCareer } from './saveFixture';
 
 /** The police heat ladder, gang fire and the hospital (#47). Auto-discovered by scenarios.ts. */
@@ -122,6 +123,40 @@ export const heatLadderScenarios: { name: string; run: (h: AgentHarness) => void
       h.sim.career.heat = 0;
       h.wait(0.2);
       expect(!h.sim.policeResponse.roadblocks.length && !h.sim.policeResponse.colliders().length, 'the police clear it once Heat is gone');
+    },
+  },
+  {
+    name: 'heat ladder (#47): cruisers chasing you get round their own blockade without ramming it or queueing at it',
+    run: (h) => {
+      const car = onBoulevard(h), r = boulevard(h);
+      const [a, b] = policeCars(h);
+      onlyCrew(h, [officer(h, a), officer(h, b)]);
+      const line = r.z + 10;
+      h.sim.policeResponse.roadblocks.push({ id: 'blockade_test', kind: 'blockade', x: r.x, z: line, axis: 'x', half: r.width / 2 - 0.4, untilSec: Infinity });
+      // You got past it; both cruisers are still south of it, one in each lane
+      const you = { x: r.x + 4, y: car.pos.y, z: line + 45 };
+      const go = () => ({ yaw: 0, vel: { x: 0, y: 0, z: 15 }, speed: 15 });
+      Object.assign(a, { pos: { x: r.x + 4, y: 0, z: line - 40 } }, go());
+      Object.assign(b, { pos: { x: r.x - 3, y: 0, z: line - 52 } }, go());
+      let hardest = 0;
+      const past = (v: VehicleState) => v.pos.z > line + 4;
+      const box = () => h.sim.policeResponse.colliders()[0];
+      const t = until(h, 25, () => past(a) && past(b), { handbrake: true }, () => {
+        h.sim.career.heat = HEAT.spikes;
+        Object.assign(car, { pos: { ...you }, yaw: 0, vel: { x: 0, y: 0, z: 0 }, speed: 0 });
+        h.sim.getLocalAgent().health = 100;
+        for (const v of [a, b]) {
+          const { minX, maxX, minZ, maxZ } = box();
+          const reach = VEHICLE_ARCHETYPES.police.length / 2;
+          const near = [-1, 0, 1].some((e) => {
+            const x = v.pos.x + Math.sin(v.yaw) * reach * e, z = v.pos.z + Math.cos(v.yaw) * reach * e;
+            return x > minX - 0.3 && x < maxX + 0.3 && z > minZ - 0.3 && z < maxZ + 0.3;
+          });
+          if (near) hardest = Math.max(hardest, Math.abs(v.speed));
+        }
+      });
+      expect(t < 15, `both should be past it within 15 s (${t} s; ${[a, b].map((v) => (v.pos.z - line).toFixed(0))} m past)`);
+      expect(hardest < 1, `they should not drive into the barrier (${hardest.toFixed(1)} m/s against it)`);
     },
   },
   {
