@@ -7,8 +7,8 @@ import { audibleCarNoises, BumpEar, unit, type HeardCar, type NoisyCar } from '.
 const HORN_PITCH: Record<string, number> = { truck: 0.6, boat: 0.5, van: 0.85, pickup: 0.9, coupe: 1.1, exotic: 1.18 };
 
 /**
- * The tyres and crashes are files made with earshot from public-domain recordings (art/sounds/cars.py): a skid and a horn that
- * loops and three crashes. The game loads them once (SfxDef.load); until then they are silent.
+ * The horn, tyres and crashes are edited from recordings in the crew's Sound Garden (art/sounds/cars.py): a skid and a horn
+ * that loop, three crashes and a light knock. The game loads them once (SfxDef.load); until then they are silent.
  */
 const FILES = import.meta.glob<string>('../../assets/sounds/cars/*.ogg', { eager: true, query: '?url', import: 'default' });
 const sounds = new Map<string, AudioBuffer>();
@@ -21,19 +21,18 @@ export function loadCarSounds(ctx: BaseAudioContext): Promise<void> {
 }
 const takes = (stem: string) => [...sounds.keys()].filter((k) => k.startsWith(stem)).sort().map((k) => sounds.get(k)!);
 
-/** One crash, `power` 0..1: a hard one in full, a lighter one duller, quieter and cut short. `seed` picks the take. */
+/** One crash, `power` 0..1: a hard one in full, a light one a knock of its own, duller and quieter. `seed` picks the take. */
 export function crash(ctx: BaseAudioContext, out: AudioNode, time: number, power: number, seed = 0) {
   const p = unit(power), light = p < 0.45;
-  const all = takes('car_crash_');
+  const all = takes(light ? 'car_knock' : 'car_crash_');
   if (!all.length) return;
   const src = ctx.createBufferSource(), tone = ctx.createBiquadFilter(), gain = ctx.createGain();
   src.buffer = all[Math.abs(Math.round(seed)) % all.length];
   src.playbackRate.value = (light ? 1.04 : 0.94) + 0.12 * ((Math.abs(seed) * 0.618) % 1);
   tone.type = 'lowpass';
-  tone.frequency.value = light ? 2200 + 8000 * p : 9000;
+  tone.frequency.value = light ? 5000 + 8000 * p : 9000;
   const level = light ? 0.22 + 0.7 * p : 0.38 + 0.4 * p;
   gain.gain.setValueAtTime(level, time);
-  if (light) gain.gain.setTargetAtTime(0, time + 0.18, 0.08); // a knock is over before the glass would fall
   src.connect(tone).connect(gain).connect(out);
   src.start(time);
 }
