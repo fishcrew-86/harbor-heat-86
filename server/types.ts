@@ -94,6 +94,30 @@ export interface PlacedWire {
   yaw: number;
 }
 
+/**
+ * The OTIS elevators as the game that owns them has them (#779). `age`: how long that game has run them (s). Only
+ * elevators with a ride under way, or locked down, are listed: the rest stand idle.
+ */
+export interface ElevatorsWire {
+  age: number;
+  lifts: ElevatorLiftWire[];
+}
+
+export interface ElevatorLiftWire {
+  id: string;
+  /** from, to (stop indexes, lowest first), phase (0 pick, 1 closing, 2 travel), ms into the phase, and the ride's number */
+  ride?: [number, number, number, number, number];
+  /** The stops where someone in the cab is at Heat 3+: down only from there */
+  locked?: number[];
+}
+
+/** A rider picked a floor in their own game, and asks the elevator's owner for it */
+export interface ElevatorCallWire {
+  id: string;
+  from: number;
+  to: number;
+}
+
 /** One shot, for the others to see and hear. `solid`: it struck something, rather than flying off or hitting one of the shooter's own townspeople. */
 export interface ShotWire {
   gun: string;
@@ -101,6 +125,35 @@ export interface ShotWire {
   from: Vec3Wire;
   /** The bullet, or every pellet */
   hits: { to: Vec3Wire; solid: boolean }[];
+}
+
+/**
+ * The town's pedestrians as the game that runs them has them (#663). `age`: how long that crowd has been going (s).
+ * Each person is a row of whole numbers, see src/game/sim/sharedCrowd.ts; each event is type, person, x, y, z, speed.
+ */
+export interface CrowdWire {
+  age: number;
+  people: number[][];
+  events: number[][];
+}
+
+/** A friend's car or bullet struck someone, as it happened in their game: `at` is from where that person stood */
+export interface CrowdHitWire {
+  id: number;
+  source: string;
+  at: Vec3Wire;
+  dv: Vec3Wire;
+  damage: number;
+  knockdown: boolean;
+  struck?: number;
+  /** How far the push spreads over their body (m) */
+  radius?: number;
+}
+
+export interface CrowdActWire {
+  act: 'hold' | 'release' | 'rob';
+  id: number;
+  from: Vec3Wire;
 }
 
 /**
@@ -201,6 +254,11 @@ export type ClientMessage =
   | { type: 'shot'; shot: ShotWire }
   /** Everything in this player's Hideouts, when it changes and when someone arrives */
   | { type: 'placed'; items: PlacedWire[] }
+  | { type: 'crowd'; crowd: CrowdWire }
+  | { type: 'crowd_hit'; hit: CrowdHitWire }
+  | { type: 'crowd_act'; act: CrowdActWire }
+  | { type: 'elevators'; lifts: ElevatorsWire }
+  | { type: 'elevator_call'; call: ElevatorCallWire }
   | { type: 'traffic'; traffic: TrafficWire }
   | { type: 'traffic_bump'; bump: TrafficBumpWire }
   | { type: 'radio'; driverId: string; setting: string }
@@ -251,6 +309,11 @@ export type ServerMessage =
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
   | { type: 'placed'; peerId: string; items: PlacedWire[] }
+  | { type: 'crowd'; peerId: string; crowd: CrowdWire }
+  | { type: 'crowd_hit'; peerId: string; hit: CrowdHitWire }
+  | { type: 'crowd_act'; peerId: string; act: CrowdActWire }
+  | { type: 'elevators'; peerId: string; lifts: ElevatorsWire }
+  | { type: 'elevator_call'; peerId: string; call: ElevatorCallWire }
   | { type: 'traffic'; peerId: string; traffic: TrafficWire }
   | { type: 'traffic_bump'; peerId: string; bump: TrafficBumpWire }
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
