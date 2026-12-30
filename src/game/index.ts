@@ -1267,7 +1267,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const watchLight = curfewLight(curHour);
     const nightAmt = curHour >= 21 || curHour < 5 ? 1 : curHour >= 18 ? (curHour - 18) / 3 : curHour < 7 ? 1 - (curHour - 5) / 2 : 0;
     coastGuard.update(sim.elapsedSec, inCurfew(curHour), nightAmt, sim.patrolClock, cameraRig.camera.position);
-    heatLadder.update(sim.policeResponse.roadblocks, sim.helicopter, sim.elapsedSec, nightAmt);
+    heatLadder.update(sim.policeResponse.all, [sim.helicopter, ...sim.friendHelicopters.flying.values()], sim.elapsedSec, nightAmt, cameraRig.camera.position);
     for (const [bridgeId, handle] of cityScene.bridgeHandles) {
       handle.watchMat.emissiveIntensity = watchLight * 0.65;
       const blocked = snap.career.blockedBridgeIds.includes(bridgeId);

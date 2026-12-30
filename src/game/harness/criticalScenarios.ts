@@ -328,7 +328,8 @@ export const criticalScenarios: { name: string; run: (h: AgentHarness) => void }
       expect(events(a).some((t) => t.includes('is cuffing')), 'and is told');
       room.tick(HELP_UP.holdSec + 0.2, [[a, { interactHeld: true }]]);
       room.tick(0.3);
-      expect(!b.sim.career.critical && me(b).health === HELP_UP.health && !events(b).some((t) => t.startsWith('BUSTED')), 'b is up and not arrested');
+      // at Heat 3 that officer goes on shooting at b, so not every one of those HP is left
+      expect(!b.sim.career.critical && events(b).some((t) => t.includes(`helped you up. (${HELP_UP.health} HP)`)) && !events(b).some((t) => t.startsWith('BUSTED')), 'b is up and not arrested');
       room.recount(b); // the officer's gun is on the road in b's game
     }),
   },
@@ -417,18 +418,25 @@ export const criticalScenarios: { name: string; run: (h: AgentHarness) => void }
     },
   },
   {
-    name: 'heat ladder (#47): roadblocks go when someone else starts to host',
+    name: 'heat ladder (#47): roadblocks are still cleared after someone else starts to host',
     run: coop('server', (room) => {
       const b = room.join('b');
       room.tick(0.3);
       expect(b.sim.roomSync.isHost, 'b hosts alone');
-      b.sim.policeResponse.roadblocks = [{ id: '1', kind: 'blockade', x: 0, z: 0, half: 5, axis: 'x', untilSec: 1e9 } as Roadblock]; // synthetic fixture
-      b.sim.career.heat = HEAT.citywide; // or cooling off clears them
-      room.tick(0.1);
-      expect(b.sim.policeResponse.roadblocks.length === 1, 'it stands while b hosts');
-      room.join('a');
-      room.tick(1);
-      expect(!b.sim.roomSync.isHost && !b.sim.policeResponse.roadblocks.length, 'or that barrier would stand in the road for good');
+      const until = b.sim.elapsedSec + 3;
+      b.sim.policeResponse.roadblocks = [{ id: '1', kind: 'blockade', x: 0, z: 0, half: 5, axis: 'x', untilSec: until } as Roadblock]; // synthetic fixture
+      const wanted = (sec: number) => {
+        for (let t = 0; t < sec; t += 0.1) {
+          b.sim.career.heat = HEAT.citywide; // or cooling off clears them
+          room.tick(0.1);
+        }
+      };
+      wanted(0.1);
+      const a = room.join('a');
+      wanted(1);
+      expect(!b.sim.roomSync.isHost && b.sim.policeResponse.roadblocks.length === 1 && a.sim.policeResponse.all.length === 1, 'it stands for both while b is wanted');
+      wanted(3);
+      expect(!b.sim.policeResponse.roadblocks.some((r) => r.id === '1') && !a.sim.policeResponse.all.some((r) => r.id.endsWith(':1')), 'or that barrier would stand in the road for good');
     }),
   },
   {
@@ -464,11 +472,11 @@ export const criticalScenarios: { name: string; run: (h: AgentHarness) => void }
       const visuals = createHeatLadderVisuals();
       const block = (id: string, kind: Roadblock['kind']) => ({ id, kind, x: 0, z: 0, half: 5, axis: 'x' }) as Roadblock;
       const before = visuals.group.children.length;
-      visuals.update([block('1', 'blockade'), block('2', 'spikes')], h.sim.helicopter, 0, 1);
+      visuals.update([block('1', 'blockade'), block('2', 'spikes')], [h.sim.helicopter], 0, 1);
       const parts = visuals.group.children.slice(before).flatMap(watch);
       const lamps = parts.filter((p) => p instanceof THREE.SpriteMaterial);
       const shapes = parts.filter((p) => p instanceof THREE.BoxGeometry);
-      visuals.update([], h.sim.helicopter, 1, 1);
+      visuals.update([], [h.sim.helicopter], 1, 1);
       expect(visuals.group.children.length === before && lamps.length > 2 && shapes.length > 10, 'cleared');
       expect([...lamps, ...shapes].every((p) => gone.has(p)), 'their own parts are freed');
       const paint = parts.filter((p) => p instanceof THREE.MeshStandardMaterial && !gone.has(p));

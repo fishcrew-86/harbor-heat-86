@@ -239,6 +239,7 @@ import { validateCitySpatialInvariants } from './spatialValidator';
 import { CrewOnFoot, aimShot, type CrewContext } from './crewOnFoot';
 import { PoliceResponse, heatLadderAlert } from './policeResponse';
 import { PoliceHelicopter, underCover } from './policeHelicopter';
+import { FriendHelicopters, friendRoadblocks, ladderNews } from './sharedLadder';
 import { hospitalReport, takeHospitalLosses } from './hospital';
 import { BleedOut, criticalPrompt, endOf, fallAway, FriendsInTrouble, mayGiveUp, savedInjury, type CriticalCause, type CriticalView } from './critical';
 import {
@@ -676,6 +677,8 @@ export class GameSimulation {
   public readonly policeResponse = new PoliceResponse();
   /** The police helicopter from Heat 4 (#47) */
   public readonly helicopter = new PoliceHelicopter();
+  /** The ones after your friends */
+  public readonly friendHelicopters = new FriendHelicopters();
   /** Lying at 0 health (#47); the state itself is career.critical, so a reload keeps it */
   private readonly bleedOut = new BleedOut();
   private readonly friendsInTrouble = new FriendsInTrouble();
@@ -3520,6 +3523,7 @@ export class GameSimulation {
 
     this.updateCurfewPatrols(local);
     this.syncBridges();
+    this.policeResponse.friends = friendRoadblocks(this.roomSync.peers.values());
     // Combine static colliders with dynamic Bridge Roadblock Barricades
     const barricadeColliders = [...buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds), ...this.policeResponse.colliders()];
     // Prop-library props: stand knocked ones back up, then knock over what fast vehicles are about to hit
@@ -3706,15 +3710,15 @@ export class GameSimulation {
     if (local.shootCooldown > 0) local.shootCooldown = Math.max(0, local.shootCooldown - dt);
 
     // 1b. Police and gang drivers step out of their cars when you're close, and back in when you're gone (#461)
-    // Only the host's police go after anyone on foot, but whoever lies critically injured gets their officer (#47), and one who is out must get back in
-    if (this.roomSync.isHost || this.career.critical || this.crewOnFoot.members.size) {
-      for (const ev of this.crewOnFoot.updateSeats(this.agents, this.vehicles, this.crewContext(local), dt)) {
+    // Everyone's own police go after them on foot (#47), but only the host's gangs do; one who is out must get back in
+    {
+      const crews = this.roomSync.isHost ? this.agents : this.agents.filter((a) => a.isPolice || this.crewOnFoot.isOut(a.id));
+      for (const ev of this.crewOnFoot.updateSeats(crews, this.vehicles, this.crewContext(local), dt)) {
         this.armCrew(ev.agentId);
         this.sandbox.pushEvent(ev.text, 'alert');
       }
     }
-    if (this.roomSync.isHost) this.stepHeatLadder(local, dt);
-    else this.policeResponse.roadblocks = []; // a friend hosts now: nothing would ever clear yours
+    this.stepHeatLadder(local, dt);
 
     // 2. Step all vehicles
     const canFreeRecover = this.career.heat === 0;
@@ -3956,6 +3960,7 @@ export class GameSimulation {
     this.friendCars.step(this.roomSync.peers.values(), this.vehicles);
     this.friendCruisers.step(this.roomSync.peers.values(), dt, this.city);
     this.friendOfficers.step(this.roomSync.peers.values(), dt);
+    this.friendHelicopters.step(this.roomSync.peers.values(), dt);
     this.friendsInTrouble.step(this.roomSync.peers.values(), (text) => this.sandbox.pushEvent(text, 'alert'));
     this.updatePlacementPreview(local);
 
@@ -4187,6 +4192,7 @@ export class GameSimulation {
         ...this.sharedHeists.news(this.activeHeist?.nodeId),
         ...this.sharedPolice.news(local, this.agents, this.vehicles, this.elapsedSec, (id) => this.crewOnFoot.leftCar(id)),
         ...this.sharedOfficers.news(local, this.agents, this.elapsedSec, (id) => this.crewOnFoot.isOut(id)),
+        ...ladderNews(this.policeResponse.roadblocks, this.helicopter),
         car: lv ? { color: lv.color, accent: lv.accentColor, ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, damaged: lv.disabled || lv.health < lv.maxHealth * SMOKES_BELOW, ...(hasCrate ? { hasCrate: true } : {}) } : undefined,
         radio: lv ? this.carRadio.now() ?? undefined : undefined,
         town: this.townTime.news(this.townClock),
@@ -4431,7 +4437,7 @@ export class GameSimulation {
     const { input, decision } = this.crewOnFoot.step(bot, this.vehicles, this.crewContext(local), townHours(this.townClock), this.perception.zones, sight, dt);
     stepAgentOnFoot(bot, input, this.city, colliders, dt);
     pushAgentOutOfVehicles(bot, this.solidCars(), colliders);
-    if (decision.fireAt && decision.damage > 0 && this.roomSync.isHost) this.crewShot(bot, local, decision.damage);
+    if (decision.fireAt && decision.damage > 0 && (this.roomSync.isHost || bot.isPolice)) this.crewShot(bot, local, decision.damage);
   }
 
   private crewShot(bot: AgentState, local: AgentState, damage: number): void {
@@ -4572,13 +4578,14 @@ export class GameSimulation {
 
   /**
    * The heat ladder each step (#47): roadblocks and spike strips, and cruisers shooting on sight at
-   * Citywide Heat. Host only.
+   * Citywide Heat. Every wanted player's own game does this, host or not, and friends are told (sharedLadder.ts).
    */
   private stepHeatLadder(local: AgentState, dt: number): void {
     const car = this.getLocalVehicle();
     // roadblocks go down ahead of you on the street, not above you while you drive the tunnels
     const onStreet = car && !isBelowGround(this.city, car.pos) ? car : null;
-    for (const ev of this.policeResponse.step(this.city, this.career.heat, onStreet, this.vehicles, this.elapsedSec, (this.traffic ?? this.patrolFleet)?.cars ?? [], this.staticColliders)) this.sandbox.pushEvent(ev.text, ev.tone);
+    const others = [...((this.traffic ?? this.patrolFleet)?.cars ?? []), ...this.friendCruisers.cars, ...[...this.roomSync.peers.values()].flatMap((p) => (p.parked ? [p, p.parked] : [p]))];
+    for (const ev of this.policeResponse.step(this.city, this.career.heat, onStreet, this.vehicles, this.elapsedSec, others, this.staticColliders)) this.sandbox.pushEvent(ev.text, ev.tone);
     for (const run of this.fleetRuns) this.policeResponse.repaired(run.van.id); // your AI vans carry spares
     if (this.career.heat < HEAT.citywide || this.career.critical || isInOutskirts(this.city, local.pos.z)) return;
     const hour = townHours(this.townClock);

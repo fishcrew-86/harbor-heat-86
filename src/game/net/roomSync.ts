@@ -2,7 +2,7 @@ import type { ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWir
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
-import type { OfficerHitWire, OfficerWire, PropWire } from '../../../server/types';
+import type { HelicopterWire, OfficerHitWire, OfficerWire, PropWire, RoadblockWire } from '../../../server/types';
 import { PROPS_A_MESSAGE } from '../../../server/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { RadioSetting } from '../data/radioStations';
@@ -46,6 +46,9 @@ export interface PeerStatePacket extends HeistNews {
   police?: CruiserWire[];
   /** Their officers on foot (sim/friendOfficers.ts) */
   officers?: OfficerWire[];
+  /** What the police put down for them, and the helicopter after them (sim/sharedLadder.ts) */
+  roadblocks?: RoadblockWire[];
+  heli?: HelicopterWire;
   /** A spot they marked on the map for the crew (#398) */
   pin?: { x: number; z: number };
   parked?: ParkedCar;

@@ -61,6 +61,23 @@ export interface OfficerHitWire {
   at: Vec3Wire;
 }
 
+/** A police blockade or spike strip (#47): the middle of it on the road, the axis it lies along and half its length */
+export interface RoadblockWire {
+  id: string;
+  kind: 'blockade' | 'spikes';
+  x: number;
+  z: number;
+  axis: 'x' | 'z';
+  half: number;
+}
+
+/** The police helicopter after a player (#47). `light`: where its searchlight falls, while it is on */
+export interface HelicopterWire {
+  pos: Vec3Wire;
+  yaw: number;
+  light?: Vec3Wire;
+}
+
 export interface ParkedWire {
   archetype: string;
   pos: Vec3Wire;
@@ -115,6 +132,9 @@ export interface PeerStateWire {
   officers?: OfficerWire[];
   /** The police cars after them */
   police?: CruiserWire[];
+  /** What the police put across the road for them, and the helicopter after them (#47) */
+  roadblocks?: RoadblockWire[];
+  heli?: HelicopterWire;
   /** Lying limp: each joint from `pos`, in cm */
   fallen?: number[];
   /** Critically injured: whole seconds left to help them up, and 0..1 while an officer cuffs them */

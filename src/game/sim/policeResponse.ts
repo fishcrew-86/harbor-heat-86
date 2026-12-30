@@ -120,7 +120,10 @@ export function heatLadderAlert(prev: number, heat: number, locked: number, tota
 }
 
 export class PoliceResponse {
+  /** The ones put down for you */
   public roadblocks: Roadblock[] = [];
+  /** The ones put down for your friends (sharedLadder.ts): just as solid, but their games clear them */
+  public friends: Roadblock[] = [];
   /** cars whose tyres a spike strip shredded: they limp along until repaired */
   public readonly flats = new Set<string>();
   private spin: Spin | null = null;
@@ -133,6 +136,7 @@ export class PoliceResponse {
 
   public reset(): void {
     this.roadblocks = [];
+    this.friends = [];
     this.flats.clear();
     this.spin = null;
     this.pitReadyAt.clear();
@@ -148,6 +152,11 @@ export class PoliceResponse {
 
   public isSpinning(carId: string): boolean {
     return this.spin?.carId === carId;
+  }
+
+  /** Every roadblock in town */
+  public get all(): Roadblock[] {
+    return this.friends.length ? [...this.roadblocks, ...this.friends] : this.roadblocks;
   }
 
   /** Lay down and clear roadblocks, and shred the tyres of cars that cross a spike strip */
@@ -168,13 +177,13 @@ export class PoliceResponse {
         return Math.abs(across) < sp.half + 2 && Math.abs(along) < 6;
       });
       // ...or a blockade where their own cruisers couldn't get round it
-      if (kind && spot && clear(spot) && (kind === 'spikes' || lanesRound(spot, walls).length) && !this.roadblocks.some((r) => flat(r, spot) < 20)) {
+      if (kind && spot && clear(spot) && (kind === 'spikes' || lanesRound(spot, walls).length) && !this.all.some((r) => flat(r, spot) < 20)) {
         this.roadblocks.push({ id: `${kind}_${++this.seq}`, kind, ...spot, untilSec: nowSec + T.roadblockSec });
         this.nextDeploySec = nowSec + T.deployEverySec;
         events.push({ text: kind === 'spikes' ? 'SPIKE STRIP AHEAD!' : 'POLICE BLOCKADE AHEAD!', tone: 'alert' });
       }
     }
-    for (const strip of this.roadblocks) {
+    for (const strip of this.all) {
       if (strip.kind !== 'spikes') continue;
       for (const v of vehicles) {
         if (v.archetype === 'police' || this.flats.has(v.id) || !v.grounded || VEHICLE_ARCHETYPES[v.archetype].air || v.archetype === 'boat') continue;
@@ -191,7 +200,7 @@ export class PoliceResponse {
 
   /** Blockade barriers, as walls for cars and people */
   public colliders(): SolidBox[] {
-    return this.roadblocks.filter((r) => r.kind === 'blockade').map((r) => {
+    return this.all.filter((r) => r.kind === 'blockade').map((r) => {
       const hx = r.axis === 'x' ? r.half : BLOCKADE_DEPTH / 2, hz = r.axis === 'x' ? BLOCKADE_DEPTH / 2 : r.half;
       return { id: r.id, minX: r.x - hx, maxX: r.x + hx, minY: 0, maxY: BLOCKADE_HEIGHT, minZ: r.z - hz, maxZ: r.z + hz };
     });
@@ -200,7 +209,7 @@ export class PoliceResponse {
   /** Blockades as things street traffic stops short of, so lane cars queue behind the barrier line (#47) */
   public trafficBodies(): { pos: Vec3; vel: Vec3; radius: number }[] {
     const out: { pos: Vec3; vel: Vec3; radius: number }[] = [];
-    for (const r of this.roadblocks) {
+    for (const r of this.all) {
       if (r.kind !== 'blockade') continue;
       for (let u = -r.half + 1; u <= r.half - 1 + 1e-6; u += 2) {
         out.push({ pos: { x: r.axis === 'x' ? r.x + u : r.x, y: 0, z: r.axis === 'x' ? r.z : r.z + u }, vel: { x: 0, y: 0, z: 0 }, radius: 2.2 });
@@ -213,7 +222,7 @@ export class PoliceResponse {
   public holdShort<C extends { throttle: number; handbrake: boolean }>(v: VehicleState, cmd: C): C {
     const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
     const nose = VEHICLE_ARCHETYPES[v.archetype].length / 2;
-    for (const r of this.roadblocks) {
+    for (const r of this.all) {
       if (r.kind !== 'blockade') continue;
       const dx = r.x - v.pos.x, dz = r.z - v.pos.z;
       const across = r.axis === 'x' ? -dx : -dz;
@@ -233,7 +242,7 @@ export class PoliceResponse {
    * beside the end, then straight past. Null when nothing is in its way.
    */
   public wayRound(v: VehicleState, way: readonly Point[], walls: readonly SolidBox[]): { aim: Point; speed: number } | null {
-    for (const r of this.roadblocks) {
+    for (const r of this.all) {
       if (r.kind !== 'blockade') continue;
       // along: distance to the barrier line, positive ahead of it on the side the cruiser is on; across: from its middle
       const split = (p: Point) => (r.axis === 'x' ? { along: p.z - r.z, across: p.x - r.x } : { along: p.x - r.x, across: p.z - r.z });

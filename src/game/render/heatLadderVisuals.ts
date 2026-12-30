@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Roadblock } from '../sim/policeResponse';
-import type { PoliceHelicopter } from '../sim/policeHelicopter';
+import type { HelicopterView } from '../sim/sharedLadder';
 import { LIGHT_RADIUS } from '../sim/policeHelicopter';
 import { radialTexture } from './atmosphere';
 
@@ -235,21 +235,18 @@ function makeBeam(): { mesh: THREE.Mesh; mat: THREE.ShaderMaterial } {
   return { mesh: new THREE.Mesh(geo, m), mat: m };
 }
 
-export function createHeatLadderVisuals(): {
-  group: THREE.Group;
-  update(roadblocks: readonly Roadblock[], heli: PoliceHelicopter, elapsedSec: number, nightFactor: number): void;
-  dispose(): void;
-} {
-  const group = new THREE.Group();
-  group.name = 'heat_ladder';
-  const shown = new Map<string, RoadblockVisual>();
+/** One helicopter with its beam and the pool of light it throws */
+interface HelicopterRig {
+  parts: ReturnType<typeof makeHelicopter>;
+  beam: ReturnType<typeof makeBeam>;
+  pool: THREE.Mesh;
+  poolMat: THREE.MeshBasicMaterial;
+  ringMat: THREE.MeshBasicMaterial;
+}
 
-  const heli = makeHelicopter();
-  heli.root.visible = false;
-  group.add(heli.root);
+function makeRig(group: THREE.Group): HelicopterRig {
+  const parts = makeHelicopter();
   const beam = makeBeam();
-  beam.mesh.visible = false;
-  group.add(beam.mesh);
   const tex = typeof document === 'undefined' ? undefined : radialTexture();
   const poolMat = new THREE.MeshBasicMaterial({
     map: tex, color: 0xfff1c8, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false,
@@ -257,23 +254,37 @@ export function createHeatLadderVisuals(): {
   });
   const pool = new THREE.Mesh(new THREE.CircleGeometry(LIGHT_RADIUS * 1.4, 28), poolMat);
   pool.rotation.x = -Math.PI / 2;
-  pool.visible = false;
-  group.add(pool);
   // A bright rim round the pool so it still reads on sunlit ground
   const ringMat = new THREE.MeshBasicMaterial({
     color: 0xffe27a, transparent: true, opacity: 0.85, depthWrite: false,
     polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8,
   });
-  const ring = new THREE.Mesh(new THREE.RingGeometry(LIGHT_RADIUS * 0.8, LIGHT_RADIUS * 1.1, 40), ringMat);
-  pool.add(ring); // lies flat with the pool
+  pool.add(new THREE.Mesh(new THREE.RingGeometry(LIGHT_RADIUS * 0.8, LIGHT_RADIUS * 1.1, 40), ringMat)); // lies flat with the pool
+  group.add(parts.root, beam.mesh, pool);
+  return { parts, beam, pool, poolMat, ringMat };
+}
+
+export function createHeatLadderVisuals(): {
+  group: THREE.Group;
+  /** `helis`: yours first, then your friends'. `viewer`: the light that really lights the ground is the one nearest to them */
+  update(roadblocks: readonly Roadblock[], helis: readonly HelicopterView[], elapsedSec: number, nightFactor: number, viewer?: { x: number; z: number }): void;
+  dispose(): void;
+} {
+  const group = new THREE.Group();
+  group.name = 'heat_ladder';
+  const shown = new Map<string, RoadblockVisual>();
+  const rigs = [makeRig(group)];
+  const hide = (r: HelicopterRig) => { r.parts.root.visible = r.beam.mesh.visible = r.pool.visible = false; };
+  hide(rigs[0]);
   const spot = new THREE.SpotLight(0xfff1c8, 0, 120, 0.2, 0.5, 1.2);
   spot.castShadow = false;
   group.add(spot);
   group.add(spot.target);
   const from = new THREE.Vector3();
   const to = new THREE.Vector3();
+  const down = new THREE.Vector3(0, -1, 0);
 
-  const update = (roadblocks: readonly Roadblock[], h: PoliceHelicopter, t: number, night: number) => {
+  const update = (roadblocks: readonly Roadblock[], helis: readonly HelicopterView[], t: number, night: number, viewer?: { x: number; z: number }) => {
     const n = Math.max(0, Math.min(1, night));
     // Roadblocks: add new ones, drop cleared ones
     const ids = new Set(roadblocks.map((r) => r.id));
@@ -298,35 +309,45 @@ export function createHeatLadderVisuals(): {
     }
     for (const [m, night] of REFLECTIVE) m.emissiveIntensity = night * n;
 
-    // Helicopter
-    heli.root.visible = h.active;
-    beam.mesh.visible = pool.visible = h.lightOn;
+    // Helicopters
+    const flying = helis.filter((h) => h.active);
+    while (rigs.length < flying.length) rigs.push(makeRig(group));
     spot.intensity = 0;
-    if (!h.active) return;
-    heli.root.position.set(h.pos.x, h.pos.y + 1.1, h.pos.z);
-    heli.root.rotation.set(0, h.yaw, 0);
-    // Nose down a touch when it flies
-    heli.root.rotateX(0.08);
-    heli.rotor.rotation.y = t * 24;
-    heli.tailRotor.rotation.x = t * 40;
-    const beat = Math.floor(t * 2.5) % 2 === 0;
-    heli.red.emissiveIntensity = beat ? 1.6 : 0.15;
-    heli.blue.emissiveIntensity = beat ? 0.15 : 1.6;
-    if (!beam.mesh.visible) return;
-    heli.lamp.getWorldPosition(from);
-    to.set(h.light.x, h.light.y + 0.05, h.light.z);
-    const len = from.distanceTo(to);
-    beam.mesh.position.copy(from);
-    beam.mesh.scale.set(1, len, 1);
-    // Point the cone's -y axis at the light pool
-    beam.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), to.clone().sub(from).normalize());
-    beam.mat.uniforms.uOpacity.value = 0.05 + 0.3 * n;
-    pool.position.set(to.x, to.y + 0.03, to.z);
-    poolMat.opacity = 0.6 - 0.1 * n;
-    ringMat.opacity = 0.85 - 0.6 * n;
-    spot.position.copy(from);
-    spot.target.position.copy(to);
-    spot.intensity = 40 + 260 * n;
+    let nearest = Infinity;
+    rigs.forEach((rig, i) => {
+      const h = flying[i];
+      if (!h) return hide(rig);
+      const { parts, beam } = rig;
+      parts.root.visible = true;
+      beam.mesh.visible = rig.pool.visible = h.lightOn;
+      parts.root.position.set(h.pos.x, h.pos.y + 1.1, h.pos.z);
+      parts.root.rotation.set(0, h.yaw, 0);
+      // Nose down a touch when it flies
+      parts.root.rotateX(0.08);
+      parts.rotor.rotation.y = t * 24 + i;
+      parts.tailRotor.rotation.x = t * 40;
+      const beat = Math.floor(t * 2.5 + i * 0.5) % 2 === 0;
+      parts.red.emissiveIntensity = beat ? 1.6 : 0.15;
+      parts.blue.emissiveIntensity = beat ? 0.15 : 1.6;
+      if (!h.lightOn) return;
+      parts.lamp.getWorldPosition(from);
+      to.set(h.light.x, h.light.y + 0.05, h.light.z);
+      const len = from.distanceTo(to);
+      beam.mesh.position.copy(from);
+      beam.mesh.scale.set(1, len, 1);
+      // Point the cone's -y axis at the light pool
+      beam.mesh.quaternion.setFromUnitVectors(down, to.clone().sub(from).normalize());
+      beam.mat.uniforms.uOpacity.value = 0.05 + 0.3 * n;
+      rig.pool.position.set(to.x, to.y + 0.03, to.z);
+      rig.poolMat.opacity = 0.6 - 0.1 * n;
+      rig.ringMat.opacity = 0.85 - 0.6 * n;
+      const away = viewer ? Math.hypot(to.x - viewer.x, to.z - viewer.z) : i;
+      if (away >= nearest) return;
+      nearest = away;
+      spot.position.copy(from);
+      spot.target.position.copy(to);
+      spot.intensity = 40 + 260 * n;
+    });
   };
   const dispose = () => {
     for (const vis of shown.values()) removeRoadblock(vis);
