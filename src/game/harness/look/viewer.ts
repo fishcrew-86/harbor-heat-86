@@ -6,6 +6,7 @@ import { gunModelsSettled } from '../../render/gunMeshes';
 import { printerBodiesSettled } from '../../render/printerMeshes';
 import { ratPenSettled } from '../../render/ratPenMesh';
 import { vehicleModelsSettled } from '../../render/vehicleModels';
+import { helicopterSettled } from '../../render/policeHelicopterMesh';
 import { SFX_BANK } from '../../audio/sfxBank';
 import { analyzeSound, encodeWav, FFT_SIZE, spectrogram, type SoundReport } from './audioAnalysis';
 import { buildModel, listModelIds } from './modelCatalog';
@@ -191,7 +192,7 @@ async function model(spec: string | { name: string; gltfBase64: string }): Promi
   await loadArtModels();
   const id = typeof spec === 'string' ? spec : spec.name;
   const obj = typeof spec === 'string' ? await buildModel(spec) : await loadGltf(spec.gltfBase64);
-  await Promise.all([printerBodiesSettled(), ratPenSettled(), gunModelsSettled(), crewModelsSettled(), vehicleModelsSettled()]);
+  await Promise.all([printerBodiesSettled(), ratPenSettled(), gunModelsSettled(), crewModelsSettled(), vehicleModelsSettled(), helicopterSettled()]);
   const stats = measure(id, obj);
   drawModelSheet(id, obj, stats);
   return stats;

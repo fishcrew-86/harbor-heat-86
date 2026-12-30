@@ -3,6 +3,7 @@ import type { Roadblock } from '../sim/policeResponse';
 import type { HelicopterView } from '../sim/sharedLadder';
 import { LIGHT_RADIUS } from '../sim/policeHelicopter';
 import { radialTexture } from './atmosphere';
+import { makeHelicopter, type HelicopterModel } from './policeHelicopterMesh';
 
 /**
  * What the heat ladder looks like (#47): police blockades and spike strips across the road, and the police
@@ -141,61 +142,6 @@ function makeSpikes(r: Roadblock): RoadblockVisual {
   return { group: g, lamps };
 }
 
-function makeHelicopter(): { root: THREE.Group; rotor: THREE.Group; tailRotor: THREE.Group; red: THREE.MeshStandardMaterial; blue: THREE.MeshStandardMaterial; lamp: THREE.Object3D } {
-  const root = new THREE.Group();
-  root.name = 'police_helicopter';
-  const navy = mat(0x2c4478, 0.5, 0.2);
-  const white = mat(0xe8e8e2, 0.5, 0.2);
-  const glass = new THREE.MeshStandardMaterial({ color: 0x9fc4e8, roughness: 0.15, metalness: 0.3, transparent: true, opacity: 0.7, flatShading: true });
-  const dark = mat(0x202226, 0.6, 0.5);
-  // Cabin: a fat box with a glass nose; +z is forward
-  root.add(box(2.0, 1.7, 3.4, navy, 0, 0.2, 0));
-  root.add(box(2.02, 0.42, 3.42, white, 0, -0.25, 0)); // white belly stripe
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(1.0, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), glass);
-  nose.rotation.x = Math.PI / 2;
-  nose.scale.set(1, 1.2, 0.9);
-  nose.position.set(0, 0.3, 1.7);
-  root.add(nose);
-  root.add(box(1.4, 0.5, 1.8, navy, 0, 1.25, -0.2)); // engine hump
-  // Tail boom, fin and tail rotor
-  const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.38, 4.8, 8), navy);
-  boom.rotation.x = Math.PI / 2;
-  boom.position.set(0, 0.6, -3.9);
-  root.add(boom);
-  root.add(box(0.12, 1.3, 0.8, white, 0, 1.1, -6.1));
-  root.add(box(1.4, 0.08, 0.5, navy, 0, 0.65, -5.6));
-  const tailRotor = new THREE.Group();
-  tailRotor.position.set(0.2, 1.1, -6.2);
-  tailRotor.add(box(0.05, 1.3, 0.14, dark));
-  root.add(tailRotor);
-  // Skids
-  for (const s of [-1, 1]) {
-    const skid = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 3.6, 6), dark);
-    skid.rotation.x = Math.PI / 2;
-    skid.position.set(s * 1.05, -1.05, 0.1);
-    root.add(skid);
-    for (const z of [-0.9, 0.9]) root.add(box(0.07, 0.5, 0.07, dark, s * 0.95, -0.8, z));
-  }
-  // Main rotor: mast and two long blades, spun by update
-  root.add(box(0.18, 0.5, 0.18, dark, 0, 1.7, 0));
-  const rotor = new THREE.Group();
-  rotor.position.set(0, 1.98, 0);
-  rotor.add(box(10.5, 0.05, 0.32, dark));
-  rotor.add(box(0.32, 0.05, 10.5, dark));
-  root.add(rotor);
-  // Beacons
-  const red = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.3 });
-  const blue = new THREE.MeshStandardMaterial({ color: 0x3b82f6, emissive: 0x3b82f6, emissiveIntensity: 0.3 });
-  root.add(box(0.22, 0.14, 0.22, red, -0.5, 1.12, 0.6));
-  root.add(box(0.22, 0.14, 0.22, blue, 0.5, 1.12, 0.6));
-  // Searchlight housing under the nose
-  const lamp = new THREE.Group();
-  lamp.position.set(0, -0.75, 1.3);
-  lamp.add(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.4, 10), dark));
-  root.add(lamp);
-  return { root, rotor, tailRotor, red, blue, lamp };
-}
-
 /**
  * The searchlight beam: an additive cone, brightest at the lamp and fading toward the ground and toward its edges,
  * so it reads as light (stars and signs still show through). Length 1 along -y from its origin, scaled to reach.
@@ -237,7 +183,7 @@ function makeBeam(): { mesh: THREE.Mesh; mat: THREE.ShaderMaterial } {
 
 /** One helicopter with its beam and the pool of light it throws */
 interface HelicopterRig {
-  parts: ReturnType<typeof makeHelicopter>;
+  parts: HelicopterModel;
   beam: ReturnType<typeof makeBeam>;
   pool: THREE.Mesh;
   poolMat: THREE.MeshBasicMaterial;
@@ -320,7 +266,7 @@ export function createHeatLadderVisuals(): {
       const { parts, beam } = rig;
       parts.root.visible = true;
       beam.mesh.visible = rig.pool.visible = h.lightOn;
-      parts.root.position.set(h.pos.x, h.pos.y + 1.1, h.pos.z);
+      parts.root.position.set(h.pos.x, h.pos.y, h.pos.z);
       parts.root.rotation.set(0, h.yaw, 0);
       // Nose down a touch when it flies
       parts.root.rotateX(0.08);
@@ -329,9 +275,11 @@ export function createHeatLadderVisuals(): {
       const beat = Math.floor(t * 2.5 + i * 0.5) % 2 === 0;
       parts.red.emissiveIntensity = beat ? 1.6 : 0.15;
       parts.blue.emissiveIntensity = beat ? 0.15 : 1.6;
+      parts.lens.emissiveIntensity = h.lightOn ? 3 : 0.1;
       if (!h.lightOn) return;
       parts.lamp.getWorldPosition(from);
       to.set(h.light.x, h.light.y + 0.05, h.light.z);
+      parts.lamp.lookAt(to);
       const len = from.distanceTo(to);
       beam.mesh.position.copy(from);
       beam.mesh.scale.set(1, len, 1);

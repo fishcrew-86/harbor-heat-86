@@ -476,9 +476,10 @@ export const criticalScenarios: { name: string; run: (h: AgentHarness) => void }
       expect([...lamps, ...shapes].every((p) => gone.has(p)), 'their own parts are freed');
       const paint = parts.filter((p) => p instanceof THREE.MeshStandardMaterial && !gone.has(p));
       expect(paint.length > 0, 'the shared paint stays');
+      const helicopter = watch(visuals.group.getObjectByName('police_helicopter')!);
       const rest = watch(visuals.group);
       visuals.dispose();
-      expect(rest.length > 10 && rest.every((p) => gone.has(p)), 'and closing frees the helicopter');
+      expect(helicopter.length > 0 && rest.length > helicopter.length && rest.every((p) => gone.has(p)), 'and closing frees the helicopter');
     },
   },
 ];
