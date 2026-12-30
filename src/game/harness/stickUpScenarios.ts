@@ -192,8 +192,13 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
         expect(!cashIn(h).length && !(till(h, shop)!.readyIn > 0) && heatOf(h) === 0, why);
       };
       stand(h, shop, 'counter');
+      expect(h.sim.holdView() === null, 'no ring before the hold (#869)');
       holdTill(h, shop, nearlySec);
+      const ring = h.sim.holdView();
+      expect(ring?.label === 'EMPTYING THE TILL' && Math.abs(ring.leftSec - 0.5) < 0.1
+        && Math.abs(ring.progress - nearlySec / CLERK_MOODS.steady.tillSec) < 0.05, `the ring should show the till nearly empty: ${JSON.stringify(ring)}`);
       h.wait(0.1, AIM);
+      expect(h.sim.holdView() === null, 'letting go should hide the ring');
       nothing('letting go of [E] should start over');
       holdTill(h, shop, nearlySec);
       a.activeSlot = a.slots.indexOf(null);

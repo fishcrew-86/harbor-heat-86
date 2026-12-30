@@ -307,7 +307,6 @@ export interface SimSnapshot {
   /** The item screen that's open (#542) */
   screen: ScreenView | null;
   /** 0..1 while [E] is held to take a held-up person's wallet (#380); null otherwise */
-  robProgress: number | null;
   /** The Gem Exchange robbery (#558), its warning's countdown when you are near, and whether your drill is on the safe */
   store: StoreState;
   storeAlarmSec: number | null;
@@ -1479,6 +1478,13 @@ export class GameSimulation {
   private victimInReach(local: AgentState): Pedestrian | null {
     if ((!this.armedOnFoot(local) && !this.holdingBat(local)) || !local.masked) return null;
     return this.population?.people.find((p) => p.state === 'heldUp' && this.apart(p.pos, local.pos) <= HOLD_UP.reach) ?? null;
+  }
+
+  /** The [E] hold under way, for the ring: a wallet, a till or a store heist's job */
+  public holdView(): { progress: number; leftSec: number; label: string } | null {
+    const rob = this.robHold && { sec: this.robHold.sec, need: HOLD_UP.takeSec, label: 'Taking the wallet' };
+    const hold = rob || this.robbery.holding || this.stickUps.holding;
+    return hold && { progress: Math.min(1, hold.sec / hold.need), leftSec: hold.need - hold.sec, label: hold.label.toUpperCase() };
   }
 
   /**
@@ -6296,7 +6302,6 @@ export class GameSimulation {
       currentDistrict: getDistrictAt(this.city, local.pos.x, local.pos.z),
       inOutskirts: isInOutskirts(this.city, local.pos.z),
       contextPrompt: this.computeContextPrompt(local),
-      robProgress: this.robHold ? Math.min(1, this.robHold.sec / HOLD_UP.takeSec) : (this.robbery.progress ?? this.stickUps.progress),
       store: this.robbery.state,
       storeAlarmSec: this.robbery.countdown(local),
       drillOut: this.robbery.drillOut,
