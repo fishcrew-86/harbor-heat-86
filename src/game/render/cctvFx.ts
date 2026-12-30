@@ -17,7 +17,8 @@ const SHOW = 55;
 const RIM = 0.1;
 const RAYS = 28;
 const PITCH = 0.35;
-const LIVE = new THREE.Color(0xffc861), ALERT = new THREE.Color(0xff2a1a), LOOPED = new THREE.Color(0x46e08a);
+/** White while it only watches, amber as it notices you, red when the call is about to go out */
+const LIVE = new THREE.Color(0xeef4ff), NOTICED = new THREE.Color(0xffc861), ALERT = new THREE.Color(0xff2a1a), LOOPED = new THREE.Color(0x46e08a);
 
 interface Drawn {
   cam: SecurityCamera;
@@ -154,12 +155,13 @@ export class CctvFx {
         // a looped camera's patch blinks through its last five seconds
         const ending = status === 'looped' && this.cameras.loopLeft(cam) < 5 && time % 0.5 < 0.25;
         const color = status === 'looped' && !ending ? LOOPED : LIVE;
-        const strength = (me.masked ? 1 : 0.6) * (1 - night * 0.45);
-        d.floor.material.color.copy(color).lerp(ALERT, status === 'live' ? level : 0);
+        const strength = (me.masked ? 1 : 0.8) * (1 - night * 0.45);
+        d.floor.material.color.copy(color);
+        if (status === 'live' && level > 0) d.floor.material.color.copy(NOTICED).lerp(ALERT, level);
         d.beam.material.color.copy(d.floor.material.color);
         d.rim.material.color.copy(d.floor.material.color);
-        d.floor.material.opacity = (0.09 + level * 0.3) * strength;
-        d.rim.material.opacity = (0.6 + level * 0.3) * strength;
+        d.floor.material.opacity = (level > 0 || status === 'looped' ? 0.12 + level * 0.3 : 0.05) * strength;
+        d.rim.material.opacity = (0.75 + level * 0.25) * strength;
         d.beam.material.opacity = (0.015 + level * 0.05) * strength;
       }
       if (level > 0 && time >= d.tick) {
