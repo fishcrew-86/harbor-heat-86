@@ -95,7 +95,7 @@ Hold [E], masks, the alarm warning, police waves, bags that fill your hands, the
 
 "The Overhang": a new, much larger gallery on today's lot, replacing the 34 × 16 m box with about three times its floor space. The land there is only about 20 m deep and 46 m wide (the canal is south, the tunnel drain east), so it grows upwards and out over the water.
 
-The look is 1980s contemporary art museum: three white volumes stacked askew, a sawtooth roof of skylights, a red stair tower, blocks of cobalt and yellow, neon sculpture on the quay. Unmistakable from the parkway and the canal, day and night.
+The look is a modern art museum, after the Guggenheim: smooth curved bands of pale stone that widen as they rise, ribbons of glass between them, a timber ceiling under the overhang and one bronze on the quay. One material and few colours; the art is inside, not on the walls outside. Unmistakable from the parkway and the canal, day and night.
 
 | Level | Size (about) | Holds |
 |---|---|---|
