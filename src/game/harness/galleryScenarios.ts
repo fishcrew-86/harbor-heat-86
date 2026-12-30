@@ -1,0 +1,306 @@
+import { GALLERY_ELEVATOR, GALLERY_FIRST_ID, GALLERY_ID, GALLERY_SECOND_ID, GALLERY_VOLUMES, GALLERY_Y } from '../data/artGallery';
+import { resolveCityPlacementVec3 } from '../data/sites';
+import type { Site } from '../data/sites';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { createEmptyPlayerInput } from '../sim/botAI';
+import { isNavigableWater } from '../sim/boatPhysics';
+import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
+import { buildSolidColliders, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from '../sim/math';
+import { SavedSession } from '../sim/savedSession';
+import { stepVehiclePhysics } from '../sim/vehiclePhysics';
+import { AgentHarness } from './agentHarness';
+import { withSavedCareer } from './saveFixture';
+
+/** The Overhang, Tideline's Art Gallery (#858). Discovered and run by scenarios.ts. */
+
+function expect(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Error(msg);
+}
+
+/** x and z from the ground floor's middle, east and south positive */
+type Path = [x: number, z: number][];
+
+function visit(h: AgentHarness, extra: SolidBox[] = []) {
+  const { city } = h.sim;
+  const { x: cx, z: cz } = GALLERY_VOLUMES.ground;
+  const site = city.sites.find(({ id }) => id === GALLERY_ID)!;
+  const me = h.sim.getLocalAgent();
+  if (h.sim.getLocalVehicle()) h.press('enter_exit');
+  const colliders = [...buildSolidColliders(city), ...extra];
+  const place = (lx: number, lz: number, y = 0) => {
+    me.pos = { x: cx + lx, y, z: cz + lz };
+    me.vel = { x: 0, y: 0, z: 0 };
+  };
+  const settle = () => {
+    me.vel = { x: 0, y: 0, z: 0 };
+    for (let i = 0; i < 120; i++) stepAgentOnFoot(me, createEmptyPlayerInput(), city, colliders, 1 / 60);
+  };
+  const walk = (label: string, path: Path, tick?: () => void) => {
+    for (const [lx, lz] of path) {
+      const left = () => Math.hypot(cx + lx - me.pos.x, cz + lz - me.pos.z);
+      let i = 0;
+      for (; i < 1500 && left() > 0.3; i++) {
+        me.yaw = Math.atan2(cx + lx - me.pos.x, cz + lz - me.pos.z);
+        stepAgentOnFoot(me, { ...createEmptyPlayerInput(), throttle: 1 }, city, colliders, 1 / 60);
+        tick?.();
+      }
+      expect(i < 1500, `${label}: stalled at (${(me.pos.x - cx).toFixed(1)}, ${(me.pos.z - cz).toFixed(1)}, y ${me.pos.y.toFixed(2)}) heading for (${lx}, ${lz})`);
+      me.vel = { x: 0, y: 0, z: 0 };
+    }
+    settle();
+  };
+  const level = (label: string, y: number) => expect(Math.abs(me.pos.y - y) < 0.15, `${label}: should stand at ${y} m, is at ${me.pos.y.toFixed(2)}`);
+  const indoors = (label: string) => () => expect(me.insideBuildingId?.startsWith(GALLERY_ID),
+    `${label}: counted as outside at (${(me.pos.x - cx).toFixed(1)}, ${(me.pos.z - cz).toFixed(1)}, y ${me.pos.y.toFixed(2)})`);
+  const near = (n: Site['nodes'][string]) => Math.hypot(me.pos.x - n.x, me.pos.z - n.z) < 0.5 && Math.abs(me.pos.y - n.baseY) < 0.2;
+  return { me, city, site, colliders, place, settle, walk, level, indoors, near, cx, cz };
+}
+
+const { ground: G, first: F, second: S, roof: R } = GALLERY_Y;
+/** From the hall up the grand stair, round the balcony and up the second stair */
+const GRAND_STAIR: Path = [[2.2, 5.6], [-9.8, 5.6]];
+const SECOND_STAIR: Path = [[-11.8, 8.7], [0.8, 8.7]];
+/** The red tower's stair: one storey, from its foot to the next floor */
+const TOWER_STOREY: Path = [[-15.85, 3.6], [-15.85, -3.1], [-17.75, -3.1], [-17.75, 3.6]];
+/** From the hall through the packing and loading rooms to the vault */
+const HALL_TO_VAULT: Path = [[4, 3.2], [7.5, 3.2], [15, 3.4], [15.2, -4], [9.5, -4]];
+
+export const galleryScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
+  {
+    name: 'gallery (#858): three floors stand on the lot and boats pass under the overhang',
+    run: (h) => {
+      const { city } = h.sim;
+      for (const [id, y] of [[GALLERY_ID, GALLERY_Y.ground], [GALLERY_FIRST_ID, GALLERY_Y.first], [GALLERY_SECOND_ID, GALLERY_Y.second]] as const) {
+        const b = city.buildings.find((o) => o.id === id);
+        expect(b, `${id} should be in the city`);
+        expect(b.baseY === y, `${id} should start at ${y} m, starts at ${b.baseY}`);
+      }
+      const colliders = buildSolidColliders(city);
+      const ours = colliders.filter(({ id }) => id.startsWith('gal_') || id.includes('bldg_art_gallery'));
+      expect(ours.length > 0, 'the gallery should be solid');
+      for (const c of ours) {
+        expect(c.maxZ <= 89.001, `${c.id} reaches z ${c.maxZ.toFixed(1)}, into the open channel`);
+        expect(c.maxZ <= 82 || c.minZ >= 104 || c.minY >= 5, `${c.id} hangs at ${c.minY.toFixed(1)} m, in a boat's way`);
+      }
+      const boat = h.sim.vehicles.find((v) => VEHICLE_ARCHETYPES[v.archetype].water)!;
+      // the open channel, and the water right under the overhang
+      for (const z of [93, 85.5]) {
+        boat.pos = { x: GALLERY_VOLUMES.ground.x + 64, y: city.waterY, z };
+        boat.vel = { x: 0, y: 0, z: 0 };
+        boat.yaw = -Math.PI / 2;
+        boat.health = 100;
+        for (let i = 0; i < 3600 && boat.pos.x > -330; i++) stepVehiclePhysics(boat, { ...createEmptyPlayerInput(), throttle: 1 }, city, colliders, 1 / 60);
+        const where = `(${boat.pos.x.toFixed(1)}, ${boat.pos.z.toFixed(1)})`;
+        expect(boat.pos.x <= -330, `the boat at z ${z} stopped at ${where}`);
+        expect(Math.abs(boat.pos.z - z) < 0.5 && isNavigableWater(city, boat.pos.x, boat.pos.z), `the boat at z ${z} was pushed off course to ${where}`);
+        expect(boat.health === 100, `the boat at z ${z} was damaged: ${boat.health}`);
+      }
+    },
+  },
+  {
+    name: 'gallery (#858): every room can be walked to, by the grand stair, the service stair and the elevator',
+    run: (h) => {
+      const v = visit(h);
+      v.place(-7, -6);
+      v.settle();
+      // ground: shop, court, packing, loading, vault
+      v.walk('ground floor', [[-7, -1], [2.2, 0], ...HALL_TO_VAULT], v.indoors('ground floor'));
+      v.level('vault', G);
+      v.place(2.2, 0);
+      v.walk('grand stair', GRAND_STAIR, v.indoors('grand stair'));
+      v.level('grand stair', F);
+      v.walk('balcony to the white hall', [[-11.8, 0], [-11.8, -3.2], [4.8, -3.2], [4.8, 0], [10, 0], [22, 0], [15.5, 5], [15.5, 9.5]], v.indoors('white hall'));
+      v.level('neon room', F);
+      v.walk('restoration studio', [[7, 12.6], [1, 11.4], [-12, 11.4]], v.indoors('studio'));
+      v.level('studio', F);
+      v.walk('service door', [[-16.6, 7], [-16.6, 4.4], [-12, 4.4]], v.indoors('service door'));
+      v.walk('second stair', SECOND_STAIR, v.indoors('second stair'));
+      v.level('second stair', S);
+      v.walk('great hall', [[3.75, 8.7], [3.75, 12], [3.75, 23]], v.indoors('great hall'));
+      v.level('great hall', S);
+      v.walk('the long way round', [[-12.6, 23], [-12.6, 8.5], [-11, 6.7], [-8, 6.7]], v.indoors('the long way'));
+      v.walk('office and security room', [[5, 6.2], [5, -2.1], [0, -2.1], [0, -5], [0, -2.1], [-8.2, -1.8], [-11.5, -1.8], [-11.5, -4]], v.indoors('offices'));
+      v.level('security room', S);
+
+      // the red tower, from its street door to the terrace
+      v.place(-24, 5.2);
+      v.walk('tower door', [[-19, 5.2], [-15.85, 5]]);
+      v.walk('service stair to the first floor', TOWER_STOREY, v.indoors('service stair'));
+      v.level('service stair', F);
+      v.walk('service stair to the terrace', TOWER_STOREY);
+      v.level('terrace', S);
+      expect(v.me.insideBuildingId === null, 'the terrace is outdoors');
+      v.walk('terrace door', [[-16.4, 3.6], [-16.4, 4.6], [-12, 4.6]]);
+      expect(v.me.insideBuildingId === GALLERY_SECOND_ID, 'the terrace door should lead into the security room');
+
+      // the elevator stops at all three
+      v.place(GALLERY_ELEVATOR.x - v.cx, GALLERY_ELEVATOR.z - v.cz);
+      for (const [y, presses] of [[F, 1], [S, 2]] as const) {
+        // the first press offers the lowest other floor, the next one the floor above it
+        for (let i = 0; i < presses; i++) {
+          h.wait(0.2);
+          h.press('interact');
+        }
+        h.wait(4.5);
+        v.level('elevator', y);
+      }
+      v.walk('out of the elevator', [[4.4, -2.5]], v.indoors('elevator'));
+    },
+  },
+  {
+    name: 'gallery (#858): front, quay, van-bay and roof ways in all reach the vault',
+    run: (h) => {
+      const v = visit(h);
+      const vault = v.site.nodes.vault;
+      const atVault = (label: string) => expect(v.near(vault), `${label} should end at the vault`);
+      v.place(-7, -11);
+      v.walk('front door', [[-7, -6], [-7, -1], [2.2, 0], ...HALL_TO_VAULT]);
+      atVault('front door');
+      v.place(-22.5, -4);
+      v.walk('quay door', [[-22.5, 9], [3.6, 9], [3.6, 6], [4, 3.2], ...HALL_TO_VAULT]);
+      atVault('quay door');
+      v.place(24.5, -4);
+      v.walk('van bay', [[15, -4], [9.5, -4]]);
+      atVault('van bay');
+      v.place(-24, 5.2);
+      v.walk('up the tower', [[-19, 5.2], [-15.85, 5], ...TOWER_STOREY, ...TOWER_STOREY, [-17.9, 14], [-12, 14], [-11.5, 3.2], [4.6, 3.2]]);
+      v.level('roof', R);
+      expect(v.me.insideBuildingId === null, 'the roof is outdoors');
+      v.walk('through the skylight', [[7, 3.2]]);
+      v.level('skylight', S);
+      expect(v.me.insideBuildingId === GALLERY_SECOND_ID, 'the skylight should drop onto the top balcony');
+      v.walk('down from the balcony', [[6, 6.2], [1.5, 6.2], [1.5, 8.7], [-11.8, 8.7]]);
+      v.level('first floor', F);
+      v.walk('down to the hall', [[-11.8, 5.6], [2.2, 5.6], ...HALL_TO_VAULT]);
+      atVault('skylight');
+    },
+  },
+  {
+    name: 'gallery (#858): a heavy bag gets from the vault to the van bay in the player\'s hands',
+    run: (h) => {
+      const v = visit(h);
+      v.place(9.5, -4);
+      const bag = h.cheatGiveItem('vault_duffel');
+      expect(bag !== null, 'the bag should go into your hands');
+      v.walk('carry-out', [[15, -4], [24.5, -4]]);
+      const getaway = resolveCityPlacementVec3(v.city, 'gallery_getaway');
+      expect(v.me.slots.includes(bag!) && Math.hypot(v.me.pos.x - getaway.x, v.me.pos.z - getaway.z) < 0.5, 'the bag should reach the van bay still in your hands');
+    },
+  },
+  {
+    name: 'gallery (#858): with all four shutters shut, every room still reaches a way out',
+    run: (h) => {
+      const nodes = h.sim.city.sites.find(({ id }) => id === GALLERY_ID)!.nodes;
+      const shutters = [0, 1, 2, 3].map((i): SolidBox => {
+        const n = nodes[`shutter_${i}`];
+        expect(n, `shutter_${i} should be placed`);
+        const across = Math.abs(Math.cos(n.yaw)) > 0.5; // it faces north or south, so it spans x
+        const [hx, hz] = across ? [2.2, 0.15] : [0.15, 2.2];
+        return { id: n.toString(), minX: n.x - hx, maxX: n.x + hx, minZ: n.z - hz, maxZ: n.z + hz, minY: n.baseY, maxY: n.baseY + 3 };
+      });
+      const v = visit(h, shutters);
+      for (const [i, s] of shutters.entries()) {
+        const at = { x: (s.minX + s.maxX) / 2, y: s.minY, z: (s.minZ + s.maxZ) / 2 };
+        expect(!resolveHorizontalCollisions({ ...at }, 0.35, 1.8, buildSolidColliders(v.city)).hit, `shutter_${i} should stand in an open doorway`);
+      }
+      const out: Path = [[-7, 0], [-7, -11]];
+      v.place(9.5, -4);
+      v.walk('from the vault', [[15.2, -4], [15, 3.4], [7.5, 3.2], [4, 3.2], [2.2, 0], ...out]);
+      const downstairs: Path = [[-11.8, 5.6], [2.2, 5.6], [2.2, 0], ...out];
+      v.place(22, 0, F);
+      v.walk('from the white hall', [[15.5, 5], [15.5, 9.5], [7, 12.6], [1, 11.4], [-12, 11.4], [-16.6, 7], [-16.6, 4.4], [-12, 4.4], ...downstairs]);
+      v.place(3.75, 23, S);
+      v.walk('from the great hall', [[-12.6, 23], [-12.6, 8.5], [-11, 6.7], [-8, 6.7], [1.5, 6.4], [1.5, 8.7], [-11.8, 8.7], ...downstairs]);
+      expect(v.me.insideBuildingId === null, 'and out into the street');
+    },
+  },
+  {
+    name: 'gallery (#858): a boat can stop at the quay and its driver can step ashore',
+    run: (h) => {
+      const v = visit(h);
+      const berth = v.site.nodes.quay_mooring;
+      const boat = h.sim.vehicles.find((o) => VEHICLE_ARCHETYPES[o.archetype].water)!;
+      boat.pos = { x: berth.x + 44, y: v.city.waterY, z: berth.z };
+      boat.vel = { x: 0, y: 0, z: 0 };
+      boat.yaw = -Math.PI / 2;
+      boat.driverId = v.me.id;
+      v.me.vehicleId = boat.id;
+      for (let i = 0; i < 3000 && boat.pos.x > berth.x; i++) {
+        stepVehiclePhysics(boat, { ...createEmptyPlayerInput(), throttle: boat.pos.x - berth.x < 12 ? 0.3 : 1 }, v.city, v.colliders, 1 / 60);
+      }
+      expect(Math.hypot(boat.pos.x - berth.x, boat.pos.z - berth.z) < 1, `the boat should reach the mooring, is at (${boat.pos.x.toFixed(1)}, ${boat.pos.z.toFixed(1)})`);
+      boat.vel = { x: 0, y: 0, z: 0 };
+      const off = tryToggleEnterExitVehicle(v.me, h.sim.vehicles, [], v.city, v.colliders);
+      expect(off.action === 'exited', `should step ashore: ${off.action}`);
+      v.walk('up off the pontoon', [[20, 16], [20, 11], [3.6, 9.5], [3.6, 6]]);
+      expect(v.me.insideBuildingId === GALLERY_ID, 'the quay door should be a walk away');
+      v.walk('back to the boat', [[3.6, 9.5], [20, 11], [20, 16.5]]);
+      expect(tryToggleEnterExitVehicle(v.me, h.sim.vehicles, [], v.city, v.colliders).action === 'entered', 'and back aboard');
+    },
+  },
+  {
+    name: 'gallery (#858): falling off the overhang ends in the water or on the quay',
+    run: (h) => {
+      const v = visit(h);
+      const first = GALLERY_VOLUMES.first, second = GALLERY_VOLUMES.second;
+      // jump off every side of the terrace, the canal balcony and the roof
+      const edges: [string, number, number, number][] = [];
+      for (let x = first.x - 21; x <= first.x + 21; x += 3) edges.push(['terrace', x, first.z + first.d / 2 - 0.6, S], ['terrace', x, first.z - first.d / 2 + 0.6, S]);
+      for (let x = second.x - 11; x <= second.x + 11; x += 2) edges.push(['roof', x, second.z + second.d / 2 - 0.8, R], ['roof', x, second.z - second.d / 2 + 0.8, R]);
+      for (let z = second.z - 16; z <= second.z + 16; z += 2) edges.push(['roof', second.x + second.w / 2 - 0.8, z, R], ['roof', second.x - second.w / 2 + 0.8, z, R]);
+      edges.push(['canal balcony', v.cx + 13, v.cz + 17, F]);
+      for (const [where, x, z, y] of edges) {
+        if (resolveHorizontalCollisions({ x, y, z }, 0.35, 1.8, v.colliders).hit) continue;
+        for (let k = 0; k < 8; k++) {
+          v.me.pos = { x, y, z };
+          v.me.vel = { x: 0, y: 0, z: 0 };
+          v.me.yaw = (k * Math.PI) / 4;
+          for (let i = 0; i < 300; i++) stepAgentOnFoot(v.me, { ...createEmptyPlayerInput(), throttle: 1, sprint: true, jump: i % 40 === 0 }, v.city, v.colliders, 1 / 60);
+          v.settle();
+          const p = v.me.pos;
+          const spot = `${where} (${x.toFixed(0)}, ${z.toFixed(0)}) heading ${k}: at (${p.x.toFixed(1)}, ${p.z.toFixed(1)}, y ${p.y.toFixed(2)})`;
+          expect(!resolveHorizontalCollisions({ ...p }, 0.33, 1.8, v.colliders).hit, `${spot}, inside a wall`);
+          expect(Math.abs(querySupportSurface(v.city, p.x, p.z, p.y).y - p.y) < 0.1, `${spot}, not standing on anything`);
+          // and not stuck there
+          let best = 0;
+          for (let t = 0; t < 8 && best < 1; t++) {
+            v.me.pos = { ...p };
+            v.me.vel = { x: 0, y: 0, z: 0 };
+            v.me.yaw = (t * Math.PI) / 4;
+            for (let i = 0; i < 60; i++) stepAgentOnFoot(v.me, { ...createEmptyPlayerInput(), throttle: 1 }, v.city, v.colliders, 1 / 60);
+            best = Math.max(best, Math.hypot(v.me.pos.x - p.x, v.me.pos.z - p.z));
+          }
+          expect(best >= 1, `${spot}, boxed in`);
+        }
+      }
+    },
+  },
+  {
+    name: 'gallery (#858): a save made inside the old gallery loads onto a floor',
+    run: () => withSavedCareer(() => {
+      // the old vault, stair, security office, curator's office, balcony, roof and fire escape
+      const spots: [number, number, number][] = [[-261, 0, 68.5], [-277, 2, 70.4], [-255, 4, 58], [-257, 4, 66.5], [-274, 4, 57.2], [-259, 8, 61.4], [-290.7, 4, 72]];
+      for (const [x, y, z] of spots) {
+        let clock = Date.UTC(1986, 5, 1);
+        const before = new AgentHarness({ seed: 7 });
+        const session = new SavedSession(before.sim, () => clock);
+        session.start();
+        if (before.sim.getLocalVehicle()) before.press('enter_exit');
+        before.sim.getLocalAgent().pos = { x, y, z };
+        session.leave();
+        before.dispose();
+        clock += 3000;
+        const after = new AgentHarness({ seed: 7 });
+        expect(new SavedSession(after.sim, () => clock).start(), 'the session should resume');
+        after.wait(1.5);
+        const p = after.sim.getLocalAgent().pos;
+        const at = `saved at (${x}, ${y}, ${z}), loaded at (${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)})`;
+        const { city } = after.sim;
+        const under = querySupportSurface(city, p.x, p.z, p.y);
+        expect(!under.isWater && Math.abs(under.y - p.y) < 0.1, `${at}: not on a floor`);
+        expect(!resolveHorizontalCollisions({ ...p }, 0.33, 1.8, buildSolidColliders(city)).hit, `${at}: in a wall`);
+        after.dispose();
+      }
+    }),
+  },
+];

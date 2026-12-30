@@ -1,3 +1,4 @@
+import { GALLERY_ID, GALLERY_VOLUMES, GALLERY_Y, SKIN_FILL } from './artGallery';
 import type { CityConfig, PropDef } from './types';
 
 /**
@@ -49,16 +50,6 @@ const ROOMS: Record<string, Solid[]> = {
     ['wardrobe', -16.2, 3.2, 0.7, 1.4, 2, 4.5],
     ['television', -13.6, 1.5, 1, 0.5, 1, 4.5],
   ],
-  bldg_art_gallery: [
-    ['leaning_frames', 16, -4.6, 0.7, 1.9, 1.5],
-    ['sheeted_sculpture', 5.8, 1.6, 0.9, 0.9, 1.7],
-    ['crate', 5.45, -1.1, 0.4, 1.4, 1.6],
-    ['climate_unit', 7, -1.4, 1.2, 0.6, 1.8],
-    ['vault_door', 9.85, -1.62, 2.3, 0.35, 2.9],
-    ['offcut_bin', 16.5, -2.9, 0.6, 0.6, 0.7],
-    ['rope', 8, 6.1, 1.6, 0.2, 0.95],
-    ['hand_truck', 13.25, 6.5, 0.7, 0.5, 1.3],
-  ],
   bldg_armored_depot: [
     ['cash_pallet', -12.8, 9.6, 1.2, 1, 0.66],
     ['waiting_chairs', 17.1, -5.7, 0.6, 2.4, 1.1],
@@ -97,5 +88,10 @@ export function addRoomSolids(city: CityConfig): CityConfig {
       id: `${prefix}${b.id}_${name}`, kind: 'counter', x: b.x + x, z: b.z + z, baseY: b.baseY + floor,
       width, depth, height, yaw: 0, color: 0, solid: true,
     })));
-  return { ...city, props: [...city.props, ...place(ROOM_SOLID_ID, ROOMS), ...place(OUTSIDE_SOLID_ID, OUTSIDE)] };
+  const g = GALLERY_VOLUMES.ground;
+  const skin = SKIN_FILL.map(({ side, x0, x1, z0, z1 }): PropDef => ({
+    id: `${OUTSIDE_SOLID_ID}${GALLERY_ID}_skin_${side}_${z0}`, kind: 'partition', x: g.x + (x0 + x1) / 2, z: g.z + (z0 + z1) / 2, baseY: GALLERY_Y.second,
+    width: x1 - x0, depth: z1 - z0, height: GALLERY_Y.roof - GALLERY_Y.second, yaw: 0, color: 0, solid: true,
+  }));
+  return { ...city, props: [...city.props, ...place(ROOM_SOLID_ID, ROOMS), ...place(OUTSIDE_SOLID_ID, OUTSIDE), ...skin] };
 }
