@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import handUrl from '../../assets/models/maskUp.glb?url';
 import knifeUrl from '../../assets/models/canvasKnife.glb?url';
 import { playGameSfx } from '../audio/sfxPlayer';
 import { bladeAt, cutProgress, MARGIN_M, pointAt, pull, RIP_SEC, SHOW_SEC, slashOf, type CanvasCutState, type CanvasCutting, type CanvasFrame } from '../sim/canvasCut';
@@ -19,8 +18,10 @@ const SEEN_M = 0.005;
 /** The lamp over the picture: how much of its colour it shows whatever the room's light */
 const LIT = 0.32;
 /** Hand and knife are drawn a little over life size, or the blade is lost against the picture */
-const BIG = 1.6;
-const FOREARM_M = 0.44 * 1.25;
+const BIG = 1.4;
+const FOREARM_M = 0.44 * BIG;
+/** The wrist of the fist in canvasKnife.glb */
+const WRIST = new THREE.Vector3(0.074, 0.183, 0.02);
 const RING = 2 * Math.PI * 27;
 
 type Pt = { x: number; y: number };
@@ -147,24 +148,25 @@ export function createCanvasRig(scene: THREE.Scene, cutting: CanvasCutting) {
   const hung = new Map<string, Hung>();
   const tool = new THREE.Group();
   const hand = new THREE.Group();
+  const forearm = new THREE.Group();
   const arm = new THREE.Group();
   tool.scale.setScalar(BIG);
-  hand.scale.setScalar(1.25);
-  tool.visible = hand.visible = arm.visible = false;
+  hand.scale.setScalar(BIG);
+  forearm.scale.setScalar(BIG);
+  tool.visible = hand.visible = forearm.visible = arm.visible = false;
   const loader = new GLTFLoader();
   let asked = false;
   const load = () => {
     if (asked) return;
     asked = true;
-    void Promise.all([loader.loadAsync(knifeUrl), loader.loadAsync(handUrl)]).then(([knife, glove]) => {
-      tool.add(knife.scene);
-      hand.add(glove.scene.getObjectByName('hand')!);
+    void loader.loadAsync(knifeUrl).then(({ scene: made }) => {
+      for (const [part, name] of [[tool, 'knife'], [hand, 'fist'], [forearm, 'forearm']] as const) part.add(made.getObjectByName(name)!);
       let sleeve: THREE.Material | undefined;
-      hand.traverse((o) => { const mat = (o as THREE.Mesh).material as THREE.Material | undefined; if (mat?.name === 'sleeve') sleeve = mat; });
+      forearm.traverse((o) => { const mat = (o as THREE.Mesh).material as THREE.Material | undefined; if (mat?.name === 'sleeve') sleeve = mat; });
       // the upper arm, one metre long until it is stretched from the elbow to the shoulder
       arm.add(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.082, 1, 14).rotateX(Math.PI / 2).translate(0, 0, 0.5), sleeve));
       arm.add(new THREE.Mesh(new THREE.SphereGeometry(0.083, 14, 10), sleeve));
-      for (const part of [tool, hand]) part.traverse((o) => {
+      for (const part of [tool, hand, forearm]) part.traverse((o) => {
         const mat = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
         if (!mat) return;
         // a little light of its own, or it is a black shape in a dark gallery
@@ -178,7 +180,7 @@ export function createCanvasRig(scene: THREE.Scene, cutting: CanvasCutting) {
   const from = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
   const tip = new THREE.Vector3(), out = new THREE.Vector3(), across = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   const grip = new THREE.Vector3(), handle = new THREE.Vector3(), edge = new THREE.Vector3(), third = new THREE.Vector3(), basis = new THREE.Matrix4();
-  const shoulder = new THREE.Vector3(), elbow = new THREE.Vector3();
+  const shoulder = new THREE.Vector3(), wrist = new THREE.Vector3(), elbow = new THREE.Vector3();
   const follow = new THREE.Vector2();
   let now: CanvasFrame | null = null;
   let near = 0;
@@ -300,26 +302,29 @@ export function createCanvasRig(scene: THREE.Scene, cutting: CanvasCutting) {
     // it leans the way the canvas is about to drag it, so you can see a slip coming
     const lean = cut.cutting ? pull(cut, taut) * 5 : 0;
     const [tx, ty] = [[1, 0], [0, -1], [-1, 0], [0, 1]][side], [ix, iy] = [[0, -1], [-1, 0], [0, 1], [1, 0]][side];
-    handle.copy(out).multiplyScalar(side === 1 || side === 2 ? 1.15 : 0.6).addScaledVector(across, 0.6 - tx * 0.2 - ix * lean).addScaledVector(up, -0.5 - ty * 0.2 - iy * lean).normalize();
+    handle.copy(out).multiplyScalar(0.62).addScaledVector(across, 0.6 - tx * 0.2 - ix * lean).addScaledVector(up, -0.85 - ty * 0.2 - iy * lean).normalize();
     edge.copy(across).multiplyScalar(tx).addScaledVector(up, ty).addScaledVector(handle, -(edge.dot(handle)));
     edge.addScaledVector(handle, -edge.dot(handle)).normalize();
     tool.position.copy(tip);
     tool.quaternion.setFromRotationMatrix(basis.makeBasis(edge, handle, third.crossVectors(edge, handle)));
-    // the glove pinches the handle, its arm coming in from below on the right
-    grip.copy(tip).addScaledVector(handle, 0.122 * BIG);
-    shoulder.copy(eye).addScaledVector(across, 0.52).addScaledVector(up, -0.5).addScaledVector(out, 0.05);
-    third.subVectors(grip, shoulder).addScaledVector(up, 0.12).normalize();
-    elbow.copy(grip).addScaledVector(third, -FOREARM_M);
+    // the fist is closed round the handle and turned about it until its wrist points at the shoulder
+    shoulder.copy(eye).addScaledVector(across, 0.42).addScaledVector(up, -0.95).addScaledVector(out, 0.02);
+    edge.subVectors(shoulder, tip).addScaledVector(handle, -handle.dot(edge)).normalize();
+    hand.position.copy(tip);
+    hand.quaternion.setFromRotationMatrix(basis.makeBasis(edge, handle, third.crossVectors(edge, handle)));
+    // the forearm carries on from the wrist, bent a little towards the shoulder
+    wrist.copy(WRIST).multiplyScalar(BIG).applyQuaternion(hand.quaternion).add(tip);
+    grip.copy(edge).multiplyScalar(0.74).addScaledVector(handle, 0.67);
+    third.subVectors(shoulder, wrist).normalize().add(grip).normalize();
+    elbow.copy(wrist).addScaledVector(third, FOREARM_M);
+    forearm.position.copy(wrist);
+    forearm.lookAt(elbow);
     arm.position.copy(elbow);
     arm.lookAt(shoulder);
     arm.children[0]?.scale.set(1, 1, elbow.distanceTo(shoulder));
-    edge.copy(out).addScaledVector(up, 0.5).addScaledVector(across, 0.2);
-    edge.addScaledVector(third, -edge.dot(third)).normalize();
-    hand.quaternion.setFromRotationMatrix(basis.makeBasis(handle.crossVectors(edge, third), edge, third));
-    hand.position.set(0.004, -0.032, 0.09).multiplyScalar(1.25).applyQuaternion(hand.quaternion).negate().add(grip);
   }
 
-  scene.add(tool, hand, arm);
+  scene.add(tool, hand, forearm, arm);
   return {
     hang,
     takeDown(id: string): void {
@@ -333,7 +338,7 @@ export function createCanvasRig(scene: THREE.Scene, cutting: CanvasCutting) {
     sync(camera: THREE.PerspectiveCamera, dt: number): { pos: THREE.Vector3; look: THREE.Vector3 } | null {
       const a = cutting.active;
       if (!a) {
-        tool.visible = hand.visible = arm.visible = false;
+        tool.visible = hand.visible = forearm.visible = arm.visible = false;
         if (now) { const h = hung.get(now.id); if (h?.piece) h.piece.visible = false; }
         now = null;
         return null;
@@ -370,12 +375,12 @@ export function createCanvasRig(scene: THREE.Scene, cutting: CanvasCutting) {
       view.pos.lerpVectors(from.pos, view.pos, s);
       view.look.lerpVectors(from.look, view.look, s);
       pose(frame, cut, a.taut, view.pos);
-      tool.visible = hand.visible = arm.visible = !cut.done && near > 0.45;
+      tool.visible = hand.visible = forearm.visible = arm.visible = !cut.done && near > 0.45;
       return view;
     },
     dispose(): void {
       for (const h of hung.values()) { scene.remove(h.group); for (const o of h.own) o.dispose(); }
-      scene.remove(tool, hand, arm);
+      scene.remove(tool, hand, forearm, arm);
     },
   };
 }
