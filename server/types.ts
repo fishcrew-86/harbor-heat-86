@@ -134,6 +134,17 @@ export interface PeerStateWire {
   ts?: number;
 }
 
+/** One thing a player placed in their Hideout */
+export interface PlacedWire {
+  id: string;
+  hideoutId: string;
+  kind: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
 /**
  * The OTIS elevators as the game that owns them has them (#779). `age`: how long that game has run them (s). Only
  * elevators with a ride under way, or locked down, are listed: the rest stand idle.
@@ -306,6 +317,8 @@ export type ClientMessage =
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
   | { type: 'car_ram'; ram: CarRamWire }
+  /** Everything in this player's Hideouts, when it changes and when someone arrives */
+  | { type: 'placed'; items: PlacedWire[] }
   | { type: 'crowd'; crowd: CrowdWire }
   | { type: 'crowd_hit'; hit: CrowdHitWire }
   | { type: 'crowd_act'; act: CrowdActWire }
@@ -363,6 +376,7 @@ export type ServerMessage =
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
   | { type: 'car_ram'; peerId: string; ram: CarRamWire }
+  | { type: 'placed'; peerId: string; items: PlacedWire[] }
   | { type: 'crowd'; peerId: string; crowd: CrowdWire }
   | { type: 'crowd_hit'; peerId: string; hit: CrowdHitWire }
   | { type: 'crowd_act'; peerId: string; act: CrowdActWire }
