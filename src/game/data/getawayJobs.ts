@@ -25,12 +25,12 @@ export const CAR_SPOT = { clear: 5, sight: 40, leftBehind: 60, collected: 45 } a
 
 const spots: Record<string, { district: string; x: number; z: number; yaw: number }> = {
   scrapyard: { district: 'Scrapyard & Auto District', x: 27, z: -59, yaw: 0 },
-  exchange: { district: 'North Exchange', x: 153, z: -298, yaw: Math.PI / 2 },
+  exchange: { district: 'North Exchange', x: 156, z: -286, yaw: 0 },
   laundromat_row: { district: 'Chrome Alley', x: -107, z: 14, yaw: -Math.PI / 2 },
   alder_lane: { district: 'Alder Point', x: -131, z: -237, yaw: Math.PI / 2 },
   pier: { district: 'Neon Pier Docks', x: -95, z: 60, yaw: Math.PI },
-  port: { district: 'Container Port', x: 248, z: 35, yaw: 0 },
-  boardwalk: { district: 'Tideline Boardwalk', x: -360, z: 56, yaw: -Math.PI / 2 },
+  port: { district: 'Container Port', x: 260, z: 35, yaw: 0 },
+  boardwalk: { district: 'Tideline Boardwalk', x: -384, z: 22, yaw: 0 },
   alder_court: { district: 'Alder Point', x: -176, z: -249, yaw: 0 },
   ferry_docks: { district: 'Neon Pier Docks', x: 97, z: 60, yaw: Math.PI / 2 },
   exchange_lot: { district: 'North Exchange', x: 39, z: -250, yaw: 0 },

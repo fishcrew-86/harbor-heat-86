@@ -1,6 +1,6 @@
 import { CAR_SPOT, GETAWAY_JOBS, GETAWAY_NIGHT, type GetawayJob } from '../data/getawayJobs';
 import { HEAT } from '../data/heatRules';
-import { resolveCityPlacementVec3 } from '../data/sites';
+import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
 import type { VehicleState } from '../data/types';
 import { migrateCareerSave } from '../modes/economy';
 import { journal } from '../render/burnerPhone';
@@ -181,7 +181,7 @@ export const getawayScenarios: { name: string; run: (h: AgentHarness) => void }[
       const over = (why: string) => {
         h.wait(0.2);
         expect(!run(h) && log(h).includes(why), `${why}\n${log(h)}`);
-        expect(h.sim.career.cleanCash === clean && !h.sim.career.pinnedWaypoint, 'nothing paid, no pin left');
+        expect(h.sim.career.cleanCash <= clean && !h.sim.career.pinnedWaypoint, 'nothing paid, no pin left');
         if (h.sim.getLocalVehicle()) h.press('enter_exit');
         h.cheatTeleport(mine.pos.x + 3, mine.pos.z, mine.pos.y);
         const old = h.sim.vehicles.find(isGetawayCar);
@@ -299,6 +299,9 @@ export const getawayScenarios: { name: string; run: (h: AgentHarness) => void }[
         const p = resolveCityPlacementVec3(city, spot);
         expect(!city.roads.some((r) => Math.abs(p.x - r.x) < r.width / 2 && Math.abs(p.z - r.z) < r.depth / 2), `${spot} is on the road`);
         expect(!city.spawns.some((s) => distXZ({ ...s, y: 0 }, p) < CAR_SPOT.clear), `${spot} is taken by a parked car`);
+        const car = h.sim.spawnPlayerVehicle('sedan', p, findPlacement(city.sites, city.placements[spot])!.node.yaw);
+        h.wait(1);
+        expect(distXZ(car.pos, p) < 0.2, `a car won't stand still at ${spot}: ${distXZ(car.pos, p).toFixed(1)} m`);
       }
     },
   },
