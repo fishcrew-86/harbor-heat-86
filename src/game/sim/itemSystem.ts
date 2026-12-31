@@ -84,10 +84,13 @@ export function giveItemToAgent(agent: AgentState, item: ItemEntity): boolean {
   return true;
 }
 
-export function dropActiveItem(agent: AgentState, items: ItemEntity[], tossSpeed = 4.0): ItemEntity | null {
-  const item = getActiveItem(agent, items);
+export function dropActiveItem(agent: AgentState, items: ItemEntity[], tossSpeed = 4.0, id = agent.slots[agent.activeSlot]): ItemEntity | null {
+  const item = items.find(i => i.id === id && !i.consumed && i.holderId === agent.id);
   if (!item) return null;
-  agent.slots[agent.activeSlot] = null;
+  const slot = agent.slots.indexOf(id);
+  if (slot >= 0) agent.slots[slot] = null;
+  else if (agent.packed?.some(p => p.id === id)) agent.packed = agent.packed.filter(p => p.id !== id);
+  else return null;
   item.holderId = null;
   item.grounded = false;
   const fwdX = Math.sin(agent.yaw);

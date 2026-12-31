@@ -1,3 +1,4 @@
+import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { trafficKind } from '../sim/traffic';
 import { canvasQuality, cutProgress } from '../sim/canvasCut';
 import { feel, pinSet } from '../sim/lockPick';
@@ -1056,6 +1057,7 @@ export class AgentHarness {
   }
 
   public cheatGiveItem(kind: ItemKind): string | null {
+    if (!ITEM_TEMPLATES[kind]) throw new Error(`Unknown item: ${kind}${kind in UTILITY_TOOL_SHOP ? ' (it is a tool: use giveTool)' : ''}`);
     const me: AgentState = this.sim.getLocalAgent();
     const it = createItem(kind, me.pos);
     this.sim.items.push(it);

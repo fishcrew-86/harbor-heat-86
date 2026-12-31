@@ -1012,6 +1012,7 @@ export class GameSimulation {
     this.nextStopCheck = this.zoneRollAt = this.ramUntil = this.shovedUntil = 0;
     this.activeHeist = null;
     this.freightLastIntegrity.clear();
+    this.palletsWorn.clear();
     this.peakHeat = 0;
     this.suppressedAutoOpenTrunkId = null;
     this.pendingReturnLoad = null;
@@ -1287,7 +1288,7 @@ export class GameSimulation {
     if (!this.laptopStatus().near || this.placementPreview) return warn('Use the laptop in your own hideout.');
     const held = this.items.filter(i => !i.consumed && me.slots.includes(i.id));
     const offer = offers(c, held, !!this.lockerStatus().placed).find(row => row.product === product);
-    if (!offer) return warn('Offer unavailable. Carry the matching gun for accessories.');
+    if (!offer) return warn(product.startsWith('suppressor:') ? 'Carry the matching gun to order that.' : 'The darkweb does not sell that.');
     const problem = checkout(c, offer);
     if (problem) return warn(problem);
     this.routeOrder();
@@ -1468,7 +1469,7 @@ export class GameSimulation {
 
   /** Free spare Baseball Bat from the Hideout Tool Locker so players are never helpless after confiscation (#726) */
   public takeSpareBat(local: AgentState): void {
-    const hasBat = local.slots.some((sid) => sid && this.items.find((i) => i.id === sid && !i.consumed)?.kind === 'bat');
+    const hasBat = this.items.some(i => i.holderId === local.id && !i.consumed && i.kind === 'bat');
     if (hasBat) {
       this.sandbox.pushEvent('You already have a Baseball Bat.', 'info');
       return;
@@ -2273,7 +2274,10 @@ export class GameSimulation {
 
   public removeFreight(item: ItemEntity) {
     const holder = this.agents.find(a => a.id === item.holderId);
-    if (holder) holder.slots = holder.slots.map(id => id === item.id ? null : id);
+    if (holder) {
+      holder.slots = holder.slots.map(id => id === item.id ? null : id);
+      holder.packed = holder.packed?.filter(p => p.id !== item.id);
+    }
     const van = this.vehicles.find(v => v.id === item.inVehicleTrunkId);
     if (van) van.trunkSlots = van.trunkSlots.filter(id => id !== item.id);
     item.holderId = item.inVehicleTrunkId = null;
@@ -3161,7 +3165,8 @@ export class GameSimulation {
     });
     const lost = [...lostTools, ...names, ...(cash > 0 ? [`$${cash.toLocaleString()} dirty from the stash`] : [])];
     const kept = hiddenCount(this.career) > 0 || this.career.safeDirtyCash > 0 ? ' · Hidden storage untouched' : '';
-    this.sandbox.pushEvent(`HIDEOUT RAIDED · ${lost.length > 0 ? `Seized: ${lost.join(', ')}` : 'They found nothing'}${kept}`, 'alert');
+    const onYou = this.career.dirtyCash > 0 ? ' · The cash on you is safe' : '';
+    this.sandbox.pushEvent(`HIDEOUT RAIDED · ${lost.length > 0 ? `Seized: ${lost.join(', ')}` : 'They found nothing'}${kept}${onYou}`, 'alert');
   }
 
   public setPinnedWaypoint(wp: { label: string; x: number; z: number } | null): void {
@@ -3648,6 +3653,8 @@ export class GameSimulation {
       input = onTheGround(input);
       this.tower.pose = null;
       this.locks.stop();
+      this.canvases.stepAway();
+      if (this.fishing.line) this.fishing.letGo(this.sandbox.pushEvent);
       if (this.policeStop) this.policeStop.pushed = true; // thrown out of a stop isn't running from it
     }
     // before anything below lists the cars: a Key Rack adds and removes them
@@ -4079,6 +4086,10 @@ export class GameSimulation {
             const it = sid ? this.items.find((i) => i.id === sid) : undefined;
             if (it?.kind === 'freight_pallet' && it.freightIntegrity !== undefined) {
               it.freightIntegrity = Math.max(25, it.freightIntegrity - carried * PALLET_HAND_CARRY_LOSS_PER_M);
+              if (it.freightIntegrity < 99 && !this.palletsWorn.has(it.id)) {
+                this.palletsWorn.add(it.id);
+                this.sandbox.pushEvent('Carrying it by hand wears the cargo · Park closer', 'info');
+              }
             }
           }
         }
@@ -4771,7 +4782,10 @@ export class GameSimulation {
    */
   public wakeAtHospital(local: AgentState, gang: string | null, free = false): void {
     const tools = free ? [] : this.illegalTools(local);
-    const bill = free ? null : takeHospitalLosses(this.career, local.slots, this.items, gang);
+    const carried = [...local.slots, ...(local.packed ?? []).map(p => p.id)];
+    const bill = free ? null : takeHospitalLosses(this.career, carried, this.items, gang);
+    local.slots = carried.slice(0, local.slots.length);
+    local.packed = local.packed?.filter(p => carried.includes(p.id));
     for (const tool of tools) local.utilityBelt[tool] = false;
     this.knockdown.stand(local); // or the body on the road would pull you back to it
     local.health = 100;
@@ -4948,9 +4962,15 @@ export class GameSimulation {
     dropped.vel = { x: 0, y: 0, z: 0 };
   }
 
-  /** Put down what's in your hand. In your own Hideout it stays there and is saved, however you put it down (#484). */
-  private setDownHeld(local: AgentState, verb: 'Dropped' | 'Set down', tossSpeed?: number): void {
-    const dropped = dropActiveItem(local, this.items, tossSpeed);
+  /** Inventory drops go through the same wall, boat and hideout checks as [G]. */
+  public dropInventoryItem(id: string): void {
+    const me = this.getLocalAgent();
+    if (!me.alive || me.vehicleId || me.health <= 0) return;
+    this.setDownHeld(me, 'Dropped', 0, id);
+  }
+
+  private setDownHeld(local: AgentState, verb: 'Dropped' | 'Set down', tossSpeed?: number, itemId?: string): void {
+    const dropped = dropActiveItem(local, this.items, tossSpeed, itemId);
     if (!dropped) return;
     this.keepThisSideOfWalls(local, dropped);
     const hideout = this.currentHideoutBuilding(local);
@@ -5916,7 +5936,7 @@ export class GameSimulation {
     if (stop.progress < 1 - 1e-8) return;
     this.policeStop = null;
     this.nextStopCheck = this.elapsedSec + 20;
-    const ids = [...local.slots, ...(car?.trunkSlots ?? [])];
+    const ids = [...local.slots, ...(local.packed ?? []).map(p => p.id), ...(car?.trunkSlots ?? [])];
     if (this.career.dirtyCash > 0 || this.illegalTools(local).length || this.items.some(i => ids.includes(i.id) && !i.consumed && isIllicit(i.kind))) {
       this.triggerBusted(local);
     } else this.sandbox.pushEvent('Search clear. Free to go.', 'success');
@@ -5958,6 +5978,11 @@ export class GameSimulation {
       else keep(local.slots[i]);
     }
     const lv = this.getLocalVehicle();
+    local.packed = local.packed?.filter(p => {
+      if (seize(p.id)) return false;
+      keep(p.id);
+      return true;
+    });
     let impounded: VehicleState | null = null;
     let boatHome = false;
     if (lv) {
@@ -6197,6 +6222,8 @@ export class GameSimulation {
 
   private pendingSfx: string[] = [];
   private freightLastIntegrity: Map<string, number> = new Map();
+  /** Pallets the player was told about: carried by hand, they wear */
+  private palletsWorn = new Set<string>();
   private lastSpotterPinKey = '';
 
   /** Queues a one-shot sound for a job module, such as a taxi fare or a street order (#792) */
