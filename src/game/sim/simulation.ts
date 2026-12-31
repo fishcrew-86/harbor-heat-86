@@ -42,6 +42,7 @@ import { LAB_ID, LAB_VAULT_DOOR } from '../data/synchemLab';
 import { HEIST_LOCKDOWN_SEC, SharedHeists } from './sharedHeists';
 import { SharedElevators } from './sharedElevators';
 import { SharedLoot } from './sharedLoot';
+import { CashGifts } from './cashGifts';
 import { SharedCrowd } from './sharedCrowd';
 import { SharedTraffic } from './sharedTraffic';
 import { CrewHomes } from './crewHomes';
@@ -685,6 +686,8 @@ export class GameSimulation {
   /** Who owns the elevators' rides in town (#779) */
   readonly sharedLifts = new SharedElevators();
   readonly sharedLoot: SharedLoot;
+  /** Cash friends hand each other (#778) */
+  readonly cashGifts: CashGifts;
   readonly crewHomes: CrewHomes;
   readonly friendCars = new FriendCars();
   /** Friends' cars shot and rammed (#750) */
@@ -822,6 +825,7 @@ export class GameSimulation {
         onProps: (props, first, historical) => this.props.receive(props, this.elapsedSec, first, historical),
         onPropsUp: (ids) => this.props.standUp(ids, this.elapsedSec),
         onLoot: (msg) => this.sharedLoot.hear(msg),
+        onCash: (msg) => this.cashGifts.hear(msg),
         onHome: (msg) => this.crewHomes.hear(msg),
         onShot: (peerId, shot) => this.hearFriendShot(peerId, shot),
         onBotBullet: (_peerId, bullet) => this.takeBotBullet(bullet),
@@ -878,6 +882,7 @@ export class GameSimulation {
     this.sharedHeists = new SharedHeists(this.roomSync);
     this.sharedLoot = new SharedLoot(this.roomSync, (item) => this.receiveLoot(item), (text) => this.sandbox.pushEvent(text, 'info'),
       () => saveCareerToStorage(this.career));
+    this.cashGifts = new CashGifts(this.roomSync, () => this.career, (text, tone) => this.sandbox.pushEvent(text, tone), () => saveCareerToStorage(this.career));
     this.townCars = new TownCars(this.city);
     this.crewHomes = new CrewHomes(this.roomSync, (id) => this.buyHideout(id), (text) => this.sandbox.pushEvent(text, 'info'));
     const dice = createSimRng(seed); // its own, so a robbery never changes what the rest of the town rolls
@@ -3747,9 +3752,7 @@ export class GameSimulation {
 
     local.holdingUse = this.holdView() !== null || undefined;
 
-    if (input.trade) {
-      this.handleLocalHandOff(local);
-    }
+    if (input.give) this.handleGive(local);
 
     // Step car alarm countdowns (#723)
     for (const v of this.vehicles) {
@@ -4090,6 +4093,10 @@ export class GameSimulation {
     this.items = this.usedItems.sweep(this.items, dt);
     stepWorldItems(this.items, this.agents, this.city, dt);
     this.sharedLoot.step(this.items, local.id, dt);
+    this.cashGifts.step((id) => {
+      const friend = this.roomSync.peers.get(id);
+      return Boolean(friend) && this.freeToGiveCash(local) && friendInReach(local, [friend!], (p) => this.sameRoom(local, p.pos)) !== null;
+    }, dt);
     this.crewHomes.step(this.boughtHome(), dt);
     // one game runs the people and the others show them as it tells them (#663)
     if (this.population) {
@@ -4328,6 +4335,7 @@ export class GameSimulation {
     _mark('tailAndNet');
     this.session?.endStep();
     this.sharedLoot.confirm();
+    this.cashGifts.confirm();
   }
 
   /** [R] on foot: swaps in rounds from the spare magazines. Putting the gun away or getting in a car stops it. */
@@ -6020,9 +6028,17 @@ export class GameSimulation {
     return true;
   }
 
-  private handleLocalHandOff(local: AgentState): void {
+  /** On your feet with nothing in the hand you use: only then is [F] for cash (#778) */
+  private freeToGiveCash(local: AgentState): boolean {
+    return !local.vehicleId && !this.rideAlong.ride && !this.knockdown.down && !getActiveItem(local, this.items);
+  }
+
+  /** [F]: what you hold goes to whoever is close; with an empty hand beside a friend it opens the cash prompt (#778) */
+  private handleGive(local: AgentState): void {
+    if (local.vehicleId || this.rideAlong.ride) return;
     // a friend comes first: what a gang's driver is given is gone for good
     const friend = this.friendBeside(local);
+    if (friend && !friend.inVehicle && !friend.riding && this.freeToGiveCash(local)) return this.cashGifts.open(friend);
     if (friend) {
       const { text, given, news } = handOver(local, friend, this.items, this.sharedLoot);
       if (news) this.roomSync.sendNews(news);
@@ -6609,13 +6625,16 @@ export class GameSimulation {
     }
 
     const friend = this.friendBeside(local);
-    if (friend) return handOverPrompt(local, friend, this.items, this.sharedLoot) ?? this.friendCars.prompt(local, this.roomSync.peers);
+    if (friend) {
+      const cash = !this.cashGifts.prompt && this.freeToGiveCash(local) && !friend.inVehicle && !friend.riding && this.roomSync.lootLine ? this.cashGifts.hint(friend.name) : null;
+      return handOverPrompt(local, friend, this.items, this.sharedLoot) ?? this.friendCars.prompt(local, this.roomSync.peers) ?? cash;
+    }
 
     for (const a of this.agents) {
       if (a.id === local.id || !a.alive || a.isPolice || a.isFleetDriver || a.botHostileToLocal) continue;
       if (this.apart(local.pos, a.pos) < 6.0) {
         const held = getActiveItem(local, this.items);
-        if (held && !cargoOwner(held)) return `[T] Hand off ${held.label} to ${a.name}`;
+        if (held && !cargoOwner(held) && !local.vehicleId) return `[F] Hand off ${held.label} to ${a.name}`;
       }
     }
 

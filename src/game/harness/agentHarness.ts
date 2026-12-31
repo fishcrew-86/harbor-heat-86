@@ -39,9 +39,9 @@ export const TICK_DT = 1 / 60;
 export type ButtonAction =
   | 'interact' // E
   | 'hold_interact' // hold E
-  | 'enter_exit' // F
+  | 'enter_exit'
   | 'drop' // G
-  | 'hand_off' // T
+  | 'give' // F
   | 'toggle_mask' // X
   | 'fire' // Left-click on foot (aims along the agent's yaw/pitch; draws a gun if it is in another slot)
   | 'suppressor' // [Q] on foot: fit or remove the held gun's suppressor
@@ -293,7 +293,7 @@ export class AgentHarness {
       case 'interact': inp.interact = true; break;
       case 'enter_exit': inp.enterExitVehicle = true; break;
       case 'drop': inp.drop = true; break;
-      case 'hand_off': inp.trade = true; break;
+      case 'give': inp.give = true; break;
       case 'fire': inp.fireSidearm = true; break;
       case 'suppressor': inp.toggleSuppressor = true; break;
       case 'jump': inp.jump = true; break;

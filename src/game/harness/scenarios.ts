@@ -4259,7 +4259,7 @@ const scenarios: Scenario[] = [
       expect(handOffPrompt().includes(`Hand off`), `a friendly driver should be offered the hand-off, prompt "${handOffPrompt()}"`);
       driver.botHostileToLocal = true;
       expect(!handOffPrompt().includes('Hand off'), `hostile driver still offered a hand-off: "${handOffPrompt()}"`);
-      h.press('hand_off');
+      h.press('give');
       expect(h.observe().player.hands.some((s) => s.includes('Sidearm')), 'the pistol should not go to a hostile driver');
     },
   },

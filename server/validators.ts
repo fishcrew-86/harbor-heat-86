@@ -1,3 +1,4 @@
+import { MAX_CASH_GIFT } from './types';
 import type { OfficerHitWire, OfficerWire } from './types';
 import { CREW_CALLS, CREW_SAY_MAX, PROPS_A_MESSAGE } from './types';
 import type { BotBulletWire, CarRamWire, ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, HelicopterWire, LootWire, PeerStateWire, PlacedWire, PropWire, RoadblockWire, ShotWire, StoreActWire, StoreWire, TillsWire, TownCarWire, TrafficBumpWire, TrafficWire, VaultWire, Vec3Wire } from './types';
@@ -746,6 +747,16 @@ export function validateClientMessage(
     case 'loot_got': {
       if (!isValidId(m.id)) return { ok: false, error: 'invalid_loot' };
       return { ok: true, msg: { type: 'loot_got', id: m.id } };
+    }
+    case 'cash_give': {
+      const g = m.gift as Record<string, unknown> | null;
+      if (!g || typeof g !== 'object' || !isValidId(g.id) || !isValidId(g.to) || typeof g.dirty !== 'boolean') return { ok: false, error: 'invalid_cash' };
+      if (typeof g.amount !== 'number' || !Number.isInteger(g.amount) || g.amount < 1 || g.amount > MAX_CASH_GIFT) return { ok: false, error: 'invalid_cash' };
+      return { ok: true, msg: { type: 'cash_give', gift: { id: g.id, to: g.to, amount: g.amount, dirty: g.dirty } } };
+    }
+    case 'cash_got': {
+      if (!isValidId(m.id)) return { ok: false, error: 'invalid_cash' };
+      return { ok: true, msg: { type: 'cash_got', id: m.id } };
     }
     case 'set_blocked_bridges': {
       if (!Array.isArray(m.blockedBridgeIds) || m.blockedBridgeIds.length > MAX_BRIDGE_IDS) {

@@ -128,6 +128,7 @@ import { batchStaticMeshes, collectAtlasTextures, freezeStaticSubtree } from './
 import { crewMarkers } from './render/crewMarkers';
 import { ownMarkers } from './render/ownMarkers';
 import { GpsMinimap } from './render/gpsMinimap';
+import { CashGiftPromptUI } from './render/cashGiftPrompt';
 import { createCrackerBoard } from './render/crackerBoard';
 import { shouldShowCornerMinimap } from './render/hudMinimal';
 import { createShaderWarmup, setAsyncShaderPrewarmer } from './render/shaderWarmup';
@@ -515,6 +516,14 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     },
     showDebug
   );
+  // [F] beside a friend with empty hands: give them cash (#778)
+  const cashPrompt = new CashGiftPromptUI(hud.root, (a) => {
+    if (a.kind === 'pick') sim.cashGifts.pick(a.step);
+    else if (a.kind === 'dirty') sim.cashGifts.setDirty(a.dirty);
+    else if (a.kind === 'give') sim.cashGifts.give();
+    else sim.cashGifts.close();
+    cashPrompt.update(sim.cashGifts.view());
+  });
   // Corner GPS minimap with the road route to the pinned waypoint; [M] expands it to the full city (ADR-011)
   const gps = new GpsMinimap(container, sim.city, (point) => sim.pinOnMap(point), hud.gpsCorner);
   // Crew chat [Enter] and quick calls [Y] (#760): the box has the keyboard while it is open
@@ -741,6 +750,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       e.preventDefault();
       return;
     }
+    if (cashPrompt.isOpen && cashPrompt.key(code, e.repeat)) {
+      e.preventDefault();
+      return;
+    }
     if (code === 'KeyM') {
       e.preventDefault();
       if (e.repeat) return;
@@ -850,7 +863,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       // Esc with the mouse captured never reaches the game as a key: losing the mouse is the only sign of it
       if (performance.now() - releasedAt > 1000 && document.hasFocus() && !menuOpen() && !gps.open) {
         if (sim.placementPreview?.active) sim.hideoutCancelPlacement();
-        else openPauseMenu();
+        else if (cashPrompt.isOpen) {
+          sim.cashGifts.close();
+          cashPrompt.update(null);
+        } else openPauseMenu();
       }
     } else if (menuOpen() || gps.open) {
       releaseMouse(); // granted late, when something had already opened
@@ -922,7 +938,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       inp.interact = edgePress.has('KeyE');
       inp.interactHeld = keys.has('KeyE');
       inp.drop = edgePress.has('KeyG');
-      inp.trade = edgePress.has('KeyT');
+      inp.give = !sim.getLocalAgent().vehicleId && edgePress.has('KeyF');
       inp.toggleMask = edgePress.has('KeyX');
       inp.maskHeld = keys.has('KeyX');
       const onFoot = !sim.getLocalAgent().vehicleId;
@@ -1408,6 +1424,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     hud.cashDisplayHold = feedbackFx.pendingCash(sim.elapsedSec);
     hud.deliveryBeat = feedbackFx.deliveryBeat(sim.elapsedSec);
     hud.update(snap);
+    // behind a menu or the map its keys would still give
+    if ((menuOpen() || gps.open) && !sim.cashGifts.prompt?.staged) sim.cashGifts.close();
+    cashPrompt.update(sim.cashGifts.view());
     crackerBoard.update(sim.lockedCrates.showing(), sim.elapsedSec, snap.localAgent.pos, sim.lockedCrates.ready(snap.localAgent));
     crewHud.update(dt, sim.crewChat.lines, sim.crewChat.pings, cameraRig.camera, snap.localVehicle?.pos ?? snap.localAgent.pos, overlaysVisible && !gps.open);
     textToast.update(snap, sim.elapsedSec, hud.phoneOpen);
