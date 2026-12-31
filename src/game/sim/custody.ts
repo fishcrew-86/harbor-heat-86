@@ -3,6 +3,7 @@ import { CELL_HALF, cellDoorId } from '../data/policeStation';
 import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, CareerEconomyState, PlayerInput, Vec3, VehicleState } from '../data/types';
 import { bankFrozen, cleanFunds, saveCareerToStorage } from '../modes/economy';
+import { atCellDoor, BREAK_OUT, BreakOut } from './breakOut';
 import { BUST_CARD_SEC } from './bustPenalty';
 import { pressDoor } from './doors';
 import { allCollectableLitter, type CollectableLitter } from './garbageHustle';
@@ -11,8 +12,8 @@ import { distXZ, getContainingInteriorBuilding } from './math';
 import type { GameSimulation } from './simulation';
 
 /**
- * Under arrest (#804). You wake up in a cell and either pay a bond or do community service: one full bag of litter,
- * dropped in a city bin. Until it is done the police hold your vehicle keys and your Bank account, and you wear an
+ * Under arrest (#804). You wake up in a cell and pay a bond, do community service, or wait for a friend to break you
+ * out (breakOut.ts). Service is one full bag of litter, dropped in a city bin. Until it is done the police hold your vehicle keys and your Bank account, and you wear an
  * orange vest. The litter is whatever lies in town: you look for it yourself, and friends can put theirs in your bag.
  * It all hangs on `career.custody`, so a reload, a dropped connection or going down can't open the cell or lose the way out.
  */
@@ -58,7 +59,7 @@ export function payBond(c: CareerEconomyState, bond: number): string | null {
 
 /** For the screen and the map */
 export type CustodyView =
-  | { stage: 'cell'; bond: number; wallet: number; bank: number; frozen: boolean; funds: number; canPay: boolean }
+  | { stage: 'cell'; bond: number; wallet: number; bank: number; frozen: boolean; funds: number; canPay: boolean; crew: string[]; waiting: boolean; atDoor: string | null }
   | { stage: 'service'; picked: number; needed: number; bin: { name: string; away: number; x: number; z: number } | null };
 
 export class CustodyDesk {
@@ -67,11 +68,19 @@ export class CustodyDesk {
   private think = 0;
   private litter: CollectableLitter[] | null = null;
 
-  constructor(private readonly sim: GameSimulation) {}
+  /** Friends have been asked to break you out */
+  private waiting = false;
+  readonly breakOut: BreakOut;
+
+  constructor(private readonly sim: GameSimulation) {
+    this.breakOut = new BreakOut(sim, (p) => this.cellAt(p.pos));
+  }
 
   reset(): void {
     this.picking = null;
     this.think = 0;
+    this.waiting = false;
+    this.breakOut.reset();
   }
 
   /** Behind bars, with nothing decided yet */
@@ -85,13 +94,14 @@ export class CustodyDesk {
     const n = CELLS.find((k) => !taken.some((p) => this.inCell(k, p))) ?? 1;
     this.sim.career.custody = { ...this.sim.career.custody, cell: { n, bond, caughtAt } };
     this.think = THINK_SEC;
+    this.waiting = false;
     this.lockUp(local);
     // still open from whoever left it last
     const door = this.sim.doors.find((d) => d.def.id === cellDoorId(n));
     if (door) door.open = door.hold = 0;
   }
 
-  /** Runs before anything the player does. In a cell the only two things left are the bond and the bag. */
+  /** Runs before anything the player does. In a cell all that is left is the bond, the bag and your friends. */
   step(local: AgentState, input: PlayerInput, dt: number): PlayerInput {
     const { career } = this.sim;
     this.openForTheFree(local);
@@ -105,11 +115,13 @@ export class CustodyDesk {
       this.think = Math.max(0, this.think - dt);
       if (this.think) { /* not yet */ } else if (input.interact) this.pay(local);
       else if (input.drop) this.serve(local);
+      else if (input.trade) this.callCrew();
       return {
         ...input, interact: false, interactHeld: false, drop: false, trade: false, enterExitVehicle: false, toggleMask: false, maskHeld: false,
         fireSidearm: false, fireHeld: false, aim: false, recover: false,
       };
     }
+    input = this.breakOut.step(local, input, dt);
     if (!career.custody?.service) return this.collect(local, input, dt);
     this.handOverKeys(local);
     this.guide(local);
@@ -136,23 +148,61 @@ export class CustodyDesk {
     this.release(local, caughtAt, `COMMUNITY SERVICE: find ${SERVICE_LITTER} pieces of litter in the streets, then drop the bag in a bin. Your keys and Bank are held until then`, 'gold');
   }
 
+  /** Friends in town who could come: the ones not behind bars themselves */
+  private get crew(): PeerStatePacket[] {
+    return [...this.sim.roomSync.peers.values()].filter((p) => !p.jailed);
+  }
+
+  /** You sit and wait. The bond and the bag stay open to you. */
+  private callCrew(): void {
+    const { crew } = this;
+    if (this.waiting && crew.length) return;
+    this.waiting = crew.length > 0;
+    this.sim.sandbox.pushEvent(this.waiting ? `You called ${crew.map((p) => p.name).join(' and ')}. Now you wait.` : 'Nobody from your crew is free to come.', this.waiting ? 'info' : 'alert');
+  }
+
+  /** A friend says they opened your cell. It counts while you are locked in and they stand at its door. */
+  takeBreakOut(helper: PeerStatePacket | undefined): void {
+    const { sim } = this;
+    const cell = sim.career.custody?.cell;
+    if (!cell || !helper || helper.jailed || helper.inVehicle || helper.riding || !atCellDoor(sim.doors, cell.n, helper.pos, BREAK_OUT.slack)) return;
+    // no bond to pay, but service still owed from an earlier arrest is not forgotten
+    sim.career.custody = sim.career.custody!.service && { service: sim.career.custody!.service };
+    this.waiting = false;
+    this.freed(sim.getLocalAgent());
+    this.breakOut.wanted('You broke out of the police cells!');
+    saveCareerToStorage(sim.career);
+    sim.sandbox.pushEvent(`${helper.name} broke you out. Run!`, 'gold');
+  }
+
+  /** The door opens, and the card makes way for it: you have had time to read it */
+  private freed(local: AgentState): void {
+    const { sim } = this;
+    this.openForTheFree(local);
+    if (sim.bust) sim.bust.atSec = Math.min(sim.bust.atSec, sim.elapsedSec - BUST_CARD_SEC + CARD_AFTER_SEC);
+  }
+
   private release(local: AgentState, caughtAt: Vec3, text: string, tone: 'success' | 'gold'): void {
     const { sim } = this;
     const outside = resolveCityPlacementVec3(sim.city, 'impound_counter');
     const cab = sim.quickCab.call({ city: sim.city, colliders: sim.staticColliders, vehicles: sim.vehicles }, outside, caughtAt);
-    this.openForTheFree(local);
-    // you have had time to read the card: it makes way for the open door
-    if (sim.bust) sim.bust.atSec = Math.min(sim.bust.atSec, sim.elapsedSec - BUST_CARD_SEC + CARD_AFTER_SEC);
+    this.freed(local);
     saveCareerToStorage(sim.career);
     sim.sandbox.pushEvent(`${text}.${cab ? ' A cab waits outside.' : ''}`, tone);
   }
 
   /** The door of a cell stands open for as long as a free player is in it, so nobody can be shut in */
   private openForTheFree(local: AgentState): void {
-    if (this.locked) return;
-    const n = CELLS.find((k) => this.inCell(k, local.pos));
-    const door = n && this.sim.doors.find((d) => d.def.id === cellDoorId(n));
-    if (door) pressDoor(door, 1.5);
+    const free = [...(this.locked ? [] : [local.pos]), ...this.crew.filter((p) => !p.inVehicle).map((p) => p.pos)];
+    for (const pos of free) {
+      const n = this.cellAt(pos);
+      const door = n && this.sim.doors.find((d) => d.def.id === cellDoorId(n));
+      if (door) pressDoor(door, 1.5);
+    }
+  }
+
+  private cellAt(p: Vec3): number | null {
+    return CELLS.find((k) => this.inCell(k, p)) ?? null;
   }
 
   private lockUp(local: AgentState): void {
@@ -244,6 +294,8 @@ export class CustodyDesk {
 
   prompt(local: AgentState): string | null {
     if (this.locked) return null;
+    const door = this.breakOut.prompt(local);
+    if (door) return door;
     const service = this.sim.career.custody?.service;
     const friend = service ? null : this.friendToHelp(local);
     if (!service && !friend) return null;
@@ -254,7 +306,7 @@ export class CustodyDesk {
   /** While holding [E], for the ring every press-and-hold shows (render/holdRing.ts) */
   holdView(): { part: number; left: number; label: string } | null {
     const p = this.picking;
-    return p && { part: Math.min(1, p.sec / PICK_SEC), left: Math.max(0, PICK_SEC - p.sec), label: 'PICKING UP LITTER' };
+    return this.breakOut.view() ?? (p && { part: Math.min(1, p.sec / PICK_SEC), left: Math.max(0, PICK_SEC - p.sec), label: 'PICKING UP LITTER' });
   }
 
   private collect(local: AgentState, input: PlayerInput, dt: number): PlayerInput {
@@ -311,8 +363,9 @@ export class CustodyDesk {
     this.bagged(litterId, helper.name);
   }
 
-  /** What friends' games are told: you wear the vest, and whether the bag takes any more */
-  get news(): { serviceVest?: boolean; serviceFull?: boolean } {
+  /** What friends' games are told: you are locked in and asking for help, or you wear the vest and whether the bag takes any more */
+  get news(): { serviceVest?: boolean; serviceFull?: boolean; jailed?: boolean; wantsOut?: boolean } {
+    if (this.locked) return { jailed: true, wantsOut: this.waiting };
     return keysHeld(this.sim.career) && !this.locked ? { serviceVest: true, serviceFull: this.full() } : {};
   }
 
@@ -342,7 +395,8 @@ export class CustodyDesk {
   view(local: AgentState): CustodyView | null {
     const { career } = this.sim;
     const { cell, service } = career.custody ?? {};
-    if (cell) return { stage: 'cell', bond: cell.bond, wallet: career.cleanCash, bank: bankFrozen(career) ? 0 : career.bankCash, frozen: bankFrozen(career), funds: cleanFunds(career), canPay: cleanFunds(career) >= cell.bond };
+    if (cell) return { stage: 'cell', bond: cell.bond, wallet: career.cleanCash, bank: bankFrozen(career) ? 0 : career.bankCash, frozen: bankFrozen(career), funds: cleanFunds(career), canPay: cleanFunds(career) >= cell.bond,
+      crew: this.crew.map((p) => p.name), waiting: this.waiting && this.crew.length > 0, atDoor: this.crew.find((p) => atCellDoor(this.sim.doors, cell.n, p.pos))?.name ?? null };
     if (!service) return null;
     const { def, away } = this.bin(local.pos);
     return { stage: 'service', picked: service.picked, needed: SERVICE_LITTER, bin: this.full() ? { name: def.name, away, x: def.x, z: def.z } : null };

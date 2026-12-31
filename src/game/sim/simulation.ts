@@ -839,6 +839,7 @@ export class GameSimulation {
           saveCareerToStorage(this.career);
           this.sandbox.pushEvent(`CREW ASSIST PAYOUT: +$${amount.toLocaleString()} ${currency === 'dirty' ? 'Dirty' : 'Clean'} Cash (${label})!`, 'gold');
         },
+        onBreakOut: (peerId) => this.custody.takeBreakOut(this.roomSync.peers.get(peerId)),
         onLitterHelp: (peerId, litter) => this.custody.takeHelp(this.roomSync.peers.get(peerId), litter),
         onHelpUp: (peerId) => {
           const helper = this.roomSync.peers.get(peerId);

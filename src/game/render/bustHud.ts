@@ -1,5 +1,5 @@
 import { clockText, type BustReport } from '../sim/bustPenalty';
-import { SERVICE_LITTER } from '../sim/custody';
+import { SERVICE_LITTER, type CustodyView } from '../sim/custody';
 import type { SimSnapshot } from '../sim/simulation';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -17,6 +17,15 @@ export function bustRows(r: BustReport, leftSec: number | null): { tone: 'lost' 
     ...(r.kept ? [{ tone: 'kept' as const, head: 'You keep', text: r.kept }] : []),
     ...(r.car ? [{ tone: 'info' as const, head: 'Your car', text: r.car }] : []),
   ];
+}
+
+/** The third way out: friends in town can come and break the door open */
+function crewOption({ crew, waiting, atDoor }: Extract<CustodyView, { stage: 'cell' }>): string {
+  if (!crew.length) return '<section class="bh-opt bh-off"><strong>Wait for your crew</strong><i>Nobody from your crew is free to come.</i></section>';
+  const who = esc(crew.join(' or '));
+  if (atDoor) return `<section class="bh-opt bh-on"><strong>${esc(atDoor)} is at your door</strong>Sit tight. When it opens, run: you'll both be wanted.</section>`;
+  if (waiting) return `<section class="bh-opt bh-on"><strong>Waiting for your crew</strong>${who} got your call. You can still take another way out.</section>`;
+  return `<section class="bh-opt"><strong><kbd>T</kbd>Wait for your crew</strong>Call ${who} to break you out. No bond and no service, but you'll both be wanted.</section>`;
 }
 
 /** The bust card, the clock on seized goods, and the short fade of a cab ride (#804) */
@@ -63,9 +72,10 @@ export class BustHud {
       .bh-chip span { color: var(--hh-dim); }
       .bh-service { border-color: rgba(143, 209, 138, 0.65); }
       .bh-service b { color: var(--hh-mint); }
-      .bh-choice { position: absolute; bottom: 64px; left: 50%; transform: translateX(-50%); width: min(560px, 92vw); box-sizing: border-box; padding: 13px 16px 14px; background: rgba(14, 12, 22, 0.93); border: 1px solid rgba(255, 209, 91, 0.5); border-top: 4px solid var(--hh-gold, #ffd15b); border-radius: 5px; box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5); }
+      .bh-choice { position: absolute; bottom: 64px; left: 50%; transform: translateX(-50%); width: min(820px, 94vw); box-sizing: border-box; padding: 13px 16px 14px; background: rgba(14, 12, 22, 0.93); border: 1px solid rgba(255, 209, 91, 0.5); border-top: 4px solid var(--hh-gold, #ffd15b); border-radius: 5px; box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5); }
       .bh-choice h3 { margin: 0 0 9px; font: 800 17px/1.1 var(--hh-display); letter-spacing: 0.06em; color: #ffd15b; }
-      .bh-choice div { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .bh-choice div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+      .bh-opt.bh-on { background: rgba(255, 209, 91, 0.14); box-shadow: inset 0 0 0 1px rgba(255, 209, 91, 0.6); }
       .bh-opt { padding: 9px 11px; background: rgba(255, 255, 255, 0.07); border-radius: 4px; font: 600 12.5px/1.4 var(--hh-ui); color: var(--hh-dim); }
       .bh-opt strong { display: block; margin-bottom: 4px; font: 700 15px/1.25 var(--hh-ui); color: var(--hh-ink); }
       .bh-opt kbd { margin-right: 6px; }
@@ -107,7 +117,8 @@ export class BustHud {
       const html = `<h3>HOW DO YOU WANT OUT?</h3><div>
         <section class="bh-opt${custody.canPay ? '' : ' bh-off'}"><strong>${custody.canPay ? '<kbd>E</kbd>' : ''}Pay bond ${usd(custody.bond)}</strong>${custody.canPay
           ? `Walk out now: ${have}.` : `<i>Not enough: ${have}.</i>`}</section>
-        <section class="bh-opt"><strong><kbd>G</kbd>Community service</strong>Find ${SERVICE_LITTER} pieces of litter in the streets and bin them. Friends can help. Your vehicle keys and Bank are frozen until it's done.</section></div>`;
+        <section class="bh-opt"><strong><kbd>G</kbd>Community service</strong>Find ${SERVICE_LITTER} pieces of litter in the streets and bin them. Friends can help. Your vehicle keys and Bank are frozen until it's done.</section>
+        ${crewOption(custody)}</div>`;
       if (html !== this.choiceHtml) this.choice.innerHTML = this.choiceHtml = html;
     }
     if (snap.cabRides !== this.rides) {

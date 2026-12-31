@@ -6,6 +6,7 @@ import type { AgentState } from '../data/types';
 import { advanceWorkDay, bankFrozen, cleanFunds, depositWallet, migrateCareerSave, payClean, withdrawFromBank } from '../modes/economy';
 import { mendCareer } from '../modes/saveGuard';
 import { ownMarkers } from '../render/ownMarkers';
+import { BREAK_OUT } from '../sim/breakOut';
 import { BOND_MIN, bondFor, SERVICE_LITTER, SERVICE_PIN } from '../sim/custody';
 import { allCollectableLitter } from '../sim/garbageHustle';
 import { SavedSession } from '../sim/savedSession';
@@ -317,6 +318,96 @@ export const custodyScenarios: { name: string; run: (h: AgentHarness) => void }[
       for (const bad of [{ to: 'b' }, { to: '../b', litter: 'litter_1' }, { to: 'b', litter: 7 }, { to: 'b', litter: 'x'.repeat(200) }]) {
         expect(!validateClientMessage({ type: 'litter_help', ...bad }).ok, `turned down: ${JSON.stringify(bad)}`);
       }
+    },
+  },
+  {
+    name: 'custody (#804): a friend with a lockpick or a crowbar breaks you out of the cell, and you are both wanted',
+    run: () => {
+      for (const [kind, tool] of [['server', 'lockpick'], ['relay', 'crowbar']] as const) coop(kind, (room: CoopRoom) => {
+        const [a, b] = ['a', 'b'].map((n) => room.join(n, { delayMs: 40 }));
+        const tag = `${kind}, ${tool}`;
+        room.tick(0.5);
+        room.click(b, () => { b.press('enter_exit'); b.sim.setPinnedWaypoint(null); });
+        room.click(a, () => { broke(a, 100); a.sim.career.heat = 2; arrest(a); });
+        room.tick(1.2);
+        const view = () => a.sim.getSnapshot().custody;
+        let v = view();
+        expect(v?.stage === 'cell' && !v.waiting && v.crew.join() === me(b).name, `${tag}: b could come: ${JSON.stringify(v)}`);
+        room.click(a, () => a.press('hand_off'));
+        room.tick(0.5);
+        v = view();
+        expect(v?.stage === 'cell' && v.waiting, `${tag}: a waits`);
+        expect(b.sim.sandbox.eventLog.some((e) => e.text.includes(`${me(a).name} is in a police cell`)), `${tag}: b hears of it`);
+        expect(b.sim.career.pinnedWaypoint?.label.includes('CELL'), `${tag}: and it is on b's map`);
+
+        const n = cellOf(a);
+        const door = (h: AgentHarness) => h.sim.doors.find((d) => d.def.id === cellDoorId(n))!;
+        const { def } = door(b);
+        room.click(b, () => { Object.assign(me(b).utilityBelt, { lockpick: false, crowbar: false }); b.cheatTeleport(def.x, def.z - 1.2, 0); });
+        room.tick(0.5);
+        expect(b.observe().prompt?.includes('bring a Lockpick'), `${tag}: empty hands: ${b.observe().prompt}`);
+        room.tick(3, [[b, { interact: true, interactHeld: true }]]);
+        expect(a.sim.career.custody?.cell && door(b).open === 0, `${tag}: bare hands open nothing`);
+        v = view();
+        expect(v?.stage === 'cell' && v.atDoor === me(b).name, `${tag}: a sees b at the door`);
+
+        me(b).utilityBelt[tool] = true;
+        room.tick(0.1);
+        const need = tool === 'lockpick' ? BREAK_OUT.pickSec : BREAK_OUT.prySec;
+        room.tick(need - 1, [[b, { interact: true, interactHeld: true }]]);
+        expect(a.sim.career.custody?.cell, `${tag}: not yet`);
+        expect(b.sim.career.heat === (tool === 'crowbar' ? BREAK_OUT.heat : 0), `${tag}: only a crowbar is heard: ${b.sim.career.heat}`);
+        room.tick(0.2); // let go: from the start again
+        room.tick(2, [[b, { interact: true, interactHeld: true }]]);
+        expect(a.sim.career.custody?.cell, `${tag}: letting go starts it over`);
+        room.tick(0.2);
+        room.tick(need + 0.2, [[b, { interact: true, interactHeld: true }]]);
+        room.tick(0.5);
+        expect(!a.sim.career.custody && a.sim.career.cleanCash === 100, `${tag}: free, with no bond and no service`);
+        expect(a.sim.career.heat >= BREAK_OUT.heat && b.sim.career.heat >= BREAK_OUT.heat, `${tag}: both wanted: ${a.sim.career.heat}, ${b.sim.career.heat}`);
+        expect(!a.sim.quickCab.cab, `${tag}: no cab waits for a fugitive`);
+        for (const h of [a, b]) expect(door(h).open > 0.9, `${tag}: the door stands open for both`);
+        walkOut(a);
+        [a, b].forEach((h) => room.recount(h));
+      })();
+    },
+  },
+  {
+    name: 'custody (#804): a break-out needs a friend at your door; alone or from afar nothing opens, and old service stays owed',
+    run: () => {
+      const alone = new AgentHarness();
+      try {
+        broke(alone);
+        arrest(alone);
+        alone.wait(1);
+        alone.press('hand_off');
+        const v = alone.sim.getSnapshot().custody;
+        expect(v?.stage === 'cell' && !v.waiting && !v.crew.length && last(alone).startsWith('Nobody'), `alone: ${last(alone)}`);
+        alone.press('drop');
+        expect(alone.sim.career.custody?.service, 'and the other ways out still work');
+      } finally {
+        alone.dispose();
+      }
+      coop('server', (room: CoopRoom) => {
+        const [a, b] = ['a', 'b'].map((n) => room.join(n, { delayMs: 40 }));
+        room.tick(0.5);
+        room.click(b, () => b.press('enter_exit'));
+        room.click(a, () => { broke(a); a.sim.career.custody = { service: { picked: 2 } }; arrest(a); });
+        room.tick(1);
+        const call = () => room.click(b, (sim) => sim.roomSync.sendBreakOut(a.sim.roomSync.peerId));
+        call();
+        room.tick(0.4);
+        expect(a.sim.career.custody?.cell, 'said from across town: nothing opens');
+        const { def } = b.sim.doors.find((d) => d.def.id === cellDoorId(cellOf(a)))!;
+        room.click(b, () => b.cheatTeleport(def.x, def.z - 1.2, 0));
+        room.tick(0.5);
+        call();
+        room.tick(0.4);
+        const c = a.sim.career.custody;
+        expect(c && !c.cell && c.service?.picked === 2, `out, with the earlier service still owed: ${JSON.stringify(c)}`);
+        [a, b].forEach((h) => room.recount(h));
+      })();
+      for (const bad of [{}, { to: '../b' }, { to: 7 }]) expect(!validateClientMessage({ type: 'break_out', ...bad }).ok, `turned down: ${JSON.stringify(bad)}`);
     },
   },
   {

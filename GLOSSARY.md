@@ -66,6 +66,10 @@ _Avoid_: Arrest, caught
 Clean Cash paid to leave the cell at once after a **Bust**.
 _Avoid_: Fine, bail
 
+**Break-out**:
+A friend opening a cell door with a Lockpick or a Crowbar. The player inside walks out with no **Bond** and no **Community Service**, and both are wanted.
+_Avoid_: Jailbreak, rescue
+
 **Community Service**:
 Finding six pieces of litter in the streets, in an orange vest, and putting the bag in a city bin, to leave the cell without paying a **Bond**. Until it is done the player's vehicle keys are held and their **Bank** is frozen.
 

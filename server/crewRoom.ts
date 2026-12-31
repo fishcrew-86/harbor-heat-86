@@ -239,6 +239,10 @@ export class CrewRoom {
         this.broadcast({ type: 'help_up', peerId: session.playerId, to: msg.to }, client.sessionId);
         break;
       }
+      case 'break_out': {
+        this.broadcast({ type: 'break_out', peerId: session.playerId, to: msg.to }, client.sessionId);
+        break;
+      }
       case 'litter_help': {
         this.broadcast({ type: 'litter_help', peerId: session.playerId, to: msg.to, litter: msg.litter }, client.sessionId);
         break;
