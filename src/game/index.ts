@@ -1,3 +1,4 @@
+import { TrunkView } from './render/trunkView';
 import { curfewLight, inCurfew } from './data/curfew';
 import { createCoastGuardVisuals } from './render/coastGuardVisuals';
 import { createHeatLadderVisuals } from './render/heatLadderVisuals';
@@ -785,6 +786,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     if (!keys.has(code)) {
       edgePress.add(code);
       const inMenu = hud.isAnyModalBlockingPointer(); // these two act on the game behind it
+      if (code === 'KeyF' && !inMenu) sim.openNearestTrunkScreen();
       if (code === 'KeyC' && !inMenu) cameraRig.togglePlayMode();
       if (code === 'KeyH') hud.toggleHelp();
       if (code === 'KeyV' && showDebug) hud.toggleDebugBar();
@@ -1448,6 +1450,13 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     if (traffic?.root.visible && sim.traffic)
       traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, townHours(sim.townClock), camera);
   };
+  const trunkView = new TrunkView();
+  const renderGame = () => {
+    const hold = cachedSnap?.screen?.trunk;
+    const rig = hold && vehicleRigs.get(hold.vehicleId);
+    if (hold && rig) trunkView.draw(renderer, hold, rig, itemRigs);
+    else postFx.render();
+  };
   const renderOnce = () => {
     poses.alpha = 1;
     renderer.info.reset();
@@ -1470,7 +1479,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     if (shouldUpdateShadowMap(shadowSync, 1, lighting.sun.target.position.x, lighting.sun.target.position.z, true)) {
       renderer.shadowMap.needsUpdate = true;
     }
-    postFx.render();
+    renderGame();
   };
 
   // Smoothness probe ring buffer (a few numbers per frame), read through takeFrameStats().
@@ -1779,7 +1788,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     if (shouldUpdateShadowMap(shadowSync, steps, lighting.sun.target.position.x, lighting.sun.target.position.z, false)) {
       renderer.shadowMap.needsUpdate = true;
     }
-    postFx.render();
+    renderGame();
     const tEnd = performance.now();
     if (prof) {
       phaseStats.push({

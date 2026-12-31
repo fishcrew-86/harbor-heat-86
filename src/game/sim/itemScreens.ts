@@ -459,6 +459,8 @@ export class ItemScreens {
     if (!open || !this.open) return;
     if (action === 'close') return this.close();
     if (action === 'main') return this.pressMain();
+    // Changing hands must never debounce the next deliberate click on a free space.
+    if (open.id === 'trunk' && action === 'hold') return this.run(action, key);
     const button = () => { const m = this.view()?.main; return m ? `${m.action}|${m.key}` : ''; };
     const pressed = `${action}|${key}`, before = button(), { turned } = this;
     if (turned && sim.elapsedSec < turned.untilSec && pressed === (pressed === before ? turned.to : turned.from)) return;
@@ -585,6 +587,11 @@ export class ItemScreens {
         return sim.sandbox.pushEvent(res.msg, !res.ok ? 'alert' : res.won ? 'gold' : 'info');
       }
 
+      case 'trunk:hold': {
+        const slot = Number(key) - 1;
+        if (Number.isInteger(slot) && me.slots[slot]) me.activeSlot = slot;
+        return;
+      }
       case 'trunk:load': this.put = true; return sim.transferTrunkItem(open.ref, 'load', key);
       case 'trunk:unload': return sim.transferTrunkItem(open.ref, 'unload', key);
 

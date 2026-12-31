@@ -1,3 +1,4 @@
+import { trunkControls } from './trunkView';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { GUNS, gunAmmoText, isGun } from '../data/gunConfig';
 import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP, isPrinter } from '../data/itemConfig';
@@ -58,7 +59,7 @@ const PEN_LIGHT: Record<RatPenStatus, [string, string]> = {
 const bar = (part: number, color = 'var(--accent)') => `<div class="is-bar"><i style="width:${pct(part)}%;background:${color}"></i></div>`;
 const row = (label: string, value: string) => `<div class="is-row"><span>${label}</span><b>${value}</b></div>`;
 const tag = (label: string, color: string) => `<em class="is-tag" style="--ink:${color}">${label}</em>`;
-const SPLIT_IDS = new Set(['tool_locker', 'hidden_safe', 'fence', 'trunk']);
+const SPLIT_IDS = new Set(['tool_locker', 'hidden_safe', 'fence']);
 const SELLABLE = new Set<ItemKind>(['cyber_stash', 'lab_sample']);
 const TOOL_ROLE: Record<string, string> = {
   mask: 'Hide ID · draw guns',
@@ -138,6 +139,10 @@ export class ItemScreenUI {
   public key(code: string, repeat: boolean): boolean {
     const view = this.snap?.screen;
     if (!view) return false;
+    if (view.trunk && /^Digit[1-3]$/.test(code)) {
+      if (!repeat) this.onAction('hold', code.slice(-1));
+      return true;
+    }
     const buttons = Array.from(this.root.querySelectorAll<HTMLButtonElement>('button[data-action]:not(:disabled)'));
     const at = buttons.findIndex((b) => b === document.activeElement);
     if (code === 'Escape' || code === 'Backspace') {
@@ -211,7 +216,7 @@ export class ItemScreenUI {
       case 'precinct': return this.impound(s, v);
       case 'loan_shark': return this.loanShark(s, v);
       case 'keypad': return this.keypad(s, v);
-      case 'trunk': return this.trunk(s, v);
+      case 'trunk': return trunkControls(s, v);
     }
   }
 
@@ -360,15 +365,7 @@ export class ItemScreenUI {
         }
         return `<div class="is-tr-slot is-tr-muted"><span class="is-tr-num">${idx + 1}</span>${icon(it.kind, '#8c8fa3')}<div class="is-tr-meta"><b>${esc(label)}</b><small>${paidAtHideout(it.kind) ? 'Paid at your Hideout' : "We don't buy this"}</small></div></div>`;
       }
-      // trunk
-      const t = v.trunk!;
-      const full = t.items.length >= t.capacity;
-      const blocked = full ? 'Full'
-        : it.needsTruck && t.archetype !== 'truck' ? 'Needs box truck'
-        : it.category === 'bulk' && !t.canHoldBulk ? 'Needs van/truck'
-        : '';
-      return btn('load', `<span class="is-tr-num">${idx + 1}</span>${icon(it.kind, it.category === 'bulk' ? GOLD : BLUE)}<div class="is-tr-meta"><b>${esc(label)}</b><small>${blocked || (it.category === 'bulk' ? 'Heavy Bulk' : 'Compact')}</small></div>${blocked ? '' : '<em class="is-tr-act">Load</em>'}`,
-        { key: it.id, cls: `is-tr-slot ${isAct ? 'is-tr-active' : ''}`, off: !!blocked });
+      return '';
     }).join('');
 
     let extra = '';
@@ -386,9 +383,6 @@ export class ItemScreenUI {
       extra = `<div class="is-tr-sub"><b>DIRTY CASH ON YOU</b><div class="is-tr-cash"><strong>${usd(c.dirtyCash)}</strong>${btn('hide_cash', safeCashRoom <= 0 ? 'Safe full' : 'Hide Dirty Cash', { off: !canHideCash })}</div></div>`;
     } else if (v.id === 'fence') {
       extra = `<div class="is-tr-sub"><b>DIRTY CASH</b><div class="is-tr-cash"><span>On you</span><strong class="is-dirty">${usd(c.dirtyCash)}</strong></div></div>`;
-    } else if (v.id === 'trunk') {
-      const t = v.trunk!;
-      extra = `<div class="is-tr-sub"><b>${t.isCargoHold ? 'CARGO RULES' : 'TRUNK RULES'}</b><p class="is-tr-note">${t.canHoldBulk ? 'Accepts Compact and Heavy Bulk loads.' : 'Compact items only. Heavy Bulk needs a pickup, van or truck.'}</p></div>`;
     }
 
     return `<aside class="is-inv-pane">
@@ -610,25 +604,6 @@ export class ItemScreenUI {
         <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:12px 0">${buttons}</div>
       </div>
       ${mainBtn(v)}${cashChips(s)}</div>`;
-  }
-
-  private trunk(s: SimSnapshot, v: ScreenView): string {
-    const t = v.trunk;
-    if (!t) return '';
-    const handsFull = !s.localAgent.slots.includes(null);
-    const cells = t.items.map((it) =>
-      btn('unload', `${icon(it.kind, it.bulk ? GOLD : BLUE)}<div class="is-tr-meta"><b>${esc(it.label)}</b><small>${it.bulk ? 'Heavy Bulk' : 'Compact'}${it.illicit ? ' · Illicit' : ''}</small></div><em class="is-tr-act">Take</em>`,
-        { key: it.id, cls: 'is-trunk-item', off: handsFull }));
-    while (cells.length < t.capacity) cells.push('<div class="is-trunk-item is-trunk-empty"><span>Empty slot</span></div>');
-    const left = `<div class="is-trunk-bay">
-      <div class="is-trunk-head">${icon(t.archetype, MINT)}<div><div class="is-plate">${t.isCargoHold ? 'CARGO HOLD' : 'TRUNK'} · ${esc(t.label)}</div>
-        <div class="is-trunk-meta">${t.items.length}/${t.capacity} slots · ${tag(t.canHoldBulk ? 'BULK OK' : 'COMPACT ONLY', t.canHoldBulk ? MINT : GOLD)}</div></div></div>
-      ${bar(t.items.length / Math.max(1, t.capacity), t.items.length >= t.capacity ? GOLD : MINT)}
-      <div class="is-trunk-grid${t.capacity === 3 ? ' is-cols-3' : ''} is-scroll">${cells.join('')}</div>
-      <p class="is-dim">${handsFull ? 'Hands are full (3/3) — load or drop an item first.' : 'Click a cargo item to take it, or click an item on the right to load it.'}</p>
-      ${mainBtn(v)}
-    </div>`;
-    return `<div class="is-split">${left}${this.playerTray(s, v)}</div>`;
   }
 
   private impound(s: SimSnapshot, v: ScreenView): string {

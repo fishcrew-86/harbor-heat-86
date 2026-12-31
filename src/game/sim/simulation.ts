@@ -6377,15 +6377,15 @@ export class GameSimulation {
   }
 
   public nearTrunkVehicle(local: AgentState, vehicleId?: string): VehicleState | null {
-    const v = findNearestVehicleRearTrunk(local, this.vehicles);
-    if (!v || v.impounded) return null;
+    const v = findNearestVehicleRearTrunk(local, this.carsInReach(local));
+    if (!v || v.impounded || v.locked || v.driverId || Math.abs(v.speed) >= .5) return null;
     if (vehicleId && v.id !== vehicleId) return null;
     return v;
   }
 
   public openNearestTrunkScreen(): boolean {
     const local = this.getLocalAgent();
-    if (!local.alive || local.vehicleId || this.placementPreview?.active) return false;
+    if (this.screens.open || this.knockdown.down || !local.alive || local.vehicleId || this.placementPreview?.active) return false;
     const v = this.nearTrunkVehicle(local);
     if (!v) return false;
     v.trunkOpen = true;
@@ -6524,7 +6524,8 @@ export class GameSimulation {
         // name the action [E] will actually do: load what is in hand, take the last load out, or open the doors
         const inHand = getActiveItem(local, this.items);
         const refused = trunkCar.trunkOpen && inHand ? whyNotInTrunk(inHand, trunkCar) : null;
-        if (refused) return refused;
+        const inspect = !trunkCar.locked && !trunkCar.driverId && Math.abs(trunkCar.speed) < .5 ? ' · [F] Inspect cargo' : '';
+        if (refused) return refused + inspect;
         const action = !trunkCar.trunkOpen
           ? `Open ${trunkCar.label} Trunk`
           : inHand
@@ -6534,11 +6535,11 @@ export class GameSimulation {
               : `Close ${trunkCar.label} Trunk`;
         const holdWord = spec.air || trunkCar.archetype === 'boat' ? 'Cargo' : 'Trunk';
         if (trunkCar.trunkOpen && !inHand && trunkCar.trunkSlots.length === 0 && local.slots.some((s) => s !== null))
-          return `[E] ${holdWord} (${trunkCar.trunkSlots.length}/${spec.trunkCapacity})`;
+          return `[E] ${holdWord} (${trunkCar.trunkSlots.length}/${spec.trunkCapacity})` + inspect;
         // loaded and hands free: step to the cab to drive, or press [E] at the rear doors to unload
         if (!inHand && trunkCar.trunkOpen && trunkCar.trunkSlots.length > 0 && !trunkCar.driverId)
-          return `[E] Unload (${trunkCar.trunkSlots.length}/${spec.trunkCapacity}) · step to cab [E] to drive`;
-        return `[E] ${action} (${trunkCar.trunkSlots.length}/${spec.trunkCapacity})`;
+          return `[E] Unload (${trunkCar.trunkSlots.length}/${spec.trunkCapacity}) · step to cab [E] to drive` + inspect;
+        return `[E] ${action} (${trunkCar.trunkSlots.length}/${spec.trunkCapacity})` + inspect;
       }
       if (this.nearFriendsDoor(local)) return ride;
       const cabCar = this.nearVehicleCabDoor(local);

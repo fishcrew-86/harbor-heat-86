@@ -21,6 +21,48 @@ function behindSpot(car: { pos: { x: number; y: number; z: number }; yaw: number
 
 export const trunkAutoOpenScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
+    name: 'trunk (#889): inspect every parked hold, load to capacity and lift a chosen item exactly once',
+    run: (h) => {
+      const me = h.sim.getLocalAgent();
+      if (me.vehicleId) h.press('enter_exit');
+      const car = h.sim.vehicles.find(v => v.ownerId === me.id && !v.impounded)!;
+      for (const spec of Object.values(VEHICLE_ARCHETYPES)) {
+        emptyHands(h);
+        car.archetype = spec.id;
+        car.trunkSlots = [];
+        car.locked = false;
+        me.pos = behindSpot(car);
+        expect(h.sim.openNearestTrunkScreen(), spec.id + ' cannot inspect its hold');
+        expect(h.sim.screens.view()?.trunk?.capacity === spec.trunkCapacity, spec.id + ' capacity changed');
+        const load = (kind: 'cyber_stash' | 'vault_duffel') => {
+          const item = createItem(kind, me.pos);
+          h.sim.items.push(item);
+          expect(giveItemToAgent(me, item), 'no room in hands');
+          h.sim.screens.act('hold', String(me.slots.indexOf(item.id) + 1));
+          expect(me.slots[me.activeSlot] === item.id, 'hand selection lost');
+          h.sim.screens.act('load', item.id);
+          return item;
+        };
+        const bulk = load('vault_duffel');
+        expect(car.trunkSlots.includes(bulk.id) === spec.canHoldBulk, spec.id + ' bulk rule changed');
+        const count = spec.trunkCapacity - car.trunkSlots.length;
+        for (let i = 0; i < count; i++) load('cyber_stash');
+        const extra = load('cyber_stash');
+        expect(me.slots.includes(extra.id) && car.trunkSlots.length === spec.trunkCapacity, 'overloaded ' + spec.id);
+        const first = car.trunkSlots[0];
+        h.sim.screens.act('unload', first);
+        h.sim.screens.act('unload', first);
+        expect(me.slots.filter(id => id === first).length === 1 && !car.trunkSlots.includes(first), 'stale click duplicated cargo');
+        h.sim.screens.close();
+      }
+      car.locked = true;
+      expect(!h.sim.openNearestTrunkScreen(), 'locked hold opened');
+      car.locked = false;
+      car.speed = 2;
+      expect(!h.sim.openNearestTrunkScreen(), 'moving hold opened');
+    },
+  },
+  {
     name: 'trunk (#673): walking up to the rear of a vehicle auto-opens the trunk and prompt omits [I]',
     run: (h) => {
       const me = h.sim.getLocalAgent();
