@@ -1010,6 +1010,7 @@ export class GameSimulation {
     this.nextStopCheck = this.zoneRollAt = this.ramUntil = this.shovedUntil = 0;
     this.activeHeist = null;
     this.freightLastIntegrity.clear();
+    this.palletsWorn.clear();
     this.peakHeat = 0;
     this.suppressedAutoOpenTrunkId = null;
     this.pendingReturnLoad = null;
@@ -1285,7 +1286,7 @@ export class GameSimulation {
     if (!this.laptopStatus().near || this.placementPreview) return warn('Use the laptop in your own hideout.');
     const held = this.items.filter(i => !i.consumed && me.slots.includes(i.id));
     const offer = offers(c, held, !!this.lockerStatus().placed).find(row => row.product === product);
-    if (!offer) return warn('Offer unavailable. Carry the matching gun for accessories.');
+    if (!offer) return warn(product.startsWith('suppressor:') ? 'Carry the matching gun to order that.' : 'The darkweb does not sell that.');
     const problem = checkout(c, offer);
     if (problem) return warn(problem);
     this.routeOrder();
@@ -3127,7 +3128,8 @@ export class GameSimulation {
     });
     const lost = [...lostTools, ...names, ...(cash > 0 ? [`$${cash.toLocaleString()} dirty from the stash`] : [])];
     const kept = hiddenCount(this.career) > 0 || this.career.safeDirtyCash > 0 ? ' · Hidden storage untouched' : '';
-    this.sandbox.pushEvent(`HIDEOUT RAIDED · ${lost.length > 0 ? `Seized: ${lost.join(', ')}` : 'They found nothing'}${kept}`, 'alert');
+    const onYou = this.career.dirtyCash > 0 ? ' · The cash on you is safe' : '';
+    this.sandbox.pushEvent(`HIDEOUT RAIDED · ${lost.length > 0 ? `Seized: ${lost.join(', ')}` : 'They found nothing'}${kept}${onYou}`, 'alert');
   }
 
   public setPinnedWaypoint(wp: { label: string; x: number; z: number } | null): void {
@@ -4066,6 +4068,10 @@ export class GameSimulation {
             const it = sid ? this.items.find((i) => i.id === sid) : undefined;
             if (it?.kind === 'freight_pallet' && it.freightIntegrity !== undefined) {
               it.freightIntegrity = Math.max(25, it.freightIntegrity - carried * PALLET_HAND_CARRY_LOSS_PER_M);
+              if (it.freightIntegrity < 99 && !this.palletsWorn.has(it.id)) {
+                this.palletsWorn.add(it.id);
+                this.sandbox.pushEvent('Carrying it by hand wears the cargo · Park closer', 'info');
+              }
             }
           }
         }
@@ -6198,6 +6204,8 @@ export class GameSimulation {
 
   private pendingSfx: string[] = [];
   private freightLastIntegrity: Map<string, number> = new Map();
+  /** Pallets the player was told about: carried by hand, they wear */
+  private palletsWorn = new Set<string>();
   private lastSpotterPinKey = '';
 
   /** Queues a one-shot sound for a job module, such as a taxi fare or a street order (#792) */
