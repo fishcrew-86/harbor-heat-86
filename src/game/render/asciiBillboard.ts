@@ -30,7 +30,7 @@ export interface AsciiBillboardSpec {
 export interface AsciiBillboardHandle {
   group: THREE.Group;
   screens: THREE.Mesh[];
-  update: (elapsedSec: number, cameraPos?: THREE.Vector3) => void;
+  update: (elapsedSec: number, camera?: THREE.Camera) => void;
 }
 
 const SCALE_RAMP = '.:;+=*%#';
@@ -197,6 +197,8 @@ const AD_TOP = 34;
 const AD_BOTTOM = 26;
 /** The boards' retro LED refresh rate. */
 const BOARD_FPS = 12;
+/** The view tested is the last frame's: one just out of shot counts as seen, for a camera on the turn */
+const TURN_MARGIN_M = 6;
 
 interface BillboardAnimator {
   readonly texture: THREE.CanvasTexture;
@@ -645,7 +647,8 @@ class KoiPondAnimator implements BillboardAnimator {
 export function buildAsciiBillboards(buildings: BuildingDef[]): AsciiBillboardHandle {
   const group = new THREE.Group();
   const screens: THREE.Mesh[] = [];
-  const entries: { anim: BillboardAnimator; x: number; y: number; z: number; lastTickSec: number; phase: number }[] = [];
+  const entries: { anim: BillboardAnimator; at: THREE.Sphere; facing: THREE.Vector3; lastTickSec: number; phase: number }[] = [];
+  const frustum = new THREE.Frustum(), view = new THREE.Matrix4(), toEye = new THREE.Vector3();
   if (typeof document === 'undefined') {
     return { group, screens, update: () => {} };
   }
@@ -755,9 +758,8 @@ export function buildAsciiBillboards(buildings: BuildingDef[]): AsciiBillboardHa
     group.add(rig);
     entries.push({
       anim,
-      x: rig.position.x,
-      y: rig.position.y,
-      z: rig.position.z,
+      at: new THREE.Sphere(rig.position.clone(), Math.hypot(w, h) / 2 + TURN_MARGIN_M),
+      facing: new THREE.Vector3(0, 0, 1).applyEuler(rig.rotation),
       lastTickSec: -Infinity,
       phase: (i / Math.max(1, HARBOR_ASCII_BILLBOARDS.length)) * (1 / BOARD_FPS),
     });
@@ -766,10 +768,15 @@ export function buildAsciiBillboards(buildings: BuildingDef[]): AsciiBillboardHa
   return {
     group,
     screens,
-    update: (elapsedSec: number, cameraPos?: THREE.Vector3) => {
+    update: (elapsedSec: number, camera?: THREE.Camera) => {
       const interval = 1 / BOARD_FPS;
+      if (camera) frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       for (const e of entries) {
-        if (cameraPos && Math.hypot(cameraPos.x - e.x, cameraPos.y - e.y, cameraPos.z - e.z) > 220) continue;
+        // repainting one takes about 3 ms, so only those you can see the front of (#922)
+        if (camera) {
+          toEye.copy(camera.position).sub(e.at.center);
+          if (toEye.length() > 220 || toEye.dot(e.facing) < 0 || !frustum.intersectsSphere(e.at)) continue;
+        }
         // Stagger redraw gates across frames while passing true elapsedSec into anim.update()
         const since = elapsedSec - e.lastTickSec;
         if (since >= 0 && since < interval) continue;

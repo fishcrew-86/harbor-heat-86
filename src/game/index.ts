@@ -139,6 +139,8 @@ import { CashGiftPromptUI } from './render/cashGiftPrompt';
 import { createCrackerBoard } from './render/crackerBoard';
 import { shouldShowCornerMinimap } from './render/hudMinimal';
 import { createShaderWarmup, setAsyncShaderPrewarmer } from './render/shaderWarmup';
+import { shareShadowMaterials } from './render/shadowMaterials';
+import { placeOnlyVisible } from './render/visibleWalk';
 import { createShadowSync, shouldUpdateShadowMap } from './render/shadowSync';
 
 export { receiveCareer } from './modes/economy';
@@ -314,6 +316,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
+  placeOnlyVisible(scene);
   const environment = createHarborEnvironment(renderer);
   scene.environment = environment.texture;
   const syncDeadDrop = createDeadDrop(scene, sim.city);
@@ -1119,6 +1122,12 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   /** Past every gun's range (gunConfig.ts) */
   const CREW_RANGE = 250;
+  const GUARD_SHADOW_RANGE = 30;
+  const castShadows = (rig: THREE.Object3D, on: boolean): void => {
+    if ((rig.userData.castsShadow ?? true) === on) return;
+    rig.userData.castsShadow = on;
+    rig.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = on; });
+  };
 
   const SIREN_NEAR = 70;
   // inside the HUD, whose fonts and colours it uses
@@ -1265,6 +1274,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       syncAgentRig(rig, drawn, cameraRig.hidesLocalBody, bulk, gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
       // the store around them is too far off to be drawn; within a rifle's reach they stay, as they can still be shot
       if (a.storeCrew && rig.root.position.distanceTo(cameraRig.camera.position) > CREW_RANGE && cityScene.inHiddenInterior(a.pos)) rig.root.visible = false;
+      // under a roof, and across the street from you: nobody can see the shadow they would throw
+      if (a.storeCrew === 'guard') castShadows(rig.root, rig.root.position.distanceTo(cameraRig.camera.position) < GUARD_SHADOW_RANGE);
       // Apply visible seated posture when using Inn / tower sit furniture (#713)
       if (a.isLocal && sim.tower.pose?.kind === 'sit' && !a.vehicleId && !cameraRig.hidesLocalBody) {
         rig.body.position.y = -0.38;
@@ -1451,7 +1462,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     for (const [id, { panel, closed }] of roomPanels) {
       panel.position.x = closed + (id === sim.roomDoor.home ? sim.roomDoor.open * ROOM_SLIDE : 0);
     }
-    cityScene.updateBillboards(sim.elapsedSec, camPos);
+    cityScene.updateBillboards(sim.elapsedSec, cameraRig.camera);
     cityScene.updateProps(sim.props.bodies);
     placementPreviewMesh.update(sim.placementPreview);
     cityScene.updateLitter(snap.collectedLitterIds);
@@ -1902,6 +1913,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   updateLighting();
   cityScene.updateInteriors(cameraRig.camera.position, QUALITY_PRESETS[activeQuality].interiorCullDistance);
   lightRooms();
+  shareShadowMaterials(scene);
   const initialWarmup = shaderWarmup.warmupScene();
   mounted = true;
 

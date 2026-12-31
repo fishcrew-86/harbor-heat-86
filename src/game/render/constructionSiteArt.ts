@@ -204,7 +204,7 @@ function addTracks(root: THREE.Object3D): void {
   }
   const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(position, 3)).setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map, color: 0x4a3518, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -10 }));
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map, color: 0x4a3518, transparent: true, opacity: 0.55, depthWrite: false, forceSinglePass: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -10 }));
   mesh.name = 'works-tracks';
   root.add(mesh);
 }
