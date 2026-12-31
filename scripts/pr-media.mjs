@@ -10,10 +10,14 @@
  *   node scripts/pr-media.mjs blind --before <dir> --after <dir> --out <dir>
  *     - Shuffles matching filenames into randomized X / Y pairs. The answer key goes to `<out>-key.json`, beside
  *       the folder and not in it, so a reviewer pointed at the folder can't see it.
+ *   node scripts/pr-media.mjs attach --pr <n> --dir <dir> [--body-file <md>]
+ *     - Puts the clips and sounds in <dir> on the PR page as players, with sound. A sound becomes a clip of its waveform.
+ *     - With --body-file, `![](clip.mp4)` or `![](shot.wav)` alone on its line becomes that player. Without it, players
+ *       are added to the end of the PR's own text. Needs GitHub CLI 2.108 or newer (`gh pr edit --attach`).
  *   node scripts/pr-media.mjs gist --dir <dir> [--gist <id>] [--tag <prefix>] [--no-webp]
  *     - Optionally converts static PNGs to compact WebP via ffmpeg, pushes to a GitHub Gist,
  *       resolves the full 40-char commit SHA, verifies HTTP 200, and prints ready-to-paste Markdown.
- *     - Turns every video into an animated WebP, which plays inside the PR on phones too, plus an MP4 to download.
+ *     - Turns every video into a silent animated WebP, for side-by-side tables, plus an MP4 to download.
  *     - Each issue has its own secret gist, made on the first upload and found again by its description (#507).
  *       The issue comes from the branch name; elsewhere, name the gist with --tag or pass --gist.
  */
@@ -174,6 +178,65 @@ function convertVideo(ffmpeg, src, animated, mp4) {
   console.error(`⚠ ${path.basename(src)} is over 5 MB even at the smallest size. Trim it, so it loads on a phone.`);
 }
 
+const AUDIO = /\.(mp3|wav|ogg|m4a|flac)$/i;
+const MAX_PLAYER_BYTES = 9.5e6; // GitHub's free plan takes videos up to 10 MB
+
+/** An H.264 clip small enough for GitHub, with its sound */
+function playerFromVideo(ffmpeg, src, out) {
+  for (const [crf, width] of [[23, 1280], [28, 1280], [30, 960], [33, 720]]) {
+    execFileSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', src, '-vf', `scale='trunc(min(${width},iw)/2)*2':-2:out_range=tv,format=yuv420p`,
+      '-c:v', 'libx264', '-crf', String(crf), '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', out]);
+    if (fs.statSync(out).size <= MAX_PLAYER_BYTES) return;
+  }
+  fail(`${path.basename(src)} is over 10 MB even at the smallest size. Trim it.`);
+}
+
+/** GitHub's command line takes no sound files, so a sound becomes a clip: its waveform, with a line where it is playing */
+function playerFromSound(ffmpeg, src, out) {
+  const { stderr } = spawnSync(ffmpeg, ['-i', src], { encoding: 'utf8' });
+  const time = /Duration: (\d+):(\d+):([\d.]+)/.exec(stderr);
+  if (!time) fail(`Can't read ${path.basename(src)}`);
+  const sec = Number(time[1]) * 3600 + Number(time[2]) * 60 + Number(time[3]);
+  const total = (sec + 0.4).toFixed(3); // a player cuts the very end off
+  const graph = `color=0x12161f:s=960x200:r=30:d=${total}[bg];color=0xffffff:s=3x200:r=30:d=${total}[now];`
+    + `[0:a]asplit[hear][see];[see]aformat=channel_layouts=mono,showwavespic=s=960x200:colors=0x3fd6c6:filter=peak:scale=sqrt[wave];`
+    + `[bg][wave]overlay=0:0:eof_action=repeat[base];[base][now]overlay=x='min(W-3,W*t/${sec})':y=0,format=yuv420p[v];[hear]apad[a]`;
+  execFileSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', src, '-filter_complex', graph, '-map', '[v]', '-map', '[a]', '-t', total,
+    '-c:v', 'libx264', '-crf', '26', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', out]);
+  if (fs.statSync(out).size > MAX_PLAYER_BYTES) fail(`${path.basename(src)} is too long for one clip. Trim it.`);
+}
+
+function attachCmd(flags) {
+  const pr = flags.pr ?? fail('--pr <number> is required');
+  const dir = path.resolve(flags.dir ?? fail('--dir <dir> is required'));
+  const ffmpeg = findFfmpeg() ?? fail('This needs ffmpeg.');
+  if (!run('gh', ['pr', 'edit', '--help']).includes('--attach')) fail('Update GitHub CLI to 2.108 or newer: winget upgrade GitHub.cli');
+  const files = fs.readdirSync(dir).filter((f) => VIDEO.test(f) || AUDIO.test(f)).sort();
+  if (!files.length) fail(`No clips or sounds in ${dir}`);
+
+  let body = flags['body-file'] ? fs.readFileSync(flags['body-file'], 'utf8') : run('gh', ['pr', 'view', pr, '--json', 'body', '--jq', '.body']);
+  body = body.replace(/\r\n/g, '\n');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hh-attach-'));
+  // GitHub shows this name above the player
+  const players = files.map((f) => ({ f, out: `${path.basename(f, path.extname(f)).replace(/[^\w-]+/g, '_')}${AUDIO.test(f) ? '-sound' : ''}.mp4` }));
+  if (new Set(players.map((p) => p.out)).size < players.length) fail('Two files have the same name: rename one.');
+  // every reference is checked before anything is uploaded
+  for (const { f, out } of players) {
+    const used = body.split('\n').filter((line) => line.includes(`](${f})`));
+    if (!flags['body-file']) body += `\n\n**${path.basename(f, path.extname(f)).replace(/[_-]+/g, ' ')}**\n\n![](${out})\n`;
+    else if (used.length !== 1 || !/^!\[[^\]]*\]\([^)]*\)$/.test(used[0].trim())) fail(`${f}: put ![](${f}) once in the text, alone on its line. Anywhere else it is only a link.`);
+    else body = body.replace(used[0], `\n![](${out})\n`);
+  }
+  for (const { f, out } of players) (AUDIO.test(f) ? playerFromSound : playerFromVideo)(ffmpeg, path.join(dir, f), path.join(tmp, out));
+  fs.writeFileSync(path.join(tmp, 'body.md'), body);
+  run('gh', ['pr', 'edit', pr, '--body-file', path.join(tmp, 'body.md'), ...players.flatMap(({ out }) => ['--attach', path.join(tmp, out)])]);
+  const live = run('gh', ['pr', 'view', pr, '--json', 'body', '--jq', '.body']);
+  const left = players.filter(({ out }) => live.includes(`](${out})`));
+  if (left.length) fail(`Not uploaded: ${left.map((p) => p.f).join(', ')}`);
+  fs.rmSync(tmp, { recursive: true });
+  console.log(`✓ ${files.length} player${files.length > 1 ? 's' : ''} on PR #${pr}: ${files.join(', ')}`);
+}
+
 /** This issue's own gist on the current account. One shared gist fills up, and then GitHub rejects every upload. */
 function gistForIssue(tag) {
   const branch = run('git', ['branch', '--show-current']);
@@ -254,5 +317,6 @@ const [cmd, ...rest] = process.argv.slice(2);
 const flags = parseFlags(rest);
 if (cmd === 'capture') captureCmd(flags);
 else if (cmd === 'blind') blindCmd(flags);
+else if (cmd === 'attach') attachCmd(flags);
 else if (cmd === 'gist') await gistCmd(flags);
-else fail('usage: node scripts/pr-media.mjs <capture|blind|gist> [options]');
+else fail('usage: node scripts/pr-media.mjs <capture|blind|attach|gist> [options]');

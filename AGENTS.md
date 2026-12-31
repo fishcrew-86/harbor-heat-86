@@ -31,7 +31,7 @@
    - `npm run typecheck` — must pass with 0 TypeScript errors.
    - `npm run verify:spatial` — must pass with **0 spatial errors** (building overlaps, ramp crests, bridge clearances, spawns). It also checks that nothing Node runs (map data, sim, scenarios, server) imports a `.glb` or another browser-only file, even through another file (`npm run verify:headless`).
    - `npm run build` — must produce a clean Vite production bundle.
-   - `npm run test:scenarios` — headless gameplay scenarios must all pass.
+   - Scenarios — run the ones for what you changed (`npm run test:scenarios -- <words in their names>`), then push the draft PR: GitHub runs all of them on every push, and all must pass there. Don't run the whole suite on your PC; other agents are using it too.
 3. **No Direct Pushes to `main`:**
    - `main` is branch-protected. Always work on a feature branch (e.g., `feat/m1-cyberpunk-retheme`, `fix/plane-cargo-balance`) and open a Pull Request.
 4. **No Secrets or Local Machine Paths:**
@@ -56,8 +56,8 @@
    - **Record it in the PR:** a short table of each question, the reviewer's pick, confidence and round count.
 8. **In-Game Screenshots & Audio Previews Required on Every Visual/Audio PR:**
    - **Visuals:** Any PR that adds or changes anything visible in-game (models, buildings, interiors, map/terrain, lighting, HUD/UI, effects, camera framing) **must attach in-game screenshots** in the PR description (captured via `npm run look` or the real browser). For changes to existing visuals or areas, include **before and after** shots from matching angles (plus day and night when lighting is involved). For new additions, include enough angles to judge the result clearly.
-   - **Audio:** Any PR that adds or changes anything audible in-game (SFX, engine/vehicle audio, ambience, music, UI sounds) **must attach or link a playable audio file** (e.g., the `.wav` rendered by `npm run look -- sound ...` or an `.mp3`/`.ogg` preview; before and after for edits) directly in the PR description so an approver can listen easily before approving.
-   - **Videos must play on a phone:** upload clips with `node scripts/pr-media.mjs gist --dir <dir>` and paste the Markdown it prints. It makes an animated WebP that plays inside the PR, plus an MP4 to download. A link to a `.webm` or `.mp4` file doesn't count: GitHub serves it as a download.
+   - **Audio:** Any PR that adds or changes anything audible in-game (SFX, engine/vehicle audio, ambience, music, UI sounds) **must have a player for it in the PR description** (e.g., from the `.wav` rendered by `npm run look -- sound ...`; before and after for edits), so an approver can listen before approving.
+   - **Clips and sounds must play on the PR page, phones included:** put `![](clip.mp4)` or `![](shot.wav)` alone on its line in the PR text, then run `node scripts/pr-media.mjs attach --pr <n> --dir <dir> --body-file <md>`. Each becomes a player with sound (needs GitHub CLI 2.108+; 10 MB per clip). For before/after motion side by side in a table, `gist --dir <dir>` makes silent animated pictures. A link to a gist or repo `.mp4`, `.webm`, `.mp3` or `.wav` doesn't count: GitHub serves it as a download.
    - **No repo bloat or local paths:** Do **not** commit screenshot or preview audio files into the repo (`agent-captures/` is gitignored) and never paste local machine paths (Rule 4) — attach or link uploaded media directly in the PR body.
 
 ---

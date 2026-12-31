@@ -3,7 +3,8 @@
 //   npm run work:next             what's in progress, what's ready for review, what's free to take
 //   npm run work:start -- <issue> [--fix] [--worktree <dir>]
 //                                  claim the issue, branch from main, open a DRAFT PR that closes it
-//   npm run work:ready            after the developer approved the result: re-run the gates, mark the PR
+//   npm run work:ready            after the developer approved the result: re-run the quick gates, wait for GitHub's
+//                                  checks (they run every scenario), mark the PR
 //                                  ready for review, turn on auto-merge (squash) and request the reviewer.
 //                                  The PR then merges itself once it is approved and CI passes.
 //   npm run work:release -- <issue>  unassign yourself from an issue you are not working on
@@ -112,6 +113,23 @@ function runGateAsync(gate) {
   });
 }
 
+/** GitHub runs every scenario on each push, so nobody's PC has to. Waits for its CI run of this commit. */
+async function githubPassed(pr) {
+  const sha = git('rev-parse', 'HEAD');
+  const find = () => ghJson('run', 'list', '--workflow', 'ci.yml', '--event', 'pull_request', '--commit', sha, '--limit', '1', '--json', 'databaseId,url')[0];
+  let ci = find();
+  for (let i = 0; !ci && i < 12; i++) { // just pushed: it takes GitHub a moment to start
+    await new Promise((r) => setTimeout(r, 10_000));
+    ci = find();
+  }
+  if (!ci) throw new Error(`GitHub has no CI run for ${sha.slice(0, 8)} (gh pr checks ${pr}). It starts none while the PR conflicts with its base`);
+  console.log(`… waiting for GitHub, which runs every scenario: ${ci.url}`);
+  const child = spawn('gh', ['run', 'watch', String(ci.databaseId), '--exit-status', '--interval', '20'], { stdio: 'ignore' });
+  const code = await new Promise((resolve, reject) => { child.on('close', resolve); child.on('error', reject); });
+  if (code !== 0) throw new Error(`GitHub's checks did not pass: ${ci.url}`);
+  console.log('✓ GitHub checks');
+}
+
 async function ready(args) {
   const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
   const pr = ghJson('pr', 'view', '--json', 'number,isDraft,body,author,url,baseRefName');
@@ -127,7 +145,7 @@ async function ready(args) {
 
   if (!args.includes('--skip-gates')) {
     // Let every gate finish, so none keeps running in the background and all failures show at once
-    const results = await Promise.allSettled(['typecheck', 'verify:spatial', 'build:bundle', 'test:scenarios'].map(runGateAsync));
+    const results = await Promise.allSettled([...['typecheck', 'verify:spatial', 'build:bundle'].map(runGateAsync), githubPassed(pr.number)]);
     const failures = results.filter((r) => r.status === 'rejected').map((r) => r.reason.message);
     if (failures.length) fail(failures.join('\n\n'));
   }
