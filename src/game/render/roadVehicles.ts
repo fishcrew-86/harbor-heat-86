@@ -10,6 +10,7 @@ import { createDamageSmoke, SMOKE_ENGINE } from './damageSmoke';
 import { batchStaticMeshes } from './staticBatcher';
 import { tyreSwapper } from './shreddedTyre';
 import { mountVehicleModel } from './vehicleModels';
+import { createTowGear, TOW_PARTS, type TowGear } from './towGear';
 
 const flat = (color: number, roughness: number, metalness: number) => new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true });
 const lit = (color: number, day: number, night: number) => glowsAtNight(new THREE.MeshStandardMaterial({ color, emissive: color, flatShading: true }), 'emissiveIntensity', day, night);
@@ -39,7 +40,7 @@ export const roadPaint = () => (sharedPaint ??= {
 });
 
 /** Parts that move or are hidden on their own, so the body's batches leave them out */
-const MOVING_PARTS = ['wheel', 'trunk', 'door_l', 'door_r', 'cabin', 'steer', 'needle_speed', 'needle_rpm', 'glass', 'hatch'];
+const MOVING_PARTS = ['wheel', 'trunk', 'door_l', 'door_r', 'cabin', 'steer', 'needle_speed', 'needle_rpm', 'glass', 'hatch', ...TOW_PARTS];
 
 const cabinPaints = new Map<THREE.Material, THREE.Material>(), wheelPaints = new Map<THREE.Material, THREE.Material>();
 /**
@@ -88,6 +89,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   root.add(wheelGroup);
   const wheelPivots: THREE.Group[] = [];
   let glass: THREE.Object3D | undefined;
+  let gear: TowGear | undefined;
   const wheelMeshes: THREE.Object3D[] = [];
   const frontWheelPivots: THREE.Group[] = [];
   const hubs: THREE.Group[] = [];
@@ -131,12 +133,12 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       packCity(o, [chassisMat], { singleCell: true, tag: 'car' }); // then into one mesh, whatever the finish
     };
     rig.tyres = tyreSwapper(part('wheel'), at.wheelR, [3, 2, 1, 0].map((i) => hubs[i]), merge);
-    for (const name of ['wheel', 'trunk', 'door_l', 'door_r', 'cabin', 'steer', 'hatch']) merge(part(name));
+    for (const name of ['wheel', 'trunk', 'door_l', 'door_r', 'cabin', 'steer', 'hatch', ...(kind === 'tow_truck' ? TOW_PARTS : [])]) merge(part(name));
     const wheel = part('wheel');
     wheel.removeFromParent();
     for (const [i, hub] of hubs.entries()) {
       hub.add(wheel.clone());
-      if (kind === 'truck' && i < 2) { // a pair each side at the back of the box truck
+      if ((kind === 'truck' || kind === 'tow_truck') && i < 2) { // a pair each side at the back
         const inner = wheel.clone();
         inner.position.x = -0.25;
         hub.add(inner);
@@ -151,6 +153,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       hinge.add(o);
     };
     if (kind === 'offroad') rig.hatch = part('hatch');
+    if (kind === 'tow_truck') gear = createTowGear(part);
     if (at.opens) hang(trunkPivot, 'trunk');
     else rearDoors.forEach((d, i) => hang(d, i ? 'door_r' : 'door_l'));
     const cabin = new THREE.LOD();
@@ -160,6 +163,10 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     cabin.addLevel(new THREE.Object3D(), CABIN_RANGE);
     bodyGroup.add(cabin);
     rig.far = createFarCar(root, bodyGroup, part('body').parent, [...hubs.map((h) => h.parent!.parent!), trunkPivot, ...rearDoors, ...(rig.hatch ? [rig.hatch] : [])], chassisMat);
+    if (gear && rig.far) {
+      const far = rig.far, at = gear;
+      rig.far = (distance, plain) => far(distance, plain && !at.busy);
+    }
   }, MOVING_PARTS);
   if (kind === 'van') bodyGroup.add(...liveryPanels(1.0, 1.56, -1.0, 2.6, 0.62, 0.028));
   if (kind === 'truck') bodyGroup.add(...liveryPanels(1.128, 2.1, -0.82, 3.4, 0.95));
@@ -194,7 +201,8 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       if (glass) glass.visible = !inside; // tinted for the street, too dark to drive behind
       if (rig.hatch && inside) rig.hatch.visible = false;
     },
-    animate: (s: VehicleState) => {
+    animate: (s: VehicleState, elapsed: number) => {
+      gear?.animate(s, elapsed);
       if (!dials) return;
       const top = VEHICLE_ARCHETYPES[kind].maxSpeed;
       turnWheel(dials.steer, STEER_TILT[kind] ?? 0.36, s.steerAngle * 2.4);
