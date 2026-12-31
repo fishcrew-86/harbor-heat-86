@@ -93,7 +93,7 @@ export const elevatorScenarios: { name: string; run: (h: AgentHarness) => void }
       h.wait(5);
       expect(near(t.me.pos.y, 0), 'stepping out should cancel the ride');
       t.place(0, CAB.z);
-      const ride = h.sim.elevators.states[0];
+      const ride = h.sim.elevators.states.find((e) => e.def.id === CREDIT_ELEVATOR.id)!;
       h.wait(0.5);
       h.press('interact');
       for (let i = 0; i < 300 && ride.ride?.phase !== 'travel'; i++) h.wait(1 / 60);

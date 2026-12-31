@@ -6,6 +6,7 @@ import { JOINTS, RADIUS, type Joint, type Ragdoll } from '../sim/ragdoll';
 import { artParts, hasArt } from './artModels';
 import { eraGrade } from './atmosphere';
 import { shade } from './npcMeshes';
+import { PartPool } from './partPool';
 
 // Matching jacket, trim, trousers and hair. Wardrobes stay tied to stable sim IDs.
 const outfits = [
@@ -28,6 +29,9 @@ const HAIRS = ['hair_short', 'hair_feather', 'hair_perm', 'hair_bob', 'hair_thin
 const LIMBS = ['thigh', 'thigh_skirt', 'shin', 'shin_bare', 'shoe', 'sleeve', 'sleeve_short', 'forearm', 'forearm_bare'] as const;
 const SHAPES = [...TORSOS, ...HEADS, ...HAIRS, ...LIMBS, 'shades', 'phone'] as const;
 type Shape = (typeof SHAPES)[number];
+const SHAPE_INDEX = Object.fromEntries(SHAPES.map((s, i) => [s, i])) as Record<Shape, number>;
+/** Torso, head, hair, shades, phone, and five parts for each side's arm and leg */
+const MOST_WORN = 15;
 
 const hairColours = [0x2b1d16, 0x5a3622, 0x1a1518, 0x8a4a26, 0xc99a55, 0x3d2a20, 0x9c9792, 0x6b4a30];
 const shoeColours = [0x3a2a24, 0xe9e4d8, 0x7a4f30, 0x1f1c22];
@@ -60,7 +64,7 @@ function dress(n: number): Wardrobe {
     },
   };
 }
-/** Every look's colours, one row each: a part looks its own up by paint and row, so a crowd is one draw call per shape */
+/** Every look's colours, one row each: a part looks its own up by paint and row, so a crowd is one draw call */
 function palette(): THREE.DataTexture {
   const data = new Float32Array(LOOKS * PAINTS.length * 4), c = new THREE.Color();
   for (let n = 0; n < LOOKS; n++) PAINTS.forEach((paint, i) => c.setHex(eraGrade(wardrobe(n).paint[paint])).toArray(data, (n * PAINTS.length + i) * 4));
@@ -141,16 +145,17 @@ interface Pose {
   hands: number;
 }
 
-/** Pixels of a 4x4 block drop out one by one as `fade` goes from 1 to 0; above 1 the rest is light of their own. With `looks`, colours come from that palette. */
-function ditherFade(material: THREE.Material, looks?: THREE.Texture): void {
-  if (looks) material.customProgramCacheKey = () => 'crowd-palette';
+/** Pixels of a 4x4 block drop out one by one as `fade` goes from 1 to 0; above 1 the rest is light of their own. With `shaped`, bodies come from that pool and colours from its palette. */
+function ditherFade(material: THREE.Material, shaped?: { pool: PartPool; looks: THREE.Texture }): void {
+  if (shaped) material.customProgramCacheKey = () => 'crowd-palette';
   material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float fade;\nvarying float vFade;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFade = fade;');
-    if (looks) {
-      shader.uniforms.looks = { value: looks };
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float paint;\nattribute float look;\nuniform sampler2D looks;\nvarying vec3 vPaint;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaint = texelFetch(looks, ivec2(int(paint + 0.5), int(look + 0.5)), 0).rgb;');
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${shaped ? '' : 'attribute float fade;\n'}varying float vFade;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvFade = ${shaped ? 'partFade' : 'fade'};`);
+    if (shaped) {
+      shader.uniforms.looks = { value: shaped.looks };
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform sampler2D looks;\nvarying vec3 vPaint;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaint = texelFetch(looks, ivec2(int(partPaint + 0.5), int(partLook + 0.5)), 0).rgb;');
+      shaped.pool.patch(shader);
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPaint;')
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vPaint;');
     }
@@ -164,19 +169,20 @@ float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75);
 }
 
 /**
- * The entire population: one instanced batch for each shape of body part, and one of contact shadows.
- * Without the Blender-built parts (tests, a failed download) everybody is put together from one batch of boxes.
+ * The entire population in two draw calls: one of body parts, one of contact shadows. Neither when nobody is in view.
+ * Without the Blender-built parts (tests, a failed download) everybody is put together from boxes.
  */
 export class PedestrianMeshes {
   readonly root = new THREE.Group();
   private poses = new Map<number, Pose>();
-  /** Every batch of body parts */
-  private batches: THREE.InstancedMesh[] = [];
   /** The Blender-built shapes, or none when bodies are boxes */
-  private shapes?: Record<Shape, THREE.InstancedMesh>;
-  private parts?: THREE.InstancedMesh;
+  readonly shaped?: PartPool;
+  private boxes?: THREE.InstancedMesh;
   private looks?: THREE.DataTexture;
   private shade: THREE.InstancedMesh;
+  private readonly frustum = new THREE.Frustum();
+  /** Covers a whole body, lying or standing, and its contact shadow */
+  private readonly bounds = new THREE.Sphere(new THREE.Vector3(), 2.5);
   private local = new THREE.Object3D();
   private matrix = new THREE.Matrix4();
   private colour = new THREE.Color();
@@ -198,35 +204,37 @@ export class PedestrianMeshes {
 
   constructor(capacity = 50) {
     const cloth = new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true });
-    const batch = (geometry: THREE.BufferGeometry, most: number): THREE.InstancedMesh => {
-      for (const name of ['fade', 'look']) geometry.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(most).fill(1), 1).setUsage(THREE.DynamicDrawUsage));
-      const mesh = new THREE.InstancedMesh(geometry, cloth, most);
-      mesh.receiveShadow = true;
-      this.batches.push(mesh);
-      return mesh;
-    };
     if (SHAPES.every((s) => hasArt(`ped_${s}`))) {
-      this.looks = palette();
-      this.shapes = Object.fromEntries(SHAPES.map((s) => [s, batch(numbered(s), (LIMBS as readonly string[]).includes(s) ? capacity * 2 : capacity)])) as Record<Shape, THREE.InstancedMesh>;
-    } else this.parts = batch(new THREE.BoxGeometry(), capacity * 48);
-    ditherFade(cloth, this.looks);
+      const pool = this.shaped = new PartPool(SHAPES.map(numbered), cloth, capacity * MOST_WORN);
+      ditherFade(cloth, { pool, looks: this.looks = palette() });
+      this.root.add(pool.mesh);
+    } else {
+      const box = new THREE.BoxGeometry(), most = capacity * 48;
+      box.setAttribute('fade', new THREE.InstancedBufferAttribute(new Float32Array(most).fill(1), 1).setUsage(THREE.DynamicDrawUsage));
+      this.boxes = new THREE.InstancedMesh(box, cloth, most);
+      ditherFade(cloth);
+      this.root.add(this.boxes);
+    }
+    this.root.children[0].receiveShadow = true;
     catchesLamps(cloth);
     this.shade = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 12).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0x151228, transparent: true, opacity: 0.28, depthWrite: false }), capacity);
-    for (const mesh of [...this.batches, this.shade]) {
+    this.root.add(this.shade);
+    for (const mesh of [this.boxes, this.shade]) {
+      if (!mesh) continue;
       mesh.count = 0;
       mesh.frustumCulled = false; // The batch spans the city and its bounds change every frame.
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      this.root.add(mesh);
     }
   }
 
   dispose() {
-    for (const mesh of [...this.batches, this.shade]) {
-      mesh.dispose();
+    for (const mesh of this.root.children as THREE.Mesh[]) {
+      if (mesh instanceof THREE.InstancedMesh) mesh.dispose();
       mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();
     }
+    this.shaped?.dispose();
     this.looks?.dispose();
   }
 
@@ -237,7 +245,7 @@ export class PedestrianMeshes {
     part.rotation.x = tilt;
     part.scale.set(w, h, d);
     part.updateMatrix();
-    const parts = this.parts!, i = parts.count++;
+    const parts = this.boxes!, i = parts.count++;
     parts.setMatrixAt(i, this.matrix.multiplyMatrices(frame, part.matrix));
     parts.setColorAt(i, this.colour.setHex(colour));
     (parts.geometry.getAttribute('fade') as THREE.InstancedBufferAttribute).setX(i, this.fade);
@@ -245,17 +253,20 @@ export class PedestrianMeshes {
 
   /** A Blender-built part placed in a bone's frame, in the colours of person `id`; `wide` stretches it sideways */
   private wear(shape: Shape, frame: THREE.Matrix4, id: number, wide = 1) {
-    const mesh = this.shapes![shape], i = mesh.count++;
-    mesh.setMatrixAt(i, wide === 1 ? frame : this.matrix.copy(frame).scale(tmpScale.set(wide, 1, 1)));
-    (mesh.geometry.getAttribute('fade') as THREE.InstancedBufferAttribute).setX(i, this.fade);
-    (mesh.geometry.getAttribute('look') as THREE.InstancedBufferAttribute).setX(i, id % LOOKS);
+    this.shaped!.add(SHAPE_INDEX[shape], wide === 1 ? frame : this.matrix.copy(frame).scale(tmpScale.set(wide, 1, 1)), id % LOOKS, this.fade);
   }
 
-  /** `alpha` is how far the frame lies between the last two simulation steps */
-  update(people: readonly Pedestrian[], eye: THREE.Vector3, time: number, alpha = 1) {
+  /** `alpha` is how far the frame lies between the last two simulation steps. With `camera`, only people in its view are drawn. */
+  update(people: readonly Pedestrian[], eye: THREE.Vector3, time: number, alpha = 1, camera?: THREE.Camera) {
+    if (camera) {
+      camera.updateMatrixWorld();
+      this.frustum.setFromProjectionMatrix(this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    }
     const dt = Math.min(0.25, Math.max(0, time - this.time));
     this.time = time;
-    for (const mesh of [...this.batches, this.shade]) mesh.count = 0;
+    this.shaped?.clear();
+    if (this.boxes) this.boxes.count = 0;
+    this.shade.count = 0;
     for (const p of people) {
       let pose = this.poses.get(p.id);
       const fresh = !pose;
@@ -296,6 +307,8 @@ export class PedestrianMeshes {
         if (left > 0) d.addScaledVector(pose.offset[i], left);
       });
       pose.settle = Math.max(0, pose.settle - dt / BLEND_SEC);
+      this.bounds.center.copy(pose.drawn[J.chest]);
+      if (camera && !this.frustum.intersectsSphere(this.bounds)) continue;
       const range = pos.distanceTo(eye);
       this.draw(p.id, pose, range, p.call?.run === 0);
       if (range < 70 && p.fade > 0.5) {
@@ -310,13 +323,15 @@ export class PedestrianMeshes {
       const here = new Set(people.map((p) => p.id));
       for (const id of this.poses.keys()) if (!here.has(id)) this.poses.delete(id);
     }
-    this.shade.instanceMatrix.needsUpdate = true;
-    for (const mesh of this.batches) {
-      if (!mesh.count) continue;
+    this.shaped?.finish();
+    for (const mesh of [this.boxes, this.shade]) {
+      if (!mesh) continue;
+      mesh.visible = mesh.count > 0;
+      if (!mesh.visible) continue;
       mesh.instanceMatrix.needsUpdate = true;
-      for (const name of ['fade', 'look']) mesh.geometry.getAttribute(name).needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
+    if (this.boxes) this.boxes.geometry.getAttribute('fade').needsUpdate = true;
   }
 
   /** Sets one joint from person space: across, up, forward at scale 1 */
@@ -499,7 +514,7 @@ export class PedestrianMeshes {
   }
 
   private draw(id: number, pose: Pose, range: number, calling: boolean) {
-    if (this.shapes) this.drawShaped(id, pose, range, calling);
+    if (this.shaped) this.drawShaped(id, pose, range, calling);
     else this.drawBoxes(id, pose, range, calling);
   }
 

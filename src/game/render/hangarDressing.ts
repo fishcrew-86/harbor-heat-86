@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { paintedOn } from './surfaceHints';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import deskUrl from '../../assets/models/hangarDesk.glb?url';
@@ -119,7 +120,7 @@ export function dressHangars(city: CityConfig): THREE.Group {
     // the hangar's number painted big over the door
     const tex = numberTexture(i + 1, b.accentColor ?? 0xd9822b);
     if (tex) {
-      const sign = add(new THREE.PlaneGeometry(6.4, 2), glowsAtNight(new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, transparent: true, roughness: 0.9 }), 'emissiveIntensity', 0, 0.55),
+      const sign = add(new THREE.PlaneGeometry(6.4, 2), paintedOn(glowsAtNight(new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, transparent: true, roughness: 0.9 }), 'emissiveIntensity', 0, 0.55)),
         front + 0.06, b.baseY + dh + 1.4, b.z, false);
       sign.rotation.y = Math.PI / 2;
     }
