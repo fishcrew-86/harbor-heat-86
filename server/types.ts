@@ -7,6 +7,8 @@ export const PROTOCOL = 1 as const;
 export const CREW_SAY_MAX = 120;
 export const CREW_CALLS = ['here', 'danger', 'ride'] as const;
 export type CrewCallWire = typeof CREW_CALLS[number];
+/** The most knocked street props in one message (#141): the game sends more in parts */
+export const PROPS_A_MESSAGE = 64;
 
 export interface Vec3Wire {
   x: number;
@@ -23,6 +25,61 @@ export interface CruiserWire {
   roll: number;
   speed: number;
   siren: boolean;
+  /** Hurt enough to smoke, or wrecked */
+  damaged?: boolean;
+  /** What is left of it, 0 for a wreck (#750) */
+  health?: number;
+}
+
+/**
+ * A friend rammed or shot a cruiser that is chasing `owner` (#763), as it happened in the friend's game. Only the owner's
+ * game applies it. `damage`: what the ram took off the car, or what the bullets would cost a person;
+ * `driver`: how much of that reached the officer at the wheel (#750);
+ * `dv`: the ram's shove on the car (m/s); `at`: where it struck.
+ */
+export interface CopHitWire {
+  owner: string;
+  car: string;
+  kind: 'ram' | 'shot';
+  damage: number;
+  driver?: number;
+  at: Vec3Wire;
+  dv: Vec3Wire;
+}
+
+/** An officer on foot after a player (#768): where they stand, which way they face, how fast they go, and whether they are down */
+export interface OfficerWire {
+  id: string;
+  pos: Vec3Wire;
+  yaw: number;
+  vx: number;
+  vz: number;
+  down?: boolean;
+}
+
+/** A friend's bullets struck one of the officers on foot after `owner` (#768), as it happened in the friend's game */
+export interface OfficerHitWire {
+  owner: string;
+  officer: string;
+  damage: number;
+  at: Vec3Wire;
+}
+
+/** A police blockade or spike strip (#47): the middle of it on the road, the axis it lies along and half its length */
+export interface RoadblockWire {
+  id: string;
+  kind: 'blockade' | 'spikes';
+  x: number;
+  z: number;
+  axis: 'x' | 'z';
+  half: number;
+}
+
+/** The police helicopter after a player (#47). `light`: where its searchlight falls, while it is on */
+export interface HelicopterWire {
+  pos: Vec3Wire;
+  yaw: number;
+  light?: Vec3Wire;
 }
 
 export interface ParkedWire {
@@ -34,8 +91,19 @@ export interface ParkedWire {
   color: number;
   accent: number;
   ram: boolean;
+  /** Smoking: shot or rammed (#750) */
+  damaged?: boolean;
+  health?: number;
+  /** burst tyres, one bit per wheel (#47) */
+  flats?: number;
   /** Its radio, while it plays on for its owner: the setting and their broadcast clock (#757) */
   radio?: { setting: string; sec: number };
+}
+
+/** A car parked around town that belongs to nobody, and what is left of it (#750) */
+export interface TownCarWire {
+  id: string;
+  health: number;
 }
 
 export interface PeerStateWire {
@@ -65,22 +133,74 @@ export interface PeerStateWire {
   /** The radio in the vehicle they drive: its setting and their broadcast clock */
   radio?: { setting: string; sec: number };
   /** How the vehicle they drive looks */
-  car?: { color: number; accent: number; ram: boolean; steer: number; damaged: boolean; hasCrate?: boolean };
+  car?: {
+    color: number; accent: number; ram: boolean; steer: number; damaged: boolean; health?: number; flats?: number; hasCrate?: boolean;
+    /** How it sounds: revs 0..1, throttle -1..1, skid 0..1, the horn held, and a count of crashes with the last one's strength */
+    revs?: number; throttle?: number; skid?: number; horn?: boolean; bump?: { n: number; power: number };
+  };
   /** A spot they marked on the map for the crew */
   pin?: { x: number; z: number };
   /** The vehicle they got out of, and where it stands */
   parked?: ParkedWire;
+  /** The hurt ones among the cars that belong to nobody */
+  townCars?: TownCarWire[];
   /** Putting the Mask on or taking it off, and the seconds since they started */
   maskUp?: { to: boolean; sec: number };
+  /** Holding [E] on something with both hands, so their gun is away */
+  holdingUse?: boolean;
   /** The place they are robbing, and those they finished with the seconds each stays shut */
   heist?: string;
   heistHits?: Record<string, number>;
+  /** The officers on foot after them */
+  officers?: OfficerWire[];
   /** The police cars after them */
   police?: CruiserWire[];
+  /** What the police put across the road for them, and the helicopter after them (#47) */
+  roadblocks?: RoadblockWire[];
+  heli?: HelicopterWire;
+  /** Lying limp: each joint from `pos`, in cm */
+  fallen?: number[];
+  /** Critically injured: whole seconds left to help them up, and 0..1 while an officer cuffs them */
+  critical?: { left: number; cuffs?: number };
   /** Their clock when they sent it (ms), and for each friend the last such clock heard and how long ago (ms) */
   sent?: number;
   echo?: Record<string, [number, number]>;
   ts?: number;
+}
+
+/** One thing a player placed in their Hideout */
+export interface PlacedWire {
+  id: string;
+  hideoutId: string;
+  kind: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+/**
+ * The OTIS elevators as the game that owns them has them (#779). `age`: how long that game has run them (s). Only
+ * elevators with a ride under way, or locked down, are listed: the rest stand idle.
+ */
+export interface ElevatorsWire {
+  age: number;
+  lifts: ElevatorLiftWire[];
+}
+
+export interface ElevatorLiftWire {
+  id: string;
+  /** from, to (stop indexes, lowest first), phase (0 pick, 1 closing, 2 travel), ms into the phase, and the ride's number */
+  ride?: [number, number, number, number, number];
+  /** The stops where someone in the cab is at Heat 3+: down only from there */
+  locked?: number[];
+}
+
+/** A rider picked a floor in their own game, and asks the elevator's owner for it */
+export interface ElevatorCallWire {
+  id: string;
+  from: number;
+  to: number;
 }
 
 /** One shot, for the others to see and hear. `solid`: it struck something, rather than flying off or hitting one of the shooter's own townspeople. */
@@ -88,8 +208,61 @@ export interface ShotWire {
   gun: string;
   suppressed: boolean;
   from: Vec3Wire;
-  /** The bullet, or every pellet */
-  hits: { to: Vec3Wire; solid: boolean }[];
+  /**
+   * The bullet, or every pellet. `peer`: the friend hit (#720); `car`: in their car, or the one they left (#750). `traffic`: the traffic car hit, and
+   * `town`: the car hit that belongs to nobody. A bullet hits one of these at most. `driver`: how much of it reaches the friend at the wheel, 0..1.
+   */
+  hits: { to: Vec3Wire; solid: boolean; peer?: string; car?: boolean; driver?: number; traffic?: number; town?: string }[];
+}
+
+/**
+ * A bullet from a police or gang member of the sender's game that hit a car another game runs (#750). Always a pistol's.
+ * `peer`: a friend's car, or with `cop` the cruiser of that id chasing them; or `traffic`: the traffic car hit.
+ */
+export interface BotBulletWire {
+  from: Vec3Wire;
+  to: Vec3Wire;
+  peer?: string;
+  cop?: string;
+  traffic?: number;
+  /** What it costs the friend at the wheel (HP); not set when it misses them */
+  driver?: number;
+}
+
+/** A friend's car rammed (#750): whose, how fast the two closed (m/s), and where they met */
+export interface CarRamWire {
+  peer: string;
+  speed: number;
+  at: Vec3Wire;
+}
+
+/**
+ * The town's pedestrians as the game that runs them has them (#663). `age`: how long that crowd has been going (s).
+ * Each person is a row of whole numbers, see src/game/sim/sharedCrowd.ts; each event is type, person, x, y, z, speed.
+ */
+export interface CrowdWire {
+  age: number;
+  people: number[][];
+  events: number[][];
+}
+
+/** A friend's car or bullet struck someone, as it happened in their game: `at` is from where that person stood */
+export interface CrowdHitWire {
+  id: number;
+  source: string;
+  at: Vec3Wire;
+  dv: Vec3Wire;
+  damage: number;
+  knockdown: boolean;
+  struck?: number;
+  /** How far the push spreads over their body (m) */
+  radius?: number;
+}
+
+export interface CrowdActWire {
+  act: 'hold' | 'release' | 'rob';
+  id: number;
+  from: Vec3Wire;
 }
 
 /**
@@ -99,6 +272,8 @@ export interface ShotWire {
 export interface TrafficWire {
   age: number;
   cars: number[][];
+  /** The cars that have been shot (#750): id, and what is left in hundredths */
+  hurt?: number[][];
 }
 
 /** A friend's car ran into a traffic car, in their game: where their car was and how hard it closed (m/s) */
@@ -106,6 +281,22 @@ export interface TrafficBumpWire {
   id: number;
   at: Vec3Wire;
   speed: number;
+}
+
+/**
+ * A knocked street prop as the other players need it (#141): how long until it stands back up, and its rigid body's
+ * state. Sent when it is knocked or kicked (so every player plays the same tumble with the same solver) and
+ * again once it comes to rest (so float differences between machines can't leave it somewhere else).
+ */
+export interface PropWire {
+  id: string;
+  remainingSec: number;
+  /** Centre of mass, speed, orientation (a unit quaternion) and spin */
+  pos: Vec3Wire;
+  vel: Vec3Wire;
+  q: { w: number; x: number; y: number; z: number };
+  ang: Vec3Wire;
+  asleep: boolean;
 }
 
 export interface PersistedPlayerRecord {
@@ -188,12 +379,28 @@ export type ClientMessage =
   | { type: 'pause'; on: boolean }
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
+  | { type: 'car_ram'; ram: CarRamWire }
+  | { type: 'bot_bullet'; bullet: BotBulletWire }
+  /** Everything in this player's Hideouts, when it changes and when someone arrives */
+  | { type: 'placed'; items: PlacedWire[] }
+  | { type: 'crowd'; crowd: CrowdWire }
+  | { type: 'crowd_hit'; hit: CrowdHitWire }
+  | { type: 'crowd_act'; act: CrowdActWire }
+  | { type: 'cop_hit'; hit: CopHitWire }
+  | { type: 'officer_hit'; hit: OfficerHitWire }
+  | { type: 'elevators'; lifts: ElevatorsWire }
+  | { type: 'elevator_call'; call: ElevatorCallWire }
   | { type: 'traffic'; traffic: TrafficWire }
   | { type: 'traffic_bump'; bump: TrafficBumpWire }
   | { type: 'radio'; driverId: string; setting: string }
   | { type: 'coop_drop'; driverId: string }
   | { type: 'coop_payout'; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
+  /** Helped the friend `to` up off the ground: their game decides whether it counts */
+  | { type: 'help_up'; to: string }
   | { type: 'glass'; ids: string[] }
+  /** Street props this player knocked, kicked or saw settle, and ones the host stood back up (#141) */
+  | { type: 'props'; props: PropWire[] }
+  | { type: 'props_up'; ids: string[] }
   | { type: 'chat_event'; text: string }
   /** A line typed to the crew, and a quick call at a spot (#760). `n` tells repeats of one message apart. */
   | { type: 'crew_say'; text: string; n: number }
@@ -221,6 +428,8 @@ export type ServerMessage =
       dayNumber: number;
       blockedBridgeIds: string[];
       brokenGlassIds: string[];
+      /** Street props lying about, where they were last told of (#141). An older server leaves it out. */
+      knockedProps?: PropWire[];
       store: StoreWire | null;
       bayOwners: Record<number, string>;
       hideoutReservations: Record<string, string>;
@@ -237,12 +446,25 @@ export type ServerMessage =
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  | { type: 'car_ram'; peerId: string; ram: CarRamWire }
+  | { type: 'bot_bullet'; peerId: string; bullet: BotBulletWire }
+  | { type: 'placed'; peerId: string; items: PlacedWire[] }
+  | { type: 'crowd'; peerId: string; crowd: CrowdWire }
+  | { type: 'crowd_hit'; peerId: string; hit: CrowdHitWire }
+  | { type: 'crowd_act'; peerId: string; act: CrowdActWire }
+  | { type: 'cop_hit'; peerId: string; hit: CopHitWire }
+  | { type: 'officer_hit'; peerId: string; hit: OfficerHitWire }
+  | { type: 'elevators'; peerId: string; lifts: ElevatorsWire }
+  | { type: 'elevator_call'; peerId: string; call: ElevatorCallWire }
   | { type: 'traffic'; peerId: string; traffic: TrafficWire }
   | { type: 'traffic_bump'; peerId: string; bump: TrafficBumpWire }
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
   | { type: 'coop_drop'; peerId: string; driverId: string }
   | { type: 'coop_payout'; peerId: string; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
+  | { type: 'help_up'; peerId: string; to: string }
   | { type: 'glass'; peerId: string; ids: string[] }
+  | { type: 'props'; peerId: string; props: PropWire[] }
+  | { type: 'props_up'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'crew_say'; peerId: string; text: string; n: number }
   | { type: 'crew_ping'; peerId: string; call: CrewCallWire; at: Vec3Wire; n: number }

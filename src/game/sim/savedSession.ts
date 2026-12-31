@@ -1,3 +1,4 @@
+import { ALL_FLAT } from './flatTyres';
 import { FISH } from '../data/fishConfig';
 import { GARBAGE_TRUCK_CAPACITY } from '../data/garbageRoute';
 import type { FishingLine } from './fishing';
@@ -11,7 +12,8 @@ import { cancelSmuggleRun } from './smuggleHazards';
 import { isSoundSession, takeKnownGoods } from '../modes/saveGuard';
 import { AGENT_RADIUS, bodyFits, liftAshore, nearestDryGround, PITCH_LIMIT } from './agentPhysics';
 import { pressDoor } from './doors';
-import { createItem } from './itemSystem';
+import { isRaidCrew } from './frontRaidTeam';
+import { createItem, fillTrashBag } from './itemSystem';
 import { clamp, footprintsOverlap, getContainingInteriorBuilding, querySupportSurface, resolveHorizontalCollisions } from './math';
 import type { Perception } from './perception';
 import type { GameSimulation, PoliceStop } from './simulation';
@@ -19,7 +21,7 @@ import type { TaxiShift } from './taxi';
 
 /**
  * Coming back (#565, ADR-025): reloading within two real hours puts the player back where they were, with what they
- * carried and the jobs they had.
+ * carried and the jobs they had. A Front Raid doesn't wait for them, however long they are away (frontRaidTeam.ts catchUp).
  *
  * The session is written inside the career save, by every save, never on its own. So a save always holds goods and money
  * from the same moment: whichever save a reload finds, nothing in it exists twice and nothing was paid for twice.
@@ -33,7 +35,7 @@ const VERSION = 1;
 const NOTICE_EXTRA_SEC = 14;
 
 interface SavedCar extends Pick<VehicleState, 'id' | 'archetype' | 'label' | 'ownerId' | 'isPersonalOwned' | 'isStolen' | 'hasRamBumper' | 'locked'
-  | 'trunkOpen' | 'trunkSlots' | 'color' | 'accentColor' | 'health' | 'disabled' | 'pos' | 'yaw' | 'grounded' | 'lastSafePos' | 'lastSafeYaw'> {
+  | 'trunkOpen' | 'trunkSlots' | 'color' | 'accentColor' | 'health' | 'disabled' | 'pos' | 'yaw' | 'grounded' | 'lastSafePos' | 'lastSafeYaw' | 'flats'> {
   /** The hire slot of an AI van: its id changes from one login to the next */
   hire?: string;
   garbageLoad?: number;
@@ -79,22 +81,24 @@ function saveCars(sim: GameSimulation, bots: AgentState[]): SavedCar[] {
   return sim.vehicles.flatMap((car) => {
     const hire = hireSlot(sim, car);
     const mine = me.vehicleId === car.id;
+    // a Front Raid under way brings its own crew back (#517)
+    if (car.id === sim.frontRaid.carId && !mine) return [];
     const spawn = sim.city.spawns.find((s) => s.id === car.id);
     const moved = !spawn || Math.hypot(car.pos.x - spawn.x, car.pos.z - spawn.z) > 1;
     const wanted = mine || car.trunkSlots.length > 0 || car.id === sim.career.order?.carrier
       || (!hire && (moved || car.isPersonalOwned || bots.some((b) => b.vehicleId === car.id)));
     if (!wanted) return [];
     const { id, archetype, label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, trunkSlots, color, accentColor,
-      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw } = car;
+      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw, flats } = car;
     return [{ id, archetype, label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, trunkSlots, color, accentColor,
-      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw, garbageLoad: car.garbageLoad, hire, parked: !car.impounded && (!hire || mine) }];
+      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw, flats, garbageLoad: car.garbageLoad, hire, parked: !car.impounded && (!hire || mine) }];
   });
 }
 
 function save(sim: GameSimulation, at: number, tab: string, robbedBefore: number[]): Session {
   const me = sim.getLocalAgent();
   // Resume dismounted crews in their own car so the pursuit can continue after reload.
-  const bots = sim.agents.filter((a) => a.isBot && !a.isFleetDriver).map((bot) => {
+  const bots = sim.agents.filter((a) => a.isBot && !a.isFleetDriver && !isRaidCrew(a.id)).map((bot) => {
     const carId = sim['crewOnFoot'].members.get(bot.id)?.carId;
     return carId && bot.alive && !bot.vehicleId && sim.vehicles.some(v => v.id === carId && !v.driverId)
       ? { ...bot, vehicleId: carId } : bot;
@@ -208,6 +212,7 @@ function restoreCars(sim: GameSimulation, session: Session): Map<string, Vehicle
     if (!s.parked || car.impounded) continue;
     Object.assign(car, { label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, color, accentColor, disabled });
     car.health = clamp(num(s.health), 0, car.maxHealth);
+    car.flats = num(s.flats ?? 0) & ALL_FLAT;
     const spot = parkingSpot(sim, car, s, sim.vehicles.filter((v) => v !== car && !waiting.has(v)));
     if (!spot) continue;
     Object.assign(car, { pos: spot.pos, yaw: spot.yaw, lastSafePos: { ...spot.pos }, lastSafeYaw: spot.yaw, grounded: true,
@@ -256,6 +261,7 @@ function restoreItems(sim: GameSimulation, session: Session, cars: Map<string, V
     if (s.secretStashId && career.takenSecretCrateIds?.includes(s.secretStashId)) continue;
     const item = createItem(s.kind, vec(s.pos));
     byOldId.set(s.id, Object.assign(item, { ...s, id: item.id, pos: item.pos, vel: vec(s.vel), value: num(s.value), holderId: null, inVehicleTrunkId: null }));
+    fillTrashBag(item, item.trashCount); // a bag saved when five pieces filled it says so on its label
   }
   // set down in the Hideout: login made these from its own copy of the career
   const placed = sim.items.filter((item) => {
@@ -308,7 +314,7 @@ function restoreFare(sim: GameSimulation, session: Session, cars: Map<string, Ve
   const destination = taxi && stand(taxi.destination);
   if (!car || !pickup || !destination || sim.getLocalAgent().vehicleId !== car.id) return false;
   // the cab comes back at a standstill: that is not hard braking
-  sim.taxi = { ...taxi, pickup, destination, carId: car.id, lastHealth: car.health, lastSpeed: 0 };
+  sim.taxi = { ...taxi, pickup, destination, carId: car.id, lastHealth: car.health, lastVel: undefined, push: 0 };
   return true;
 }
 
@@ -401,6 +407,7 @@ export class SavedSession {
   private due = false;
   private lastSave = 0;
   private lastHeat = 0;
+  private raidOn = false;
   private unsaved = false;
   /** From the resumed session, until the civilians have loaded */
   private robbed: number[] = [];
@@ -410,8 +417,12 @@ export class SavedSession {
 
   /** Logging in: back where you were, or in your bed. True when the session was resumed. */
   start(): boolean {
+    const away = this.awaySec(); // asked first: a session that can't be resumed is gone after trying
     const resumed = this.resume();
     if (!resumed) this.sim.wakeAtBed();
+    this.sim.resumeCritical(resumed);
+    // resumed or not, leaving the game doesn't stop a Front Raid (#517)
+    this.sim.frontRaid.catchUp(this.sim.city, this.sim.career, away, (text, tone) => this.sim.sandbox.pushEvent(text, tone));
     this.returnGoods();
     this.attach();
     this.write();
@@ -445,6 +456,7 @@ export class SavedSession {
   attach(): void {
     this.sim.session = this;
     this.lastHeat = this.sim.career.heat;
+    this.raidOn = Boolean(this.sim.career.activeRaid);
     writeSessionWith(this.sim.career, {
       hold: () => {
         // The rest of a step may still move the goods that were just paid for, so saves wait for its end. A save from a
@@ -461,6 +473,15 @@ export class SavedSession {
         }
       },
     });
+  }
+
+  /** Real seconds since the save was written. 0 when that's unknown (no session, or an older build played on without it) or the clock was set back. */
+  private awaySec(): number {
+    const saved = readSuspendedSave(this.sim.career);
+    const session = saved?.session as Partial<Session> | null | undefined;
+    const clock = saved?.career.townClock;
+    if (typeof session?.at !== 'number' || session.clock?.timeSec !== clock?.timeSec || session.clock?.day !== clock?.day) return 0;
+    return Math.max(0, this.now() - session.at) / 1000;
   }
 
   private resume(): boolean {
@@ -505,9 +526,10 @@ export class SavedSession {
   endStep(): void {
     this.inStep = false;
     const { elapsedSec, career } = this.sim;
-    // new Heat is saved at once, so killing the tab doesn't shake the police off either
-    const save = this.due || career.heat > this.lastHeat || (elapsedSec - this.lastSave >= SESSION_SAVE_SEC && this.ownsSave());
+    // new Heat and a new Front Raid are saved at once, so killing the tab doesn't shake the police off either
+    const save = this.due || career.heat > this.lastHeat || (Boolean(career.activeRaid) && !this.raidOn) || (elapsedSec - this.lastSave >= SESSION_SAVE_SEC && this.ownsSave());
     this.lastHeat = career.heat;
+    this.raidOn = Boolean(career.activeRaid);
     if (save) this.write();
     else if (elapsedSec - this.lastSave >= SESSION_SAVE_SEC) this.lastSave = elapsedSec;
   }

@@ -74,7 +74,7 @@ A police search of a player's **Hideout** that confiscates **Illicit Goods** not
 _Avoid_: Raid (on its own)
 
 **Front Raid**:
-A police raid on one of a player's **Fronts**.
+A police raid on one of a player's **Fronts**: officers walk in and work on the safe to seize the Dirty Cash not yet laundered. Taking the officers down, or emptying the safe and getting away, beats it.
 _Avoid_: Raid (on its own)
 
 **Mask**:
@@ -141,8 +141,16 @@ A **Hideout** furnishing that holds keys to **Personal Road Vehicles**. Hang a k
 _Avoid_: Garage menu, vehicle spawner
 
 **Fleet Screen**:
-The screen in a **Hideout** that shows a player's AI vans, their routes and the available jobs, and gives the vans orders.
+The screen in a **Hideout** that shows a player's AI vans and their routes, and offers the player a load to drive. Orders are given in the **Fleet app**.
 _Avoid_: Dispatch terminal, planning board
+
+**Fleet app**:
+A free download on the burner phone that hires and dismisses drivers and gives their AI vans routes.
+_Avoid_: Dispatch app, van menu
+
+**Community Service**:
+The counter inside City Hall that hands out litter bags and pays for full ones. Garbage truck loads go to the Recycling Plant instead.
+_Avoid_: Recycling desk, trash turn-in
 
 **Money Printer**:
 A machine placed in a **Hideout** that slowly prints **Dirty Cash** while it has power. It comes in Small, Medium and Huge.
@@ -231,6 +239,38 @@ _Avoid_: Spawn point (for anything that isn't a spawn), tag
 **Big Score**:
 A **Site** with a full walkable interior in three zones (public, staff and secure), front, side, rear and roof access, and a secure room such as a vault or strongroom. See ADR-020.
 _Avoid_: Heist building, big job
+
+**Quiet Run**:
+A **Big Score** robbed from entry to getaway without its alarm ringing.
+_Avoid_: Ghost run, pure stealth
+
+**Security Shutter**:
+A door that drops inside a **Big Score** when its alarm rings, and can be pried or drilled open.
+_Avoid_: Lockdown door, blast door
+
+**Thermite**:
+A one-use charge that burns through a vault's inner bar door quickly and loudly.
+_Avoid_: Bomb, C4
+
+**Emergency Release**:
+The slow handle inside a vault that opens its slammed outer door just enough to slip out.
+_Avoid_: Panic button, escape hatch
+
+**Canvas**:
+A painting cut from its frame. Its condition is pristine, scuffed or slashed, which sets what it pays.
+_Avoid_: Art bag, painting loot
+
+**Art Guide**:
+A handbook the player carries and reads to tell a genuine painting from a **Forgery**. It shows what faults look like, never which painting is fake.
+_Avoid_: Forgery manual, catalogue
+
+**Forgery**:
+A fake painting that can be told from a real one before it is cut, and pays almost nothing.
+_Avoid_: Decoy, dud
+
+**Event Night**:
+A special night at one **Big Score**, such as an opening or payroll night, that helps a robbery one way and hurts it another.
+_Avoid_: Modifier, mutator
 
 **Quick Stop**:
 A small **Site** that can be robbed quickly: a counter, a back room, and a front and back door.

@@ -3,12 +3,14 @@ import {
   MAX_CREW_PLAYERS,
   type CrewRoomSave,
   type PeerStateWire,
+  type PropWire,
   type StoreWire,
   type ServerMessage,
 } from './types';
+import { compareStores } from './storeRank';
 import { emptyLoot, TownLoot } from './townLoot';
 import { TownTime } from './townTime';
-import { isValidId, MAX_BROKEN_GLASS, normalizeCrewCode, validateClientMessage } from './validators';
+import { isValidId, MAX_BROKEN_GLASS, MAX_KNOCKED_PROPS, normalizeCrewCode, validateClientMessage } from './validators';
 
 export interface RoomClient {
   readonly sessionId: string;
@@ -53,6 +55,8 @@ export class CrewRoom {
   private saveFailedAt: number | null = null;
   /** The newest word on the Gem Exchange robbery (#558). Not saved: a restarted server starts with a fresh store. */
   private robbery: StoreWire | null = null;
+  /** Street props lying about (#141), and when each is due to stand back up. Not saved: they all stand again after a restart. */
+  private readonly knocked = new Map<string, { prop: PropWire; until: number }>();
 
   constructor(crewCode: string, store: SaveStore, now: () => number = () => Date.now()) {
     const normalized = normalizeCrewCode(crewCode);
@@ -124,6 +128,7 @@ export class CrewRoom {
       dayNumber: this.saveState.dayNumber,
       blockedBridgeIds: [...this.saveState.blockedBridgeIds],
       brokenGlassIds: [...this.saveState.brokenGlassIds],
+      knockedProps: [...this.knocked.values()].map(({ prop, until }) => ({ ...prop, remainingSec: Math.max(0, until - this.now()) / 1000 })),
       store: this.robbery,
       bayOwners: { ...this.saveState.bayOwners },
       hideoutReservations: { ...this.saveState.hideoutReservations },
@@ -206,6 +211,15 @@ export class CrewRoom {
         break;
       }
       case 'shot':
+      case 'car_ram':
+      case 'bot_bullet':
+      case 'crowd':
+      case 'crowd_hit':
+      case 'crowd_act':
+      case 'cop_hit':
+      case 'officer_hit':
+      case 'elevators':
+      case 'elevator_call':
       case 'traffic':
       case 'traffic_bump':
       case 'till_claim':
@@ -221,6 +235,14 @@ export class CrewRoom {
       }
       case 'pause': {
         session.paused = msg.on;
+        break;
+      }
+      case 'help_up': {
+        this.broadcast({ type: 'help_up', peerId: session.playerId, to: msg.to }, client.sessionId);
+        break;
+      }
+      case 'placed': {
+        this.broadcast({ type: 'placed', peerId: session.playerId, items: msg.items }, client.sessionId);
         break;
       }
       case 'radio': {
@@ -251,6 +273,20 @@ export class CrewRoom {
         }
         break;
       }
+      case 'props': { // anyone's: whoever hits one says how it falls
+        for (const prop of msg.props) this.knocked.set(prop.id, { prop, until: this.now() + prop.remainingSec * 1000 });
+        // made-up ones never stand up: the longest overdue make room
+        const spare = this.knocked.size - MAX_KNOCKED_PROPS;
+        if (spare > 0) for (const [id] of [...this.knocked].sort(([, a], [, b]) => a.until - b.until).slice(0, spare)) this.knocked.delete(id);
+        this.broadcast({ type: 'props', peerId: session.playerId, props: msg.props }, client.sessionId);
+        break;
+      }
+      case 'props_up': {
+        if (!this.mayHost(session)) return;
+        for (const id of msg.ids) this.knocked.delete(id);
+        this.broadcast({ type: 'props_up', peerId: session.playerId, ids: msg.ids }, client.sessionId);
+        break;
+      }
       case 'store_act': {
         this.broadcast({ type: 'store_act', peerId: session.playerId, act: msg.act }, client.sessionId);
         break;
@@ -258,7 +294,7 @@ export class CrewRoom {
       case 'store': {
         // with friends in the room, neither an older state nor a newcomer's own robbery replaces the one in progress
         const kept = this.robbery;
-        if (kept && this.sessions.size > 1 && (msg.state.epoch !== kept.epoch || msg.state.rev <= kept.rev)) break;
+        if (kept && this.sessions.size > 1 && compareStores(msg.state, kept) <= 0) break;
         this.robbery = msg.state;
         this.broadcast({ ...msg, peerId: session.playerId }, client.sessionId);
         break;
@@ -331,6 +367,8 @@ export class CrewRoom {
     if (!session) return;
     this.advanceTime();
     this.sessions.delete(client.sessionId);
+    // whoever is left plays on without telling the server, so this word gets old
+    if (this.robbery && this.sessions.size < 2) this.robbery = { ...this.robbery, shared: false };
     const rec = this.saveState.players[session.playerId];
     if (rec) rec.lastSeenMs = this.now();
     // Bay ownership and hideoutReservations deliberately stay persisted for offline crewmates (#227).
@@ -342,6 +380,7 @@ export class CrewRoom {
   public onEmpty(): void {
     this.saveState.brokenGlassIds = [];
     this.saveState.blockedBridgeIds = [];
+    this.knocked.clear();
     this.persist();
   }
 

@@ -50,7 +50,7 @@ export const UTILITY_TOOL_SHOP: Record<
     label: 'Lockpick Kit',
     costDirty: 1200,
     costClean: 1500,
-    description: 'Quietly breaches Tier-1 Chrome Alley apartments & storefronts.',
+    description: 'Quietly opens parked cars and shop tills.',
   },
   keycard: {
     label: 'Cloned Keycard',
@@ -274,6 +274,10 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     kind: 'tool_locker', category: 'bulk', label: 'Tool Locker', shortLabel: 'Tool Locker',
     value: 600, colorHex: 0x26766d, weightKg: 75,
   },
+  corkboard: {
+    kind: 'corkboard', category: 'bulk', label: 'Corkboard', shortLabel: 'Corkboard',
+    value: 150, colorHex: 0xc99355, weightKg: 6,
+  },
   moving_box: { kind: 'moving_box', category: 'compact', label: 'Moving Box', value: 0, colorHex: 0xc48a4a, weightKg: 15 },
   moving_crate: { kind: 'moving_crate', category: 'bulk', label: 'Moving Crate', value: 0, colorHex: 0x176468, weightKg: 65 },
   power_cooler: {
@@ -284,6 +288,14 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     colorHex: 0x38bdf8,
     shortLabel: 'Power Cooler',
     weightKg: 55,
+  },
+  battery_bank: {
+    kind: 'battery_bank', category: 'bulk', label: 'Battery Bank', shortLabel: 'Battery Bank',
+    value: 6000, colorHex: 0xd9a441, weightKg: 90,
+  },
+  vent_filter: {
+    kind: 'vent_filter', category: 'bulk', label: 'Vent Filter', shortLabel: 'Vent Filter',
+    value: 1800, colorHex: 0x8d979c, weightKg: 40,
   },
   rat_pen: {
     kind: 'rat_pen', category: 'bulk', label: 'Rat Pen', shortLabel: 'Rat Pen',

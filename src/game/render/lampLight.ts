@@ -26,17 +26,19 @@ export const lampFalloff = (distance: number): number => {
   return t * t;
 };
 
-type Spot = { x: number; z: number };
-let street: readonly Spot[] = [], site: readonly Spot[] = [];
+/** `k`: how bright, for small lamps that hang close together */
+type Spot = { x: number; z: number; k?: number };
+let street: readonly Spot[] = [];
+const sites = new Map<string, readonly Spot[]>();
 /** Floodlights that never fall over, lit along with the street lamps */
-export function setSiteLamps(lamps: readonly Spot[]): void {
-  site = lamps;
+export function setSiteLamps(site: string, lamps: readonly Spot[]): void {
+  sites.set(site, lamps);
   setLamps(street);
 }
 /** Draws the map again: at the start, and when a lamp is knocked down or put back */
 export function setLamps(streetLamps: readonly Spot[]): void {
   street = streetLamps;
-  const lamps = [...street, ...site];
+  const lamps = [...street, ...[...sites.values()].flat()];
   if (!lamps.length) return;
   const x0 = Math.min(...lamps.map((l) => l.x)) - REACH - TEXEL, z0 = Math.min(...lamps.map((l) => l.z)) - REACH - TEXEL;
   const w = Math.ceil((Math.max(...lamps.map((l) => l.x)) + REACH + TEXEL - x0) / TEXEL);
@@ -47,7 +49,7 @@ export function setLamps(streetLamps: readonly Spot[]): void {
     const ci = Math.floor((l.x - x0) / TEXEL), cj = Math.floor((l.z - z0) / TEXEL);
     for (let j = Math.max(0, cj - r); j <= Math.min(h - 1, cj + r); j++) {
       for (let i = Math.max(0, ci - r); i <= Math.min(w - 1, ci + r); i++) {
-        light[j * w + i] += lampFalloff(Math.hypot(x0 + (i + 0.5) * TEXEL - l.x, z0 + (j + 0.5) * TEXEL - l.z));
+        light[j * w + i] += (l.k ?? 1) * lampFalloff(Math.hypot(x0 + (i + 0.5) * TEXEL - l.x, z0 + (j + 0.5) * TEXEL - l.z));
       }
     }
   }
@@ -81,6 +83,9 @@ export function catchesLamps<T extends THREE.MeshStandardMaterial>(material: T, 
 	vec4 lampAt = vec4(transformed, 1.0);
 	#ifdef USE_INSTANCING
 		lampAt = instanceMatrix * lampAt;
+	#endif
+	#ifdef USE_BATCHING
+		lampAt = batchingMatrix * lampAt;
 	#endif
 	vLampAt = (modelMatrix * lampAt).xyz;`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>

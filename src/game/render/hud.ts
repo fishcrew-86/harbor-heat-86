@@ -1,17 +1,19 @@
 import './gpsMinimap.css';
+import { getawayCard } from './getawayCard';
+import type { GetawayAction } from '../sim/getaway';
 import { CONTROL_GROUPS, type ControlRow } from '../data/controls';
 import { ControlTooltipTracker, type ControlTipId } from './controlTooltips';
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
-import { formatSupplyHud } from '../sim/townSupply';
+import { formatSupplyHud, freightRate, suppliedOrderPay } from '../sim/townSupply';
 import { civilianCarName, isTrafficTheft } from '../sim/carTheft';
 import { coolerPayLeft } from '../sim/freight';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { saleValue } from '../sim/fishing';
 import { offers, type Offer } from '../sim/storefront';
-import { hirePrice, FLEET_ROUTES } from '../data/fleetConfig';
-import type { FleetContract } from '../data/types';
+import type { FleetOrder } from '../sim/fleetApp';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
-import { type TaxiAction } from '../sim/taxi';
+import { cabRate, type TaxiAction } from '../sim/taxi';
+import { cabCard } from './cabCard';
 import type { StreetOrderAction } from '../sim/streetOrderRuns';
 import { parcelIsPinned, parcelStep } from '../sim/storeParcel';
 import { streetOrderJobKicker, streetOrderQuote } from '../sim/streetOrders';
@@ -37,6 +39,7 @@ import { cardShowsSmuggleRun } from '../sim/jobCard';
 import { STALL_SPEED } from '../sim/planePhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, hideoutRaidChance, stashInTheOpen } from '../modes/economy';
+import { raidStatus } from '../modes/frontRaid';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
 import { guidePoint, hasNewText, TRUCK_PIN } from '../sim/welcomeTexts';
@@ -45,7 +48,6 @@ import type { QualityPresetId } from './graphicsQuality';
 import {
   formatBannerHeadline,
   formatMinimalPrompt,
-  formatRentFooter,
   formatSlotLabel,
   shouldShowIdleObjective,
   shouldShowOnFootHealth,
@@ -56,7 +58,10 @@ export interface HudCallbacks {
   onProvokeChase: () => void;
   onSetDebugCamera: (target: DebugTargetId | null, angle: DebugAngleId) => void;
   onTaxi: (action: TaxiAction) => void;
+  /** The Fleet app (#648) */
+  onFleet: (order: FleetOrder) => void;
   onStreetOrder: (action: StreetOrderAction, id: string) => void;
+  onGetaway: (action: GetawayAction, id?: string) => void;
   /** False when the contract wasn't taken yet */
   onAcceptFreight: (index?: number) => boolean;
   onCancelJob: (kind: 'freight' | 'smuggle') => void;
@@ -95,7 +100,6 @@ const prettyRoute = (s: string): string => s.replace(/\s*->\s*/g, ' → ');
 
 /** Heat pips ramp from amber to hot magenta-red so the level reads at a glance even when empty. */
 const HEAT_RAMP = ['#ffd23f', '#ffa53a', '#ff7a3d', '#ff4a4a', '#ff1f6b'];
-/** The work week is five rent days; naming them explains the old bare "1/5". */
 
 /**
  * Sets an element's HTML only when it differs from what this helper last wrote there. The HUD rebuilds its
@@ -308,7 +312,7 @@ export class GameHUD {
     this.topLeft.appendChild(logBox);
     this.root.appendChild(this.topLeft);
 
-    // Top-Right: Clean/Dirty Cash Ledger, Day/Rent, Room Sync Pill, Clean Diegetic Shortcuts
+    // Top-Right: Clean/Dirty Cash Ledger, Day, Room Sync Pill, Clean Diegetic Shortcuts
     this.topRight = document.createElement('div');
     this.topRight.className = 'sr-panel sr-top-right';
     this.topRight.innerHTML = `
@@ -545,7 +549,7 @@ export class GameHUD {
       this.toggleHelp(false);
       this.callbacks.onScreen('close', '');
     }
-    this.phoneModal.style.display = this.phoneOpen ? 'block' : 'none';
+    this.phoneModal.style.display = this.phoneOpen ? 'flex' : 'none';
     if (this.phoneOpen && this.latestSnap) this.phone.open(this.latestSnap);
   }
 
@@ -622,6 +626,7 @@ export class GameHUD {
     let objMain = '';
     let objSub = '';
     let objTone = 'idle';
+    let getawayAlert = false;
     // A new player's first card (#563)
     if (hasNewText(snap.career)) {
       objKicker = 'NEW TEXT';
@@ -632,11 +637,15 @@ export class GameHUD {
     const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
     const street = snap.streetOrder;
     const parcel = parcelIsPinned(snap.career) ? parcelStep(snap) : null;
-    if (street) {
+    const { getaway } = snap;
+    if (getaway) {
+      ({ kicker: objKicker, main: objMain, sub: objSub, alert: getawayAlert } = getawayCard(getaway));
+      objTone = getawayAlert ? 'alert' : 'job';
+    } else if (street) {
       objKicker = streetOrderJobKicker(street);
       objMain = !street.pickedUp ? `Collect at the <b>${esc(street.supplierLabel)} dead-drop</b>`
         : `${street.handoff === 'meet' ? `Meet ${esc(street.buyerName)} at` : `Leave ${esc(street.buyerName)}'s package at`} <b>${esc(street.dropLabel)}</b>`;
-      objSub = `${esc(street.itemLabel)} <span class="sr-obj-pay">$${streetOrderQuote(street, hour).toLocaleString()} CLEAN</span>`;
+      objSub = `${esc(street.itemLabel)} <span class="sr-obj-pay">$${suppliedOrderPay(streetOrderQuote(street, hour), snap.career).toLocaleString()} CLEAN</span>`;
       objTone = 'job';
     } else if (run && cardShowsSmuggleRun(this.city, snap.career, airborne)) {
       // a smuggling run by air (#256, #6 hazards)
@@ -667,7 +676,7 @@ export class GameHUD {
       const stop = fj.pickedUp ? fj.dropoffNodeId : fj.pickupNodeId;
       const target = this.city.freightNodes.find(n => n.id === stop)?.name ?? wp?.label ?? '';
       const verb = fj.kind === 'taxi' ? (fj.pickedUp ? 'Drop off' : 'Pick up fare') : fj.pickedUp ? 'Deliver' : 'Pick up';
-      objKicker = snap.taxi ? `TAXI · ${Math.ceil(snap.taxi.patience)}s` : 'FREIGHT';
+      objKicker = 'FREIGHT';
       if (fj.kind === 'pallet') {
         const offer = FREIGHT_JOBS[fj.offerIndex ?? 0];
         const remaining = Math.ceil(offer.deadline - (fj.transitSec ?? 0));
@@ -681,7 +690,12 @@ export class GameHUD {
       }
       const coldShare = coolerPayLeft(fj, snap.items); // watch the pay melt away, by warmth and knocks
       objMain = `${verb} · <b>${esc(target || 'destination')}</b>`;
-      objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean * coldShare, hour) : fj.payoutClean).toLocaleString()}</span>${coldShare < 1 ? ` <s>$${deliveryPay(fj.payoutClean, hour).toLocaleString()}</s>` : ''}`;
+      objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean * coldShare * freightRate(fj, snap.career.townSupply, snap.career.day), hour) : fj.payoutClean).toLocaleString()}</span>${fj.returnLoadBonus ? ' return +15%' : ''}${coldShare < 1 ? ` <s>$${deliveryPay(fj.payoutClean, hour).toLocaleString()}</s>` : ''}`;
+      if (snap.taxi) {
+        const card = cabCard(snap.taxi, fj, cabRate(snap));
+        objKicker = card.kicker;
+        objSub = card.sub;
+      }
       if (!fj.pickedUp && fj.kind === 'pallet' && wp?.label === TRUCK_PIN) {
         objKicker = 'FIRST, A TRUCK';
         objMain = goal?.exit ? 'Way out: <b>the garage door</b>' : `Get in the <b>${esc(TRUCK_PIN)}</b>`;
@@ -719,13 +733,14 @@ export class GameHUD {
         <div class="sr-obj-head"><span class="sr-obj-kicker">${objKicker}</span>${navHtml}</div>
         <div class="sr-obj-main">${objMain}</div>
         ${objSub ? `<div class="sr-obj-sub">${objSub}</div>` : ''}
-        ${run && fj ? `<div class="sr-obj-sub">Also open: ${objKicker !== 'SMUGGLING RUN' ? 'Smuggling run' : fj.kind === 'taxi' ? 'Night cab' : 'Freight'} · see Journal on <kbd>P</kbd></div>` : ''}
-        ${raid ? `<div class="sr-obj-raid">RAID · ${esc(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : ''}
+        ${run && fj ? `<div class="sr-obj-sub">Also open: ${objKicker !== 'SMUGGLING RUN' ? 'Smuggling run' : fj.kind === 'taxi' ? 'Cab fare' : 'Freight'} · see Journal on <kbd>P</kbd></div>` : ''}
+        ${raid ? `<div class="sr-obj-raid">${esc(raidStatus(raid, snap.career))}</div>` : ''}
       `);
     }
     // A changed objective flashes the card itself instead of repeating it in the feed
     const objSig = fj?.kind === 'pallet' && objTone === 'job'
       ? `${fj.id}|${fj.pickedUp}|${objMain}`
+      : getaway ? `getaway|${getaway.stage}|${getaway.seen}`
       : street ? `${street.id}|${objMain}`
       : `${objKicker}|${objMain}`;
     if (objSig !== this.objSig) {
@@ -770,7 +785,6 @@ export class GameHUD {
 
     // Top-Right wallet: crisp tabular sans, bright readable clock, spelled-out CLEAN / DIRTY (no C/D or 7-seg SVGs).
     const metaEl = this.topRight.querySelector('#sr-top-meta') as HTMLDivElement;
-    const paused = snap.career.clockPausedInOutskirts;
     const clock = formatTownClock(snap.townClock);
     const { weekday } = townWeekday(snap.townClock);
     setHtml(metaEl, `<div class="sr-top-clock"><span>${weekday}</span><span class="sr-clock" id="sr-clock">${clock}</span></div>`);
@@ -791,9 +805,7 @@ export class GameHUD {
     if (this.walletKey && (this.walletKey !== walletKey || this.cashDisplayHold.clean || this.cashDisplayHold.dirty)) this.walletOpenUntil = now + 4000;
     this.walletKey = walletKey;
     const expanded = now < this.walletOpenUntil;
-    const rentText = formatRentFooter(snap.career.dailyRent, paused, expanded);
     const foot: string[] = [];
-    if (rentText) foot.push(`<span class="${paused ? 'sr-clk-stop' : ''}">${rentText}</span>`);
     if (debt > 0) foot.push(`<span class="sr-debt">OWED $${debt.toLocaleString()}</span>`);
     if (snap.peerCount > 1) foot.push(`<span>${snap.peerCount} CREW</span>`);
 
@@ -841,9 +853,8 @@ export class GameHUD {
     this.keyHints.classList.toggle('sr-hide-hints', isPlacement);
     this.promptEl.classList.toggle('sr-placement-bar', isPlacement);
     if (snap.contextPrompt && !modalBlocking) {
-      const bar = snap.robProgress === null ? '' : `<div class="sr-prn-hold"><div style="width:${Math.round(snap.robProgress * 100)}%"></div></div>`;
       const promptText = formatMinimalPrompt(snap.contextPrompt, Boolean(card));
-      setHtml(this.promptEl, promptHtml(promptText) + bar);
+      setHtml(this.promptEl, promptHtml(promptText));
       this.promptEl.style.opacity = '1';
     } else {
       this.promptEl.style.opacity = '0';
@@ -950,7 +961,7 @@ export class GameHUD {
     this.screens.update(snap);
 
     // First-time contextual control tooltip (never overlaps modals/map/screens)
-    const tipBlocked = this.helpVisible || this.phoneOpen || this.mapOpen || Boolean(snap.screen) || !snap.localAgent.alive || Boolean(snap.contextPrompt?.startsWith('PLACEMENT MODE:'));
+    const tipBlocked = this.helpVisible || this.phoneOpen || this.mapOpen || Boolean(snap.screen) || !snap.localAgent.alive || Boolean(snap.critical) || Boolean(snap.contextPrompt?.startsWith('PLACEMENT MODE:'));
     const nowSec = Math.max(0, (now - this.hudStartMs) / 1000);
     const tip = this.tooltips.update(snap, nowSec, tipBlocked);
     const tipSig = tip ? tip.id : '';
@@ -1209,7 +1220,6 @@ export class GameHUD {
       .sr-fund-safe { margin-top: 3px; padding-top: 3px; border-top: 1px solid rgba(255,255,255,0.09); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; font: 700 10px/1.2 var(--hh-ui); letter-spacing: 0.04em; }
       .sr-safe-clean { color: var(--hh-mint); } .sr-safe-dirty { color: var(--hh-gold); }
       .sr-fund-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; margin-top: 3px; font: 600 10px/1.2 var(--hh-ui); letter-spacing: 0.04em; color: var(--hh-dim); white-space: nowrap; }
-      .sr-clk-stop { color: var(--hh-mint); font-weight: 700; }
       .sr-debt { color: var(--hh-red); font-weight: 700; }
       .sr-meta-row { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; margin-top: 3px; padding-top: 3px; border-top: 1px solid rgba(255,255,255,0.09); font: 700 10px/1.15 var(--hh-ui); letter-spacing: 0.05em; color: #ffca80; }
       .sr-meta-row span { white-space: nowrap; }
@@ -1250,6 +1260,9 @@ export class GameHUD {
       .sr-unit { font: 600 10px/1 var(--hh-ui); color: var(--hh-dim); }
       .sr-gear { margin-left: auto; font: 700 12px/1 var(--hh-ui); color: var(--hh-cyan); }
       .sr-air-stats { margin-left: auto; font: 600 10px/1 var(--hh-ui); color: var(--hh-cyan); }
+      .sr-cab-meter { display: inline-block; width: 44px; height: 8px; margin: 0 5px; border-radius: 3px; background: rgba(255,255,255,0.2); overflow: hidden; vertical-align: middle; }
+      .sr-cab-meter i { display: block; height: 100%; background: var(--hh-mint); }
+      .sr-cab-meter i.low { background: var(--hh-red); }
       .sr-bar-row { display: flex; align-items: center; gap: 8px; font: 800 12px/1 var(--hh-ui); letter-spacing: 0.04em; color: var(--hh-ink); }
       .sr-bar-row span { white-space: nowrap; }
       .sr-bar { position: relative; flex: 1; height: 10px; border-radius: 3px; background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.18); overflow: hidden; }
@@ -1281,8 +1294,6 @@ export class GameHUD {
       .sr-prompt-part { padding: 0 7px; border-left: 1px solid rgba(255,255,255,0.22); }
       .sr-prompt-part:first-child { border-left: none; padding-left: 0; }
       .sr-prompt-part:last-child { padding-right: 0; }
-      .sr-prn-hold { height: 3px; margin-top: 4px; flex: 0 0 100%; background: rgba(255,255,255,0.14); border-radius: 2px; overflow: hidden; }
-      .sr-prn-hold div { height: 100%; background: var(--hh-gold); }
 
       .sr-printer-card { position: absolute; top: 48%; left: calc(50% + 120px); width: 224px; background: var(--hh-panel); backdrop-filter: var(--hh-blur); border: 1px solid var(--hh-hairline); border-radius: 4px; padding: 6px 9px; transition: opacity 0.15s; box-shadow: 0 2px 10px rgba(0,0,0,0.28); pointer-events: none; }
       .sr-prn-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; font: 700 10.5px/1 var(--hh-ui); color: var(--hh-ink); text-transform: uppercase; letter-spacing: 0.05em; }

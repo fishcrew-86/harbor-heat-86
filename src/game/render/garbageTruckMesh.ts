@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GARBAGE_ARM_DURATION_SEC, GARBAGE_BINS } from '../data/garbageRoute';
+import { GARBAGE_ARM_DURATION_SEC } from '../data/garbageRoute';
 import type { VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { VehicleRig } from './entityMeshes';
@@ -7,6 +7,7 @@ import { packCity } from './cityPack';
 import { createFarCar } from './farCar';
 import { CABIN_RANGE, cabinPaint, roadPaint, setNeedle, turnWheel } from './roadVehicles';
 import { batchStaticMeshes } from './staticBatcher';
+import { tyreSwapper } from './shreddedTyre';
 import { mountVehicleModel, softLight } from './vehicleModels';
 import { createDamageSmoke, GARBAGE_TRUCK_ENGINE } from './damageSmoke';
 
@@ -98,7 +99,7 @@ export function createGarbageTruckRig(
   heldBin.visible = false;
   heldBin.add(box(0.68, 0.92, 0.68, flat(0x2d6a4f, 0.68, 0.1)), box(0.74, 0.1, 0.74, flat(0x24282e, 0.6, 0.2), 0, 0.51, 0));
 
-  const rig: Pick<VehicleRig, 'far'> = {}; // filled in once the model has loaded
+  const rig: Pick<VehicleRig, 'far' | 'tyres'> = {}; // filled in once the model has loaded
   let parts: Record<'steer' | 'needle_speed' | 'needle_rpm' | 'glass' | 'boom' | 'forearm' | 'claw' | 'blade' | 'bags', THREE.Object3D> | undefined;
   let armBusy = false;
   mountVehicleModel('garbage_truck', root, bodyGroup, { ...roadPaint(), ...tape(), skin: olive, beaconL, beaconR }, [spec.width, spec.height * 0.6, spec.length], (part) => {
@@ -106,10 +107,12 @@ export function createGarbageTruckRig(
     const cabinPart = part('cabin');
     for (const o of [cabinPart, steer]) o.traverse((m) => { if (m instanceof THREE.Mesh) m.material = cabinPaint(m.material, o === steer); });
     // each part is rigid in itself, so its own pieces can still be merged (after painting: merging bakes the colours in)
-    for (const name of RIGID_PARTS) {
-      batchStaticMeshes(part(name), [olive], { singleCell: true });
-      packCity(part(name), [olive], { singleCell: true, tag: 'car' });
-    }
+    const merge = (o: THREE.Object3D) => {
+      batchStaticMeshes(o, [olive], { singleCell: true });
+      packCity(o, [olive], { singleCell: true, tag: 'car' });
+    };
+    rig.tyres = tyreSwapper(part('wheel'), TRUCK.wheelR, hubs, merge);
+    for (const name of RIGID_PARTS) merge(part(name));
     const wheel = part('wheel');
     wheel.removeFromParent();
     for (const [i, hub] of hubs.entries()) {
@@ -208,39 +211,4 @@ export function createGarbageTruckRig(
     },
     animate,
   });
-}
-
-/** Build interactive city garbage containers (#725) keyed by bin id so emptied bins show as emptied. */
-export function buildGarbageBinGroups(): Map<string, THREE.Group> {
-  const map = new Map<string, THREE.Group>();
-  const canGreen = flat(0x2d6a4f, 0.68, 0.1);
-  const dumpGreen = flat(0x1f5a3c, 0.72, 0.15);
-  const lidMat = flat(0x24282e, 0.6, 0.2);
-  const bagMat = flat(0x14161a, 0.85, 0.05);
-
-  for (const bin of GARBAGE_BINS) {
-    const g = new THREE.Group();
-    g.name = bin.id;
-    g.position.set(bin.x, 0, bin.z);
-    g.rotation.y = bin.yaw;
-    if (bin.size === 'can') {
-      g.add(box(0.68, 0.95, 0.68, canGreen, 0, 0.475, 0));
-      const lid = box(0.74, 0.1, 0.74, lidMat, 0, 0.98, 0);
-      lid.name = 'lid';
-      g.add(lid);
-      const bag = box(0.54, 0.28, 0.54, bagMat, 0, 1.04, 0);
-      bag.name = 'full_bag';
-      g.add(bag);
-    } else {
-      g.add(box(2.2, 1.25, 1.35, dumpGreen, 0, 0.625, 0));
-      const lid = box(2.28, 0.1, 1.42, lidMat, 0, 1.28, 0);
-      lid.name = 'lid';
-      g.add(lid);
-      const bag = box(1.75, 0.34, 1.05, bagMat, 0, 1.38, 0);
-      bag.name = 'full_bag';
-      g.add(bag);
-    }
-    map.set(bin.id, g);
-  }
-  return map;
 }

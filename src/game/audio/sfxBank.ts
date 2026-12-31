@@ -14,7 +14,9 @@
  */
 
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { crash, loadCarSounds, previewFriendPass, previewOwn } from './carNoiseAudio';
 import { PREVIEW_SEC, previewEngine } from './engineAudio';
+import { CANVAS_SFX } from './canvasSounds';
 import { FISHING_SFX } from './fishingSounds';
 import { FOOTSTEP_PREVIEWS, FOOTSTEP_SFX } from './footstepSounds';
 import { FRIEND_STEP_PREVIEWS } from './friendStepPreviews';
@@ -22,6 +24,7 @@ import { GUN_SFX } from './gunSounds';
 import { HEIST_SFX } from './heistSounds';
 import { MASK_SFX } from './maskSounds';
 import { horn, previewPass } from './trafficAudio';
+import { TYRE_SFX } from './tyreSounds';
 
 const FEEDBACK_FILES = import.meta.glob<string>('../../assets/sounds/feedback/*.ogg', { eager: true, query: '?url', import: 'default' });
 
@@ -173,9 +176,17 @@ const ENGINE_PREVIEWS: Record<string, SfxDef> = Object.fromEntries(Object.values
 }]));
 
 export const SFX_BANK: Record<string, SfxDef> = {
+  ...CANVAS_SFX,
   ...FISHING_SFX,
+  ...TYRE_SFX,
   traffic_pass: { description: 'Civilian sedan accelerating past the listener', durationSec: 8.2, render: previewPass },
   traffic_horn: { description: 'Short two-tone civilian horn', durationSec: 0.3, render: horn },
+  car_horn: { description: 'Your own car horn held at [F]: a short toot, then a long one (#782)', durationSec: 1.8, load: loadCarSounds, render: previewOwn('horn') },
+  car_skid: { description: 'Your tyres sliding, from a hard slide dying away (#782)', durationSec: 2.0, load: loadCarSounds, render: previewOwn('skid') },
+  car_crash: { description: 'A hard crash into a wall: thump, crumpling metal, bits falling (#782)', durationSec: 1.6, load: loadCarSounds, render: (ctx, out, t0) => crash(ctx, out, t0, 0.9) },
+  car_crash_light: { description: 'A light knock into a wall (#782)', durationSec: 0.9, load: loadCarSounds, render: (ctx, out, t0) => crash(ctx, out, t0, 0.2) },
+  friend_car_pass: { description: "A friend's car 6 m away: honks coming in, slides past and hits a wall 30 m off (#782)", durationSec: 7.6, load: loadCarSounds, render: previewFriendPass() },
+  friend_car_pass_far: { description: 'The same friend, 40 m away (#782)', durationSec: 7.6, load: loadCarSounds, render: previewFriendPass(40) },
   ui_click: {
     description: 'Short neon UI blip for HUD buttons and phone menus',
     durationSec: 0.12,
@@ -252,14 +263,14 @@ export const SFX_BANK: Record<string, SfxDef> = {
     },
   },
   garage_door_open: {
-    description: 'Roll-up garage door opening: motor hum, slats rattling up onto the drum, a clunk at the top',
-    durationSec: 1.9,
-    render: (ctx, out, t0) => rollupDoor(ctx, out, t0, 1.55, 1),
+    description: 'Roll-up garage door opening: a real motor and rattling panels, then the same thud as the closing as it stops at the top',
+    durationSec: 2.5,
+    ...sampleOrFallback('garage_door_open', (ctx, out, t0) => rollupDoor(ctx, out, t0, 1.55, 1), 0.75),
   },
   garage_door_close: {
-    description: 'Roll-up garage door closing: the slats rattle down, then a rubber-edged thud on the concrete',
-    durationSec: 2.7,
-    render: (ctx, out, t0) => rollupDoor(ctx, out, t0, 2.15, -1),
+    description: 'Roll-up garage door closing: a real motor and rattling panels, then a thud on the concrete',
+    durationSec: 3.1,
+    ...sampleOrFallback('garage_door_close', (ctx, out, t0) => rollupDoor(ctx, out, t0, 2.15, -1), 0.75),
   },
   shop_glass: {
     description: 'Shop pane breaking, followed by shards scattering on paving',
@@ -401,6 +412,45 @@ export const SFX_BANK: Record<string, SfxDef> = {
         tone(ctx, out, 'triangle', f * 2, t0 + at, 0.003, g * 0.28, tail * 0.6);
       }
     }, 0.8),
+  },
+  taxi_jolt: {
+    description: 'A cab passenger jolted: the seat springs knock, then two muted notes fall',
+    durationSec: 0.45,
+    render: (ctx, out, t0) => {
+      const seat = tone(ctx, out, 'sine', 150, t0, 0.003, 0.55, 0.12);
+      seat.frequency.exponentialRampToValueAtTime(62, t0 + 0.1);
+      noise(ctx, out, t0, 0.05, 'bandpass', 700, 0.3, 1.2);
+      // A4 down to E flat 4, an uneasy interval
+      for (const [at, f, g] of [[0.05, 440, 0.46], [0.18, 311.1, 0.52]]) {
+        const note = tone(ctx, out, 'triangle', f, t0 + at, 0.004, g, 0.21);
+        note.frequency.exponentialRampToValueAtTime(f * 0.94, t0 + at + 0.13);
+        for (const [k, level] of [[2, 0.35], [4, 0.3]]) tone(ctx, out, 'sine', f * k, t0 + at, 0.003, g * level, 0.12); // to be heard over an engine
+      }
+    },
+  },
+  taxi_smooth_fare: {
+    description: 'A comfortable fare paid: a warm electric-piano run up to a held, ringing top note',
+    durationSec: 1.2,
+    render: (ctx, out, t0) => {
+      // F4 A4 C5 F5 over a soft low F
+      tone(ctx, out, 'sine', 174.6, t0, 0.02, 0.24, 0.8);
+      for (const [at, f, g, tail] of [[0, 349.2, 0.25, 0.45], [0.09, 440, 0.25, 0.5], [0.18, 523.25, 0.25, 0.6], [0.29, 698.5, 0.31, 0.85]]) {
+        tone(ctx, out, 'sine', f, t0 + at, 0.006, g, tail);
+        tone(ctx, out, 'triangle', f * 2, t0 + at, 0.004, g * 0.22, tail * 0.45);
+        tone(ctx, out, 'sine', f * 4, t0 + at, 0.002, g * 0.1, 0.09); // the tine being struck
+      }
+    },
+  },
+  order_handoff: {
+    description: 'A street order handed over: a latch click and two crisp pager pips',
+    durationSec: 0.4,
+    render: (ctx, out, t0) => {
+      noise(ctx, out, t0, 0.018, 'highpass', 2400, 0.3, 0.8);
+      for (const [at, f, tail] of [[0.05, 1567.98, 0.07], [0.15, 2093, 0.19]]) {
+        tone(ctx, out, 'triangle', f, t0 + at, 0.002, 0.52, tail);
+        tone(ctx, out, 'sine', f * 2, t0 + at, 0.002, 0.08, tail * 0.7);
+      }
+    },
   },
 };
 

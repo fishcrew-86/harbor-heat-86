@@ -1,3 +1,4 @@
+import { friendCritical } from './critical';
 import { GEM, GEM_ID } from '../data/jewelryHeist';
 import type { AgentState, CareerEconomyState, CityConfig, ItemEntity, ShotEvent, Vec3 } from '../data/types';
 import { saveCareerToStorage } from '../modes/economy';
@@ -7,6 +8,7 @@ import type { RayWorld } from './ballistics';
 import type { DoorState } from './doors';
 import { createItem, giveItemToAgent } from './itemSystem';
 import type { SolidBox } from './math';
+import { recordCleanTake } from './worldMemory';
 import { crewBody } from './storeCrew';
 import { newStore, StoreHeist, type StoreAct, type StoreJob, type StorePlayer, type StoreState } from './storeHeist';
 
@@ -27,7 +29,7 @@ export interface RobberyWorld {
   armed: (a: AgentState) => boolean;
   bell: (at: Vec3) => void;
   seen: () => void;
-  shotDown: (a: AgentState) => void;
+  shotDown: (a: AgentState, from: Vec3) => void;
   shot: (e: Omit<ShotEvent, 'seq'>) => void;
 }
 
@@ -38,13 +40,19 @@ const STRIDE_PER_M = 2.2;
 /** Joins the Gem Exchange's robbery (storeHeist.ts) to the local player, their items and the other players (#558) */
 export class StoreRobbery {
   readonly store: StoreHeist;
-  private hold: { key: string; sec: number; need: number } | null = null;
+  private hold: { key: string; sec: number; need: number; label: string } | null = null;
   private lastGrant = 0;
-  private told: { visit: number; stage: string; cut: boolean; jam: boolean; drillJam: boolean; safe: boolean; closed: boolean; officers: boolean };
+  private told: { epoch: number; visit: number; stage: string; cut: boolean; jam: boolean; drillJam: boolean; safe: boolean; closed: boolean; officers: boolean; haul: number };
+  /** You took something in this robbery */
+  private took = false;
   private readonly shots = new Map<string, number>();
   private askSec = 0;
   private sendSec = 0;
   private behindSec = 0;
+  /** With friends this long, the robbery is the room's; alone this long, it is your own again */
+  private static readonly TOGETHER_SEC = 3;
+  /** Seconds since friends came or the last one left */
+  private withSec = 0;
   private saveSec = 0;
   private savedAs = '';
   private sinceHurt = Infinity;
@@ -71,6 +79,7 @@ export class StoreRobbery {
     this.sinceHurt = Infinity;
     if (this.w.net().peers.size) return; // friends are still in it
     const saved = this.w.career().gemExchange;
+    this.took = saved?.took === true;
     if (saved && Array.isArray(saved.state?.cases)) this.store.restore(saved.state, this.w.net().peerId, saved.drill);
     else {
       this.store.state = newStore(this.store.state.seed, this.store.state.epoch, this.store.state.visit, -1, this.store.state.rev);
@@ -96,7 +105,7 @@ export class StoreRobbery {
     this.saveSec = 0;
     this.savedAs = stamp;
     const c = this.w.career();
-    c.gemExchange = { state: { ...structuredClone(this.state), grants: [] }, drill: this.drillOut };
+    c.gemExchange = { state: { ...structuredClone(this.state), grants: [] }, drill: this.drillOut, ...(this.took && { took: true }) };
     saveCareerToStorage(c);
   }
 
@@ -107,10 +116,11 @@ export class StoreRobbery {
 
   onState(next: StoreState): void {
     const net = this.w.net();
-    if (next.epoch !== this.state.epoch) this.lastGrant = 0;
-    if (this.store.receive(next)) {
-      if (net.isHost) this.store.dirty = true; // taken over from the last host: tell the rest
-    } else if (!net.isHost && this.behindSec <= 0) {
+    const { epoch } = this.state, given = next.nextGrant - 1, newer = this.store.receive(next);
+    // what it gave out before you came has been paid, and it may have counted less far than your own did
+    if (newer) this.lastGrant = next.epoch === epoch ? Math.min(this.lastGrant, given) : given;
+    if (net.isHost) this.store.dirty = true; // taken over from the last host, or ours stands: tell the rest
+    else if (!newer && this.behindSec <= 0) {
       this.behindSec = 1;
       net.sendStore(this.state, [net.peerId, ...net.peers.keys()].sort()[0]); // the host missed something we saw
     }
@@ -140,7 +150,7 @@ export class StoreRobbery {
   press(me: AgentState): boolean {
     const job = this.job(me);
     if (!job?.act) return false;
-    if (job.sec) this.hold = { key: job.key, sec: 0, need: job.sec };
+    if (job.sec) this.hold = { key: job.key, sec: 0, need: job.sec, label: job.label.replace(/^Hold to /, '') };
     else {
       if (job.act.do === 'smash') me.swingSec = 0.4;
       this.ask(job.act);
@@ -155,8 +165,8 @@ export class StoreRobbery {
     return job.act ? `[E] ${job.label}` : job.label;
   }
 
-  /** 0..1 while [E] is held on a job */
-  get progress(): number | null { return this.hold && Math.min(1, this.hold.sec / this.hold.need); }
+  /** The job [E] is held on */
+  get holding(): { sec: number; need: number; label: string } | null { return this.hold; }
 
   /** The warning's countdown, for anyone close enough to care */
   countdown(me: AgentState): number | null {
@@ -187,6 +197,12 @@ export class StoreRobbery {
     if (me.swingSec) me.swingSec = Math.max(0, me.swingSec - dt);
     this.stepHold(me, interactHeld, dt);
     this.behindSec -= dt;
+    const together = net.peers.size > 0;
+    this.withSec = Boolean(this.state.shared) === together ? 0 : this.withSec + dt;
+    if (this.withSec > StoreRobbery.TOGETHER_SEC && net.isHost) {
+      this.state.shared = together;
+      this.store.dirty = true;
+    }
     this.askSec -= dt;
     if (this.askSec <= 0 && this.store.nearby(me.pos, 60)) {
       this.askSec = 0.1;
@@ -240,8 +256,8 @@ export class StoreRobbery {
   private crewWorld(me: AgentState) {
     const net = this.w.net();
     const players: StorePlayer[] = [
-      { id: net.peerId, pos: me.pos, masked: me.masked, heat: this.w.career().heat, onFoot: me.alive && !me.vehicleId },
-      ...[...net.peers.values()].map((p) => ({ id: p.peerId, pos: p.pos, masked: Boolean(p.masked), heat: p.heat, onFoot: !p.inVehicle && !p.riding })),
+      { id: net.peerId, pos: me.pos, masked: me.masked, heat: this.w.career().heat, onFoot: me.alive && !me.vehicleId && me.health > 0 },
+      ...[...net.peers.values()].map((p) => ({ id: p.peerId, pos: p.pos, masked: Boolean(p.masked), heat: p.heat, onFoot: !p.inVehicle && !p.riding && !friendCritical(p) })),
     ];
     const doors = this.w.doorBoxes();
     const rays: RayWorld = { colliders: [...this.shotBoxes, ...doors], ramps: this.ramps, vehicles: [], agents: [], ignoreAgentId: null };
@@ -269,6 +285,7 @@ export class StoreRobbery {
       if (g.seq <= this.lastGrant) continue;
       this.lastGrant = g.seq;
       if (g.to !== id) continue;
+      if (g.kind === 'cash' || g.kind === 'bag') this.took = true;
       if (g.kind === 'cash') {
         c.dirtyCash += g.value;
         saveCareerToStorage(c);
@@ -283,15 +300,14 @@ export class StoreRobbery {
         this.w.say(`${bag.label}: load it in a vehicle and take it to your Hideout`, 'gold');
       } else if (g.kind === 'seen') {
         if (c.heat < 1) this.w.seen();
-      } else if (me.alive && !me.vehicleId) {
+      } else if (me.alive && !me.vehicleId && me.health > 0) {
         me.health = Math.max(0, me.health - g.value);
         this.sinceHurt = 0;
         me.hurtFrom = { ...g.from };
         me.hurts = (me.hurts ?? 0) + 1;
         if (me.health <= 0) {
-          me.health = 100;
           this.hold = null;
-          this.w.shotDown(me);
+          this.w.shotDown(me, g.from);
         }
       }
     }
@@ -299,7 +315,7 @@ export class StoreRobbery {
 
   private recover(me: AgentState, dt: number): void {
     this.sinceHurt += dt;
-    if (this.sinceHurt > RECOVER_AFTER_SEC && this.sinceHurt < 1e6 && me.health < 100) me.health = Math.min(100, me.health + RECOVER_PER_SEC * dt);
+    if (this.sinceHurt > RECOVER_AFTER_SEC && this.sinceHurt < 1e6 && me.health > 0 && me.health < 100) me.health = Math.min(100, me.health + RECOVER_PER_SEC * dt);
   }
 
   /** The crew stand in the world as ordinary agents, so bullets, police sight and drawing need nothing new */
@@ -336,15 +352,28 @@ export class StoreRobbery {
   private facts() {
     const s = this.state;
     return {
-      visit: s.visit, stage: this.store.stage as string, cut: s.alarm.cut, jam: s.alarm.jammed, drillJam: Boolean(s.drill?.jammed), safe: s.safe.open, closed: s.closed > 0,
-      officers: s.crew.some((n) => n.role === 'officer'),
+      epoch: s.epoch, visit: s.visit, stage: this.store.stage as string, cut: s.alarm.cut, jam: s.alarm.jammed, drillJam: Boolean(s.drill?.jammed), safe: s.safe.open, closed: s.closed > 0,
+      officers: s.crew.some((n) => n.role === 'officer'), haul: this.store.haul,
     };
+  }
+
+  /** The store closes behind you: with no bell rung, what the crew got out of it may be your cleanest take (#793) */
+  private remember(was: StoreRobbery['told'], now: StoreRobbery['told']): void {
+    const same = now.epoch === was.epoch && now.visit === was.visit;
+    if (same && (was.closed || !now.closed)) return;
+    if (this.took && same && !this.state.alarm.rung && was.haul > 0) {
+      const c = this.w.career();
+      c.notoriety = recordCleanTake(c.notoriety, 'gem', was.haul);
+      saveCareerToStorage(c);
+    }
+    this.took = false;
   }
 
   /** Tells whoever is near what just changed */
   private announce(me: AgentState): void {
     const now = this.facts(), was = this.told;
     this.told = now;
+    this.remember(was, now);
     if (now.visit !== was.visit || !this.store.nearby(me.pos, 70)) return;
     if (now.stage !== was.stage && now.stage === 'alarm_delay') this.w.say(`ALARM WARNING · ${GEM.warningSec} s until the police are called`, 'alert');
     if (now.stage !== was.stage && now.stage === 'loud') this.w.say('ALARM! The police are on their way.', 'alert');

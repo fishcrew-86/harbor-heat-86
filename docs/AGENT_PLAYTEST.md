@@ -116,7 +116,7 @@ Run `npm run test:scenarios -- curfew` and `npm run test:scenarios -- air-drops`
 In town, watch the wallet at 22:00 and 05:00. The blue gantry frames fade over
 15 game minutes. Green and red still indicate bridge access. Curfew and the
 HUD clock follow the shared Town Clock (which never stops); the Outskirts
-only pause your personal rent clock.
+only pause your personal day clock.
 
 Manual freight and smuggling crates earn 40% extra at handoff or successful
 landing, even if accepted earlier. Jobly shows the current rate. Taxi fares
@@ -145,7 +145,7 @@ Open Jobly on the burner phone [P]. Use **Pin free truck** to locate the player'
 
 The automated driver used the starter box truck for a continuous Pier → Yard → East → Pier circuit. It completed 17 jobs before the first rollover, earning $12,348 gross ($9,348 after starter rent). That is $348 above the target for a near-perfect circuit with no return trips empty. The first 12 deliveries earned $8,693 after tuning, down from $19,762 during development. This measures the three starter offers, not a guarantee for every route mix.
 
-The short Yard → East run pays the same as one $600 recycling unit. A 100m standard daytime taxi fare pays $1,550. The chop shop pays Clean Cash by class and condition (about $480 for a clean Sedan, $760 for a Coupe) with a 90s cooldown. Even the riskiest freight load pays less than the $9,500 face value of one illicit tech crate. Longer routes, a second loading cycle, strict deadlines and police attention justify the higher quotes. Run `npm run test:scenarios -- freight` to check the economy and drive the free truck through a full two-pallet delivery.
+The short Yard → East run pays the same as one full $600 litter bag. A 100m standard daytime taxi fare pays $1,550. The chop shop pays Clean Cash by class and condition (about $480 for a clean Sedan, $760 for a Coupe) with a 90s cooldown. Even the riskiest freight load pays less than the $9,500 face value of one illicit tech crate. Longer routes, a second loading cycle, strict deadlines and police attention justify the higher quotes. Run `npm run test:scenarios -- freight` to check the economy and drive the free truck through a full two-pallet delivery.
 
 ### Street orders (#3)
 
@@ -165,4 +165,4 @@ Order the rod on the laptop with `screen order rod`: $600 Clean Cash and a free 
 3. **Fight:** `player.fishing` shows `move`, `side`, `tension`, `drag` and `lineOut`. `hold --interact` reels, `throttle=1` / `throttle=-1` tightens or loosens the drag, `--turn` swings the rod, and `strafe` walks the dock. Answers: let a `run` go, swing against a `turn` (away from `side`), walk towards the `side` of a `wrap`, tighten up on a `dive`, stop reeling on a `headShake`.
 4. **Keep it:** `press interact`. Catches with their weights are in `player.fish`.
 
-With no line out, `press drop` at a fishing spot sells the catch for Clean Cash. For setup, `cheat fish=bass:42` puts a 42 lb bass on the line already in the water (`mullet`, `catfish`, `bass`, `butterfly`). `npm run record -- fishing` films three catches; `fishing-side` and `fishing-low` film one each from other angles.
+With no line out, `press drop` at a fishing spot sells the catch for Clean Cash. Both bait shops buy it too: `cheat station=bait_shop` opens the counter, then `screen sell bass`, `screen sell` for all of it, or `screen buy` for the rod. For setup, `cheat fish=bass:42` puts a 42 lb bass on the line already in the water (`mullet`, `catfish`, `bass`, `butterfly`). `npm run record -- fishing` films three catches; `fishing-side` and `fishing-low` film one each from other angles.

@@ -1,6 +1,7 @@
 import type { CityConfig, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { buildBridgeBarricadeColliders, querySupportSurface, type SolidBox } from '../sim/math';
+import { THICK } from '../data/parkingGarage';
+import { buildBridgeBarricadeColliders, querySupportSurface, rampProfile, type SolidBox } from '../sim/math';
 
 /** What the camera boom can collide with: static city solids, live vehicles and the ground height. */
 export interface CameraCollisionWorld {
@@ -8,6 +9,8 @@ export interface CameraCollisionWorld {
   getVehicles(): readonly VehicleState[];
   /** Walkable surface height under (x, z) for a probe at height y. */
   groundAt(x: number, z: number, y: number): number;
+  /** Slabs that are the road a car is on, up or down the slope from it: higher than the car, but never a ceiling over it (#642) */
+  ownRoad?(pos: { x: number; y: number; z: number }): (id: string) => boolean;
   /** Street lamps: too thin to stop the lens, but the jump camera picks a spot where they don't cross the shot (#515) */
   posts?: readonly { x: number; y: number; z: number }[];
 }
@@ -20,6 +23,16 @@ export function buildCameraSlabColliders(city: CityConfig): SolidBox[] {
   const out: SolidBox[] = [];
   for (const d of city.decks) {
     out.push({ id: `${d.id}_slab`, minX: d.x - d.width / 2, maxX: d.x + d.width / 2, minY: d.topY - d.thickness, maxY: d.topY, minZ: d.z - d.depth / 2, maxZ: d.z + d.depth / 2 });
+  }
+  // a ramp with a lane under it, in level pieces: none of them reaches over the slope the car is on (#642)
+  for (const r of city.ramps) {
+    if (r.solidBase || !r.walled) continue;
+    const PIECES = 24, long = r.length / PIECES;
+    for (let i = 0; i < PIECES; i++) {
+      const along = (i + 0.5) * long - r.length / 2, x = r.x + r.dirX * along, z = r.z + r.dirZ * along;
+      const hx = (r.dirX ? long : r.width) / 2, hz = (r.dirX ? r.width : long) / 2, y = r.baseY + rampProfile(r, i / PIECES).rise;
+      out.push({ id: `${r.id}_slab_${i}`, minX: x - hx, maxX: x + hx, minY: y - THICK, maxY: y, minZ: z - hz, maxZ: z + hz });
+    }
   }
   for (const br of city.bridges) {
     if (br.topY - br.thickness <= br.groundY + 0.5) continue; // flush with the ground: nothing to be under
@@ -44,6 +57,7 @@ export function createCameraCollisionWorld(
   posts: CameraCollisionWorld['posts'] = []
 ): CameraCollisionWorld {
   const base = [...staticColliders, ...buildCameraSlabColliders(city)];
+  const overLanes = city.ramps.filter((r) => r.walled && !r.solidBase);
   let key = '';
   let doors: readonly SolidBox[] = NO_DOORS;
   let colliders: readonly SolidBox[] = base;
@@ -60,6 +74,16 @@ export function createCameraCollisionWorld(
       return colliders;
     },
     getVehicles,
+    ownRoad: ({ x, y, z }) => {
+      const on = querySupportSurface(city, x, z, y).surfaceId, ramp = city.ramps.find((r) => r.id === on);
+      const deck = ramp && `${ramp.landingTargetId}_slab`;
+      // a ramp whose nearest end is level with the car
+      const slopes = overLanes.filter((r) => {
+        const t = Math.max(0, Math.min(1, ((x - r.x) * r.dirX + (z - r.z) * r.dirZ) / r.length + 0.5));
+        return Math.abs(r.baseY + rampProfile(r, t).rise - y) < 1;
+      }).map((r) => `${r.id}_slab_`);
+      return (id) => id === deck || slopes.some((s) => id.startsWith(s));
+    },
     posts,
     // Only surfaces at or just above the lens count as its ground. The sim's 1.25 m step-up would otherwise
     // "ground" a lens under a garage deck onto the deck's top, out of sight of the car below (#30).
@@ -71,10 +95,10 @@ export function createCameraCollisionWorld(
 const LENS_GROUND_TOLERANCE = 0.3;
 
 /** Underside of the lowest solid over any part of the line between two points that starts higher than y, or Infinity. */
-export function ceilingOver(world: CameraCollisionWorld, from: { x: number; z: number }, to: { x: number; z: number }, y: number): number {
+export function ceilingOver(world: CameraCollisionWorld, from: { x: number; z: number }, to: { x: number; z: number }, y: number, skip?: (id: string) => boolean): number {
   let best = Infinity;
   for (const b of world.getColliders()) {
-    if (b.minY <= y || b.minY >= best) continue;
+    if (b.minY <= y || b.minY >= best || skip?.(b.id)) continue;
     let t0 = 0, t1 = 1;
     for (const [a, d, lo, hi] of [[from.x, to.x - from.x, b.minX, b.maxX], [from.z, to.z - from.z, b.minZ, b.maxZ]]) {
       if (Math.abs(d) < 1e-6) { if (a < lo || a > hi) t1 = -1; continue; }

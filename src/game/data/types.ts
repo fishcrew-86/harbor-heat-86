@@ -35,10 +35,13 @@ export type ItemKind =
   | 'fleet_screen'
   | 'key_rack'
   | 'tool_locker'
+  | 'corkboard'
   | 'laptop'
   | 'moving_box'
   | 'moving_crate'
   | 'power_cooler'
+  | 'battery_bank'
+  | 'vent_filter'
   | 'rat_pen'
   | 'smuggle_crate'
   | 'lab_sample'
@@ -62,12 +65,16 @@ export interface InteriorDef {
   /** A side's own door size, e.g. a truck-sized loading dock; other sides use doorWidth x doorHeight */
   doorSizes?: Partial<Record<DoorSide, { width: number; height: number }>>;
   /** Swing doors up on the roof, over a hatch */
-  roofDoors?: { id: string; x: number; z: number; baseY: number; nx: number; nz: number; width: number; height: number; wallThickness: number }[];
+  roofDoors?: IndoorDoorDef[];
+  /** Push-through staff doors between rooms, in their own paint (#660) */
+  innerDoors?: (IndoorDoorDef & { accent: number })[];
   /** A side whose opening is a loading dock: it gets a roll-up door that anyone can open with its button */
   dockSide?: DoorSide;
   detailedBank?: boolean;
   /** A hand-dressed hero interior (ADR-020): its roof is walkable decks and its detail comes from a dressing function */
-  dressing?: 'jewelry_exchange' | 'art_gallery' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat' | 'fence' | 'synchem_lab' | 'credit_tower' | 'credit_tower_top' | 'tower' | 'tower_top' | 'walk_in';
+  dressing?: 'jewelry_exchange' | 'art_gallery' | 'art_gallery_first' | 'art_gallery_second' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat' | 'fence' | 'synchem_lab' | 'credit_tower' | 'credit_tower_top' | 'tower' | 'tower_top' | 'walk_in';
+  /** Another storey's building stands on this one and its stairs go on up into it, so the whole height is indoors */
+  openAbove?: boolean;
   doorWidth: number;
   doorHeight: number;
   wallThickness: number;
@@ -75,6 +82,9 @@ export interface InteriorDef {
   role: 'hideout' | 'bank_vault' | 'fence' | 'lab' | 'front_shop' | 'quick_stop' | 'big_score' | 'hangar';
   label: string;
 }
+
+/** A door that is not in an outside wall: its centre at floor level, and the way it faces */
+export interface IndoorDoorDef { id: string; x: number; z: number; baseY: number; nx: number; nz: number; width: number; height: number; wallThickness: number }
 
 export interface BuildingDef {
   id: string;
@@ -107,6 +117,8 @@ export interface BuildingDef {
 
 export interface DeckSlabDef {
   vehicleApron?: boolean;
+  /** Built out over pavement and lots: it takes away the street furniture under it, and moves nothing else in the city (#642). 'lamps': pavements already stop for it, and only what still stands under it goes. */
+  overStreet?: true | 'lamps';
   id: string;
   label: string;
   x: number;
@@ -119,6 +131,8 @@ export interface DeckSlabDef {
 }
 
 export interface PillarDef {
+  /** As on a deck */
+  overStreet?: true;
   id: string;
   x: number;
   z: number;
@@ -140,6 +154,9 @@ export interface ParapetDef {
   color: number;
 }
 
+/** What a makeshift ramp is knocked together from: drawn by render/makeshiftRamps.ts */
+export type RampBuild = 'plywood' | 'plates' | 'drain' | 'dumpster' | 'trestle' | 'planks' | 'slabs' | 'dirt' | 'containers' | 'hauler';
+
 /**
  * Parameterized experimental / structural ramp spec
  */
@@ -157,6 +174,12 @@ export interface RampDef {
   dirZ: number;
   solidBase: boolean;
   stairs?: boolean;
+  /** Metres at the foot and at the top where the slope eases in and out, so a car isn't thrown by a sharp crest (#642) */
+  ease?: number;
+  /** It has walls down both sides, so nothing stands right beside it (parkingGarage.ts) */
+  walled?: true;
+  /** Set on every ramp but stairs and those into a car park: it is made of scrap, not built (#642) */
+  build?: RampBuild;
   color: number;
   stripeColor: number;
   landingTargetId?: string;
@@ -219,14 +242,14 @@ export interface HeistNodeDef {
   name: string;
   district: string;
   tier: 1 | 2 | 3;
-  kind: 'apartment_breach' | 'shop_extort' | 'lab_vault' | 'bank_vault';
+  kind: 'lab_vault' | 'bank_vault';
   x: number;
   baseY: number;
   z: number;
   requiredTool: UtilityToolId | null;
   jammerSupported: boolean;
   durationSec: number;
-  rewardKind: 'dirty_cash' | 'vault_duffel' | 'cyber_stash';
+  rewardKind: 'vault_duffel' | 'cyber_stash';
   rewardValue: number;
   heatGain: number;
 }
@@ -235,7 +258,7 @@ export interface FreightNodeDef {
   id: string;
   name: string;
   district: string;
-  kind: 'pickup' | 'dropoff' | 'chop_shop' | 'recycling' | 'taxi_stand';
+  kind: 'pickup' | 'dropoff' | 'chop_shop' | 'recycling' | 'community_service' | 'taxi_stand';
   x: number;
   baseY: number;
   z: number;
@@ -345,6 +368,8 @@ export interface SecurityDoorDef {
   height: number;
   /** Opens only when its heist cracks it, not for a keycard */
   vault: boolean;
+  /** A vault door that a keycard opens too */
+  card?: boolean;
 }
 
 /** An OTIS elevator (ADR-023): one shaft with a cab at each stop, all at the same x and z */
@@ -486,7 +511,7 @@ export interface ItemEntity {
   ammo?: number;
   spareAmmo?: number;
   suppressor?: 'fitted' | 'off';
-  /** For garbage bag: collected litter pieces (0..5) */
+  /** For garbage bag: collected litter pieces (0..LITTER_BAG) */
   trashCount?: number;
   /** For freight pallet: destination freight node ID & integrity 0..100 */
   freightTargetNodeId?: string;
@@ -517,6 +542,8 @@ export interface VehicleState {
   impounded?: boolean;
   isStolen: boolean;
   hasRamBumper: boolean;
+  /** Burst tyres, one bit per wheel in the order of `wheelTravel` (flatTyres.ts, #47) */
+  flats?: number;
   locked: boolean;
   /** Seconds remaining on flashing/honking car alarm (#723) */
   alarmSec?: number;
@@ -596,6 +623,8 @@ export interface AgentState {
   masked: boolean;
   /** Putting the mask on or taking it off right now (sim/maskUp.ts) */
   maskUp?: MaskUpState;
+  /** Holding [E] on something, which takes both hands (#869) */
+  holdingUse?: boolean;
   insideBuildingId: string | null;
   health: number;
   alive: boolean;
@@ -615,7 +644,7 @@ export interface AgentState {
   botHostileToLocal?: boolean;
   walkPhase: number;
   /** A guard or officer in the Gem Exchange (#558): surrendered, tied up or shot down */
-  pose?: 'handsUp' | 'tied' | 'down';
+  pose?: 'handsUp' | 'tied' | 'down' | 'cuffing';
   /** Belongs to the Gem Exchange's crew (sim/storeCrew.ts), not to the street police */
   storeCrew?: 'guard' | 'officer';
   /** Seconds left of an arm swing at a pane of glass */
@@ -647,10 +676,21 @@ export interface ActiveRaidState {
   frontName: string;
   x: number;
   z: number;
+  /** Seconds an officer still needs at the safe (#517): it only runs while one is working on it */
   timeRemainingSec: number;
   active: boolean;
   /** Brought on by a laundering drop: if it succeeds, the counter also shuts for the day */
   fromDrop?: boolean;
+  /** How far the police have got (#517): driving there, walking in, or at the safe */
+  stage?: 'coming' | 'inside' | 'at_safe';
+  /** An officer is at the safe right now, so the time is running */
+  working?: boolean;
+  /** The player emptied the safe first: getting away with the cash beats the raid */
+  emptied?: boolean;
+  /** About how many seconds the police still need to reach the safe, for the time the owner is out of the game */
+  toSafeSec?: number;
+  /** Officers still standing, when one is down */
+  officersLeft?: number;
 }
 
 /** A smuggling run by air (#256): crates flown from a private hangar to an island drop, paid in Clean Cash per crate */
@@ -694,6 +734,8 @@ export interface PlacedHideoutItem {
   ratPen?: RatPenState;
   /** Litter in a Community Service bag */
   trashCount?: number;
+  /** Its breaker is switched off at the fuse box (#806) */
+  powerOff?: true;
 }
 
 /** Owned item stored in a Hideout's Placeable Inventory, ready to place via Placement Mode (#220, ADR-022). */
@@ -722,11 +764,11 @@ export interface PlacementPreviewState {
   valid: boolean;
   snappedSlotLabel: string | null;
   snapEnabled: boolean;
-  /** Non-null when placing a Power Cooler (shows 3 m radius range ring) */
+  /** Non-null when placing something that works on what's around it: the radius of its ring */
   rangeRadiusM: number | null;
 }
 
-export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'tool_locker' | 'rat_pen'
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'battery_bank' | 'vent_filter' | 'tool_locker' | 'rat_pen' | 'corkboard'
   | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
 
 export interface StoreOrder {
@@ -747,6 +789,8 @@ export interface StoreOrder {
 export type FleetRoute = 'east' | 'pier' | 'rats' | 'fronts';
 export interface FleetContract {
   assignment: FleetRoute | 'park';
+  /** Which van this is: letting one go leaves the others their numbers. Missing in older saves, which number them in order. */
+  slot?: number;
   deliveries: number;
   earnings: number;
   expenses: number;
@@ -763,8 +807,8 @@ export interface MovingPackage {
 }
 
 export interface CareerEconomyState {
-  /** The Gem Exchange robbery as it stood (#558), so a reload can't restock it, and whether the drill on the safe is yours */
-  gemExchange?: { state: import('../sim/storeHeist').StoreState; drill: boolean };
+  /** The Gem Exchange robbery as it stood (#558), so a reload can't restock it, whether the drill on the safe is yours, and whether you took any of it (#793) */
+  gemExchange?: { state: import('../sim/storeHeist').StoreState; drill: boolean; took?: boolean };
   schemaVersion?: number;
   nextIdSeq?: number;
   /** What another version of the game saved and this one doesn't know, by where it was (modes/saveGuard.ts) */
@@ -773,6 +817,10 @@ export interface CareerEconomyState {
   order?: StoreOrder;
   laptopGranted?: boolean;
   maskOn?: boolean;
+  /** Lying at 0 health (#47), so a reload is no way out of it */
+  critical?: import('../sim/critical').CriticalInjury;
+  /** Carrying a free loaner rod from a bait shop's rack (#811) */
+  loanerRod?: boolean;
   /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
   paidSecretIds?: string[];
   /** Secret ways found so far, which the map may show: tunnel ways in and bends, and the canal jump (#803) */
@@ -787,7 +835,7 @@ export interface CareerEconomyState {
   lastWeekSummary: string | null;
   dayTimeSec: number;
   dayLengthSec: number;
-  /** The Town Clock when this was saved. The rent clock above stops in the Outskirts, so it can't stand in for it. */
+  /** The Town Clock when this was saved. Your own day clock above stops in the Outskirts, so it can't stand in for it. */
   townClock?: { timeSec: number; day: number };
   clockPausedInOutskirts: boolean;
   /** Wallet: clean cash on you (can be robbed) */
@@ -809,7 +857,6 @@ export interface CareerEconomyState {
   /** What this player has done at the SynChem lab today: sample cases taken, the spare badge found */
   labVisit?: { day: number; taken: string[]; badge: boolean };
   loanSharkDebt: number;
-  dailyRent: number;
   realEstateTier: 1 | 2 | 3; // 1=Outskirts Garage, 2=Waterfront Depot, 3=Hillside Estate
   /** IDs of `role: 'hideout'` buildings owned by this crew (#217) */
   ownedHideoutIds: string[];
@@ -832,7 +879,7 @@ export interface CareerEconomyState {
   utilityBelt: Record<UtilityToolId, boolean>;
   storedRoadCars: Record<string, ItemEntity[]>;
   roadKey: string | null;
-  vehicleCondition: Record<string, { health: number; hasRamBumper: boolean }>;
+  vehicleCondition: Record<string, { health: number; hasRamBumper: boolean; flats?: number }>;
   /** What your own vehicles' radios are tuned to, by vehicle id (#404) */
   radioSettings?: Record<string, RadioSetting>;
   ownedFrontIds: string[];
@@ -840,6 +887,8 @@ export interface CareerEconomyState {
   powerUsed: number;
   aiFleetCount: number;
   fleetContracts: FleetContract[];
+  /** Apps downloaded on the burner phone (#648) */
+  phoneApps: string[];
   heat: number; // 0..5
   /** How much the police can tie crimes to you personally: seizures raise it (#362; decay and raids in #45) */
   exposure: number;
@@ -855,6 +904,8 @@ export interface CareerEconomyState {
   activeRaid: ActiveRaidState | null;
   taxiMedallion?: boolean;
   taxiFares?: number;
+  /** Good fares behind you, which is what VIPs go by (fareModes.ts) */
+  taxiStanding?: number;
   /** The first-job texts on the phone (#563): phone opened yet, and the last one read. Missing means none are due. */
   welcome?: { opened: boolean; read: number };
   freightCompleted: number;
@@ -863,6 +914,8 @@ export interface CareerEconomyState {
   activeSmuggleRun?: SmuggleRunState | null;
   /** Texts and open street orders on the burner phone (#3) */
   streetOrders?: import('../sim/streetOrders').StreetOrderInbox;
+  /** Getaway driver (#810): tonight's jobs and the one you are on */
+  getaway?: import('../sim/getaway').GetawayLog;
   /** Motor Town-style daily stocked supply hubs (#732) */
   townSupply?: import('../sim/townSupply').TownSupplyState;
   /** Lightweight world memory & radio dispatch stings (#735) */
@@ -908,7 +961,7 @@ export interface PlayerInput {
   /** The trigger is down: automatic guns keep firing */
   fireHeld?: boolean;
   /** Fit or remove the held gun's suppressor */
-  toggleSuppressor?: boolean;
+  toggleSuppressor?: boolean; // [Q]: the suppressor, or the tension meter while a fish is on
   /** Jump on foot (Space) */
   jump: boolean;
   /** Aim on foot (hold right mouse) */
@@ -923,6 +976,8 @@ export interface PlayerInput {
   wheel?: number;
   recover: boolean;
   lockCar: boolean;
+  /** [F] held in a vehicle: the horn (#782) */
+  horn?: boolean;
   /** Turn the radio's dial: -1 back, +1 on (#404) */
   tuneRadio?: number;
   selectSlot: number | null;

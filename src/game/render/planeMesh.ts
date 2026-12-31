@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { VehicleRig } from './entityMeshes';
+import { CRAFT_FAR, createFarCar } from './farCar';
 import { crewPaint, mountVehicleModel } from './vehicleModels';
 
 const { clamp } = THREE.MathUtils;
@@ -26,6 +27,7 @@ export function createPlaneRig(v: Pick<VehicleState, 'archetype' | 'color' | 'ac
   body.add(blur);
 
   let animate: VehicleRig['animate'];
+  const rig: Pick<VehicleRig, 'far'> = {}; // filled in once the model has loaded
   mountVehicleModel('plane', root, body, crewPaint(skin, v.accentColor, 1.3), [1.3, 2.3, L * 0.9], (part) => {
     const [prop, rudder, elevator, left, right] = ['prop', 'rudder', 'elevator', 'aileron_l', 'aileron_r'].map(part);
     const wheels = [part('wheel_l'), part('wheel_r')];
@@ -48,6 +50,7 @@ export function createPlaneRig(v: Pick<VehicleState, 'archetype' | 'color' | 'ac
       if (s.grounded) for (const w of wheels) w.rotation.x += (s.speed / 0.42) * dt;
       last = { t, spin: s.wheelSpin, pitch: s.pitch };
     };
+    rig.far = createFarCar(root, body, part('body').parent, [prop, rudder, elevator, left, right, ...wheels], skin, CRAFT_FAR);
   }, ['prop', 'rudder', 'elevator', 'aileron_l', 'aileron_r', 'wheel_l', 'wheel_r']);
 
   const smokeMesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 6, 4), new THREE.MeshBasicMaterial({ color: 0x555555, transparent: true, opacity: 0.5 }));
@@ -58,11 +61,11 @@ export function createPlaneRig(v: Pick<VehicleState, 'archetype' | 'color' | 'ac
   const cargoAnchor = new THREE.Group();
   cargoAnchor.position.set(0, 0.85, -L * 0.1);
   body.add(cargoAnchor);
-  return {
+  return Object.assign(rig, {
     root, bodyGroup: body, frontWheelPivots: [], wheelMeshes: [], smokeMesh, trunkPivot: new THREE.Group(), rearDoors: [], ramBumperMesh,
-    chassisMat: skin, cargoAnchor, cargoStyle: 'lid',
+    chassisMat: skin, cargoAnchor, cargoStyle: 'lid' as const,
     exhaustLocal: new THREE.Vector3(0.42, 0.84, 2.65),
     rearWheelLocal: [new THREE.Vector3(-1.12, 0, L * 0.27), new THREE.Vector3(1.12, 0, L * 0.27)],
-    animate: (s, t) => animate?.(s, t),
-  };
+    animate: (s: VehicleState, t: number) => animate?.(s, t),
+  });
 }

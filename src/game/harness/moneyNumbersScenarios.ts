@@ -1,4 +1,5 @@
 import { CURFEW_BONUS, inCurfew } from '../data/curfew';
+import { WEEK_DAYS } from '../data/economyConfig';
 import { advanceWorkDay, buyFrontBusiness } from '../modes/economy';
 import { townHours } from '../sim/simClock';
 import { AgentHarness } from './agentHarness';
@@ -7,10 +8,10 @@ function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
 }
 
-/** Closes the week on its last day, without rent or takings, and reads Net Worth off the audit message */
+/** Closes the week on its last day, without takings, and reads Net Worth off the audit message */
 function auditedWorth(h: AgentHarness): number {
   const c = h.sim.career, said: string[] = [];
-  Object.assign(c, { day: 5, dailyRent: 0 });
+  Object.assign(c, { day: WEEK_DAYS });
   const city = { ...h.sim.city, frontBusinesses: h.sim.city.frontBusinesses.map((f) => ({ ...f, dailyCleanRevenue: 0 })) };
   advanceWorkDay(c, city, (text) => said.push(text), () => 0.99);
   const audit = said.find((text) => text.includes('AUDIT COMPLETE'));
@@ -20,6 +21,20 @@ function auditedWorth(h: AgentHarness): number {
 }
 
 export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
+  {
+    name: 'a new day (#891): no rent, no debt out of nowhere, and the audit after seven days',
+    run: (h) => {
+      const c = h.sim.career, said: string[] = [];
+      Object.assign(c, { week: 1, day: 1, cleanCash: 100, bankCash: 50, loanSharkDebt: 0, ownedFrontIds: [] });
+      for (let i = 1; i <= 7; i++) {
+        expect(c.week === 1 && c.day === i && !said.some((text) => text.includes('AUDIT')), `day ${i} of the first week: week ${c.week}, day ${c.day}`);
+        advanceWorkDay(c, h.sim.city, (text) => said.push(text), () => 0.99);
+      }
+      expect(c.week === 2 && c.day === 1 && said.filter((text) => text.includes('AUDIT COMPLETE')).length === 1, 'the audit closes the seventh day');
+      expect(c.cleanCash === 100 && c.bankCash === 50 && c.loanSharkDebt === 0, `a day costs nothing: $${c.cleanCash}, $${c.bankCash}, owed $${c.loanSharkDebt}`);
+      expect(!said.some((text) => /rent/i.test(text)), `nothing mentions rent: ${said.join(' | ')}`);
+    },
+  },
   {
     name: 'weekly audit: buying a Front or packing for a move leaves your Net Worth as it was',
     run: (h) => {
@@ -65,22 +80,21 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     },
   },
   {
-    name: 'City Hall: one bag with three pieces of litter is three pieces, not three bags',
+    name: 'City Hall: the counter pays what its prompt says, for one bag',
     run: (h) => {
       const me = h.sim.getLocalAgent();
       if (me.vehicleId) h.press('enter_exit');
-      const desk = h.sim.city.freightNodes.find((n) => n.kind === 'recycling')!;
+      const desk = h.sim.city.freightNodes.find((n) => n.kind === 'community_service')!;
       h.cheatTeleport(desk.x, desk.z, desk.baseY);
-      for (const [count, words] of [[3, '3 pieces of litter for +$1,800'], [1, '1 piece of litter for +$600']] as const) {
-        h.press('interact'); // the desk hands you a bag
-        const bag = h.sim.items.find((i) => i.kind === 'garbage_bag' && !i.consumed && i.holderId === me.id);
-        expect(bag, 'City Hall gave no bag');
-        me.activeSlot = me.slots.indexOf(bag.id);
-        bag.trashCount = count;
-        h.press('interact');
-        const paid = h.sim.sandbox.eventLog.find((e) => e.text.startsWith('CITY HALL'))?.text;
-        expect(paid?.includes(words), `wrong message: ${paid}`);
-      }
+      h.press('interact'); // the desk hands you a bag
+      const bag = h.sim.items.find((i) => i.kind === 'garbage_bag' && !i.consumed && i.holderId === me.id);
+      expect(bag, 'City Hall gave no bag');
+      bag.trashCount = 10;
+      expect(h.observe().prompt?.includes('$600 Clean'), `prompt: ${h.observe().prompt}`);
+      const before = h.sim.career.cleanCash;
+      h.press('interact');
+      const paid = h.sim.sandbox.eventLog.find((e) => e.text.startsWith('CITY HALL'))?.text;
+      expect(paid?.includes('+$600 Clean Cash') && h.sim.career.cleanCash === before + 600, `wrong message or pay: ${paid}`);
     },
   },
 ];

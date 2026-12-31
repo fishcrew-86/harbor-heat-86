@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getHideoutListing, hideoutBackYaw, hideoutHasRearDoor, hideoutKeypadLocal } from '../data/hideoutCatalog';
+import { getHideoutListing, hideoutBackYaw, hideoutFuseBoxLocal, hideoutHasRearDoor, hideoutKeypadLocal } from '../data/hideoutCatalog';
 import type { BuildingDef } from '../data/types';
 import { hasArt } from './artModels';
 import { eraGrade, glowsAtNight } from './atmosphere';
@@ -377,7 +377,7 @@ function lineShell(root: THREE.Group, room: RoomArt, b: BuildingDef, look: Hideo
   if (look.theme === 'garage' || look.theme === 'salvage') for (const s of [-1, 1]) room.box(0xd9b23c, 0.12, 0.006, 3.4, s * (doorWidth / 2 - 0.5), 0.069, -iz + 1.9);
 
   // the front wall: the mains on one side of the door, an extinguisher on the other
-  const [frontZ, sideX] = [-iz + 0.045, Math.min(ix - 0.45, doorWidth / 2 + 2)];
+  const { lx: sideX, lz: frontZ } = hideoutFuseBoxLocal(b);
   room.art('lm_fusebox', sideX, 1.35, frontZ, 0, [1, Math.min(1, (top - 1.5) / 2.6), 1]);
   room.art('lm_extinguisher', -Math.min(ix - 0.35, doorWidth / 2 + 2.15), 1.0, frontZ);
   // the back wall: a shelf out of reach over the desk

@@ -1,12 +1,21 @@
+import { trafficKind } from '../sim/traffic';
+import { canvasQuality, cutProgress } from '../sim/canvasCut';
+import { AGENT_STANDING } from '../sim/botBodies';
+import { COMMUNITY_SERVICE } from '../data/cityHall';
+import type { FleetOrder } from '../sim/fleetApp';
 import { FISH, type FishId } from '../data/fishConfig';
 import { maskPull } from '../sim/maskUp';
 import { formatGameClock } from '../modes/economy';
-import { getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
+import { newFrontRaid } from '../modes/frontRaid';
+import { putInFrontSafe } from '../modes/frontSafe';
+import { getHideoutFuseBoxWorldPos, getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, ItemKind, PlayerInput, UtilityToolId, Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createEmptyPlayerInput } from '../sim/botAI';
+import type { CriticalCause } from '../sim/critical';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
+import { BAIT_SHOPS } from '../sim/baitShop';
 import { OPEN_GUARD_SEC } from '../sim/itemScreens';
 import { isBelowGround } from '../sim/belowGround';
 import { clamp, distXZ, getDistrictAt, isInOutskirts, normalizeAngle, querySupportSurface } from '../sim/math';
@@ -68,10 +77,13 @@ export interface HoldInput {
   mask?: boolean;
   /** Turn on foot by this many degrees (positive = clockwise / to the right) */
   turnDeg?: number;
+  /** Raw mouse movement, in pixels a second: right and down. For what the mouse steers besides the view. */
+  mouseX?: number;
+  mouseY?: number;
 }
 
 /** Burner phone actions (the HUD buttons). Usable items and counters have screens: see use() and screen(). */
-export type MenuAction = `freight:${number}` | 'accept_freight' | 'text:accept' | 'text:decline';
+export type MenuAction = `freight:${number}` | 'accept_freight' | 'text:accept' | 'text:decline' | `getaway:${string}`;
 
 export interface PointOfInterest {
   id: string;
@@ -201,7 +213,64 @@ export class AgentHarness {
   public wait(seconds: number, input: Partial<PlayerInput> = {}): void {
     const ticks = Math.max(1, Math.round(seconds / TICK_DT));
     const inp = { ...createEmptyPlayerInput(), ...input };
-    for (let i = 0; i < ticks; i++) this.sim.step(inp, TICK_DT);
+    for (let i = 0; i < ticks; i++) {
+      this.keepRolling();
+      this.sim.step(inp, TICK_DT);
+    }
+  }
+
+  private rolling: { carId: string; speed: number; sec: number } | null = null;
+
+  /**
+   * A made-up friend `name` lying on their back 1.3 m in front of you (#753), so the help-up prompt can be seen without
+   * a second game. Their packet never goes stale while this game runs.
+   */
+  public cheatDownedFriend(name: string): string {
+    const me = this.sim.getLocalAgent();
+    const pos = { x: me.pos.x + Math.sin(me.yaw) * 1.3, y: me.pos.y, z: me.pos.z + Math.cos(me.yaw) * 1.3 };
+    const along = { x: Math.cos(me.yaw), z: -Math.sin(me.yaw) }; // across your view, head to your right
+    const fallen = AGENT_STANDING.flatMap(([x, y]) => {
+      const a = y - 0.95;
+      return [Math.round((along.x * a + along.z * x) * 100), 12, Math.round((along.z * a - along.x * x) * 100)];
+    });
+    const peerId = `cheat_${name.toLowerCase().replace(/\W+/g, '_')}`;
+    this.sim.roomSync.peers.set(peerId, {
+      peerId, name, archetype: 'sedan', bayIndex: 2, inVehicle: false, pos, yaw: me.yaw + Math.PI, pitch: 0, roll: 0, speed: 0,
+      heldItemLabel: null, heat: 0, fallen, critical: { left: 24 }, ts: Number.MAX_SAFE_INTEGER,
+    });
+    return peerId;
+  }
+
+  /** Critically injured where you stand (#47), as if by `cause` */
+  public cheatInjured(cause: CriticalCause): string {
+    this.sim.injure(this.sim.getLocalAgent(), cause);
+    return cause;
+  }
+
+  /**
+   * Out of your vehicle, which then rolls at you from `gap` m behind at `speed` m/s until it reaches you (#719; tests
+   * and captures). An empty vehicle otherwise stands on its handbrake. Returns the vehicle's id.
+   */
+  public cheatRollCarAt(speed: number, gap = 12): string | null {
+    const me = this.sim.getLocalAgent(), car = this.sim.getLocalVehicle() ?? this.sim.vehicles.find((v) => v.ownerId === me.id);
+    if (!car) return null;
+    car.driverId = null;
+    me.vehicleId = null;
+    car.pos = { x: me.pos.x - Math.sin(me.yaw) * gap, y: me.pos.y, z: me.pos.z - Math.cos(me.yaw) * gap };
+    car.yaw = me.yaw;
+    me.health = 100;
+    this.rolling = { carId: car.id, speed, sec: (gap + 4) / Math.max(1, speed) };
+    return car.id;
+  }
+
+  private keepRolling(): void {
+    const r = this.rolling, car = r && this.sim.vehicles.find((v) => v.id === r.carId);
+    if (!r || !car || this.sim.knockdown.down || (r.sec -= TICK_DT) < 0) {
+      this.rolling = null;
+      return;
+    }
+    car.speed = r.speed;
+    car.vel = { x: Math.sin(car.yaw) * r.speed, y: 0, z: Math.cos(car.yaw) * r.speed };
   }
 
   /** Press a button for exactly one tick, then let the world settle briefly */
@@ -253,6 +322,14 @@ export class AgentHarness {
     }) };
   }
 
+  /** The canvas being cut (#859): which side the blade is on, how far off its line in centimetres (+ is into the paint) */
+  private describeCutting() {
+    const a = this.sim.canvases.active;
+    if (!a) return null;
+    const { cut } = a;
+    return { side: (['top', 'right', 'bottom', 'left'] as const)[Math.min(3, Math.floor(cut.along))], offCm: round1(cut.off * 100), push: round1(cut.push), percent: Math.round(cutProgress(cut) * 100), scraping: cut.scraping, taut: a.taut, quality: canvasQuality(cut), done: cut.done };
+  }
+
   /** Hold continuous input (driving / walking) for a duration */
   public hold(input: HoldInput, seconds: number): void {
     const ticks = Math.max(1, Math.round(seconds / TICK_DT));
@@ -274,6 +351,8 @@ export class AgentHarness {
       if (input.pitch !== undefined) inp.flightPitch = input.pitch;
       // On foot, yaw -= lookDeltaX * 0.0026 (mouse look). Clockwise = yaw decreasing.
       if (turnPerTick) inp.lookDeltaX = turnPerTick / 0.0026;
+      inp.lookDeltaX += (input.mouseX ?? 0) * TICK_DT;
+      inp.lookDeltaY += (input.mouseY ?? 0) * TICK_DT;
       this.sim.step(inp, TICK_DT);
     }
   }
@@ -287,6 +366,10 @@ export class AgentHarness {
       const text = s.streetOrders.inbox.offers.find((o) => o.status === 'pending');
       if (!text) throw new Error('No unanswered text on the phone.');
       s.dispatchCommand(s.localPlayerId, { type: 'street_order', payload: { action: action.slice(5), id: text.id } });
+    }
+    else if (action.startsWith('getaway:')) {
+      const id = action.slice(8);
+      s.dispatchCommand(s.localPlayerId, { type: 'getaway', payload: id === 'cancel' ? { action: id } : { action: 'accept', id } });
     }
     else throw new Error(`Unknown menu action: ${action}`);
     this.wait(0.1);
@@ -306,6 +389,14 @@ export class AgentHarness {
   public screen(action: string, key = ''): void {
     if (!this.sim.screens.open) throw new Error(`No screen is open. Prompt: ${this.observe().prompt}`);
     this.sim.screens.act(action, key);
+    this.wait(0.1);
+  }
+
+  /** Give an order in the phone's Fleet app, downloading it first */
+  public fleet(order: FleetOrder): void {
+    const send = (payload: FleetOrder) => this.sim.dispatchCommand(this.sim.localPlayerId, { type: 'fleet', payload });
+    if (order.do !== 'download') send({ do: 'download' });
+    send(order);
     this.wait(0.1);
   }
 
@@ -366,7 +457,10 @@ export class AgentHarness {
           p.doorway = { x: dock.x + dock.nx * 7, z: dock.z + dock.nz * 7 };
           p.driveIn = true;
         }
-        p.insideRoute = hostPoi.insideRoute;
+        // its own way in from the door, if the map gives it one
+        const spot = city.placements[p.id], way = spot && city.sites.find((s) => s.id === spot.siteId)?.nodes[spot.nodeId]?.approach?.via
+          ?.filter((v) => Math.abs(v.x - host!.x) < host!.width * 0.5 && Math.abs(v.z - host!.z) < host!.depth * 0.5);
+        p.insideRoute = way?.length && !hostPoi.insideRoute ? way : hostPoi.insideRoute;
       }
     }
     return pois;
@@ -377,8 +471,8 @@ export class AgentHarness {
     lab: 'bldg_synchem_lab',
     laundromat: 'bldg_front_laundromat',
     chop_shop: 'chop_outskirts',
-    recycling: 'recycle_outskirts',
-    city_hall: 'recycle_outskirts',
+    recycling: 'recycling_plant',
+    city_hall: COMMUNITY_SERVICE,
   };
 
   /**
@@ -744,8 +838,13 @@ export class AgentHarness {
         zone: isInOutskirts(this.sim.city, me.pos.z) ? 'outskirts' : 'city',
         inside: me.insideBuildingId,
         health: me.health,
+        /** Thrown off your feet by a vehicle (#719) */
+        knockedDown: this.sim.knockdown.down,
+        /** Bleeding out at 0 health (#47): seconds left, the officer's cuffs 0..1, and how it ends if nobody helps */
+        critical: this.sim.getSnapshot().critical,
         fish: this.sim.career.catches.map((f) => ({ ...f })),
         fishing: this.describeFishing(),
+        cutting: this.describeCutting(),
         masked: me.masked,
         maskPull: maskPull(me.maskUp) ?? undefined,
         hands: me.slots.map((s, i) => (i === me.activeSlot ? `*${itemLabel(s) ?? 'empty'}` : itemLabel(s) ?? 'empty')),
@@ -761,7 +860,6 @@ export class AgentHarness {
         dirty: c.dirtyCash, // on you
         stash: c.hideoutDirtyCash, // at your hideout
         debt: c.loanSharkDebt,
-        rent: c.dailyRent,
         week: c.week,
         day: c.day,
         dayProgress: round1(c.dayTimeSec / c.dayLengthSec),
@@ -774,7 +872,8 @@ export class AgentHarness {
         ? { title: job.title, kind: job.kind, pickedUp: job.pickedUp, next: job.pickedUp ? job.dropoffNodeId : job.pickupNodeId, payout: job.payoutClean }
         : null,
       heist: snap.activeHeist ? { name: snap.activeHeist.label, progress: round1(snap.activeHeist.progress) } : null,
-      raid: c.activeRaid ? { front: c.activeRaid.frontName, secondsLeft: Math.ceil(c.activeRaid.timeRemainingSec) } : null,
+      raid: c.activeRaid ? { front: c.activeRaid.frontName, secondsLeft: Math.ceil(c.activeRaid.timeRemainingSec), stage: c.activeRaid.stage ?? 'coming', working: Boolean(c.activeRaid.working) } : null,
+      raidTeam: this.raidTeam(),
       prompt: snap.contextPrompt,
       screen: snap.screen ? { id: snap.screen.id, name: snap.screen.name, main: snap.screen.main } : null,
       events,
@@ -814,10 +913,11 @@ export class AgentHarness {
     }
     me.pos = { x, y, z };
     me.vel = { x: 0, y: 0, z: 0 };
+    this.sim.knockdown.stand(me);
     this.wait(0.1);
   }
 
-  /** Stand at a usable item or counter, facing it, and open its screen (#542). `id` is a StationId, or a Front's id. */
+  /** Stand at a usable item or counter, facing it, and open its screen (#542). `id` is a StationId, or a Front's or bait shop's id. */
   public cheatStation(id: string): void {
     const { sim } = this, { city, career: c } = sim, me = sim.getLocalAgent();
     sim.screens.close();
@@ -840,17 +940,23 @@ export class AgentHarness {
     const front = city.frontBusinesses.find((f) => f.id === (id === 'front' ? 'front_laundromat' : id === 'auto_bay' ? 'front_respray' : id));
     const counter = { bank: 'bank_counter', precinct: 'impound_counter', loan_shark: 'loan_shark' }[id];
     const sale = city.buildings.find((b) => b.id !== home.id && sim.whyNotForSale(b.id) === null && getHideoutListing(b));
-    const at = placed ? { x: placed.x, y: placed.y, z: placed.z }
+    const till = city.sites.find((s) => s.id === (id === 'bait_shop' ? BAIT_SHOPS[0] : BAIT_SHOPS.find((b) => b === id)))?.nodes;
+    const at = till ? { x: (till.till.x * 2 + till.customer.x) / 3, y: till.till.baseY, z: (till.till.z * 2 + till.customer.z) / 3 }
+      : placed ? { x: placed.x, y: placed.y, z: placed.z }
       : id === 'hidden_safe' ? getHideoutStorageWorldPos(home)
+      : id === 'fuse_box' ? getHideoutFuseBoxWorldPos(home)
       : id === 'keypad' && sale ? getHideoutKeypadWorldPos(sale)
       : id === 'fence' ? resolveCityPlacementVec3(city, 'fence')
       : counter ? resolveCityPlacementVec3(city, counter)
       : front ? { x: front.x, y: front.baseY, z: front.z } : null;
     if (!at) throw new Error(`Nothing to use: ${id}. Place it in your hideout first.`);
     if (id !== 'auto_bay' && me.vehicleId) this.press('enter_exit');
-    this.cheatTeleport(at.x, at.z, at.y);
+    // a metre in front of the fuse box, which hangs on the wall itself
+    const back = id === 'fuse_box' ? 1 / Math.hypot(home.x - at.x, home.z - at.z) : 0;
+    this.cheatTeleport(at.x + (home.x - at.x) * back, at.z + (home.z - at.z) * back, at.y);
     // the Item Bench and the safe are solid, so you end up in front of them: face what you came for
-    if (Math.hypot(at.x - me.pos.x, at.z - me.pos.z) > 0.1) me.yaw = Math.atan2(at.x - me.pos.x, at.z - me.pos.z);
+    if (till) me.yaw = Math.atan2(till.till.x - me.pos.x, till.till.z - me.pos.z);
+    else if (Math.hypot(at.x - me.pos.x, at.z - me.pos.z) > 0.1) me.yaw = Math.atan2(at.x - me.pos.x, at.z - me.pos.z);
     if (!sim.screens.stations(me).length) this.wait(0.3);
     const station = sim.screens.stations(me).find((s) => s.id === id || s.ref === id);
     if (!station) throw new Error(`${id} is out of reach at ${at.x.toFixed(1)}, ${at.z.toFixed(1)}`);
@@ -874,6 +980,27 @@ export class AgentHarness {
     if (dirty !== undefined) this.sim.career.dirtyCash = dirty;
   }
 
+  /** The Front Raid team (#517), on or after a raid: where the officers and their cruiser are */
+  private raidTeam(): { officers: { x: number; z: number; inCar: boolean }[]; car: { x: number; z: number; speed: number } | null } | null {
+    const ids = this.sim.frontRaid.officerIds;
+    const car = this.sim.vehicles.find((v) => v.id === this.sim.frontRaid.carId);
+    if (!ids.length && !car) return null;
+    const officers = this.sim.agents.filter((a) => ids.includes(a.id) && a.alive).map((a) => ({ x: round1(a.pos.x), z: round1(a.pos.z), inCar: Boolean(a.vehicleId) }));
+    return { officers, car: car ? { x: round1(car.pos.x), z: round1(car.pos.z), speed: round1(car.speed) } : null };
+  }
+
+  /** Own a Front, put Dirty Cash in its safe and start a Front Raid on it now (#517). Returns the Front's id, or 'unknown'. */
+  public cheatFrontRaid(frontId: string, safe: number): string {
+    const c = this.sim.career;
+    const front = this.sim.city.frontBusinesses.find((f) => f.id === frontId || f.kind === frontId);
+    if (!front) return 'unknown';
+    if (!c.ownedFrontIds.includes(front.id)) c.ownedFrontIds.push(front.id);
+    if (safe > 0) putInFrontSafe(c, front.id, safe);
+    c.activeRaid = newFrontRaid(front);
+    this.sim.sandbox.pushEvent(`RAID ON ${front.name.toUpperCase()} — STOP THE OFFICERS OR EMPTY THE SAFE`, 'alert');
+    return front.id;
+  }
+
   /** Park a police (or hostile gang) car, stopped, 10 m ahead of you: test setup for the on-foot crews (#461) */
   public cheatSummonCrew(kind: 'police' | 'gang'): string | null {
     const me = this.sim.getLocalAgent();
@@ -887,6 +1014,24 @@ export class AgentHarness {
     bot.pos = { ...car.pos };
     if (kind === 'gang') bot.botHostileToLocal = true;
     return bot.id;
+  }
+
+  /**
+   * Test setup for one game alone: a pretend friend, chased by a cruiser that stands 10 m ahead, crosswise (#763), whose officer stands 6 m ahead on foot (#768). The
+   * friend never sends again and never times out, so their cruiser stays put. Returns the cruiser's id.
+   */
+  public cheatFriendPolice(): string {
+    const me = this.sim.getLocalAgent();
+    const ahead = (m: number) => ({ x: me.pos.x + Math.sin(me.yaw) * m, y: me.pos.y, z: me.pos.z + Math.cos(me.yaw) * m });
+    const id = 'cheat_friend_cruiser';
+    this.sim.roomSync.peers.set('cheat_friend', {
+      peerId: 'cheat_friend', name: 'Friend', bayIndex: 8, archetype: 'sedan', inVehicle: false, pos: ahead(40), yaw: me.yaw + Math.PI, pitch: 0, roll: 0, speed: 0,
+      heldItemLabel: null, heat: 4, ts: Number.MAX_SAFE_INTEGER,
+      police: [{ id, pos: ahead(10), yaw: me.yaw + Math.PI / 2, pitch: 0, roll: 0, speed: 0, siren: true }],
+      // and its officer out on foot, 6 m ahead, facing you (#768)
+      officers: [{ id: 'cheat_friend_officer', pos: ahead(6), yaw: me.yaw + Math.PI, vx: 0, vz: 0 }],
+    });
+    return id;
   }
 
   public cheatHeat(heat: number): void {
@@ -915,8 +1060,13 @@ export class AgentHarness {
     return car.id;
   }
 
-  /** Test setup: a car's health as a share of its most, 0 to 1; at 0 it is a wreck. Returns the car's id */
+  /** Test setup: a car's health as a share of its most, 0 to 1; at 0 it is a wreck. Returns the car's id, and for one in traffic (traffic_3) where it is */
   public cheatCarHealth(share: number, id?: string): string | null {
+    const t = this.sim.traffic?.cars.find((c) => `traffic_${c.id}` === id);
+    if (t) {
+      t.health = VEHICLE_ARCHETYPES[trafficKind(t.id)].maxHealth * Math.max(0, Math.min(1, share));
+      return `${id}@${[t.pos.x, t.pos.z, t.yaw].map((n) => n.toFixed(2)).join()}`;
+    }
     const v = id ? this.sim.vehicles.find((c) => c.id === id) : this.sim.getLocalVehicle();
     if (!v) return null;
     v.health = v.maxHealth * Math.max(0, Math.min(1, share));

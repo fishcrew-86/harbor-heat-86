@@ -315,7 +315,7 @@ export function createFishingHud(parent: HTMLElement) {
         if (hinted !== fishing.showTension) {
           hinted = fishing.showTension;
           for (const el of tensionRow) el.style.display = hinted ? '' : 'none';
-          hint.innerHTML = `<kbd>T</kbd>${hinted ? 'Hide' : 'Show'} tension meter`;
+          hint.innerHTML = `<kbd>Q</kbd>${hinted ? 'Hide' : 'Show'} tension meter`;
         }
       }
       card.hidden = !(l?.phase === 'show' && l.fish);

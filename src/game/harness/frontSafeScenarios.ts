@@ -1,5 +1,6 @@
 import { launderAtFront, tickCareerEconomy } from '../modes/economy';
 import { cleanGainToShow, launderSecLeft, paidSoFar } from '../modes/frontSafe';
+import { loseFrontRaid } from '../modes/frontRaid';
 import { AgentHarness } from './agentHarness';
 import { withSavedCareer } from './saveFixture';
 
@@ -36,7 +37,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     },
   },
   {
-    name: 'front safe (#535): it stops with the rent clock in the Outskirts, and each front launders its own cash',
+    name: 'front safe (#535): it stops with your day clock in the Outskirts, and each front launders its own cash',
     run: (h) => {
       const { c, city, pass } = owner(h, 2000);
       launderAtFront(c, city, ID, never);
@@ -63,7 +64,8 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       const pawnBefore = c.frontSafes.front_pawn.dirty;
       pass(5);
       expect(c.frontSafes[ID].dirty === left, 'a front stands still while it is raided');
-      pass(6);
+      loseFrontRaid(c, (text) => said.push(text)); // the officer got the safe open (#517)
+      pass(1);
       expect(!c.frontSafes[ID] && c.bankCash >= bank && c.frontSafes.front_pawn.dirty >= pawnBefore - 1000, 'the Bank and the other front should be left alone');
       expect(said.some((t) => t.includes(`$${left.toLocaleString()} from the safe`)), `it should say what was taken: ${said.join(' / ')}`);
     },
@@ -103,6 +105,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       shown(launderSecLeft(c, ID) / 2);
       const f = city.frontBusinesses.find((b) => b.id === ID)!;
       c.activeRaid = { frontId: ID, frontName: f.name, x: f.x, z: f.z, timeRemainingSec: 1, active: true };
+      loseFrontRaid(c, () => {}); // the officer got the safe open (#517)
       expect(shown(3) === '' && !c.frontSafes[ID], 'losing the safe is not a payday');
     },
   },

@@ -33,6 +33,10 @@ export interface DoorDef {
   home?: boolean;
   /** A security door only a heist opens; other security doors open for a keycard */
   vault?: boolean;
+  /** A vault door that a keycard opens too */
+  card?: boolean;
+  /** A roll-up that rests open and only drops when a Big Score goes loud (#860); see shutters.ts */
+  shutter?: boolean;
 }
 
 export interface DoorState {
@@ -49,6 +53,8 @@ export interface DoorState {
   leaving?: boolean;
   /** Whether a locked door blocked the way when the colliders were last built */
   blocking?: boolean;
+  /** A shutter that has come down and not been forced yet */
+  dropped?: boolean;
   /** Which way it last moved, for sound and the button lamp */
   moving: -1 | 0 | 1;
 }
@@ -98,25 +104,29 @@ const SWING_LINGER_SEC = 0.4;
 
 const HOME_DOOR_COLORS = [0x2f5a52, 0x8a3f30, 0x34506e, 0xb8893a];
 /** Painted steel for the police and the prison, oak for City Hall */
-const PUBLIC_DOOR_COLORS: Record<string, number> = { police_station: 0x2f4a6b, city_hall: 0x7a4b28, prison: 0x5d666c };
+const PUBLIC_DOOR_COLORS: Record<string, number> = { police_station: 0x2f4a6b, city_hall: 0x7a4b28, prison: 0x5d666c, casino: 0x5a2a36, evidence_lockup: 0x2f4a6b, art_gallery: 0x7a5a3c, art_gallery_first: 0x7a5a3c, art_gallery_second: 0x7a5a3c };
+/** Big Scores that are open to the public like a shop */
+const PUSH_THROUGH = new Set(['jewelry_exchange', 'casino', 'evidence_lockup', 'art_gallery', 'art_gallery_first', 'art_gallery_second']);
 
 /** A pair of swing doors in every street and staff entrance of the shops and public buildings */
 export function buildSwingDoors(city: CityConfig): DoorDef[] {
   return city.buildings.flatMap((b) => {
     const intr = b.interior;
-    if (!intr || (intr.role !== 'quick_stop' && intr.role !== 'front_shop' && intr.role !== 'lab' && intr.dressing !== 'jewelry_exchange')) return [];
+    if (!intr || (intr.role !== 'quick_stop' && intr.role !== 'front_shop' && intr.role !== 'lab' && !PUSH_THROUGH.has(intr.dressing ?? ''))) return [];
     const sides = [intr.doorSide, intr.secondaryDoorSide, ...(intr.additionalDoorSides ?? [])].filter((s): s is DoorSide => s !== undefined && s !== intr.dockSide);
-    const hatches = (intr.roofDoors ?? []).map((d): DoorDef => ({ ...d, buildingId: b.id, kind: 'swing', label: 'roof door', accent: 0x4b5153, solid: true }));
+    const hatches = (intr.roofDoors ?? []).map((d): DoorDef => ({ ...d, buildingId: b.id, kind: 'swing', label: 'roof door', accent: 0x4b5153, solid: true }))
+      .concat((intr.innerDoors ?? []).map((d) => ({ ...d, buildingId: b.id, kind: 'swing', label: 'door', solid: true })));
     return hatches.concat(sides.map((side): DoorDef => {
       const [nx, nz] = NORMAL[side];
       const off = intr.doorOffsets?.[side] ?? 0;
       const size = intr.doorSizes?.[side] ?? { width: intr.doorWidth, height: intr.doorHeight };
       const out = (nx ? b.width : b.depth) / 2 - intr.wallThickness / 2;
+      const glassFront = intr.dressing === 'casino' && side === intr.doorSide; // glass and brass off the street, painted steel elsewhere
       return {
         id: `${b.id}_door_${side}`, buildingId: b.id, kind: 'swing', label: 'door',
         x: b.x + nx * out + (nz ? off : 0), z: b.z + nz * out + (nx ? off : 0), baseY: b.baseY, nx, nz,
         width: size.width, height: size.height, wallThickness: intr.wallThickness,
-        accent: b.houseRoof ? HOME_DOOR_COLORS[b.id.length * 3 + b.id.charCodeAt(b.id.length - 1) & 3] : PUBLIC_DOOR_COLORS[intr.dressing ?? ''] ?? b.accentColor ?? b.color, home: Boolean(b.houseRoof), solid: intr.dressing !== undefined && (intr.dressing === 'walk_in' ? Boolean(b.houseRoof) : !/tower|jewelry/.test(intr.dressing)),
+        accent: glassFront ? 0xd6a24a : b.houseRoof ? HOME_DOOR_COLORS[b.id.length * 3 + b.id.charCodeAt(b.id.length - 1) & 3] : PUBLIC_DOOR_COLORS[intr.dressing ?? ''] ?? b.accentColor ?? b.color, home: Boolean(b.houseRoof), solid: intr.dressing !== undefined && (intr.dressing === 'walk_in' ? Boolean(b.houseRoof) : !/tower|jewelry|gallery/.test(intr.dressing) && !glassFront),
       };
     }));
   });
@@ -146,12 +156,14 @@ export function buildSecurityDoors(city: CityConfig): DoorDef[] {
   return (city.securityDoors ?? []).map((d) => ({ ...d, kind: 'security', wallThickness: d.vault ? 0.5 : 0.3, accent: d.vault ? 0xd9a62e : 0x14b8a6 }));
 }
 
+export const takesCard = (d: DoorDef) => !d.vault || Boolean(d.card);
+
 /** A shut security door right in front of the user that won't open for them, for the prompt */
 export function lockedDoorAhead(doors: readonly DoorState[], u: DoorUser): DoorState | null {
   return doors.find(({ def, open, hold }) => {
     if (def.kind !== 'security' || u.driving || open > 0 || hold > 0 || !levelWith(def, u.pos)) return false;
     const { out, along } = toDoor(def, u.pos);
-    return out > 0 && out < 2 && Math.abs(along) < def.width / 2 + 0.5 && facing(def, u, out) && !(!def.vault && u.hasAccess?.(def.buildingId));
+    return out > 0 && out < 2 && Math.abs(along) < def.width / 2 + 0.5 && facing(def, u, out) && !(takesCard(def) && u.hasAccess?.(def.buildingId));
   }) ?? null;
 }
 
@@ -172,10 +184,10 @@ function facing(d: DoorDef, u: DoorUser, out: number): boolean {
 
 /** The door's own sensor: anyone leaving, and the owner arriving */
 function sensed(d: DoorDef, u: DoorUser): boolean {
-  if (!levelWith(d, u.pos)) return false;
+  if (d.shutter || !levelWith(d, u.pos)) return false;
   const { out, along } = toDoor(d, u.pos);
   if (Math.abs(along) > d.width / 2 + (u.driving ? 2.5 : 1)) return false;
-  if (d.kind === 'security') return !u.driving && (out < 0 ? out > -2.4 : out < 2.6 && !d.vault && Boolean(u.hasAccess?.(d.buildingId)));
+  if (d.kind === 'security') return !u.driving && (out < 0 ? out > -2.4 : out < 2.6 && takesCard(d) && Boolean(u.hasAccess?.(d.buildingId)));
   if (out < 0) return u.driving ? out > -11 && facing(d, u, out) : out > -3.2;
   if (u.ownsBuildingId !== d.buildingId && u.expectedAt !== d.buildingId) return false;
   return u.driving ? out < 14 + Math.abs(u.speed) * 0.9 && facing(d, u, out) : out < 5;
@@ -184,7 +196,7 @@ function sensed(d: DoorDef, u: DoorUser): boolean {
 /** A shut door the user could open with [E]: from outside, close by on foot or lined up in front of it in a car */
 export function doorInReach(doors: readonly DoorState[], u: DoorUser): DoorState | null {
   return doors.find(({ def, open, hold }) => {
-    if (def.kind === 'swing' || def.kind === 'security' || open > 0.05 || hold > 0 || !levelWith(def, u.pos)) return false;
+    if (def.kind === 'swing' || def.kind === 'security' || def.shutter || open > 0.05 || hold > 0 || !levelWith(def, u.pos)) return false;
     const { out, along } = toDoor(def, u.pos);
     if (out < 0 || out > (u.driving ? 14 : 3.5) || Math.abs(along) > def.width / 2 + (u.driving ? 0 : 1.5)) return false;
     return facing(def, u, out);
@@ -194,6 +206,28 @@ export function doorInReach(doors: readonly DoorState[], u: DoorUser): DoorState
 /** Holds a door open: for its button's few seconds, or for as long as a release asks */
 export function pressDoor(door: DoorState, holdSec = BUTTON_HOLD_SEC): void {
   door.hold = Math.max(door.hold, holdSec);
+}
+
+/** How far ahead of a swing door someone walking at it on purpose reaches out and pushes it */
+const REACH_AHEAD_M = 1.8;
+
+/**
+ * Someone walking through a swing door on purpose (a raiding officer, #517) pushes it open a step ahead, like a hand on
+ * the glass, instead of walking into the shut panel. Once it has swung, `stepDoors` holds it for them as for anyone.
+ */
+export function reachAhead(doors: readonly DoorState[], pos: Vec3, vel: { x: number; z: number }, dt: number): void {
+  for (const door of doors) {
+    const { def } = door;
+    if (def.kind !== 'swing' || !levelWith(def, pos)) continue;
+    const { out, along } = toDoor(def, pos);
+    const v = vel.x * def.nx + vel.z * def.nz;
+    if (Math.abs(along) > def.width / 2 + 0.2 || Math.abs(out) > REACH_AHEAD_M || Math.abs(v) < 0.5 || v * out > 0) continue;
+    const side = Math.sign(v);
+    if (door.open * side >= 0.3) continue;
+    door.open = Math.min(0.3, Math.max(0, door.open * side) + dt * 2) * side;
+    door.swing = Math.max((door.swing ?? 0) * side, 1.5) * side;
+    door.hold = Math.max(door.hold, SWING_LINGER_SEC);
+  }
 }
 
 /** How far ahead of its centre a moving body touches a door: a walker's hand or leading foot, a car's bumper */
@@ -278,7 +312,7 @@ export function stepDoors(doors: readonly DoorState[], users: readonly DoorUser[
       door.blocking = blocking;
       continue;
     }
-    door.hold = Math.max(0, door.hold - dt);
+    door.hold = def.shutter && !door.dropped ? LINGER_SEC : Math.max(0, door.hold - dt);
     if (users.some((u) => sensed(def, u))) door.hold = Math.max(door.hold, LINGER_SEC);
     // never close on someone or something: reopen and wait for the way to clear
     if (door.hold === 0 && door.open > 0 && bodies.some((b) => {

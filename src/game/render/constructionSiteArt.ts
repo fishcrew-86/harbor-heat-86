@@ -79,8 +79,7 @@ export function addConstructionSiteArt(root: THREE.Object3D): Map<string, THREE.
     for (let i = 0; i < n; i++) { const t = length * ((i + 0.5) / n - 0.5); small('cs_rail', r.x + (along ? t : 0), r.baseY, r.z + (along ? 0 : t), along ? 0 : QUARTER, length / n, 1, 1); }
   }
 
-  jump.push(streetPlace('cs_kicker', KICKER.x, 0, KICKER.z, QUARTER), streetPlace('cs_gate_string', FENCE.x0, 0, mid(GATES.jump.z0, GATES.jump.z1), QUARTER));
-  put('cs_haul', HAUL_RAMP.x, 0, HAUL_RAMP.z, -QUARTER);
+  jump.push(streetPlace('cs_gate_string', FENCE.x0, 0, mid(GATES.jump.z0, GATES.jump.z1), QUARTER));
 
   // the crane
   const sections = Math.round((CRANE.mast - 1) / 3);
@@ -132,7 +131,7 @@ export function addConstructionSiteArt(root: THREE.Object3D): Map<string, THREE.
   addHalos(root);
 
   // light on the ground: floodlights on the sand, bulbs on the floors
-  setSiteLamps(POOLS.filter(([, , radius]) => radius < 20).map(([x, z]) => ({ x, z })));
+  setSiteLamps('construction', POOLS.filter(([, , radius]) => radius < 20).map(([x, z]) => ({ x, z })));
   const flat = (map: THREE.Texture, color: number, spots: { x: number; y: number; z: number; w: number; d: number; k?: number }[], opacity: [number, number] | number) => {
     const m = new THREE.MeshBasicMaterial({ map, color, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
     if (typeof opacity === 'number') m.opacity = opacity; else { m.blending = THREE.AdditiveBlending; glowsAtNight(m, 'opacity', ...opacity); }

@@ -1,3 +1,4 @@
+import { tyreBits } from './flatTyres';
 import type { AgentState, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createRemotePeerMotion } from '../net/remotePeerState';
@@ -5,6 +6,7 @@ import type { ParkedCar, PeerStatePacket } from '../net/roomSync';
 import type { RadioNow } from './carRadio';
 import { distXZ } from './math';
 import { standIn } from './rideAlong';
+import { tellHealth } from './carBullets';
 import { vehicleContact } from './vehiclePhysics';
 
 /** Every player's town has its own copy of each parked car: a friend's this close to one of yours is drawn once (m) */
@@ -20,8 +22,8 @@ const LET_PAST_SEC = 2.5;
 /**
  * The vehicles friends got out of (#25). Each player's game says where their own one stands, so it is also right for who
  * joins later and gone when they leave. The others see it and walk around it, but it stays its owner's: nobody else can
- * drive it, load it or hurt it. It stops your vehicle like a wall, without damage; driving ones don't, because with a
- * delay they are never quite where you see them.
+ * drive it or load it, and their bullets and bumpers hurt it only in its owner's game (friendCarDamage.ts). It stops your
+ * vehicle like a wall; driving ones don't, because with a delay they are never quite where you see them.
  */
 export class FriendCars {
   /** Stand-ins, never simulated and never part of the town's own vehicles */
@@ -32,6 +34,11 @@ export class FriendCars {
   private pushedSec = 0;
   private mine: string | null = null;
 
+  /** The vehicle this player got out of, as the others see it (#750: what their bullets hit) */
+  get left(): string | null {
+    return this.mine;
+  }
+
   /** This player's own vehicle for the others: the last one they drove, or after a reload the nearest they own. `radioOf`: what it plays (#757). */
   news(local: AgentState, vehicles: readonly VehicleState[], radioOf?: (car: VehicleState) => RadioNow | null): ParkedCar | undefined {
     if (local.vehicleId) {
@@ -41,9 +48,9 @@ export class FriendCars {
     this.mine ??= vehicles.filter((v) => v.ownerId === local.id).sort((a, b) => distXZ(local.pos, a.pos) - distXZ(local.pos, b.pos))[0]?.id ?? null;
     const car = vehicles.find((v) => v.id === this.mine);
     if (!car || car.driverId || car.impounded) return undefined;
-    const { archetype, pos, yaw, pitch, roll, color, accentColor, hasRamBumper } = car;
+    const { archetype, pos, yaw, pitch, roll, color, accentColor, hasRamBumper, flats } = car;
     const radio = radioOf?.(car);
-    return { archetype, pos: { ...pos }, yaw, pitch, roll, color, accent: accentColor, ram: hasRamBumper, ...(radio && { radio }) };
+    return { archetype, pos: { ...pos }, yaw, pitch, roll, color, accent: accentColor, ram: hasRamBumper, ...tellHealth(car), ...(flats && { flats }), ...(radio && { radio }) };
   }
 
   step(peers: Iterable<PeerStatePacket>, own: readonly VehicleState[]): void {
@@ -55,12 +62,12 @@ export class FriendCars {
       const { parked } = peer;
       if (!parked || peer.inVehicle || !Object.hasOwn(VEHICLE_ARCHETYPES, parked.archetype)) continue;
       if (own.some((v) => !v.driverId && distXZ(v.pos, parked.pos) < SAME_SPOT && Math.abs(v.pos.y - parked.pos.y) < SAME_SPOT)) continue;
-      const { archetype, pos, yaw, pitch, roll, color, accent, ram } = parked;
-      const there = { ...peer, archetype, pos, yaw, pitch, roll, speed: 0, inVehicle: true };
+      const { archetype, pos, yaw, pitch, roll, color, accent, ram, damaged = false, health, flats } = parked;
+      const there = { ...peer, archetype, pos, yaw, pitch, roll, speed: 0, inVehicle: true, car: { color, accent, ram, steer: 0, damaged, health } };
       this.cars.push({
         ...standIn(there, createRemotePeerMotion(there)),
         id: `parked_${peer.peerId}_${archetype}_${color}_${accent}_${ram}`, driverId: null, locked: true,
-        label: archetype, color, accentColor: accent, hasRamBumper: ram,
+        label: archetype, color, accentColor: accent, hasRamBumper: ram, flats: tyreBits(flats),
       });
     }
     if (waiting.length) this.standing = [...this.cars, ...waiting];

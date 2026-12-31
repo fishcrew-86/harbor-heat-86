@@ -13,7 +13,7 @@ import {
   stepStreetOrderInbox, streetOrderQuote, textGap, type StreetOrder, type StreetOrderInbox,
 } from './streetOrders';
 import { leadingTexts } from './welcomeTexts';
-import { supplyMultiplier } from './townSupply';
+import { suppliedOrderPay } from './townSupply';
 
 export type StreetOrderAction = 'accept' | 'decline' | 'cancel' | 'pin';
 
@@ -191,7 +191,7 @@ export class StreetOrderRuns implements SimFeatureModule {
     saveCareerToStorage(sim.career);
     if (!order) return;
     sim.sandbox.pushEvent(
-      `TEXT from ${order.buyerName}: ${order.itemLabel} to ${order.dropLabel}, ${money(streetOrderQuote(order, townHours(sim.townClock)))} clean. Answer on your phone [P].`, 'gold');
+      `TEXT from ${order.buyerName}: ${order.itemLabel} to ${order.dropLabel}, ${money(suppliedOrderPay(streetOrderQuote(order, townHours(sim.townClock)), sim.career))} clean. Answer on your phone [P].`, 'gold');
   }
 
   private near(pos: Vec3, order: StreetOrder): boolean {
@@ -206,12 +206,12 @@ export class StreetOrderRuns implements SimFeatureModule {
     if (!paid.ok) return;
     this.lateWarned.delete(order.id);
     this.remove(order);
-    const supplyMult = supplyMultiplier(sim.career.townSupply, sim.career.day, 'street');
-    const payout = supplyMult > 1 ? Math.round((paid.payoutDirty * supplyMult) / 10) * 10 : paid.payoutDirty;
+    const payout = suppliedOrderPay(paid.payoutDirty, sim.career);
     sim.career.cleanCash += payout;
+    sim.cue('order_handoff');
     this.repin();
     saveCareerToStorage(sim.career);
-    sim.sandbox.pushEvent(`${order.itemLabel} delivered to ${order.buyerName}${late ? ' (late)' : ''}: +${money(payout)} Clean Cash${paid.curfewBonus ? ` (${CURFEW_BONUS}% curfew bonus included)` : ''}${supplyMult > 1 ? ' (supply boost)' : ''}`, 'success');
+    sim.sandbox.pushEvent(`${order.itemLabel} delivered to ${order.buyerName}${late ? ' (late)' : ''}: +${money(payout)} Clean Cash${paid.curfewBonus ? ` (${CURFEW_BONUS}% curfew bonus included)` : ''}${payout > paid.payoutDirty ? ' (supply boost)' : ''}`, 'success');
   }
 
   /** What [E] does here for an order: hand over a package you have with you, or pick one up */

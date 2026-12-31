@@ -1,37 +1,51 @@
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
-import { FLEET_ROUTES, hirePrice } from '../data/fleetConfig';
 import { GUNS, gunAmmoText, isGun } from '../data/gunConfig';
 import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP, isPrinter } from '../data/itemConfig';
 import { RAT_FEEDS, RAT_PEN, RATS, type RatFeed, type RatKind, type RatPenStatus } from '../data/ratPen';
+import { isPowerGear } from '../data/powerGear';
 import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import type { ItemKind, PrinterStatus, UtilityToolId } from '../data/types';
 import { DEBT_DAILY_GROWTH, IMPOUND_FEE, debtTomorrow, equippedTools, hiddenCashCap, isIllicit } from '../modes/economy';
+import { powerLimit } from '../modes/coolerPower';
 import { FRONT_DAILY_LAUNDER_CAP, launderTimeLeft } from '../modes/frontSafe';
 import { CASINO_BETS } from '../modes/casinoGamble';
 import type { ScreenView } from '../sim/itemScreens';
+import { corkNotes } from '../sim/corkboard';
 import { paidAtHideout } from '../sim/lootAdvice';
 import { boxedRats } from '../sim/ratRanch';
 import { formatTownClock } from '../sim/simClock';
 import { RAM_BUMPER_COST, type SimSnapshot } from '../sim/simulation';
 import { parcelName, parcelStep, type ParcelAt } from '../sim/storeParcel';
 import { offers, type Offer } from '../sim/storefront';
+import { baitShopScreen } from './baitShopScreen';
+import { fuseBoxScreen } from './fuseBoxScreen';
 import { fitToWindow } from './fitToWindow';
+import { FleetBoard } from './fleetBoard';
 import { icon } from './itemScreenIcons';
 import { printerEtaText, printerOfferSpecs, ratPenDisplay, ratSellOffers } from './itemScreenDetails';
+import { btn, cashChips, esc, mainBtn, usd } from './itemScreenParts';
 import './itemScreens.css';
+import { facePicture, vehiclePicture } from './portraits';
+import './baitShopScreen.css';
+import './fleetBoard.css';
+import './fuseBoxScreen.css';
 
 /**
  * The pictures behind [E] (#542, ADR-026). Each usable item's screen is shaped like the item, with the Burner Phone's
  * colours, icons and buttons. The sim owns which screen is open and what its buttons do (sim/itemScreens.ts).
  */
 const GOLD = '#ffd164', MINT = '#66efd0', RED = '#ff7989', VIOLET = '#c4a4ff', BLUE = '#6dceff';
-const usd = (n: number) => '$' + Math.round(n).toLocaleString('en-US');
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+/** Under the RAID readout (#517): how far the police have got, and the clock while an officer is at the safe */
+function raidLine(r: { stage: string; secLeft: number; working: boolean; emptied: boolean }, inSafe: number): string {
+  if (r.emptied || !inSafe) return 'safe emptied · get away';
+  if (r.stage === 'at_safe') return r.working ? `officer at the safe · ${launderTimeLeft(r.secLeft)}` : `safe clock stopped · ${launderTimeLeft(r.secLeft)}`;
+  return r.stage === 'inside' ? `police coming in · ${usd(inSafe)} inside` : `police on the way · ${usd(inSafe)} inside`;
+}
 const pct = (n: number) => Math.round(Math.max(0, Math.min(1, n)) * 100);
 const nameOf = (kind: ItemKind) => ITEM_TEMPLATES[kind]?.shortLabel ?? ITEM_TEMPLATES[kind]?.label ?? kind;
 
-type LaptopApp = 'Darkweb' | 'Orders' | 'Hideout';
-const APPS: Record<LaptopApp, string> = { Darkweb: VIOLET, Orders: GOLD, Hideout: MINT };
+type LaptopApp = 'Darkweb' | 'Orders' | 'Fleet' | 'Hideout';
+const APPS: Record<LaptopApp, string> = { Darkweb: VIOLET, Orders: GOLD, Fleet: '#9be36b', Hideout: MINT };
 type ShopTab = Offer['tab'] | 'Sell';
 const TAB_COLOR: Record<ShopTab, string> = { Tools: BLUE, Weapons: RED, Hideout: MINT, Sell: GOLD };
 const PRINTER_LIGHT: Record<PrinterStatus, [string, string]> = {
@@ -41,16 +55,6 @@ const PEN_LIGHT: Record<RatPenStatus, [string, string]> = {
   breeding: ['BREEDING', MINT], full: ['FULL', GOLD], no_feed: ['NO FEED', GOLD], no_power: ['NO POWER', RED],
 };
 
-function btn(action: string, label: string, { key = '', cls = '', off = false }: { key?: string; cls?: string; off?: boolean } = {}): string {
-  return `<button data-action="${action}" data-key="${esc(key)}" class="${cls}" ${off ? 'disabled' : ''}>${label}</button>`;
-}
-
-/** The screen's main action: the big button that [E] presses */
-function mainBtn({ main }: ScreenView): string {
-  if (!main) return '';
-  return btn(main.action, `<kbd>E</kbd><span>${esc(main.label)}${main.blocked ? `<small>${esc(main.blocked)}</small>` : ''}</span>`,
-    { key: main.key, cls: 'is-main', off: !!main.blocked });
-}
 const bar = (part: number, color = 'var(--accent)') => `<div class="is-bar"><i style="width:${pct(part)}%;background:${color}"></i></div>`;
 const row = (label: string, value: string) => `<div class="is-row"><span>${label}</span><b>${value}</b></div>`;
 const tag = (label: string, color: string) => `<em class="is-tag" style="--ink:${color}">${label}</em>`;
@@ -59,15 +63,12 @@ const SELLABLE = new Set<ItemKind>(['cyber_stash', 'lab_sample']);
 const TOOL_ROLE: Record<string, string> = {
   mask: 'Hide ID · draw guns',
   rod: 'Dockside fishing',
-  lockpick: 'Tier-1 breach',
+  lockpick: 'Cars · shop tills',
   keycard: 'Lab airlock',
   jammer: 'Silence heist alarm',
   drill: 'Bank vault · bring a van',
   cutters: 'Disable store alarm',
 };
-
-const cashChips = ({ career: c }: SimSnapshot) =>
-  `<div class="is-cash"><span class="is-clean">CLEAN <b>${usd(c.cleanCash)}</b></span><span class="is-clean">BANK <b>${usd(c.bankCash)}</b></span><span class="is-dirty">DIRTY <b>${usd(c.dirtyCash)}</b></span></div>`;
 
 export class ItemScreenUI {
   private snap?: SimSnapshot;
@@ -78,6 +79,7 @@ export class ItemScreenUI {
   private app: LaptopApp | null = null;
   private tab: ShopTab = 'Tools';
   private pointerDown = false;
+  private readonly board = new FleetBoard({ van: (r) => vehiclePicture(r.van), driver: (r) => facePicture(r.driver.suitColor, r.driver.tieColor) });
 
   constructor(private root: HTMLElement, private onAction: (action: string, key: string) => void) {
     root.style.display = 'none';
@@ -93,6 +95,10 @@ export class ItemScreenUI {
       const key = el.dataset.key ?? '';
       if (action === 'app') this.app = (key as LaptopApp) || null;
       else if (action === 'tab') this.tab = key as ShopTab;
+      else if (action.startsWith('fleet_') && !this.board.press(action, key)) {
+        this.pointerDown = false;
+        return this.draw(false);
+      }
       else return this.onAction(action, key);
       this.pointerDown = false;
       this.draw(true);
@@ -110,13 +116,16 @@ export class ItemScreenUI {
       this.shown = id;
       this.seenEvent = snap.hud.eventLog[0]?.id ?? -1;
       this.app = null;
+      this.board.reset();
       this.html = '';
       this.pointerDown = false;
       this.root.style.display = id ? 'block' : 'none';
       if (id) this.draw(true);
       else this.root.innerHTML = '';
     } else if (id && !this.pointerDown) this.draw(false);
-    if (id) this.tickClock();
+    if (!id) return;
+    this.tickClock();
+    this.board.tick(this.root, snap);
   }
 
   /** On its own: a town minute is a quarter second, too often to rebuild the buttons under the mouse */
@@ -172,7 +181,9 @@ export class ItemScreenUI {
     const buttons = Array.from(this.root.querySelectorAll<HTMLButtonElement>('button[data-action]:not(:disabled)'));
     const same = buttons.find((b) => b.dataset.action === action && b.dataset.key === key);
     const activeTab = reset && action === 'tab' ? this.root.querySelector<HTMLButtonElement>('.is-tabs button.is-on') : null;
-    (activeTab || ((!reset || action === 'tab') && same) || (reset && buttons.find((b) => b.classList.contains('is-main'))) || buttons[0])?.focus({ preventScroll: true });
+    // the thing you just sold or took is gone: the next one like it is under your thumb
+    const next = same ?? (reset ? undefined : buttons.find((b) => b.dataset.action === action));
+    (activeTab || ((!reset || action === 'tab') && next) || (reset && buttons.find((b) => b.classList.contains('is-main'))) || buttons.find((b) => b.dataset.action !== 'fleet_hire'))?.focus({ preventScroll: true });
     const list = this.root.querySelector('.is-scroll');
     if (!reset && list) list.scrollTop = scroll;
   }
@@ -182,16 +193,19 @@ export class ItemScreenUI {
       case 'laptop': return this.laptop(s);
       case 'tool_locker': return this.locker(s, v);
       case 'key_rack': return this.keyRack(s, v);
+      case 'corkboard': return this.corkboard(s, v);
       case 'cash_stash': return this.cashStash(s, v);
       case 'hidden_safe': return this.hiddenSafe(s, v);
       case 'bed': return this.bed(s, v);
       case 'fleet_screen': return this.fleet(s, v);
       case 'printer': return this.printer(v);
       case 'rat_pen': return this.ratPen(v);
+      case 'fuse_box': return fuseBoxScreen(s.career, v);
       case 'front': return this.register(s, v);
       case 'auto_bay': return this.workOrder(s, v);
       case 'bank': return this.teller(s, v);
       case 'fence': return this.fence(s, v);
+      case 'bait_shop': return baitShopScreen(s, v);
       case 'casino': return this.casino(s, v);
       case 'precinct': return this.impound(s, v);
       case 'loan_shark': return this.loanShark(s, v);
@@ -206,16 +220,17 @@ export class ItemScreenUI {
     const c = s.career, app = this.app;
     let body: string;
     if (!app) {
-      const badges: Record<LaptopApp, number> = { Darkweb: 0, Orders: c.order ? 1 : 0, Hideout: c.placeableInventory.length };
+      const badges: Record<LaptopApp, number> = { Darkweb: 0, Orders: c.order ? 1 : 0, Fleet: 0, Hideout: c.placeableInventory.length };
       body = `<div class="is-desktop">${(Object.keys(APPS) as LaptopApp[]).map((name) =>
         btn('app', `${icon(name, APPS[name])}${badges[name] ? `<b class="is-badge">${badges[name]}</b>` : ''}<span>${name}</span>`, { key: name })).join('')}</div>`;
     } else if (app === 'Darkweb') body = this.shop(s);
     else if (app === 'Orders') body = this.orders(s);
+    else if (app === 'Fleet') body = this.board.view(s, true);
     else body = this.home(s);
     return `<div class="is-lid" style="--accent:${app ? APPS[app] : MINT}">
         <div class="is-lcd">
           <div class="is-status">HARBOR-OS <span data-clock></span> DAY ${c.day}</div>
-          <div class="is-title">${app ?? 'Desktop'}<span>${app === 'Darkweb' ? '/ HAND OR VAN DELIVERY' : app ? '/ APP' : '/ HOME'}</span></div>
+          <div class="is-title">${app ?? 'Desktop'}<span>${app === 'Darkweb' ? '/ HAND OR VAN DELIVERY' : ''}</span></div>
           <div class="is-content is-scroll">${body}</div>
           ${cashChips(s)}
         </div>
@@ -295,11 +310,11 @@ export class ItemScreenUI {
       ${isEssential(it.kind) && it.value ? btn('sell', `Sell ${usd(it.value / 2)}`, { key: it.id, cls: 'is-quiet' }) : ''}</div>`).join('');
     const freeRack = !s.keyRack.placed && !c.placeableInventory.some((i) => i.kind === 'key_rack')
       ? `<div class="is-spare">${icon('key_rack', MINT)}<b>Key Rack</b>${btn('place', 'Place · free', { key: 'keys' })}</div>` : '';
-    const stow = held && (held.kind === 'power_cooler' || isPrinter(held.kind))
+    const stow = held && (isPowerGear(held.kind) || isPrinter(held.kind))
       ? btn('stow', `Put the ${esc(nameOf(held.kind))} you hold in storage`, { cls: 'is-wide' }) : '';
     const safeSlots = c.hiddenItems.length + c.storedGear.filter((g) => g.hidden).length;
     return `<h2>${esc(REAL_ESTATE_TIERS[c.realEstateTier].name)}</h2>
-      <div class="is-meter"><span>POWER <b>${c.powerUsed} / ${c.powerCapacity}</b></span>${bar(c.powerUsed / c.powerCapacity, c.powerUsed >= c.powerCapacity ? GOLD : MINT)}</div>
+      <div class="is-meter"><span>POWER <b>${c.powerUsed} / ${powerLimit(c)}</b></span>${bar(c.powerUsed / powerLimit(c), c.powerUsed >= powerLimit(c) ? GOLD : MINT)}</div>
       <div class="is-safe-summary"><span>HIDDEN SAFE</span><b>${usd(c.safeDirtyCash)} / ${usd(hiddenCashCap(c))} Dirty · ${safeSlots} / ${s.locker.capacity} raid-proof slots</b></div>
       <h3>Not placed yet</h3>
       ${spare + freeRack || '<p class="is-dim">Everything you own is placed. Buy more in Darkweb.</p>'}${stow}
@@ -419,6 +434,15 @@ export class ItemScreenUI {
       ${btn('pack', 'Take the rack down', { cls: 'is-quiet' })}</div>`;
   }
 
+  /** Your own records, each on its own pinned polaroid (#793) */
+  private corkboard({ career }: SimSnapshot, v: ScreenView): string {
+    const notes = corkNotes(career).map((n) => `<div class="ck-pola ck-of-${n.id}${n.lines.length ? '' : ' ck-blank'}"><i class="ck-pin"></i>
+        <div class="ck-photo">${icon(`record_${n.id}`)}</div><h3>${esc(n.title)}</h3>
+        ${n.lines.length ? n.lines.map((l) => `<p class="ck-record${n.lines.length > 1 ? ' ck-row' : ''}"><span>${esc(l.label)}</span><strong>${esc(l.value)}</strong></p>`).join('') : `<p class="ck-none">${esc(n.empty)}</p>`}</div>`).join('');
+    return `<div class="is-cork"><div class="is-plate">PERSONAL RECORDS</div><div class="ck-notes is-scroll">${notes}</div></div>
+      <div class="ck-foot">${mainBtn(v)}${btn('pack', 'Take the board down', { cls: 'is-quiet' })}</div>`;
+  }
+
   private cashStash(s: SimSnapshot, v: ScreenView): string {
     const c = s.career;
     const box = activeEssential(c, false);
@@ -463,17 +487,9 @@ export class ItemScreenUI {
   }
 
   private fleet(s: SimSnapshot, v: ScreenView): string {
-    const c = s.career, max = REAL_ESTATE_TIERS[c.realEstateTier].maxAiFleet;
-    const lanes = s.fleetRuns.map((r) => `<div class="is-lane">${icon('van', r.contract.assignment === 'park' ? '#a9b7c9' : GOLD)}
-      <div><b>Van ${r.slot} · ${esc(r.status)}</b><small>${r.contract.deliveries} loads · ${usd(r.contract.earnings)} earned${r.contract.expenses ? ` · ${usd(r.contract.expenses)} owed` : ''}</small></div>
-      <div class="is-switch">${(['east', 'pier', 'rats', 'fronts', 'park'] as const).map((route) =>
-        btn('route', route === 'park' ? 'Park' : FLEET_ROUTES[route].name, { key: `${r.slot}:${route}`, cls: r.contract.assignment === route ? 'is-on' : '' })).join('')}</div></div>`).join('');
-    const routes = Object.values(FLEET_ROUTES).map((r) =>
-      `<div class="is-route"><b>${r.name}</b><strong>${usd(r.gross - r.upkeep)}</strong><small>net/load (${usd(r.upkeep)} upkeep) · ${pct(r.theft)}% theft</small></div>`).join('');
-    return `<div class="is-crt"><div class="is-lcd"><div class="is-status">FREIGHT DISPATCH <span>${c.aiFleetCount} / ${max} VANS</span> ${c.clockPausedInOutskirts ? 'PAUSED IN OUTSKIRTS · DRIVE INTO TOWN' : 'LIVE'}</div>
-        <div class="is-content is-scroll"><div class="is-routes">${routes}</div>
-          ${lanes || '<div class="is-empty">No vans yet<small>A hired van runs freight for you and pays into the Bank.</small></div>'}</div></div></div>
-      <div class="is-panel">${btn('hire', `Hire a van<small>${c.aiFleetCount >= max ? 'Needs a bigger hideout' : `${usd(hirePrice(c.aiFleetCount))} clean`}</small>`, { off: c.aiFleetCount >= max })}
+    return `<div class="is-crt"><div class="is-lcd"><div class="is-status">FREIGHT DISPATCH <span>${s.career.clockPausedInOutskirts ? '' : 'LIVE'}</span></div>
+        <div class="is-content is-scroll">${this.board.view(s, false)}</div></div></div>
+      <div class="is-panel"><p class="is-note"><b>Hire and route vans</b>Fleet app, on laptop or phone</p>
         ${btn('job', `<kbd>E</kbd><span>${esc(v.main?.label ?? '')}<small>${esc(s.nextContract.title.replace('->', '→'))} · ${usd(s.nextContractPay)}</small></span>`, { cls: 'is-main' })}
         ${btn('pack', 'Take it down', { cls: 'is-quiet' })}</div>`;
   }
@@ -499,7 +515,7 @@ export class ItemScreenUI {
     const [state, color] = PEN_LIGHT[p.status];
     const rat = (kind: string) => `<i class="is-rat is-${kind}">${icon('rat_pen')}</i>`;
     const { grownCount, grownText, boxedText } = ratPenDisplay(p);
-    const next = { breeding: `${RAT_PEN.litter} ${RATS[p.raising].plural} in ${launderTimeLeft(p.litterSec)}`, full: 'Box them up to make room', no_feed: 'Fill the hopper to start', no_power: 'Your hideout is at its Power Limit' }[p.status];
+    const next = { breeding: `${RAT_PEN.litter} ${RATS[p.raising].plural} in ${launderTimeLeft(p.litterSec)}`, full: 'Box them up to make room', no_feed: 'Fill the hopper to start', no_power: 'Check your fuse box' }[p.status];
     const feeds = (Object.keys(RAT_FEEDS) as RatFeed[]).map((k) => {
       const { label, raises } = RAT_FEEDS[k], cost = p.fills[k], swap = p.feed !== k && p.feedLeft > 0;
       return btn('feed', `${label} · ${cost ? usd(cost) : 'full'}<small>Raises ${RATS[raises].plural}, ${usd(RATS[raises].price)} each${swap ? '. Replaces what’s in there' : ''}</small>`, { key: k, off: !cost, cls: p.feed === k && p.feedLeft > 0 ? 'is-on' : '' });
@@ -522,15 +538,17 @@ export class ItemScreenUI {
     const color = { laundromat: BLUE, pawn_shop: GOLD, auto_respray: RED }[def.kind];
     const rate = pct(def.launderRate);
     const washing = Math.min(s.career.dirtyCash, f.left);
-    const display = !f.owned ? 'FOR SALE' : f.raided ? 'RAID' : f.inSafe > 0 ? usd(f.inSafe) : 'OPEN';
-    const under = !f.owned ? `${usd(def.costClean)} clean` : f.raided ? 'Hold the safe!' : f.inSafe > 0 ? `being laundered · ${launderTimeLeft(f.secLeft)} left` : 'safe is empty';
+    const display = !f.owned ? 'FOR SALE' : f.raided ? 'RAID' : f.inSafe > 0 ? usd(f.inSafe) : f.seized ? 'SEIZED' : 'OPEN';
+    const under = !f.owned ? `${usd(def.costClean)} clean` : f.raid ? raidLine(f.raid, f.inSafe) : f.inSafe > 0 ? `being laundered · ${launderTimeLeft(f.secLeft)} left`
+      : f.seized ? `police took ${usd(f.seized)}` : 'safe is empty';
+    const alarm = f.raided || (!f.inSafe && f.seized);
     const regKeys = ['7', '8', '9', '4', '5', '6', '1', '2', '3', 'CLR', '0', 'TAX'].map((k) => `<i>${k}</i>`).join('');
     const dirtyBuyBtn = !f.owned && f.dirtyPrice !== null && v.main?.key !== 'dirty'
       ? btn('buy', `Or buy with Dirty Cash · ${usd(f.dirtyPrice)}`, { key: 'dirty', cls: 'is-quiet is-wide is-dirty-opt', off: s.career.dirtyCash < f.dirtyPrice })
       : '';
     return `<div class="is-sign" style="--ink:${color}">${icon(def.kind, color)}<b>${esc(def.name)}</b></div>
       <div class="is-pole"></div>
-      <div class="is-register"><div class="is-readout ${f.raided ? 'is-alarm' : ''}"><strong>${display}</strong><span>${under}</span></div>
+      <div class="is-register"><div class="is-readout ${alarm ? 'is-alarm' : ''}"><strong>${display}</strong><span>${under}</span></div>
         <div class="is-regbody"><div class="is-regkeys">${regKeys}</div><div class="is-tape">
           ${row('You get back', f.owned && washing ? `${rate}% · ${usd(Math.round(washing * def.launderRate))}` : `${rate}%`)}${row('Raid risk', `${pct(def.raidRiskPerDrop)}% per heat`)}
           ${f.owned ? row('Room today', `${usd(f.left)} / ${usd(FRONT_DAILY_LAUNDER_CAP)}`) : row('Daily limit', usd(FRONT_DAILY_LAUNDER_CAP))}
@@ -543,9 +561,9 @@ export class ItemScreenUI {
   private bayLines(v: ScreenView): string {
     const car = v.vehicle;
     if (!car) return '<div class="is-bay"><p class="is-dim">Park your own car outside for repairs.</p></div>';
-    const fine = car.health >= 1 && !car.disabled;
+    const fine = car.health >= 1 && !car.disabled && !car.flats;
     const bumper = car.bumper === 'fits' ? btn('bumper', `Fit it<small>${usd(RAM_BUMPER_COST)} clean</small>`) : `<b>${car.bumper === 'fitted' ? 'Fitted' : 'Pickups, 4x4s, vans and trucks only'}</b>`;
-    return `<div class="is-bay"><div class="is-car">${icon(car.archetype, car.disabled ? RED : MINT)}<div><b>${esc(car.label)}</b><small>${car.disabled ? 'WRECKED' : `${pct(car.health)}% condition`}</small>${bar(car.health, car.health > 0.5 ? MINT : RED)}</div></div>
+    return `<div class="is-bay"><div class="is-car">${icon(car.archetype, car.disabled ? RED : MINT)}<div><b>${esc(car.label)}</b><small>${car.disabled ? 'WRECKED' : `${pct(car.health)}% condition${car.flats ? ` · ${car.flats} flat tyre${car.flats > 1 ? 's' : ''}` : ''}`}</small>${bar(car.health, car.health > 0.5 ? MINT : RED)}</div></div>
       <div class="is-line"><span>Repair and respray</span>${fine ? '<b>Perfect shape</b>' : v.main?.action === 'repair' ? `<b>${usd(car.cost)}</b>` : btn('repair', `Repair<small>${usd(car.cost)} clean</small>`)}</div>
       <div class="is-line"><span>Armored ram bumper<small>Smashes one bridge roadblock</small></span>${bumper}</div></div>`;
   }
@@ -627,7 +645,7 @@ export class ItemScreenUI {
     return `<div class="is-clip"></div><div class="is-paper"><div class="is-head"><b>I.O.U.</b><span>PRIVATE LOANS</span></div>
         <div class="is-owed"><small>You owe</small><strong>${usd(owed)}</strong></div>
         ${owed > 0 ? `<div class="is-line"><span>Grows every day</span><b>${pct(DEBT_DAILY_GROWTH)}%</b></div><div class="is-line"><span>If you wait until tomorrow</span><b>${usd(debtTomorrow(owed))}</b></div>
-          <div class="is-part"><span>Pay part</span>${part}</div>` : '<div class="is-line"><span>"We\'re square. Unpaid rent and fines end up on my desk."</span></div><div class="is-stamp">PAID</div>'}</div>
+          <div class="is-part"><span>Pay part</span>${part}</div>` : '<div class="is-line"><span>"We\'re square. Unpaid fines end up on my desk."</span></div><div class="is-stamp">PAID</div>'}</div>
       ${mainBtn(v)}${cashChips(s)}`;
   }
 

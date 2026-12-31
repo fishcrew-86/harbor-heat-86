@@ -59,7 +59,10 @@ async function boot(container: HTMLElement): Promise<void> {
     const loading = import('./game');
     loading.catch(() => {}); // reported below; joining may take a while
     // The town is built from these. Any that won't load in time show their code-built shape instead.
-    const models = import('./game/render/artModels').then(({ loadArtModels }) => loadArtModels((done, total) => join?.loading(done / total)));
+    const models = Promise.all([
+      import('./game/render/artModels').then(({ loadArtModels }) => loadArtModels((done, total) => join?.loading(done / total))),
+      import('./game/render/galleryShell').then(({ loadGalleryModel }) => loadGalleryModel()),
+    ]);
     models.catch(() => {});
     const crew = join && await hasCrewServer(params) ? await joinCrew(join, params) : undefined;
     const { careerProfile, mountHarborHeatGame, receiveCareer } = await loading;

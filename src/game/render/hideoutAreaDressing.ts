@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { paintedOn } from './surfaceHints';
 import { HIDEOUT_AREAS, atHideoutRamp, hideoutAreaFrame } from '../data/hideoutAreas';
 import type { CityConfig, PropDef } from '../data/types';
 import { artParts, hasArt, type ArtPlacement } from './artModels';
 import { PALETTE, eraGrade, glowsAtNight, radialTexture } from './atmosphere';
+import { setSiteLamps } from './lampLight';
 import { nearOnly } from './nearDetail';
 import { createRoadRig } from './roadVehicles';
 import { mergeStreetArt, shade, StreetArt, streetMaterial, streetPlace } from './streetArt';
@@ -58,6 +60,7 @@ export interface HideoutDressing {
 export function dressHideoutAreas(city: CityConfig): HideoutDressing {
   const root = new THREE.Group();
   const booms: Boom[] = [];
+  const wallFloods: { x: number; z: number }[] = [];
   const byId = new Map(city.props.map((p) => [p.id, p]));
   const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, rotY = 0): THREE.Mesh => {
     const mesh = new THREE.Mesh(geo, m);
@@ -235,7 +238,7 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
       const tex = numberTexture(i + 1, area.accents[i % area.accents.length]);
       if (!tex) continue;
       const spot = f.at(uc, f.Y + f.D * 0.62);
-      const plate = add(new THREE.PlaneGeometry(5, 5), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2 }),
+      const plate = add(new THREE.PlaneGeometry(5, 5), paintedOn(new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2 })),
         spot.x, f.H + 0.02, spot.z);
       plate.rotation.set(-Math.PI / 2, 0, f.yaw(-f.nx, -f.nz) + Math.PI);
       plate.castShadow = false;
@@ -564,6 +567,7 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
       const m = f.at(u, f.Y - 0.05);
       // its pool sits right under the lamp, against the wall, so the glow never shows without its fixture in view
       flood(m.x, m.z, f.G + area.unitH - 1.5, [f.nx, f.nz], null, f.at(u, f.Y - 2.5), 9);
+      wallFloods.push(f.at(u, f.Y - 1));
     }
 
     /* ---------------- a raised compound's middle: a lit residents' sign over the mid-yard barriers ---------------- */
@@ -738,6 +742,7 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
 
   mergeStreetArt(root, placed);
   mergeStreetArt(root, lit, 0.45);
+  setSiteLamps('hideouts', wallFloods);
   footFences.build(root);
   let lastSec: number | null = null;
   return {

@@ -1,10 +1,12 @@
 import { curfewLight, inCurfew } from './data/curfew';
 import { createCoastGuardVisuals } from './render/coastGuardVisuals';
+import { createHeatLadderVisuals } from './render/heatLadderVisuals';
 import { ROOM_SLIDE } from './data/hideoutCatalog';
-import { coolerPowered } from './modes/coolerPower';
+import { coolerPowered, powerLimit, ventBusy } from './modes/coolerPower';
 import { createDockDressing } from './render/dockDressing';
 import { createDeadDrop } from './render/deadDrop';
 import { StreetOrderMeshes } from './render/streetOrders';
+import { createCanvasHud, createCanvasPractice, createCanvasRig } from './render/canvasRig';
 import { createFishingHud, createFishingRig } from './render/fishingRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
@@ -42,6 +44,8 @@ import { sitInCar } from './render/carCrew';
 import { CABIN_RANGE } from './render/roadVehicles';
 import { createRemotePeerVisual, updateRemotePeerVisual, type RemotePeerVisual } from './render/remotePeerRig';
 import { dressForRole } from './render/policeUniform';
+import { FRONT_SAFE_CASH } from './render/laundromatInterior';
+import { cashInFrontSafe } from './modes/frontSafe';
 import { getSeatSpecs } from './sim/passengerSeats';
 import { standIn, type Ride } from './sim/rideAlong';
 import { dressCrew, lightForCabin } from './render/crewMeshes';
@@ -50,33 +54,41 @@ import { GameHUD } from './render/hud';
 import { PlacementPreviewRenderer } from './render/placementPreviewMesh';
 import { FeedbackFx } from './render/feedbackFx';
 import { GunFx } from './render/gunFx';
-import { FriendPolice } from './render/friendPolice';
 import { isGun } from './data/gunConfig';
 import { FpsGun } from './render/fpsGun';
 import { showsFpsGun } from './render/fpsGunView';
-import { MaskUpFx } from './render/maskUpFx';
-import { handsOnMask } from './sim/maskUp';
+import { HoldRing } from './render/holdRing';
+import { CriticalHud } from './render/criticalHud';
+import { cuffingOfficers, kneelBeside, wristsBehind } from './sim/critical';
+import { maskHoldView, MaskUpFx } from './render/maskUpFx';
+import { handsBusy } from './sim/maskUp';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
 import { revsAtSpeed, type RunningEngine } from './audio/engineSound';
+import type { NoisyCar } from './audio/carNoiseSound';
 import { RadioDisplay } from './render/radioDisplay';
 import { ABOARD, radioFrom } from './audio/radioNearby';
-import { bindAudioUnlock, createEngineAudio, createRadioPlayer, createTrafficAudio, playGameSfx, setMasterVolume } from './audio/sfxPlayer';
+import { bindAudioUnlock, createCarNoiseAudio, createEngineAudio, createRadioPlayer, createRimAudio, createTrafficAudio, playGameSfx, setMasterVolume } from './audio/sfxPlayer';
 import { CivilianSounds } from './audio/civilianSounds';
+import { RimSparks } from './render/rimSparks';
+import { flatCount } from './sim/flatTyres';
 import { setHeadlights } from './render/tunnelLight';
 import { cullTunnels } from './render/tunnelMeshes';
 import { Footsteps, localWalker, peerWalker } from './audio/footsteps';
 import { buildCityScene } from './render/sceneBuilder';
 import { BotBodyMeshes } from './render/botBodyMeshes';
+import { LimpRigs } from './render/limpRigs';
 import { removeRig } from './render/disposeRig';
 import { createTillCard } from './render/apexPawnArt';
 import { createChopLift } from './render/chopLiftMesh';
 import { createDoorMeshes } from './render/doorMeshes';
+import { lampLitWalls } from './render/exteriorArt';
 import { createLabStationFx } from './render/labStationFx';
 import { createElevatorMeshes } from './render/elevatorMeshes';
 import { GlassFx } from './render/glassFx';
 import { StoreHeistFx } from './render/storeHeistFx';
 import { createInteriorLightPool } from './render/interiorLightPool';
-import { createHarborEnvironment, createPostFx, createSkyDome, createTimeOfDayLighting, drawCityFirst } from './render/atmosphere';
+import { createPostFx, createSkyDome, createTimeOfDayLighting, drawCityFirst, sampleHarborLighting } from './render/atmosphere';
+import { createHarborEnvironment } from './render/goldenHour';
 import {
   QUALITY_PRESETS,
   getWebGLRendererString,
@@ -117,6 +129,7 @@ import { ownMarkers } from './render/ownMarkers';
 import { GpsMinimap } from './render/gpsMinimap';
 import { shouldShowCornerMinimap } from './render/hudMinimal';
 import { createShaderWarmup, setAsyncShaderPrewarmer } from './render/shaderWarmup';
+import { createShadowSync, shouldUpdateShadowMap } from './render/shadowSync';
 
 export { receiveCareer } from './modes/economy';
 
@@ -151,6 +164,22 @@ declare global {
       getQuality: () => QualityPresetId;
       /** Smoothness probe: per-frame timing and rendered motion since the last call (oldest first), then cleared */
       takeFrameStats: () => FrameStat[];
+      /** Opt-in per-phase frame profiler (zero overhead when inactive) */
+      startFrameProfile: () => void;
+      takeFrameProfile: () => FramePhaseStat[];
+      /** Read/toggle renderer.shadowMap.autoUpdate for exact shadow-pass cost A/B measurement */
+      setShadowAutoUpdate: (enabled: boolean) => void;
+      /** Read-only per-subsystem draw-call and triangle breakdown of the current visible scene */
+      getRenderBreakdown: () => {
+        rendererCalls: number;
+        rendererTriangles: number;
+        geometries: number;
+        textures: number;
+        groups: { group: string; draws: number; instances: number; triangles: number; shadowDraws: number; shadowTriangles: number }[];
+      };
+      /** Opt-in sub-phase CPU profiler for sim.step() and syncSceneMeshes() */
+      startCpuHotspots: () => void;
+      takeCpuHotspots: () => { frames: number; sim: Record<string, number>; sync: Record<string, number> };
       /** Resolves once the initial parallel shader warmup has completed */
       whenShadersReady?: () => Promise<void>;
     };
@@ -171,6 +200,21 @@ export interface FrameStat {
   /** Rendered position of the local vehicle (or agent) and of the camera */
   subject: [number, number, number];
   cam: [number, number, number];
+}
+
+export interface FramePhaseStat {
+  dtMs: number;
+  steps: number;
+  totalCpuMs: number;
+  simStepMs: number;
+  syncSceneMs: number;
+  camTrafficMs: number;
+  audioMs: number;
+  hudFxMs: number;
+  lightingCullMs: number;
+  renderMs: number;
+  calls: number;
+  triangles: number;
 }
 
 const bayFromUrl = (params: URLSearchParams) => (params.has('bay') ? Number(params.get('bay')) : undefined);
@@ -248,20 +292,27 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY_PRESETS[activeQuality].maxDpr));
   renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   renderer.shadowMap.type = QUALITY_PRESETS[activeQuality].shadowMapType === 'basic' ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
+  const shadowSync = createShadowSync();
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMappingExposure = sampleHarborLighting(townHours(sim.townClock)).exposure;
   container.appendChild(renderer.domElement);
   // counted per frame (all passes together) by the smoothness probe; reset at the start of each frame
   renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
-  const envRT = createHarborEnvironment(renderer);
-  scene.environment = envRT.texture;
+  const environment = createHarborEnvironment(renderer);
+  scene.environment = environment.texture;
   const syncDeadDrop = createDeadDrop(scene, sim.city);
   const streetOrderMeshes = new StreetOrderMeshes(scene, sim.city);
   const fishingRig = createFishingRig(scene, sim.city.waterY);
   const fishingHud = createFishingHud(container);
+  const canvasRig = createCanvasRig(scene, sim.canvases);
+  const canvasHud = createCanvasHud(container, sim.canvases);
+  const canvasPractice = params.has('canvas') ? createCanvasPractice(canvasRig, sim.canvases, scene) : null;
   let traffic: TrafficMeshes | undefined;
   let trafficReady = false;
   let fleet: TrafficFleet | undefined;
@@ -271,9 +322,15 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   };
   let trafficAudio: ReturnType<typeof createTrafficAudio>;
   let engineAudio: ReturnType<typeof createEngineAudio>;
+  let carNoises: ReturnType<typeof createCarNoiseAudio>;
   let radio: ReturnType<typeof createRadioPlayer>;
   const silenceTraffic = () => trafficAudio?.stop();
-  const silenceEngines = () => engineAudio?.stop();
+  let rimAudio: ReturnType<typeof createRimAudio>;
+  const silenceEngines = () => {
+    engineAudio?.stop();
+    rimAudio?.stop();
+    carNoises?.stop();
+  };
   document.addEventListener('visibilitychange', silenceTraffic);
   document.addEventListener('visibilitychange', silenceEngines); // no frames run while hidden
   // Phones often drop a hidden page without another word, so hiding it saves too
@@ -308,14 +365,20 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       cullTunnels(cityScene.tunnels, sim.city.tunnels, cameraRig.camera.position);
     }
     lighting.update(townHours(sim.townClock), new THREE.Vector3(focus.x, 0, focus.z), sim.city.tunnels && tunnelCover(sim.city.tunnels, cameraRig.camera.position));
+    environment.follow();
   };
 
   // 3. Build Two-Zone Bay Map from declarative CityConfig
   const cityScene = buildCityScene(sim.city);
+  const heatLadder = createHeatLadderVisuals();
+  scene.add(heatLadder.group);
   const roomPanels = new Map<string, { panel: THREE.Object3D; closed: number }>();
   cityScene.root.traverse(panel => {
     if (panel.userData.secretDoor) roomPanels.set(panel.userData.secretDoor, { panel, closed: panel.position.x });
   });
+  /** The laundromat's takings on the desk and in the safe, hidden after a Front Raid seized them (#517) */
+  const frontSafeCash: THREE.Object3D[] = [];
+  cityScene.root.traverse((o) => { if (o.name === FRONT_SAFE_CASH) frontSafeCash.push(o); });
   const glassFx = new GlassFx(scene, cityScene.root, sim.city);
   glassFx.optimizeStaticPanes(cityScene.root);
   // Merge the static city into a few hundred batches (?batch=0 skips it, for A/B checks). Every handle the
@@ -337,7 +400,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       mergeSmallCellsBelowVerts: 36_000,
     });
     for (const ig of cityScene.interiorGroups) {
-      batchStaticMeshes(ig, [], { sharedAtlases, singleCell: true });
+      batchStaticMeshes(ig, frontSafeCash, { sharedAtlases, singleCell: true });
     }
     // then join what is left by surface, whatever its colour or glow (?pack=0 skips it, for A/B checks)
     const packStats = params.get('pack') === '0' ? null : [
@@ -377,7 +440,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   scene.add(docks.group);
   const coastGuard = createCoastGuardVisuals(sim.city);
   scene.add(coastGuard.group);
-  const doorMeshes = createDoorMeshes(sim.doors);
+  const doorMeshes = createDoorMeshes(sim.doors, lampLitWalls(sim.city));
   scene.add(doorMeshes.root);
   const chopLift = createChopLift(sim.city);
   scene.add(chopLift.root);
@@ -403,7 +466,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   scene.add(friendTags);
   scene.add(crowd.root);
   const taxiMeshes = new TaxiMeshes();
-  scene.add(taxiMeshes.traveler.root);
+  scene.add(taxiMeshes.traveler.root, taxiMeshes.vip.root);
 
   // 4. Camera Rig & Diegetic HUD
   const cameraRig = new CameraRig((container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight));
@@ -430,6 +493,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       onProvokeChase: () => sim.provokeBotChase(),
       onSetDebugCamera: (target, angle) => cameraRig.setVerificationView(target, angle),
       onTaxi: action => sim.taxiAction(action),
+      onGetaway: (action, id) => { sim.dispatchCommand(sim.localPlayerId, { type: 'getaway', payload: { action, id } }); },
+      onFleet: order => { sim.dispatchCommand(sim.localPlayerId, { type: 'fleet', payload: order }); },
       onStreetOrder: (action, id) => { sim.dispatchCommand(sim.localPlayerId, { type: 'street_order', payload: { action, id } }); },
       onPhoneMap: (point) => {
         if (point) sim.setPinnedWaypoint(point);
@@ -485,6 +550,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   const feedbackFx = new FeedbackFx(scene, container);
   postFx.addEffect(feedbackFx.speedPass);
+  const rimSparks = new RimSparks();
+  scene.add(rimSparks.mesh);
   const gunFx = new GunFx(scene, container, (radians) => cameraRig.kick(radians), (pos) => throughEarth(pos));
   // the gun and hands you see in first person, where your own body is hidden (#650)
   const fpsGun = new FpsGun();
@@ -507,11 +574,14 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     gunFx.sightsUp = fpsGun.onIronSights;
     gunFx.scopedUp = fpsGun.scoped;
   };
-  const maskUpFx = new MaskUpFx(scene, container);
+  const maskUpFx = new MaskUpFx(scene);
+  const holdRing = new HoldRing(container);
+  const criticalHud = new CriticalHud(container);
   postFx.addEffect(maskUpFx.dark, maskUpFx.darkOverlay);
   const updateMaskUp = () => {
     const me = poses.agent(sim.getLocalAgent(), true);
-    maskUpFx.update(me.maskUp, cameraRig.camera, cameraRig.isFirstPersonInterior && !me.vehicleId && !cameraRig.carryingBulk, sim.career.bayIndex, overlaysVisible);
+    maskUpFx.update(me.maskUp, cameraRig.camera, cameraRig.isFirstPersonInterior && !me.vehicleId && !cameraRig.carryingBulk, sim.career.bayIndex);
+    holdRing.update(!overlaysVisible ? null : maskHoldView(me.maskUp) ?? (menuOpen() ? null : sim.holdView()));
   };
   const placementPreviewMesh = new PlacementPreviewRenderer(scene);
   let overlaysVisible = true;
@@ -564,7 +634,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   const vehicleRigs = new Map<string, VehicleRig>();
   const agentRigs = new Map<string, AgentRig>();
+  const friendItemRigs = new Map<string, { rig: ItemRig; item: Parameters<typeof createItemRig>[0] }>();
   const botBodyMeshes = new BotBodyMeshes(scene);
+  const limpRigs = new LimpRigs();
   const itemRigs = new Map<string, ItemRig>();
   const culledWorldItems = new Set<string>();
   const peerMeshes = new Map<string, RemotePeerVisual>();
@@ -816,6 +888,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       if (keys.has('KeyA') || keys.has('ArrowLeft')) inp.steer -= 1;
       if (keys.has('KeyD') || keys.has('ArrowRight')) inp.steer += 1;
       inp.handbrake = keys.has('Space');
+      inp.horn = keys.has('KeyF');
       if (flying) {
         // the mouse is a stick that springs back to centre
         flightStick = Math.max(-1, Math.min(1, flightStick - mouseLookY * 0.012));
@@ -878,7 +951,6 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   // Cars and people are drawn between their last two sim poses, so motion is even at any refresh rate.
   const poses = new PoseInterpolator();
-  const friendPolice = new FriendPolice(scene);
   const civilianSounds = new CivilianSounds();
   /** The street is faint from a tunnel, and a tunnel from the street */
   const throughEarth = (pos: Vec3) => (sameLevel(sim.city, pos, cameraRig.camera.position) ? 1 : 0.2);
@@ -895,6 +967,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   };
 
   /** The engine the player drives or rides behind, and friends' (#238) */
+  /** Vehicles running on burst tyres (#47) */
+  let onRims: Parameters<RimSparks['update']>[0] = [];
   const crewEngines = (): RunningEngine[] => {
     const mine = sim.getLocalVehicle();
     const engines: RunningEngine[] = mine && !mine.disabled ? [{ id: mine.id, kind: mine.archetype, pos: mine.pos, vel: mine.vel, speed: mine.speed, revs: mine.rpm, own: true }] : [];
@@ -902,10 +976,16 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       const vis = p.inVehicle && peerMeshes.get(p.peerId);
       if (!vis) continue;
       const { pos, yaw } = vis.motion;
-      engines.push({ id: p.peerId, kind: p.archetype, pos, vel: { x: Math.sin(yaw) * p.speed, y: 0, z: Math.cos(yaw) * p.speed }, speed: p.speed, revs: revsAtSpeed(p.archetype, p.speed), own: sim.rideAlong.ride?.driverId === p.peerId });
+      engines.push({ id: p.peerId, kind: p.archetype, pos, vel: { x: Math.sin(yaw) * p.speed, y: 0, z: Math.cos(yaw) * p.speed }, speed: p.speed, revs: p.car?.revs ?? revsAtSpeed(p.archetype, p.speed), throttle: p.car?.throttle, own: sim.rideAlong.ride?.driverId === p.peerId });
     }
     return engines;
   };
+  /** Their horns, tyres and crashes (#782), from the same cars as their engines */
+  const crewCarNoises = (engines: RunningEngine[]): NoisyCar[] => engines.map(({ id, kind, pos, vel, own }) => {
+    const mine = sim.getLocalVehicle();
+    const noise = mine?.id === id ? sim.carNoise.news(mine) : sim.roomSync.peers.get(id)?.car;
+    return { id, kind, pos, vel, own, skid: noise?.skid ?? 0, horn: noise?.horn ?? false, bump: noise?.bump };
+  });
 
   /** Everyone aboard shows in their seat (#238): drivers at the wheel or helm, and passengers wherever they ride */
   const seatCrews = (snap: ReturnType<typeof sim.getSnapshot>) => {
@@ -943,6 +1023,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const cabinShows = (car: VehicleRig) => car.root.getWorldPosition(cabinAt).distanceTo(cameraRig.camera.position) < CABIN_RANGE;
   const cabinAt = new THREE.Vector3();
 
+  /** Past every gun's range (gunConfig.ts) */
+  const CREW_RANGE = 250;
+
   const SIREN_NEAR = 70;
   // inside the HUD, whose fonts and colours it uses
   const radioDisplay = new RadioDisplay(container.querySelector<HTMLElement>('.sr-hud') ?? container);
@@ -966,21 +1049,47 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     radioDisplay.update(now, radio?.noSignal ?? false, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
   };
 
-  const syncSceneMeshes = (dt = 0) => {
-    const snap = sim.getSnapshot();
+  // Pre-allocated sets and cached snapshot reused across interpolated frames (zero GC churn)
+  let cachedSnap: ReturnType<GameSimulation['getSnapshot']> | null = null;
+  const activeVehIds = new Set<string>();
+  const activeAgentIds = new Set<string>();
+  const activeItemIds = new Set<string>();
+  const bulkIds = new Set<string>();
+  const activePeerIds = new Set<string>();
+  let syncProf: Record<string, number> | null = null;
+  let profFrameCount = 0;
+  const syncSceneMeshes = (dt = 0, refreshSnap = true) => {
+    const _p = syncProf;
+    let _t0 = _p ? performance.now() : 0;
+    const _m = (k: string) => {
+      if (!_p) return;
+      const now = performance.now();
+      _p[k] = (_p[k] ?? 0) + (now - _t0);
+      _t0 = now;
+    };
+    const snap = refreshSnap || !cachedSnap ? (cachedSnap = sim.getSnapshot()) : cachedSnap;
+    _m('snapshot');
+    if (frontSafeCash.length) {
+      const laundromat = sim.city.frontBusinesses.find((f) => f.kind === 'laundromat');
+      const shown = !laundromat || !sim.frontRaid.seized.get(laundromat.id) || cashInFrontSafe(snap.career, laundromat.id) > 0;
+      for (const brick of frontSafeCash) brick.visible = shown;
+    }
     syncDeadDrop(snap.career.order);
     streetOrderMeshes.update(snap);
     docks.update(snap.vehicles);
-    crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position, throughEarth)) playGameSfx(sound.id, sound.volume);
     for (const id of sim.drainSfx()) playGameSfx(id, 0.75);
     witnesses.visible = overlaysVisible;
     if (witnesses.visible) witnesses.update(sim.perception, snap.pedestrians, snap.agents, cameraRig.camera.position);
     if (traffic && sim.traffic) traffic.root.visible = trafficReady;
+    _m('witnesses');
 
     // Sync vehicles
-    const drawnVehicles = [...snap.vehicles, ...sim.friendCars.cars];
-    const activeVehIds = new Set(drawnVehicles.map((v) => v.id));
+    // the police chasing friends (#763) too, where their games have them
+    const drawnVehicles = sim.friendCars.cars.length || sim.friendCruisers.cars.length
+      ? [...snap.vehicles, ...sim.friendCars.cars, ...sim.friendCruisers.cars] : snap.vehicles;
+    activeVehIds.clear();
+    for (let i = 0; i < drawnVehicles.length; i++) activeVehIds.add(drawnVehicles[i].id);
     for (const [id, rig] of vehicleRigs) {
       if (!activeVehIds.has(id)) {
         removeRig(rig.root);
@@ -1003,6 +1112,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
 
     taxiMeshes.update(snap, vehicleRigs, sim.elapsedSec);
+    _m('vehicles');
 
     const makeAgentRig = (a: AgentState): AgentRig => {
       const rig = createAgentRig(a.suitColor, a.tieColor);
@@ -1016,16 +1126,23 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       return rig;
     }, makeAgentRig);
 
-    // Sync agents
-    const activeAgentIds = new Set(snap.agents.map((a) => a.id));
+    // Sync agents, and the officers on foot chasing friends (#768), where their games have them
+    const drawnAgents = sim.friendOfficers.people.length ? [...snap.agents, ...sim.friendOfficers.people] : snap.agents;
+    const cuffing = gunFx.holstered = cuffingOfficers(snap.critical, snap.peers, sim.friendOfficers.people);
+    activeAgentIds.clear();
+    for (let i = 0; i < drawnAgents.length; i++) activeAgentIds.add(drawnAgents[i].id);
     for (const [id, rig] of agentRigs) {
       if (!activeAgentIds.has(id)) {
         removeRig(rig.root);
         agentRigs.delete(id);
       }
     }
-    const bulkIds = new Set(snap.items.filter((i) => i.category === 'bulk' && i.holderId).map((i) => i.id));
-    for (const a of snap.agents) {
+    bulkIds.clear();
+    for (let i = 0; i < snap.items.length; i++) {
+      const it = snap.items[i];
+      if (it.category === 'bulk' && it.holderId) bulkIds.add(it.id);
+    }
+    for (const a of drawnAgents) {
       let rig = agentRigs.get(a.id);
       if (!rig) {
         if (!a.alive && !a.isLocal) continue; // their body has the rig
@@ -1042,7 +1159,18 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       const heldRig = held !== null && bulkIds.has(held) ? itemRigs.get(held) : undefined;
       const bulk = held !== null && bulkIds.has(held) && (heldRig ? itemHold(heldRig) : true);
       if (!a.vehicleId && !sim.rideAlong.ride) lightForCabin(rig, false);
-      syncAgentRig(rig, poses.agent(a, a.isLocal), cameraRig.hidesLocalBody, bulk, gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
+      const lying = a.isLocal && snap.knockdown && !snap.knockdown.rise ? snap.knockdown.ragdoll : null;
+      const limp = lying && snap.critical?.cuffs != null ? wristsBehind(lying) : lying;
+      if (a.isLocal) limpRigs.before(rig, limp);
+      let drawn = poses.agent(a, a.isLocal);
+      const cuffed = cuffing.get(a.id);
+      if (cuffed !== undefined) {
+        const body = cuffed === null ? snap.knockdown?.ragdoll : peerMeshes.get(cuffed)?.fallen?.body;
+        drawn = { ...drawn, vel: { x: 0, y: 0, z: 0 }, pose: 'cuffing', ...(body ? kneelBeside(body, drawn.pos) : {}) };
+      }
+      syncAgentRig(rig, drawn, cameraRig.hidesLocalBody, bulk, gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
+      // the store around them is too far off to be drawn; within a rifle's reach they stay, as they can still be shot
+      if (a.storeCrew && rig.root.position.distanceTo(cameraRig.camera.position) > CREW_RANGE && cityScene.inHiddenInterior(a.pos)) rig.root.visible = false;
       // Apply visible seated posture when using Inn / tower sit furniture (#713)
       if (a.isLocal && sim.tower.pose?.kind === 'sit' && !a.vehicleId && !cameraRig.hidesLocalBody) {
         rig.body.position.y = -0.38;
@@ -1053,6 +1181,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         rig.leftArm.rotation.x = -0.6;
         rig.rightArm.rotation.x = -0.6;
       }
+      if (a.isLocal) limpRigs.after(rig, limp, a.pos, poses.alpha, dt || Math.min(0.25, Math.max(0, sim.elapsedSec - lastRenderSimSec)));
       if (a.isLocal) fishingRig.sync(rig, sim.fishing, dt || Math.min(0.25, Math.max(0, sim.elapsedSec - lastRenderSimSec)));
       // In the loading shot, once the load is in, the player steps out of the picture so the hold reads clearly.
       if (a.isLocal && cameraRig.isTrunkShot && !held) rig.root.visible = false;
@@ -1066,7 +1195,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
 
     // Sync physical items
-    const activeItemIds = new Set(snap.items.map((i) => i.id));
+    _m('agents');
+    activeItemIds.clear();
+    for (let i = 0; i < snap.items.length; i++) activeItemIds.add(snap.items[i].id);
     for (const [id, rig] of itemRigs) {
       if (!activeItemIds.has(id)) {
         removeRig(rig.root);
@@ -1096,12 +1227,35 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         culledWorldItems.delete(item.id);
       }
       rig.syncCooler?.(coolerPowered(snap.career, item.placedHideoutItemId), dt);
+      rig.syncVent?.(ventBusy(snap.career, item.placedHideoutItemId), dt);
+      rig.syncBattery?.(item.placedHideoutItemId ? snap.career.powerUsed / powerLimit(snap.career) : 0, dt);
       rig.syncRats?.(snap.career.placedHideoutItems.find((p) => p.id === item.placedHideoutItemId)?.ratPen, dt);
       rig.syncLaptop?.(snap.laptop.near, dt);
       rig.syncStash?.(snap.screen?.id === 'cash_stash', dt);
       if (rig.syncDispatch && snap.localAgent.insideBuildingId === snap.career.activeHideoutId) rig.syncDispatch(snap.fleetRuns.map(r => `#${r.slot}  ${r.status}`));
       rig.syncKeys?.(snap.career.roadKey);
       rig.syncLocker?.(snap.screen?.id === 'tool_locker' && snap.screen.ref === item.placedHideoutItemId, dt);
+    }
+    // What friends placed in their Hideouts (#721): drawn where they put it, and nothing more
+    const friendKinds = new Map(snap.friendPlaced.map((i) => [i.id, i.kind]));
+    for (const [id, had] of friendItemRigs) {
+      if (friendKinds.get(id) === had.item.kind) continue; // an id can come back as something else, from an older save
+      removeRig(had.rig.root);
+      friendItemRigs.delete(id);
+    }
+    for (const item of snap.friendPlaced) {
+      let had = friendItemRigs.get(item.id);
+      if (!had) {
+        had = { rig: createItemRig(item), item };
+        scene.add(had.rig.root);
+        friendItemRigs.set(item.id, had);
+        syncItemRig(had.rig, item, [item]);
+      } else if (had.item !== item) {
+        had.item = item; // their list changed: it may stand somewhere else now
+        syncItemRig(had.rig, item, [item]);
+      }
+      had.rig.syncLaptop?.(false, dt); // its model stands open until told otherwise
+      had.rig.root.visible = Math.hypot(item.pos.x - camPos.x, item.pos.y - camPos.y, item.pos.z - camPos.z) <= 130;
     }
     gunFx.placeHeldGuns(snap, sim.elapsedSec, itemRigs, agentRigs);
     // Carry / trunk placement, pickup + load cues, payout popup, exhaust and tyre puffs
@@ -1115,6 +1269,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       localVehicle: snap.localVehicle && poses.vehicle(snap.localVehicle),
     };
     doorMeshes.update(sim.doors, snap.localAgent.pos, camPos);
+    _m('items');
     tillCard.update(sim.career.ownedFrontIds);
     chopLift.update(sim.chopLift, sim.chopBusySec, cameraRig.camera.position);
     lifts.update(snap.localAgent.pos);
@@ -1124,15 +1279,17 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     glassFx.update(sim.glass, sim.elapsedSec, snap.localAgent.pos, camPos);
     heistFx.update(sim.elapsedSec, snap.localAgent);
     feedbackFx.update(drawnSnap, sim.elapsedSec, itemRigs, vehicleRigs, camPos);
-    // what you carry is put away while both hands are on the mask
+    // what you carry is put away while both hands are busy
     const inHand = snap.localAgent.slots[snap.localAgent.activeSlot];
-    const inHandRig = inHand !== null && !bulkIds.has(inHand) && handsOnMask(snap.localAgent) ? itemRigs.get(inHand) : undefined;
+    const inHandRig = inHand !== null && !bulkIds.has(inHand) && handsBusy(snap.localAgent) ? itemRigs.get(inHand) : undefined;
     if (inHandRig) inHandRig.root.visible = false;
     // Crosshair, shot tracers/flash/sparks/sound
     gunFx.update(snap, sim.elapsedSec, itemRigs, overlaysVisible && !snap.localAgent.vehicleId && !gps.open && !menuOpen() && !cameraRig.debugPreset && !cameraRig.freePose);
 
     // Sync remote multiplayer peers (#342)
-    const activePeerIds = new Set(snap.peers.map((p) => p.peerId));
+    _m('doorsAndFx');
+    activePeerIds.clear();
+    for (let i = 0; i < snap.peers.length; i++) activePeerIds.add(snap.peers[i].peerId);
     for (const [id, vis] of peerMeshes) {
       if (!activePeerIds.has(id)) {
         removeRig(vis.root);
@@ -1153,12 +1310,18 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         updateRemotePeerVisual(vis, peer, dt, sim.elapsedSec, sim.city);
       }
     }
-    friendPolice.update(snap.peers, dt, sim.elapsedSec, sim.city);
+    const rolling: Parameters<RimSparks['update']>[0][number][] = drawnVehicles.map((v) => poses.vehicle(v));
+    for (const p of snap.peers) {
+      const vis = p.inVehicle && peerMeshes.get(p.peerId);
+      if (vis) rolling.push({ ...standIn(p, vis.motion), grounded: true });
+    }
+    rimSparks.update(rolling, sim.elapsedSec, cameraRig.camera.position);
+    onRims = rolling.filter((v) => v.flats && v.grounded);
     seatCrews(snap);
     gunFx.playFriendShots(sim.elapsedSec, cameraRig.camera, (id) => peerMeshes.get(id)?.hands.held ?? null);
 
     friendTags.visible = overlaysVisible;
-    if (overlaysVisible) friendTags.update(snap.peers, (id) => peerMeshes.get(id)?.motion.pos, cameraRig.camera.position);
+    if (overlaysVisible) friendTags.update(snap.peers, (id) => peerMeshes.get(id)?.tagSpot, cameraRig.camera.position);
     // Footsteps (#593): yours, and friends' faded by distance
     const walkers = [localWalker(snap.localAgent, Boolean(sim.rideAlong.ride))];
     for (const p of snap.peers) {
@@ -1171,7 +1334,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const curHour = townHours(sim.townClock);
     const watchLight = curfewLight(curHour);
     const nightAmt = curHour >= 21 || curHour < 5 ? 1 : curHour >= 18 ? (curHour - 18) / 3 : curHour < 7 ? 1 - (curHour - 5) / 2 : 0;
-    coastGuard.update(sim.elapsedSec, inCurfew(curHour), nightAmt, sim.patrolClock);
+    coastGuard.update(sim.elapsedSec, inCurfew(curHour), nightAmt, sim.patrolClock, cameraRig.camera.position);
+    heatLadder.update(sim.policeResponse.all, [sim.helicopter, ...sim.friendHelicopters.flying.values()], sim.elapsedSec, nightAmt, cameraRig.camera.position);
     for (const [bridgeId, handle] of cityScene.bridgeHandles) {
       handle.watchMat.emissiveIntensity = watchLight * 0.65;
       const blocked = snap.career.blockedBridgeIds.includes(bridgeId);
@@ -1204,6 +1368,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);
     });
 
+    criticalHud.update(overlaysVisible && !gps.open ? snap.critical : null, snap.peers.length > 0);
+    canvasHud.sync(overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
     fishingHud.sync(sim.fishing, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
     const insideBuilding = snap.localAgent.insideBuildingId
       ? sim.city.buildings.find((b) => b.id === snap.localAgent.insideBuildingId) ?? null
@@ -1258,16 +1424,20 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   let lastRenderSimSec = sim.elapsedSec;
   // The on-foot camera keeps the pinned job objective (e.g. a pallet pickup) in view beside the player.
   const camFocus = new THREE.Vector3();
-  const updateCameraFocus = () => {
+  const updateCameraFocus = (dt: number) => {
     const wp = sim.career.pinnedWaypoint;
     cameraRig.focusPoint = wp ? camFocus.set(wp.x, 0, wp.z) : null;
     cameraRig.waterPoint = fishingRig.watch;
     cameraRig.showingCatch = fishingRig.showing;
+    canvasPractice?.sync(sim.getLocalAgent(), dt);
+    cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt);
   };
   // Cull against the final camera for this frame, including debug camera jumps.
-  const updateTrafficMeshes = () => {
+  const updateStreetLife = () => {
+    const { camera } = cameraRig, people = (cachedSnap ?? sim.getSnapshot()).pedestrians;
+    crowd.update(people, camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha, camera);
     if (traffic?.root.visible && sim.traffic)
-      traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, townHours(sim.townClock), cameraRig.camera);
+      traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, townHours(sim.townClock), camera);
   };
   const renderOnce = () => {
     poses.alpha = 1;
@@ -1275,10 +1445,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     syncSceneMeshes();
     const camSteps = Math.max(1, Math.min(180, Math.round((sim.elapsedSec - lastRenderSimSec) * 60)));
     lastRenderSimSec = sim.elapsedSec;
-    updateCameraFocus();
+    updateCameraFocus(camSteps / 60);
     for (let i = 1; i < camSteps; i++) cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle() ?? rideView(), sim.vehicles[0], 1 / 60);
     cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle() ?? rideView(), sim.vehicles[0], 1 / 60);
-    updateTrafficMeshes();
+    updateStreetLife();
     skyDome.position.copy(cameraRig.camera.position);
     hud.updateObjectiveMarker(cameraRig.camera);
     feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec, cameraRig.insideVehicleId !== null);
@@ -1288,6 +1458,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     lightRooms();
     nearDetail(cameraRig.camera.position);
     updateFpsGun();
+    if (shouldUpdateShadowMap(shadowSync, 1, lighting.sun.target.position.x, lighting.sun.target.position.z, true)) {
+      renderer.shadowMap.needsUpdate = true;
+    }
     postFx.render();
   };
 
@@ -1302,8 +1475,106 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     if (frameStats.length > 1200) frameStats.shift();
   };
 
+  // Opt-in per-phase profiler (zero overhead unless startFrameProfile() is called)
+  let profilingFrames = false;
+  const phaseStats: FramePhaseStat[] = [];
   window.__HARBOR_HEAT_DEBUG__ = {
     takeFrameStats: () => frameStats.splice(0, frameStats.length),
+    startCpuHotspots: () => {
+      profFrameCount = 0;
+      sim.stepProfile = {};
+      syncProf = {};
+    },
+    takeCpuHotspots: () => {
+      const simOut = sim.stepProfile ?? {};
+      const syncOut = syncProf ?? {};
+      sim.stepProfile = null;
+      syncProf = null;
+      const n = Math.max(1, profFrameCount);
+      for (const k of Object.keys(simOut)) simOut[k] = Number((simOut[k] / n).toFixed(3));
+      for (const k of Object.keys(syncOut)) syncOut[k] = Number((syncOut[k] / n).toFixed(3));
+      return { frames: profFrameCount, sim: simOut, sync: syncOut };
+    },
+    startFrameProfile: () => {
+      phaseStats.length = 0;
+      profilingFrames = true;
+    },
+    takeFrameProfile: () => {
+      profilingFrames = false;
+      return phaseStats.splice(0, phaseStats.length);
+    },
+    setShadowAutoUpdate: (enabled) => {
+      renderer.shadowMap.autoUpdate = enabled;
+      if (enabled) renderer.shadowMap.needsUpdate = true;
+    },
+    getRenderBreakdown: () => {
+      const cam = cameraRig.camera;
+      cam.updateMatrixWorld();
+      const projView = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      const frustum = new THREE.Frustum().setFromProjectionMatrix(projView);
+      const worldSphere = new THREE.Sphere();
+      const buckets = new Map<string, { group: string; draws: number; instances: number; triangles: number; shadowDraws: number; shadowTriangles: number }>();
+      const labelOf = (o: THREE.Object3D): string => {
+        let cur: THREE.Object3D | null = o;
+        while (cur && cur !== scene) {
+          if (cur.name && cur.name !== 'near-block') return cur.name;
+          cur = cur.parent;
+        }
+        const m = o as THREE.Mesh;
+        const mat = Array.isArray(m.material) ? 'multi' : (m.material?.name || m.material?.type || 'nomat');
+        const g = m.geometry?.type || 'nogeo';
+        const isInst = (m as unknown as THREE.InstancedMesh).isInstancedMesh ? 'inst' : 'mesh';
+        return `${isInst}:${g}:${mat}`;
+      };
+      const triCount = (g: THREE.BufferGeometry): number => {
+        const idx = g.index;
+        const count = idx ? idx.count : (g.attributes.position?.count ?? 0);
+        return Math.floor(count / 3);
+      };
+      const visit = (o: THREE.Object3D): void => {
+        if (!o.visible) return;
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh && mesh.geometry) {
+          const inst = (mesh as unknown as THREE.InstancedMesh).isInstancedMesh ? (mesh as unknown as THREE.InstancedMesh) : null;
+          const copies = inst ? inst.count : mesh.geometry instanceof THREE.InstancedBufferGeometry ? mesh.geometry.instanceCount : 1;
+          if (copies > 0) {
+            let inView = true;
+            if (mesh.frustumCulled && !inst) {
+              if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+              if (mesh.geometry.boundingSphere) {
+                worldSphere.copy(mesh.geometry.boundingSphere).applyMatrix4(mesh.matrixWorld);
+                inView = frustum.intersectsSphere(worldSphere);
+              }
+            }
+            const tris = triCount(mesh.geometry) * copies;
+            const key = labelOf(mesh);
+            let b = buckets.get(key);
+            if (!b) buckets.set(key, (b = { group: key, draws: 0, instances: 0, triangles: 0, shadowDraws: 0, shadowTriangles: 0 }));
+            if (inView) {
+              b.draws += 1;
+              b.instances += copies;
+              b.triangles += tris;
+            }
+            if (mesh.castShadow) {
+              b.shadowDraws += 1;
+              b.shadowTriangles += tris;
+            }
+          }
+        }
+        for (const c of o.children) visit(c);
+      };
+      visit(scene);
+      const groups = [...buckets.values()]
+        .filter((g) => g.draws > 0 || g.shadowDraws > 0)
+        .sort((a, b) => b.draws - a.draws || b.triangles - a.triangles);
+      return {
+        rendererCalls: renderer.info.render.calls,
+        rendererTriangles: renderer.info.render.triangles,
+        geometries: renderer.info.memory.geometries,
+        textures: renderer.info.memory.textures,
+        groups,
+      };
+    },
     setVerificationView: (target, angle = 'approach') => {
       cameraRig.setVerificationView(target, angle);
       renderOnce();
@@ -1321,7 +1592,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       feedbackFx.setVisible(visible);
       overlaysVisible = visible;
       gunFx.setVisible(visible);
-      maskUpFx.setVisible(visible);
+      if (!visible) {
+        holdRing.update(null);
+        criticalHud.update(null, false);
+      }
       if (!visible) gps.toggleOverlay(false);
       renderOnce();
     },
@@ -1427,6 +1701,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     lastTime = now;
     fpsEma = fpsEma * 0.9 + (1000 / Math.max(1, rawDtMs)) * 0.1;
     hud.setFps(Math.round(fpsEma));
+    const prof = profilingFrames;
     const cpuStart = performance.now();
     renderer.info.reset();
     accumulator += frameDt;
@@ -1438,54 +1713,87 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
     let steps = 0;
     while (accumulator >= FIXED_DT) {
-      poses.capture(sim.vehicles, sim.agents);
+      poses.capture([...sim.vehicles, ...sim.friendCruisers.cars], [...sim.agents, ...sim.friendOfficers.people]);
       sim.step(readInput(), FIXED_DT);
       accumulator -= FIXED_DT;
       steps++;
     }
+    const tSim = prof ? performance.now() : 0;
     // ?interp=0 draws raw sim poses (A/B checks of frame smoothness)
     poses.alpha = held() || noInterp ? 1 : accumulator / FIXED_DT;
-    syncSceneMeshes(frameDt);
-    updateCameraFocus();
+    syncSceneMeshes(frameDt, steps > 0 || held());
+    if (syncProf) profFrameCount++;
+    const tSync = prof ? performance.now() : 0;
+    updateCameraFocus(frameDt);
     // Mouse movement since the last 60 Hz sim step is previewed on the camera right away, so looking around
     // stays smooth on high-refresh screens (the sim applies the same delta on its next step).
     const me = poses.agent(sim.getLocalAgent(), true);
     const simVeh = sim.getLocalVehicle();
     const localVeh = simVeh ? poses.vehicle(simVeh) : rideView();
     const viewAgent =
-      !localVeh && sim.fishing.line?.phase !== 'fight' && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
+      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && !sim.canvases.active && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
         ? { ...me, yaw: me.yaw - mouseLookX * LOOK_SENS_X, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, me.pitch - mouseLookY * LOOK_SENS_Y)) }
         : me;
+    cameraRig.knockedDown = sim.knockdown.down;
     cameraRig.update(viewAgent, localVeh, sim.vehicles[0] && poses.vehicle(sim.vehicles[0]), frameDt);
-    updateTrafficMeshes();
+    updateStreetLife();
+    const tCam = prof ? performance.now() : 0;
     const { camera } = cameraRig;
     camera.updateMatrixWorld();
     const axes = camera.matrixWorld.elements;
     if (!held() && !document.hidden) {
       engineAudio ??= createEngineAudio();
-      engineAudio?.update(crewEngines(), { position: camera.position, rightX: axes[0], rightZ: axes[2] }, cameraRig.playMode === 'driver');
+      const engines = crewEngines(), ear = { position: camera.position, rightX: axes[0], rightZ: axes[2] };
+      engineAudio?.update(engines, ear, cameraRig.playMode === 'driver');
+      carNoises ??= createCarNoiseAudio();
+      carNoises?.update(crewCarNoises(engines), ear);
+      rimAudio ??= createRimAudio();
+      rimAudio?.update(onRims.map((v) => ({ id: v.id, pos: v.pos, speed: v.speed, flats: flatCount(v) })), ear);
     } else silenceEngines();
     if (sim.traffic && !held() && !document.hidden) {
       trafficAudio ??= createTrafficAudio();
-      trafficAudio?.update(sim.traffic.cars, { position: camera.position, rightX: axes[0], rightZ: axes[2], through: throughEarth });
+      trafficAudio?.update(sim.traffic.cars.filter((c) => c.health !== 0), { position: camera.position, rightX: axes[0], rightZ: axes[2], through: throughEarth });
     } else silenceTraffic();
     updateRadio();
+    const tAudio = prof ? performance.now() : 0;
     skyDome.position.copy(cameraRig.camera.position);
     hud.updateObjectiveMarker(cameraRig.camera);
     feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec, cameraRig.insideVehicleId !== null);
     updateMaskUp();
+    updateFpsGun(frameDt);
+    const tHud = prof ? performance.now() : 0;
     updateLighting();
     cityScene.updateInteriors(cameraRig.camera.position, QUALITY_PRESETS[activeQuality].interiorCullDistance);
     lightRooms();
     nearDetail(cameraRig.camera.position);
-    updateFpsGun(frameDt);
+    const tLight = prof ? performance.now() : 0;
+    if (shouldUpdateShadowMap(shadowSync, steps, lighting.sun.target.position.x, lighting.sun.target.position.z, false)) {
+      renderer.shadowMap.needsUpdate = true;
+    }
     postFx.render();
-    recordFrameStat(rawDtMs, steps, performance.now() - cpuStart);
+    const tEnd = performance.now();
+    if (prof) {
+      phaseStats.push({
+        dtMs: rawDtMs,
+        steps,
+        totalCpuMs: tEnd - cpuStart,
+        simStepMs: tSim - cpuStart,
+        syncSceneMs: tSync - tSim,
+        camTrafficMs: tCam - tSync,
+        audioMs: tAudio - tCam,
+        hudFxMs: tHud - tAudio,
+        lightingCullMs: tLight - tHud,
+        renderMs: tEnd - tLight,
+        calls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+      });
+    }
+    recordFrameStat(rawDtMs, steps, tEnd - cpuStart);
   };
 
   applyQuality(activeQuality, false);
   syncSceneMeshes(0);
-  updateCameraFocus();
+  updateCameraFocus(0);
   cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle(), sim.vehicles[0], 1 / 60);
   updateLighting();
   cityScene.updateInteriors(cameraRig.camera.position, QUALITY_PRESETS[activeQuality].interiorCullDistance);
@@ -1551,10 +1859,13 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     sim.dispose();
     fishingRig.dispose();
     fishingHud.dispose();
+    canvasRig.dispose();
+    canvasHud.dispose();
     taxiMeshes.dispose();
     crowd.dispose();
     witnesses.dispose();
     friendTags.dispose();
+    heatLadder.dispose();
     glassFx.dispose();
     disposed = true;
     traffic?.dispose();
@@ -1568,7 +1879,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     silenceTraffic();
     silenceEngines();
     postFx.dispose();
-    envRT.dispose();
+    environment.dispose();
     renderer.dispose();
     container.innerHTML = '';
   };

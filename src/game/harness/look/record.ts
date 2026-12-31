@@ -10,6 +10,7 @@ import { HARBOR_CITY } from '../../data/harborCity';
 import { VEHICLE_ARCHETYPES } from '../../data/vehicleConfig';
 import { resolveCityPlacementVec3 } from '../../data/sites';
 import { streetLayout } from '../../data/streetLayout';
+import { garageLines } from '../garageLines';
 import { fishingSpots } from '../../sim/fishing';
 import { buildGarageDoors, buildSwingDoors } from '../../sim/doors';
 
@@ -383,7 +384,7 @@ async function streets(d: Driver): Promise<string[]> {
   return log;
 }
 
-/** Chase camera through the multi-level parking garage: ground floor, up both ramps to the top deck and out (#30). */
+/** Chase camera through the multi-level parking garage: up to the roof, back down and out the far side (#30, #642). */
 async function garage(d: Driver): Promise<string[]> {
   const log: string[] = [];
   d.rec(false);
@@ -391,19 +392,14 @@ async function garage(d: Driver): Promise<string[]> {
   await d.run({ cmd: 'cheat', teleport: { x: start.x, z: start.z } });
   await d.wait(0.5);
   d.rec(true);
-  const route: [string, string][] = [
-    ['26,-70', 'Into the parking garage, ground floor'],
-    ['26,-95', 'Up the ramp to deck 1'],
-    ['40,-95', 'Deck 1'],
-    ['42,-86', 'Up the ramp to the top deck'],
-    ['42,-68', 'Up the ramp to the top deck'],
-    ['34,-66', 'Top deck'],
-  ];
-  for (const [wp, label] of route) {
-    await d.caption(label);
-    const st = await d.goto(wp, { radius: 2.5, maxSec: 20 });
-    log.push(`${wp}: ${st}`);
-    await d.still(`garage_${wp.replace(/[,-]/g, '_')}`);
+  const floor = (y: number) => (y < 1 ? 'Ground floor' : y < 5 ? 'First floor' : 'Roof');
+  // the sharp ends of the line are bends: every other point is plenty for the autopilot
+  const line = garageLines(HARBOR_CITY).central.filter((_, i, all) => i % 2 === 0 || i === all.length - 1);
+  for (const [i, [x, y, z]] of line.entries()) {
+    await d.caption(floor(y));
+    const st = await d.goto(`${x.toFixed(1)},${z.toFixed(1)}`, { radius: 3, maxSec: 12 });
+    log.push(`${x.toFixed(1)},${z.toFixed(1)}: ${st}`);
+    if (i % 4 === 0) await d.still(`garage_${i}`);
   }
   await d.wait(0.8);
   d.rec(false);
@@ -646,6 +642,47 @@ async function civilians(d: Driver, only?: number): Promise<string[]> {
       }
       await d.still(`${pace}_${view}_after`);
     }
+  }
+  await d.freeCam(null);
+  await d.hud(true);
+  return log;
+}
+
+/** A car hitting you on foot (#719): thrown limp, then back up. View: chase, side, low, close (beside the body all the way) or overview (the same spot for both speeds). */
+async function knockdown(d: Driver, view: 'chase' | 'side' | 'low' | 'close' | 'overview'): Promise<string[]> {
+  const log: string[] = [];
+  const road = HARBOR_CITY.roads.find((r) => r.id === 'road_central_blvd_n')!;
+  const x = road.x + 4, hitZ = road.z + 18; // as civilians(), beside a street lamp
+  await d.hud(false);
+  for (const [label, pace] of [['Knocked down at 12 m/s', 12], ['Knocked out at 22 m/s', 22]] as const) {
+    d.rec(false);
+    await d.run({ cmd: 'cheat', heat: 0 });
+    const slide = (pace * pace) / 20;
+    const beside = (at: { x: number; z: number }) => [at.x - 4, 1.1, at.z + 1, at.x, 0.5, at.z];
+    await d.freeCam(view === 'chase' ? null : view === 'close' ? beside({ x, z: hitZ }) : view === 'overview' ? [x - 15, 11, hitZ + 12, x, 0, hitZ + 12]
+      : view === 'side' ? [x - 6 - pace * 0.4, 1.6, hitZ + slide * 0.5, x, 0.7, hitZ + slide * 0.5] : [x - 3.2, 0.45, hitZ + slide * 1.2 + 3, x, 0.6, hitZ + slide * 0.4]);
+    await d.run({ cmd: 'cheat', teleport: { x, z: hitZ, yaw: 0 } });
+    await d.wait(0.5);
+    const rolled = await d.run({ cmd: 'cheat', rollCar: pace });
+    log.push(`${label} ${view}: ${JSON.stringify(rolled.result)} at ${JSON.stringify(rolled.obs?.player.pos)}`);
+    if (view !== 'close' && view !== 'overview') await d.caption(`${label} (${view})`); // those go to a blind reviewer
+    d.rec(true);
+    let hit = -1;
+    for (let t = 0; t < 14; t += d.slice) {
+      await d.wait(d.slice);
+      const { obs } = await d.run({ cmd: 'observe' });
+      if (hit < 0 && obs!.player.health < 100) hit = t;
+      const since = t - hit;
+      if (view === 'close') await d.freeCam(beside(obs!.player.pos));
+      if (view === 'close' && hit >= 0 && since < 1.4) await d.still(`${pace}_${view}_${since.toFixed(2)}s`);
+      else if (hit >= 0 && [0.15, 0.45, 0.9, 1.5, 2.4, 3.3, 4.5, 5.7].some((m) => Math.abs(since - m) < d.slice / 2)) await d.still(`${pace}_${view}_${since.toFixed(1)}s`);
+      if (hit >= 0 && obs!.player.health > 0 && t > hit + 1 && !obs!.player.knockedDown) {
+        await d.wait(1.2);
+        break;
+      }
+    }
+    log.push(`${label} ${view}: hit at ${hit.toFixed(2)} s`);
+    await d.still(`${pace}_${view}_up`);
   }
   await d.freeCam(null);
   await d.hud(true);
@@ -920,6 +957,248 @@ async function nightCheckpoint(d: Driver): Promise<string[]> {
 }
 
 /**
+ * The police heat ladder (#47), one take per Heat level: Heat 1 a cop walks up to detain you; Heat 2 a blockade
+ * goes up across the boulevard ahead; Heat 3 a spike strip; Heat 4 the helicopter flies in and holds you in its
+ * searchlight; Heat 5 citywide lockdown with the helicopter overhead. Only harness commands, so the same loop
+ * records a "before" on a branch without the ladder. Run it with --hour=13 and --hour=22.
+ */
+async function heat(d: Driver): Promise<string[]> {
+  const log: string[] = [];
+  const road = HARBOR_CITY.roads.find((r) => r.id === 'road_central_blvd_n')!;
+  const lane = road.x + road.width / 4;
+  const south = road.z - road.depth / 2 + 8;
+  const sp = HARBOR_CITY.spawns.find((s) => s.id === 'spawn_police_1')!;
+  const yaw = sp.yaw ?? 0;
+  const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = -fz, rz = fx;
+  const drive = async (sec: number) => {
+    for (let t = 0; t < sec; t += d.slice) {
+      await d.run({ cmd: 'hold', input: { throttle: 1 }, seconds: d.slice });
+      await d.frame();
+    }
+  };
+  const fresh = async () => {
+    d.rec(false);
+    await d.run({ cmd: 'reset' });
+    await d.run({ cmd: 'wait', seconds: 0.5 });
+  };
+  await d.hud(false);
+
+  // Heat 1: on foot by the precinct's dispatch point, a cruiser parks ahead and the cop walks up to detain you
+  await fresh();
+  await d.run({ cmd: 'press', button: 'enter_exit' });
+  await d.run({ cmd: 'cheat', teleport: { x: sp.x, z: sp.z, y: sp.baseY, yaw: yaw + Math.PI }, dirty: 0 });
+  const mid = { x: sp.x + fx * 5, z: sp.z + fz * 5 };
+  await d.freeCam([mid.x + rx * 7.5 - fx * 1.5, sp.baseY + 1.9, mid.z + rz * 7.5 - fz * 1.5, mid.x, sp.baseY + 1, mid.z]);
+  await d.caption('Heat 1: officers detain you');
+  d.rec(true);
+  try {
+    await d.run({ cmd: 'cheat', summon: 'police', heat: 1 });
+  } catch {
+    await d.run({ cmd: 'cheat', heat: 1 });
+  }
+  await d.wait(5);
+  await d.still('heat1_detain');
+  log.push(`Heat 1: ${(await d.run({ cmd: 'observe' })).obs!.heat}`);
+
+  // Heat 2 and 3: driving up the boulevard, a blockade (2) or a spike strip (3) goes down ahead
+  // (the blockade goes up about 80 m ahead, the spike strip about 55 m)
+  for (const [level, label, cam] of [
+    [2, 'Heat 2: a blockade goes up ahead', [lane + 7, 5, south + 48, lane, 0.5, south + 82]],
+    [3, 'Heat 3: a spike strip ahead', [lane - 5, 3.5, south + 38, lane, 0, south + 58]],
+  ] as const) {
+    await fresh();
+    await d.run({ cmd: 'cheat', teleport: { x: lane, z: south, y: 0, yaw: 0 } });
+    await d.run({ cmd: 'cheat', heat: level });
+    await d.freeCam([...cam]);
+    await d.caption(label);
+    d.rec(true);
+    await drive(3.6);
+    await d.still(`heat${level}_road_a`);
+    await drive(5);
+    await d.still(`heat${level}_road_b`);
+    log.push(`${label}: heat ${(await d.run({ cmd: 'observe' })).obs!.heat}`);
+  }
+
+  // Heat 4 and 5: on the scrapyard garage roof, out of the cruisers' reach; the helicopter comes from the precinct
+  const roof = HARBOR_CITY.sites.find((s) => s.id === 'garage_rooftop')!.nodes.stash;
+  for (const [level, label] of [[4, 'Heat 4: bridges lock, the helicopter tracks you'], [5, 'Heat 5: citywide lockdown']] as const) {
+    await fresh();
+    await d.run({ cmd: 'press', button: 'enter_exit' });
+    await d.run({ cmd: 'cheat', teleport: { x: roof.x, z: roof.z, y: roof.baseY, yaw: 0 } });
+    await d.run({ cmd: 'cheat', heat: level });
+    // it lifts off the precinct roof and flies over (fast-forwarded with --clip)
+    await d.run({ cmd: 'wait', seconds: 13 });
+    await d.freeCam([roof.x - 44, roof.baseY + 4, roof.z - 44, roof.x, roof.baseY + 27, roof.z]);
+    await d.caption(label);
+    d.rec(true);
+    await d.wait(6);
+    await d.still(`heat${level}_sky`);
+    log.push(`${label}: heat ${(await d.run({ cmd: 'observe' })).obs!.heat}`);
+  }
+  await d.freeCam(null);
+  await d.hud(true);
+  return log;
+}
+
+/**
+ * Critically injured (#47): run over by a car with nobody to help; a friend lying there; and an officer walking over
+ * with the cuffs. The first two run on a build without the state as well, for a "before". Run it with --hour=13 and --hour=22.
+ */
+async function critical(d: Driver): Promise<string[]> {
+  const log: string[] = [];
+  const road = HARBOR_CITY.roads.find((r) => r.id === 'road_central_blvd_n')!;
+  const x = road.x + 4, z = road.z + 18;
+  const player = async () => (await d.run({ cmd: 'observe' })).obs!.player;
+  const beside = (p: { x: number; z: number }, off: number, y: number) => [p.x - off, y, p.z + off * 0.4, p.x, 0.5, p.z];
+
+  await d.run({ cmd: 'cheat', teleport: { x, z, yaw: 0 }, rollCar: 22 });
+  d.rec(true);
+  let hit = -1;
+  for (let t = 0; t < 12; t += d.slice) {
+    await d.wait(d.slice);
+    if (hit < 0 && (await player()).health < 100) hit = t;
+    if (hit >= 0 && Math.abs(t - hit - 3) < d.slice / 2) await d.still('runover_3s');
+    if (hit >= 0 && t - hit > 4) break;
+  }
+  log.push(`hit at ${hit.toFixed(2)} s`);
+
+  d.rec(false);
+  await d.run({ cmd: 'reset' });
+  await d.run({ cmd: 'wait', seconds: 0.5 });
+  await d.run({ cmd: 'press', button: 'enter_exit' });
+  await d.run({ cmd: 'wait', seconds: 0.5 });
+  await d.run({ cmd: 'cheat', teleport: { x: x + 9, z, yaw: 0 }, downedFriend: 'Sam' }); // on the pavement
+  await d.run({ cmd: 'cheat', teleport: { x: x + 9, z, yaw: 0.8 } }); // so you don't stand in front of them
+  d.rec(true);
+  await d.wait(1);
+  await d.still('friend');
+  if ((await player()).critical === undefined) return log; // a build without it
+
+  d.rec(false);
+  await d.run({ cmd: 'reset' });
+  await d.run({ cmd: 'wait', seconds: 0.5 });
+  await d.run({ cmd: 'press', button: 'enter_exit' });
+  await d.run({ cmd: 'wait', seconds: 0.5 });
+  await d.run({ cmd: 'cheat', teleport: { x: x + 10, z: z + 14, yaw: 0 }, summon: 'police', heat: 3 }); // off the road: traffic shoves an officer aside
+  await d.run({ cmd: 'cheat', injured: 'police' });
+  d.rec(true);
+  await d.wait(1.5);
+  await d.still('police_coming');
+  for (let t = 0; t < 20 && !(await player()).critical?.cuffs; t += d.slice) await d.wait(d.slice);
+  const at = (await player()).pos;
+  await d.wait(1.5);
+  await d.still('cuffing_hud');
+  await d.hud(false);
+  for (const [view, off, y] of [['side', 3.2, 1.3], ['far', -3.2, 1.3], ['low', 2.6, 0.4], ['above', 4.5, 4.5]] as const) {
+    await d.freeCam(beside(at, off, y));
+    await d.wait(0.05);
+    await d.still(`cuffing_${view}`);
+  }
+  log.push(`cuffs ${JSON.stringify((await player()).critical)}`);
+  await d.freeCam(null);
+  await d.hud(true);
+  await d.wait(5);
+  await d.still('after_cuffs');
+  return log;
+}
+
+/**
+ * A Front Raid at the laundromat (#517): the cruiser pulls up, two officers walk in through the door, one works on the
+ * safe in the back office, and when the clock runs out they take the cash and leave. Ends on the register showing it.
+ */
+async function raid(d: Driver): Promise<string[]> {
+  const log: string[] = [];
+  const site = HARBOR_CITY.sites.find((s) => s.id === 'bldg_front_laundromat')!;
+  const { raid_curb: curb, front_entry: door, raid_safe: safe, back_office: office } = site.nodes;
+  const obs = async () => (await d.run({ cmd: 'observe' })).obs!;
+  const forecourt = [curb.x + 10, 5, curb.z - 12, (curb.x + door.x) / 2, 1.2, (curb.z + door.z) / 2];
+  const inside = [office.x, 2.5, office.z + 1.5, safe.x, 0.9, safe.z - 0.6];
+  if ((await obs()).vehicle) await d.run({ cmd: 'press', button: 'enter_exit' });
+  // the player waits round the corner, out of the shot, so the police drive up to an empty forecourt
+  await d.run({ cmd: 'cheat', teleport: { x: curb.x + 16, z: curb.z - 18, yaw: Math.PI } });
+  await d.freeCam(forecourt);
+  await d.wait(1);
+  await d.caption('Front Raid: police drive up to the laundromat');
+  await d.run({ cmd: 'cheat', frontRaid: { front: 'front_laundromat', safe: 5000 } });
+  let arrived = -1;
+  let atDoor = -1;
+  const near = (o: { x: number; z: number }, p: { x: number; z: number }, m: number) => Math.hypot(o.x - p.x, o.z - p.z) < m;
+  for (let t = 0; t < 70; t += d.slice) {
+    await d.wait(d.slice);
+    const o = await obs();
+    if (arrived < 0 && o.raid?.stage !== 'coming') {
+      arrived = t;
+      log.push(`cruiser parked after ${t.toFixed(1)} s`);
+      await d.still('parked');
+    }
+    // the first officer stepping through the open door, then both inside
+    if (arrived >= 0 && atDoor < 0 && o.raidTeam?.officers.some((a) => !a.inCar && near(a, door, 1.2))) {
+      atDoor = t;
+      await d.still('walking_in');
+    }
+    if (atDoor >= 0 && Math.abs(t - atDoor - 1.5) < d.slice / 2) await d.still('walking_in');
+    if (atDoor >= 0 && t > atDoor + 5) break;
+  }
+  await d.freeCam(inside);
+  await d.caption('An officer works on the safe in the back office');
+  for (let t = 0; t < 14; t += d.slice) {
+    await d.wait(d.slice);
+    if ((await obs()).raid?.working && t > 3) break;
+  }
+  await d.wait(4);
+  await d.still('at_safe');
+  const left = (await obs()).raid?.secondsLeft ?? 0;
+  log.push(`officer at the safe, ${left} s left`);
+  await d.run({ cmd: 'wait', seconds: Math.max(0, left - 4) }); // skip ahead, unrecorded, to the last seconds
+  await d.caption('Nobody stopped them: the safe is seized');
+  // the still once both officers have walked out of the office, so the emptied desk and safe are in plain view
+  let over = -1;
+  for (let t = 0; t < 20; t += d.slice) {
+    await d.wait(d.slice);
+    const o = await obs();
+    if (over < 0 && !o.raid) over = t;
+    const gone = (o.raidTeam?.officers ?? []).every((a) => a.inCar || !near(a, safe, 9));
+    if (over >= 0 && (gone || t > over + 8)) {
+      await d.still('seized');
+      break;
+    }
+  }
+  await d.freeCam(forecourt);
+  await d.caption('The officers walk out and drive off');
+  // closing in on the cruiser, the camera moves round to its front quarter on the street side, with the lit shop
+  // windows and the headlights on them; the still is both officers at its doors, about to get in
+  let shot = false, close = false;
+  for (let t = 0; t < 30; t += d.slice) {
+    await d.wait(d.slice);
+    const team = (await obs()).raidTeam;
+    const car = team?.car;
+    const walking = team?.officers.filter((a) => !a.inCar) ?? [];
+    if (!close && car && walking.some((a) => near(a, car, 6))) {
+      close = true;
+      await d.freeCam([car.x + 3.5, 3.4, car.z + 7, car.x - 0.4, 0.9, car.z - 0.3]);
+    }
+    const boarding = walking.length === 2 && walking.every((a) => near(a, car!, 2.2)) && walking.some((a) => near(a, car!, 1.8));
+    if (!shot && car && Math.abs(car.speed) < 0.5 && (boarding || (walking.length === 1 && near(walking[0], car, 1.8)))) {
+      shot = true;
+      await d.still('leaving');
+    }
+    if (!car || (shot && Math.abs(car.speed) > 3 && t > 6)) break;
+  }
+  if (!shot) await d.still('leaving');
+  await d.wait(2);
+  await d.freeCam(null);
+  const front = HARBOR_CITY.frontBusinesses.find((f) => f.id === 'front_laundromat')!;
+  await d.run({ cmd: 'cheat', teleport: { x: front.x + 1.2, z: front.z, yaw: -Math.PI / 2 } });
+  await d.caption('The register shows what was taken');
+  await d.wait(1);
+  await d.run({ cmd: 'press', button: 'interact' });
+  await d.wait(3);
+  await d.still('register');
+  log.push((await obs()).events.filter((e) => /RAID|POLICE|OFFICER/.test(e)).join(' / '));
+  return log;
+}
+
+/**
  * Camera framing (#30), each beat staged the same way on any build so before/after captures match. pole: a
  * street lamp on the lens-to-player line, standing and walking past it; wall: walking along a building face;
  * pickup: walking up to a freight pallet and lifting it; trunk: loading it into the van's open doors; drive: the
@@ -1162,9 +1441,50 @@ async function curfew(d: Driver): Promise<string[]> {
   return log;
 }
 
+/** A friend's chasing cruiser (#763), pretend in one game: the player's car drives into it, from behind and from the side */
+async function friendcops(d: Driver): Promise<string[]> {
+  const log: string[] = [];
+  const at = HARBOR_CITY.spawns.find((s) => s.id === 'spawn_player_sedan')!;
+  // out in the street, heading away from the garage bay
+  const sx = at.x;
+  const sz = at.z - 20;
+  await d.hud(false);
+  d.rec(false);
+  await d.placeCar(sx, 0, sz, Math.PI);
+  if (!(await d.run({ cmd: 'observe' })).obs!.vehicle) {
+    await d.run({ cmd: 'cheat', teleport: { x: sx + 2.4, z: sz } });
+    await d.wait(0.4);
+    await d.run({ cmd: 'press', button: 'enter_exit' });
+    await d.wait(0.8);
+    await d.placeCar(sx, 0, sz, Math.PI);
+  }
+  await d.wait(0.5);
+  const cop = (await d.run({ cmd: 'cheat', summon: 'friend_police' })).result;
+  log.push(JSON.stringify(cop));
+  for (const [view, cam] of [['chase', null], ['above', [sx - 9, 8, sz - 4, sx, 0.6, sz - 9]]] as const) {
+    await d.placeCar(sx, 0, sz + 16, Math.PI);
+    await d.freeCam(cam ? [...cam] : null);
+    await d.wait(0.8);
+    d.rec(true);
+    await d.caption(`Friend's cruiser: ${view}`);
+    for (let t = 0; t < 3.6; t += d.slice) {
+      await d.run({ cmd: 'hold', input: { throttle: 1 }, seconds: d.slice });
+      await d.frame();
+    }
+    await d.wait(1);
+    await d.still(`friendcops_${view}`);
+    d.rec(false);
+    const obs = (await d.run({ cmd: 'observe' })).obs!;
+    log.push(`${view}: car ${(sz - obs.player.pos.z).toFixed(2)} m past the start spot (the cruiser stands 10 m past it)`);
+  }
+  await d.freeCam(null);
+  await d.hud(true);
+  return log;
+}
+
 /**
  * Damaged-car smoke (#771): a pickup, a van, a sedan and a box truck, each parked hurt on East Avenue and seen from
- * the chase camera, the side, a friend's eye height at the front corner and from above. Then three sedans side by side,
+ * the chase camera, the side, low beside it, a friend's eye height at the front corner and from above. Then three sedans side by side,
  * lightly hurt, badly hurt and wrecked, and a short drive in the badly hurt pickup. Pass --hour=13 or --hour=22.
  */
 async function smoke(d: Driver): Promise<string[]> {
@@ -1203,6 +1523,7 @@ async function smoke(d: Driver): Promise<string[]> {
     const L = VEHICLE_ARCHETYPES[arch].length;
     await shoot(`${arch}_chase`, null);
     await shoot(`${arch}_side`, [c.x + rx * (L + 5), y + 1.7, c.z + rz * (L + 5), c.x, y + 1.6, c.z]);
+    await shoot(`${arch}_low`, [c.x + rx * (L + 3), y + 0.4, c.z + rz * (L + 3), c.x, y + 1.9, c.z]);
     await shoot(`${arch}_friend`, [c.x + fx * (L + 3) + rx * 3.5, y + 1.65, c.z + fz * (L + 3) + rz * 3.5, c.x, y + 1.7, c.z]);
     await shoot(`${arch}_elevated`, [c.x - fx * 12 + rx * 10, y + 13, c.z - fz * 12 + rz * 10, c.x, y + 1, c.z]);
     // close beside the nose: where the smoke starts, against the cab
@@ -1221,6 +1542,28 @@ async function smoke(d: Driver): Promise<string[]> {
     await shoot('ladder_close', [c.x + fx * 7 + rx * 5, y + 2, c.z + fz * 7 + rz * 5, c.x + rx * 5, y + 2.5, c.z + rz * 5]);
     log.push('ladder: 40%, 15%, wrecked');
   }
+  if (ONLY === 'film') {
+    // the same sedan low from the side, hurt, badly hurt and wrecked, then the badly hurt one driving off under the chase camera
+    const c = at(100);
+    const id = await getIn('sedan', c, 0.4);
+    await d.freeCam([c.x + rx * 9, y + 0.8, c.z + rz * 9, c.x, y + 2.1, c.z]);
+    for (const share of [0.4, 0.15, 0]) {
+      await d.run({ cmd: 'cheat', carHealth: share });
+      await d.wait(3);
+      d.rec(true);
+      await d.wait(4);
+      d.rec(false);
+    }
+    await d.freeCam(null);
+    await d.placeCar(at(40).x, y, at(40).z, yaw);
+    await d.run({ cmd: 'cheat', carHealth: 0.15 });
+    await d.wait(3);
+    d.rec(true);
+    await d.wait(1);
+    await d.hold({ throttle: 0.6 }, 4);
+    d.rec(false);
+    log.push(`film: ${id}`);
+  }
   if (!ONLY || ONLY === 'drive') {
     await getIn('pickup', at(40), 0.15);
     await d.freeCam(null);
@@ -1235,8 +1578,9 @@ async function smoke(d: Driver): Promise<string[]> {
   return log;
 }
 
-const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { camera, curfew, smoke, freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews, night_checkpoint: nightCheckpoint,
+const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { critical, heat, raid, friendcops, camera, curfew, smoke, freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews, night_checkpoint: nightCheckpoint,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
+  ...Object.fromEntries((['chase', 'side', 'low', 'close', 'overview'] as const).map((v) => [`knockdown-${v}`, (d: Driver) => knockdown(d, v)])),
   fishing: (d) => fishing(d, 'behind', ['bass:20', 'catfish:24', 'butterfly:0.8']), 'fishing-side': (d) => fishing(d, 'side', ['bass:14']), 'fishing-low': (d) => fishing(d, 'low', ['catfish:16']),
   maskup, fpsgun, ...Object.fromEntries(['sidearm', 'smg', 'shotgun', 'bolt_rifle', 'machine_gun', 'indoors'].map((g) => [`fpsgun-${g}`, (d: Driver) => fpsgun(d, g)])), ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
 

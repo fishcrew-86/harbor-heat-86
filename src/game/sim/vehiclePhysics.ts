@@ -4,6 +4,7 @@ import { duckUnderCeiling, isBelowGround } from './belowGround';
 import { clamp, distXZ, lerp, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from './math';
 import { resolveRampSides } from './rampSides';
 import { settleBody, stepSprungBody } from './sprungBody';
+import { flatHandling } from './flatTyres';
 import { stepBoatPhysics } from './boatPhysics';
 import { computeCargoLoadRatio, computeGroundCargoFactors } from './cargoWeight';
 import { recoverPlane, stepPlanePhysics } from './planePhysics';
@@ -129,7 +130,8 @@ export function stepVehiclePhysics(
   // Physical cargo weight scales accel, top speed, braking and turn radius (#7, ADR-008)
   const cargo = computeGroundCargoFactors(computeCargoLoadRatio(v));
   const healthFactor = v.disabled ? 0 : 0.72 + 0.28 * (v.health / v.maxHealth);
-  const maxSpeed = spec.maxSpeed * healthFactor * cargo.maxSpeedScale;
+  const rims = flatHandling(v);
+  const maxSpeed = Math.min(rims.topSpeed, spec.maxSpeed * healthFactor * cargo.maxSpeedScale);
   const reverseMax = 11.0;
 
   const targetSteer = clamp(input.steer, -1, 1);
@@ -139,7 +141,7 @@ export function stepVehiclePhysics(
 
   if (v.grounded) {
     const accelForce = spec.accelForce * healthFactor * cargo.accelScale;
-    const brakeForce = 25.0 * cargo.brakeScale;
+    const brakeForce = 25.0 * cargo.brakeScale * rims.brakes;
 
     if (effThrottle > 0.05) {
       if (fwdSpeed < -0.5) fwdSpeed += brakeForce * dt;
@@ -154,18 +156,21 @@ export function stepVehiclePhysics(
     }
 
     if (effHandbrake) fwdSpeed *= Math.max(0, 1 - dt * 1.6);
-    fwdSpeed = clamp(fwdSpeed, -reverseMax, maxSpeed);
+    // bare rims scrub off what they can't carry instead of stopping the car dead
+    const fastest = Math.max(maxSpeed, rims.topSpeed < Infinity ? fwdSpeed - 14 * dt : 0);
+    fwdSpeed = clamp(fwdSpeed, -reverseMax, fastest);
 
     const speedNorm = clamp(Math.abs(fwdSpeed) / 7.0, 0, 1);
     const highSpeedDamp = lerp(1.0, 0.65, clamp(Math.abs(fwdSpeed) / 32.0, 0, 1));
-    const { agility = 1, grip: tyres = 43 } = HANDLING[v.archetype] ?? {};
+    const { agility: nimble = 1, grip: rubber = 43 } = HANDLING[v.archetype] ?? {};
+    const agility = nimble * rims.agility, tyres = rubber * rims.grip;
     const driftTurnBoost = v.drifting ? 1.42 : 1.0;
     const turnDir = fwdSpeed >= -0.1 ? 1 : -1;
     // The front wheels ask for a turn, the body takes it up with some inertia, and the tyres can only bend the
     // car's path so hard: past that it runs wide and slides instead of pivoting (#515). A load widens every turn (#7).
     const heavy = v.archetype === 'van' || v.archetype === 'truck';
     const grip = v.drifting ? GRIP_HANDBRAKE : tyres;
-    const wanted = -v.steerAngle * 2.4 * agility * speedNorm * highSpeedDamp * driftTurnBoost * turnDir;
+    const wanted = -v.steerAngle * 2.4 * agility * speedNorm * highSpeedDamp * driftTurnBoost * turnDir + rims.pull * speedNorm * turnDir;
     const most = (tyres * (v.drifting ? 1.5 : 1.08)) / Math.max(1, Math.abs(fwdSpeed));
     v.yawVel += (clamp(wanted, -most, most) * cargo.turnScale - v.yawVel) * (1 - Math.exp(-(heavy ? TURN_IN_HEAVY : TURN_IN) * dt));
     v.yaw += v.yawVel * dt;
@@ -381,6 +386,24 @@ function projectedRadius(body: ReturnType<typeof roadBody>, x: number, z: number
     + body.halfWidth * Math.abs(body.fz * x - body.fx * z);
 }
 
+/** What a car rammed at this closing speed (m/s) loses, above `RAM_SPEED` */
+export const ramDamage = (impactSpeed: number): number => clamp((impactSpeed - 4.0) * 2.1, 4, 38);
+/** Slower than this (m/s), cars only bump */
+export const RAM_SPEED = 4.5;
+
+/** The car that was hit loses `dmg`, and is out at 0 */
+export function damageRammed(victim: VehicleState, dmg: number): void {
+  victim.health = Math.max(0, victim.health - dmg);
+  if (victim.health <= 0) victim.disabled = true;
+  victim.impactFlash = 1.0;
+}
+
+/** The car that rammed it loses a share: ramming alone never finishes off the rammer, and never mends a car already below that */
+export function damageRammer(attacker: VehicleState, dmg: number): void {
+  attacker.health = Math.min(attacker.health, Math.max(10, attacker.health - dmg * (attacker.hasRamBumper ? 0.15 : 0.35)));
+  attacker.impactFlash = 0.6;
+}
+
 export function vehicleContact(a: VehicleState, b: VehicleState) {
   const sa = VEHICLE_ARCHETYPES[a.archetype];
   const sb = VEHICLE_ARCHETYPES[b.archetype];
@@ -467,16 +490,12 @@ export function resolveVehicleToVehicleCollisions(vehicles: VehicleState[]): Veh
           }
           a.speed = a.vel.x * Math.sin(a.yaw) + a.vel.z * Math.cos(a.yaw);
           b.speed = b.vel.x * Math.sin(b.yaw) + b.vel.z * Math.cos(b.yaw);
-          if (impactSpeed > 4.5) {
+          if (impactSpeed > RAM_SPEED) {
             const attacker = intoB >= intoA ? a : b;
             const victim = attacker === a ? b : a;
-            const dmg = clamp((impactSpeed - 4.0) * 2.1, 4, 38);
-            victim.health = Math.max(0, victim.health - dmg);
-            // ramming alone never finishes off the rammer, and never mends a car already below that
-            attacker.health = Math.min(attacker.health, Math.max(10, attacker.health - dmg * (attacker.hasRamBumper ? 0.15 : 0.35)));
-            if (victim.health <= 0) victim.disabled = true;
-            victim.impactFlash = 1.0;
-            attacker.impactFlash = 0.6;
+            const dmg = ramDamage(impactSpeed);
+            damageRammed(victim, dmg);
+            damageRammer(attacker, dmg);
             events.push({
               attackerId: attacker.id,
               victimId: victim.id,

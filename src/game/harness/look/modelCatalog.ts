@@ -21,6 +21,12 @@ function person(over: Partial<Pedestrian>): THREE.Object3D {
   const people: Pedestrian[] = [{ id: 0, pos: new THREE.Vector3(), yaw: 0, speed: 0, near: true, state: 'idle', health: 150, scale: 0.94, rise: 0, faceUp: false, fade: 1, ...over }];
   // a second of drawing, so poses that blend in over time (hands up) have finished
   for (let t = 0; t <= 1; t += 0.25) mesh.update(people, new THREE.Vector3(), t);
+  if (mesh.shaped) {
+    // the body's shape is only known to its shader: this is what the turntable measures
+    const outline = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(mesh.shaped.corners(), 3)));
+    outline.visible = false;
+    mesh.root.add(outline);
+  }
   return mesh.root;
 }
 
@@ -52,7 +58,7 @@ export const CUSTOM_MODELS: Record<string, () => THREE.Object3D> = {
 };
 
 const ITEM_KINDS: ItemKind[] = ['cash_dirty', 'cyber_stash', 'lab_sample', 'organ_cooler', 'street_package', 'order_parcel', 'vault_duffel', 'smuggle_crate', 'freight_pallet', 'garbage_bag', ...GUN_ITEM_KINDS, 'printer_small', 'printer_medium', 'printer_huge', 'rat_pen',
-  'moving_box', 'moving_crate', 'power_cooler', 'tool_locker', 'laptop', 'fleet_screen', 'key_rack'];
+  'moving_box', 'moving_crate', 'power_cooler', 'battery_bank', 'vent_filter', 'tool_locker', 'laptop', 'fleet_screen', 'key_rack', 'corkboard'];
 const AGENT_LOOKS = ['player', 'police', 'civilian', 'fleet_driver', 'fare', ...Object.keys(GANGS).map((g) => `gang:${g}`)];
 
 /** `crew:<bay>+<pose>` */

@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, RampDef, StreetGantryDef } from '../data/types';
+import { rampProfile } from '../sim/math';
 import { HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { streetLayout } from '../data/streetLayout';
 import { ceilingOf } from '../data/walkIns';
 import { CAB } from '../data/creditTower';
 import { CAB_D, CROWN_H, TERRACE, TOP_H, towerFrame, towerOf } from '../data/towers';
+import { inGarage } from './parkingGarageArt';
 import { artParts, hasArt, type Finish, type Tint } from './artModels';
+import { catchesLamps } from './lampLight';
+import { roofTrim, wallTrim } from './farTrim';
 import { createWindowMaterial, eraGrade, getFacadeTexture } from './atmosphere';
 
 /**
@@ -24,10 +28,18 @@ const LAYERS: Record<Layer, { range: number; cell: number; shadow: boolean }> = 
   mid: { range: 170, cell: 160, shadow: false },
   near: { range: 100, cell: 80, shadow: false },
 };
-interface Put { model: string; tint?: Tint; matrix: THREE.Matrix4; layer: Layer }
+interface Put {
+  model: string; tint?: Tint; matrix: THREE.Matrix4; layer: Layer;
+  /** What it lies on, so it can ease flat far away: the wall it stands on (`off` m out from it) or the roof slope */
+  trim?: { side: DoorSide; off?: number; deep?: number; stepped?: boolean; roof?: boolean };
+  /** Catches the lamps at night: the sheds, whose own floodlights hang on these walls */
+  lamps?: boolean;
+  /** Catches them in full: a car park, lit by its own tubes */
+  lit?: boolean;
+}
 
 /** These belong to a Big Score, or are the lab */
-const LEAVE = new Set(['synchem_lab', 'casino', 'jewelry_exchange', 'art_gallery', 'armored_depot', 'evidence_lockup', 'prison']);
+const LEAVE = new Set(['synchem_lab', 'casino', 'jewelry_exchange', 'art_gallery', 'art_gallery_first', 'art_gallery_second', 'armored_depot', 'evidence_lockup', 'prison']);
 
 type Style = 'brick' | 'office' | 'works' | 'sea' | 'tower' | 'shop' | 'house' | 'unit';
 const BRICK = /linden_flats|union_press|cinema|courtyard|engine_house|foundry|pattern_shop|alley_west|front_pawn|needle|exchange_arcade/;
@@ -42,6 +54,9 @@ function styleOf(b: BuildingDef): Style {
   if (i?.dressing === 'tower' || i?.dressing === 'credit_tower') return 'tower';
   return BRICK.test(b.id) ? 'brick' : SEA.test(b.id) ? 'sea' : WORKS.test(b.id) ? 'works' : 'office';
 }
+
+/** The buildings whose walls catch their own floodlights at night */
+export const lampLitWalls = (city: CityConfig): Set<string> => new Set(city.buildings.filter((b) => styleOf(b) === 'unit').map((b) => b.id));
 
 /** Lapped boards, painted on (see `sidingMaterial`): 1 m of one 0.3 m board */
 const SIDING = 'siding';
@@ -60,6 +75,11 @@ const mixed = (a: number, b: number, t: number) => new THREE.Color(a).lerp(new T
 const SIDES: DoorSide[] = ['north', 'east', 'south', 'west'];
 const NORMAL: Record<DoorSide, [number, number]> = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] };
 type Rect = [u0: number, u1: number, y0: number, y1: number];
+
+/** Deep mouldings made of thin steps */
+const STEPPED = new Set(['ex_cornice', 'ex_corbel', 'ex_coping', 'ex_gutter']);
+/** The long thin mouldings, which ease flat from afar. Not what is built in layers a few millimetres apart (number plates, lamps, windows), nor what clasps the lit roof band: eased, one layer would sink into the next */
+const LINES = new Set([...STEPPED, ...['batten', 'belt', 'rib', 'fascia', 'fin', 'pier', 'pier_head', 'pier_foot', 'pilaster', 'pilaster_cap', 'pilaster_foot', 'sill', 'hood', 'shoe', 'jamb', 'cap', 'dentil', 'modillion', 'conduit', 'downpipe', 'pipe_clip', 'deck_edge'].map((n) => `ex_${n}`)]);
 
 /** One outside wall: u runs to the viewer's right from its middle, y up from the building's base */
 class Wall {
@@ -84,7 +104,7 @@ class Wall {
   put(model: string, u: number, y: number, layer: Layer, tint?: Tint, scale: [number, number, number] = [1, 1, 1], out = 0, roll = 0): void {
     const [x, z] = this.world(u, out + this.proud);
     const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, this.yaw, 0)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, roll)));
-    this.out.push({ model, tint, layer, matrix: new THREE.Matrix4().compose(new THREE.Vector3(x, this.b.baseY + y, z), turn, new THREE.Vector3(...scale)) });
+    this.out.push({ model, tint, layer, trim: LINES.has(model) ? { side: this.side, off: out + this.proud, deep: scale[2], stepped: STEPPED.has(model) } : undefined, matrix: new THREE.Matrix4().compose(new THREE.Vector3(x, this.b.baseY + y, z), turn, new THREE.Vector3(...scale)) });
   }
   free([u0, u1, y0, y1]: Rect): boolean {
     return u0 > -this.len / 2 - 0.4 && u1 < this.len / 2 + 0.4 && !this.taken.some(([a, b, c, d]) => a < u1 && b > u0 && c < y1 && d > y0);
@@ -486,7 +506,7 @@ function dressHouse(walls: Map<DoorSide, Wall>, b: BuildingDef, look: Look, out:
     for (let i = 0; i < n; i++) {
       const at = base.clone().add(new THREE.Vector3(0, rise, 0)).addScaledVector(down, (i * slope) / n).addScaledVector(up, 0.012);
       const m = new THREE.Matrix4().makeBasis(x.clone().multiplyScalar(long + 0.04), up, down.clone().multiplyScalar(slope / n / 0.5)).setPosition(at);
-      out.push({ model: 'ex_course', tint: { roof: i % 3 === 1 ? shade(b.houseRoof!.color, 0.9) : b.houseRoof!.color }, matrix: m, layer: 'mid' });
+      out.push({ model: 'ex_course', trim: { side: axis === 'x' ? (s > 0 ? 'south' : 'north') : s > 0 ? 'east' : 'west', roof: true }, tint: { roof: i % 3 === 1 ? shade(b.houseRoof!.color, 0.9) : b.houseRoof!.color }, matrix: m, layer: 'mid' });
     }
   }
   const yaw = axis === 'x' ? 0 : Math.PI / 2;
@@ -1070,7 +1090,7 @@ function dressDecks(city: CityConfig, out: Put[]): void {
         if (open && start < 0) start = i;
         if (open || start < 0) continue;
         const mid = -len / 2 + ((start + i) / 2) * step;
-        out.push({ model: 'ex_deck_edge', layer: 'far', tint: { concrete: mixed(d.color, 0xffffff, 0.15) },
+        out.push({ model: 'ex_deck_edge', lit: inGarage(d.id), layer: 'far', tint: { concrete: mixed(d.color, 0xffffff, 0.15) },
           matrix: at(d.x + (nx * d.width) / 2 + nz * mid, d.topY - 0.44, d.z + (nz * d.depth) / 2 - nx * mid, Math.atan2(nx, nz), [(i - start) * step, 1, 1]) });
         start = -1;
       }
@@ -1078,20 +1098,20 @@ function dressDecks(city: CityConfig, out: Put[]): void {
   }
   for (const p of city.pillars) {
     if (!COLUMNS.test(p.id)) continue;
-    out.push({ model: 'ex_column_head', layer: 'far', tint: { concrete: mixed(p.color, 0xffffff, 0.12) }, matrix: at(p.x, p.topY, p.z, 0, [p.width, 1, p.depth]) });
-    out.push({ model: 'ex_column_foot', layer: 'mid', matrix: at(p.x, p.baseY, p.z, 0, [p.width, 1, p.depth]) });
+    out.push({ model: 'ex_column_head', lit: inGarage(p.id), layer: 'far', tint: { concrete: mixed(p.color, 0xffffff, 0.12) }, matrix: at(p.x, p.topY, p.z, 0, [p.width, 1, p.depth]) });
+    out.push({ model: 'ex_column_foot', lit: inGarage(p.id), layer: 'mid', matrix: at(p.x, p.baseY, p.z, 0, [p.width, 1, p.depth]) });
   }
   for (const p of city.parapets) {
     if (p.id.startsWith('prison')) continue;
     const alongX = p.width > p.depth;
-    out.push({ model: 'ex_cap', layer: 'mid', matrix: at(p.x, p.baseY + p.height, p.z, alongX ? 0 : HALF_TURN, [alongX ? p.width : p.depth, 0.8, (alongX ? p.depth : p.width) * 1.25]) });
+    out.push({ model: 'ex_cap', lit: inGarage(p.id), layer: 'mid', matrix: at(p.x, p.baseY + p.height, p.z, alongX ? 0 : HALF_TURN, [alongX ? p.width : p.depth, 0.8, (alongX ? p.depth : p.width) * 1.25]) });
   }
 }
 
 /** The sides of a solid ramp: a plinth, piers up to the slope with brick bays between them, and a moulding under the kerb */
 function dressRamp(r: RampDef, out: Put[]): void {
   const h = r.topY - r.baseY;
-  if (r.stairs || !r.solidBase || h < 1.2) return;
+  if (r.stairs || r.build || !r.solidBase || h < 1.2) return;
   const wall = { wall: mixed(r.color, 0xfff6e2, 0.5) };
   const pierTint = { wall: mixed(r.color, 0xfff6e2, 0.25) };
   const slope = Math.atan2(h, r.length);
@@ -1102,15 +1122,16 @@ function dressRamp(r: RampDef, out: Put[]): void {
     const rise = nz * r.dirX - nx * r.dirZ > 0 ? 1 : -1; // whether it climbs to the viewer's right
     /** `t` metres up the ramp from its foot, `y` above its base */
     const put = (model: string, t: number, y: number, layer: Layer, tint?: Tint, scale?: [number, number, number], roll = 0) =>
-      out.push({ model, layer, tint, matrix: at(cx + r.dirX * (t - r.length / 2), r.baseY + y, cz + r.dirZ * (t - r.length / 2), yaw, scale, roll) });
-    put('ex_ramp_side', 0, 0, 'far', wall, [r.length * rise, h, 1]);
-    put('ex_fascia', r.length / 2 + 0.2, h / 2 - 0.23, 'mid', { trim: mixed(r.color, 0xfff6e2, 0.7) }, [Math.hypot(r.length, h) - 1.2, 1, 2], slope * rise);
+      out.push({ model, layer, tint, lit: inGarage(r.id), matrix: at(cx + r.dirX * (t - r.length / 2), r.baseY + y, cz + r.dirZ * (t - r.length / 2), yaw, scale, roll) });
+    // these two are straight from end to end, so a ramp that eases in and out goes without
+    if (!r.ease) put('ex_ramp_side', 0, 0, 'far', wall, [r.length * rise, h, 1]);
+    if (!r.ease) put('ex_fascia', r.length / 2 + 0.2, h / 2 - 0.23, 'mid', { trim: mixed(r.color, 0xfff6e2, 0.7) }, [Math.hypot(r.length, h) - 1.2, 1, 2], slope * rise);
     const foot = (0.95 / h) * r.length;
     if (h > 1.6) put('ex_panel', (foot + r.length) / 2, 0, 'mid', { wall: 0x5b5a56 }, [r.length - foot, 0.6, 1]);
     const n = Math.max(1, Math.round((r.length - foot) / 3.6));
     for (let i = 0; i <= n; i++) {
       const t = Math.min(r.length - 0.3, foot + 0.6 + (i * (r.length - foot - 0.9)) / n);
-      const top = ((t - 0.25) / r.length) * h - 0.2;
+      const top = rampProfile(r, (t - 0.25) / r.length).rise - 0.2;
       put('ex_pier', t, 0, 'mid', pierTint, [1, top, 1]);
       if (top > 1.3) put('ex_pier_foot', t, 0, 'mid');
       if (i < n && top > 1.8) {
@@ -1159,6 +1180,14 @@ function sidingPart() {
   return (siding = { finish: 'siding', geometry, material: new THREE.MeshStandardMaterial({ vertexColors: true, map, roughness: 0.85, metalness: 0 }) });
 }
 
+const lampLitPaints = new Map<THREE.Material, THREE.Material>();
+/** The same paint, catching the lamps */
+function lampLit(paint: THREE.Material): THREE.Material {
+  let lit = lampLitPaints.get(paint);
+  if (!lit) lampLitPaints.set(paint, (lit = catchesLamps(paint.clone() as THREE.MeshStandardMaterial, 0.5)));
+  return lit;
+}
+
 const trimmed = new Map<string, { finish: Finish | 'siding'; geometry: THREE.BufferGeometry; material: THREE.Material }[]>();
 /** A part's geometry without the faces that lie flat against the wall */
 function wallParts(model: string, tint?: Tint) {
@@ -1190,6 +1219,14 @@ function wallParts(model: string, tint?: Tint) {
   return parts;
 }
 
+const litCopies = new Map<THREE.Material, THREE.Material>();
+/** The same finish, catching the lamps */
+function litCopy(own: THREE.Material): THREE.Material {
+  let copy = litCopies.get(own);
+  if (!copy) litCopies.set(own, (copy = catchesLamps(own.clone() as THREE.MeshStandardMaterial)));
+  return copy;
+}
+
 /**
  * Draws the parts by map cell, so what is behind the camera is skipped. A part there are many of in a cell is instanced;
  * the rest of a cell is joined into one mesh per finish, which costs far fewer draw calls than an instance list each.
@@ -1201,7 +1238,7 @@ function draw(puts: readonly Put[]): THREE.Group {
   for (const p of puts) {
     const { cell } = LAYERS[p.layer];
     const e = p.matrix.elements;
-    const key = `${p.layer}|${Math.floor(e[12] / cell)},${Math.floor(e[14] / cell)}`;
+    const key = `${p.layer}|${Math.floor(e[12] / cell)},${Math.floor(e[14] / cell)}${p.lit ? '|lit' : ''}`;
     const list = cells.get(key);
     if (list) list.push(p);
     else cells.set(key, [p]);
@@ -1211,8 +1248,9 @@ function draw(puts: readonly Put[]): THREE.Group {
     const group = new THREE.Group();
     if (layer.range) group.userData.nearRange = layer.range;
     root.add(group);
-    const show = (geometry: THREE.BufferGeometry, material: THREE.Material, finish: Finish | 'siding', matrices: readonly THREE.Matrix4[]) => {
+    const show = (geometry: THREE.BufferGeometry, own: THREE.Material, finish: Finish | 'siding', matrices: readonly THREE.Matrix4[]) => {
       // instanced even when single: the static batcher leaves these alone, as they are already joined
+      const material = list[0].lit && finish !== 'glow' ? litCopy(own) : own;
       const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
       matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
       mesh.userData.still = true;
@@ -1224,32 +1262,36 @@ function draw(puts: readonly Put[]): THREE.Group {
     };
     const same = new Map<string, Put[]>();
     for (const p of list) {
-      const k = `${p.model}|${p.tint ? JSON.stringify(p.tint) : ''}`;
+      const k = `${p.model}|${p.tint ? JSON.stringify(p.tint) : ''}|${p.lamps ?? ''}`;
       const l = same.get(k);
       if (l) l.push(p);
       else same.set(k, [p]);
     }
-    const joined = new Map<Finish | 'siding', { material: THREE.Material; items: { g: THREE.BufferGeometry; m: THREE.Matrix4 }[] }>();
-    for (const items of same.values()) for (const { geometry, material, finish } of wallParts(items[0].model, items[0].tint)) {
+    const joined = new Map<string, { finish: Finish | 'siding';  material: THREE.Material; items: Joined[] }>();
+    for (const items of same.values()) for (const { geometry, material: plain, finish } of wallParts(items[0].model, items[0].tint)) {
+      const lit = !!items[0].lamps && (finish === 'matte' || finish === 'siding');
+      const material = lit ? lampLit(plain) : plain;
       if (items.every((p) => p.matrix.determinant() > 0) && items.length * geometry.getAttribute('position').count > 12000) { show(geometry, material, finish, items.map((p) => p.matrix)); continue; }
-      const j = joined.get(finish) ?? { material, items: [] };
-      joined.set(finish, j);
-      for (const p of items) j.items.push({ g: geometry, m: p.matrix });
+      const j = joined.get(`${finish}${lit}`) ?? { finish, material, items: [] };
+      joined.set(`${finish}${lit}`, j);
+      for (const p of items) j.items.push({ g: geometry, m: p.matrix, trim: p.trim });
     }
-    for (const [finish, { material, items }] of joined) show(join(items), material, finish, [new THREE.Matrix4()]);
+    for (const { finish, material, items } of joined.values()) show(join(items), material, finish, [new THREE.Matrix4()]);
   }
   return root;
 }
 
-function join(items: readonly { g: THREE.BufferGeometry; m: THREE.Matrix4 }[]): THREE.BufferGeometry {
+interface Joined { g: THREE.BufferGeometry; m: THREE.Matrix4; trim?: Put['trim'] }
+function join(items: readonly Joined[]): THREE.BufferGeometry {
   const count = items.reduce((n, { g }) => n + g.getAttribute('position').count, 0);
   const position = new Float32Array(count * 3);
   const color = new Float32Array(count * 3);
   const normal = new Int8Array(count * 4);
+  const relief = new Int8Array(count);
   const uv = items[0].g.hasAttribute('uv') ? new Float32Array(count * 2) : undefined;
   const [v, n3] = [new THREE.Vector3(), new THREE.Matrix3()];
   let o = 0;
-  for (const { g, m } of items) {
+  for (const { g, m, trim } of items) {
     const [p, n, c] = ['position', 'normal', 'color'].map((k) => g.getAttribute(k));
     n3.getNormalMatrix(m);
     const mirrored = m.determinant() < 0;
@@ -1261,12 +1303,14 @@ function join(items: readonly { g: THREE.BufferGeometry; m: THREE.Matrix4 }[]): 
       v.fromBufferAttribute(p, from).applyMatrix4(m).toArray(position, o * 3);
       v.fromBufferAttribute(n, from).applyMatrix3(n3).normalize();
       normal.set([v.x * 127, v.y * 127, v.z * 127], o * 4);
+      if (trim) relief[o] = trim.roof ? roofTrim(trim.side) : wallTrim(trim.side, trim.off! + p.getZ(from) * trim.deep!, trim.stepped);
     }
   }
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.BufferAttribute(position, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(normal, 4, true));
   out.setAttribute('color', new THREE.BufferAttribute(color, 3));
+  out.setAttribute('relief', new THREE.BufferAttribute(relief, 1));
   if (uv) out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   return out;
 }
@@ -1327,10 +1371,12 @@ export function dressExteriors(root: THREE.Object3D, city: CityConfig, built: re
       const boards = new Set<DoorSide>(/lab_spire|auto_tower|credit_tower|north_east/.test(b.id) ? ['south'] : []);
       dressWindowGrid(o as THREE.Mesh<THREE.BoxGeometry>, walls, style, look, ground, foot, boards);
     });
+    const before = puts.length;
     for (const w of seen) {
       if (style === 'unit') dressUnit(w, b, look, foot, w.side === door);
       else if (style !== 'tower') dressBlock(w, b, style, look, foot, w.side === door, ground);
     }
+    if (style === 'unit') for (const p of puts.slice(before)) p.lamps = true;
     const walked = b.roofDriveable || b.hasHelipad || city.decks.some((d) => Math.abs(d.topY - b.baseY - b.height) < 0.4 && Math.abs(d.x - b.x) < (d.width + b.width) / 2 && Math.abs(d.z - b.z) < (d.depth + b.depth) / 2);
     if (!walked && style !== 'tower') dressRoof(b, style, look, near, puts);
   }
