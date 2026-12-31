@@ -7,6 +7,8 @@ import { PROPS_A_MESSAGE } from '../../../server/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { RadioSetting } from '../data/radioStations';
 import type { StoreAct, StoreState } from '../sim/storeHeist';
+import type { VaultId } from '../data/vaultHeist';
+import type { VaultAct, VaultState } from '../sim/vaultHeist';
 import type { Tills } from '../sim/stickUp';
 import { PeerClock, type Echoes } from './peerClock';
 
@@ -134,6 +136,8 @@ export type RoomSyncMessage =
   /** The Gem Exchange (#558): a player asks the host to do something, and the host tells everyone how it stands */
   | { type: 'store_act'; peerId: string; act: StoreAct }
   | { type: 'store'; peerId: string; state: StoreState; forPeer?: string }
+  | { type: 'vault_act'; peerId: string; heist: VaultId; act: VaultAct }
+  | { type: 'vault'; peerId: string; state: VaultState; forPeer?: string }
   | { type: 'till_claim'; peerId: string; shopId: string; visit: number }
   | { type: 'tills'; peerId: string; tills: Tills }
   | { type: 'radio'; peerId: string; driverId: string; setting: RadioSetting }
@@ -183,6 +187,10 @@ export interface RoomSyncCallbacks {
   store?: () => StoreState | null;
   onStore?: (state: StoreState) => void;
   onStoreAct?: (from: string, act: StoreAct) => void;
+  /** The casino's and the precinct's robberies, the same way */
+  vaults?: () => VaultState[];
+  onVault?: (state: VaultState) => void;
+  onVaultAct?: (from: string, heist: VaultId, act: VaultAct) => void;
   onGlass?: (ids: string[], historical: boolean) => void;
   /** Another player pressed a door's button (#273), or released it to stay open for `holdSec` (#513) */
   onDoorPressed?: (doorId: string, holdSec?: number) => void;
@@ -315,6 +323,7 @@ export class RoomSyncAdapter {
         if (props.length) this.transmit({ type: 'props', peerId: this.peerId, forPeer: msg.payload.peerId, props });
         const state = this.callbacks.store?.();
         if (state) this.transmit({ type: 'store', peerId: this.peerId, forPeer: msg.payload.peerId, state });
+        for (const vault of this.callbacks.vaults?.() ?? []) this.transmit({ type: 'vault', peerId: this.peerId, forPeer: msg.payload.peerId, state: vault });
         const tills = this.callbacks.tills?.() ?? {};
         if (Object.keys(tills).length) this.sendTills(tills);
       }
@@ -343,6 +352,12 @@ export class RoomSyncAdapter {
       this.callbacks.onStore?.(structuredClone(msg.state));
     } else if (msg.type === 'store_act') {
       if (msg.peerId !== this.peerId && msg.act) this.callbacks.onStoreAct?.(msg.peerId, msg.act);
+    } else if (msg.type === 'vault') {
+      if (msg.peerId === this.peerId || !msg.state) return;
+      if (msg.forPeer !== undefined ? msg.forPeer !== this.peerId : this.isHost) return;
+      this.callbacks.onVault?.(structuredClone(msg.state));
+    } else if (msg.type === 'vault_act') {
+      if (msg.peerId !== this.peerId && msg.act) this.callbacks.onVaultAct?.(msg.peerId, msg.heist, msg.act);
     } else if (msg.type === 'props') {
       if (msg.peerId === this.peerId || !Array.isArray(msg.props)) return;
       const history = msg.forPeer !== undefined;
@@ -469,6 +484,14 @@ export class RoomSyncAdapter {
 
   sendStore(state: StoreState, forPeer?: string): void {
     this.transmit({ type: 'store', peerId: this.peerId, state, forPeer });
+  }
+
+  sendVault(state: VaultState, forPeer?: string): void {
+    this.transmit({ type: 'vault', peerId: this.peerId, state, forPeer });
+  }
+
+  sendVaultAct(heist: VaultId, act: VaultAct): void {
+    this.transmit({ type: 'vault_act', peerId: this.peerId, heist, act });
   }
 
   sendStoreAct(act: StoreAct): void {

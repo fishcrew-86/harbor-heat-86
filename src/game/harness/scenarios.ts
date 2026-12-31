@@ -2631,6 +2631,8 @@ const scenarios: Scenario[] = [
       const car = sim.getLocalVehicle();
       if (car) car.driverId = null;
       me.vehicleId = null;
+      // no guards on their rounds through these doors, and none of them chained
+      for (const { state } of sim.vaults.all) Object.assign(state, { crew: [], chainOff: true, empty: -1e6 });
       const doors = sim.doors.filter((d) => d.def.kind === 'swing');
       const roles = new Set(['quick_stop', 'front_shop', 'lab']);
       const open = new Set(['bldg_jewelry_exchange', 'bldg_pierlight_casino', 'bldg_evidence_lockup', 'bldg_art_gallery', 'bldg_art_gallery_first', 'bldg_art_gallery_second']);

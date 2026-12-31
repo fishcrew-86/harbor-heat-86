@@ -355,6 +355,8 @@ export interface SecurityDoorDef {
   height: number;
   /** Opens only when its heist cracks it, not for a keycard */
   vault: boolean;
+  /** Drawn with its heist instead of with the other doors */
+  drawnBy?: 'vaultHeistFx';
   /** A vault door that a keycard opens too */
   card?: boolean;
 }
@@ -515,6 +517,8 @@ export interface ItemEntity {
   consumed: boolean;
   /** Lies in the town for anybody: the crew server's name for it (sim/sharedLoot.ts). It isn't this player's. */
   townLootId?: string;
+  /** A bag from a vault heist (sim/vaultHeist.ts): which robbery and shelf it is from, and whether that robbery's alarm went out */
+  heistLoot?: import('../sim/vaultHeist').HeistLoot;
   /** Dropped for the town under this name, and the crew server hasn't answered. A reload asks again with the same name. */
   lootOffer?: string;
 }
@@ -794,6 +798,8 @@ export interface MovingPackage {
 export interface CareerEconomyState {
   /** The Gem Exchange robbery as it stood (#558), so a reload can't restock it, whether the drill on the safe is yours, and whether you took any of it (#793) */
   gemExchange?: { state: import('../sim/storeHeist').StoreState; drill: boolean; took?: boolean };
+  /** The casino and precinct robberies, and the bags from them already cashed in */
+  vaultHeists?: import('../sim/vaultHeist').VaultSave;
   schemaVersion?: number;
   nextIdSeq?: number;
   /** What another version of the game saved and this one doesn't know, by where it was (modes/saveGuard.ts) */
