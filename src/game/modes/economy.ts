@@ -346,8 +346,14 @@ export function migrateCareerForCity(state: CareerEconomyState, city: CityConfig
 
 /** Clean Cash you can spend: the Bank plus your Wallet. */
 export function cleanFunds(state: CareerEconomyState): number {
-  return state.bankCash + state.cleanCash;
+  return (bankFrozen(state) ? 0 : state.bankCash) + state.cleanCash;
 }
+
+/** The police hold your account until your community service is done (#804). Money still arrives; none can leave. */
+export function bankFrozen(state: CareerEconomyState): boolean {
+  return Boolean(state.custody?.service);
+}
+export const BANK_FROZEN = 'Your account is frozen until your community service is done.';
 
 /**
  * Pays clean cash from the Bank first, then the Wallet (crew decision on #43). Returns which pocket paid, for
@@ -355,13 +361,13 @@ export function cleanFunds(state: CareerEconomyState): number {
  */
 export function payClean(state: CareerEconomyState, cost: number): 'Bank' | 'Wallet' | 'Bank + Wallet' | null {
   if (cleanFunds(state) < cost) return null;
-  const fromBank = Math.min(state.bankCash, cost);
+  const fromBank = bankFrozen(state) ? 0 : Math.min(state.bankCash, cost);
   state.bankCash -= fromBank;
   state.cleanCash -= cost - fromBank;
   return fromBank === cost ? 'Bank' : fromBank === 0 ? 'Wallet' : 'Bank + Wallet';
 }
 
-/** Bust fine (#44, ADR-015): a base charge per heat level, plus a charge per illicit item seized */
+/** What a bust is worth (#44, ADR-015), the start of the bond: a base charge per heat level, plus a charge per illicit item seized */
 export const BUST_FINE_PER_HEAT = 250;
 
 export function isIllicit(kind: ItemKind): boolean {
@@ -372,7 +378,7 @@ export function bustFine(heat: number, seized: ItemKind[]): number {
   return heat * BUST_FINE_PER_HEAT + seized.reduce((sum, k) => sum + (ITEM_TEMPLATES[k]?.bustFine ?? 0), 0);
 }
 
-/** Pay a fine from clean cash (Bank first, then Wallet); whatever you can't cover becomes Loan Shark Debt */
+/** Pay a bill from clean cash (Bank first, then Wallet); whatever you can't cover becomes Loan Shark Debt */
 export function chargeFine(state: CareerEconomyState, amount: number): { paid: number; toDebt: number } {
   const paid = Math.min(amount, cleanFunds(state));
   if (paid > 0) payClean(state, paid);
@@ -413,6 +419,7 @@ export const BANK_WITHDRAWAL = 1000;
 
 /** At the bank: deposits `wanted` from the Wallet (clamped to balance), or the whole Wallet when omitted */
 export function depositWallet(state: CareerEconomyState, wanted?: number): { ok: boolean; msg: string } {
+  if (bankFrozen(state)) return { ok: false, msg: BANK_FROZEN };
   const amount = wanted !== undefined && Number.isFinite(wanted) && wanted > 0
     ? Math.min(Math.floor(wanted), state.cleanCash)
     : state.cleanCash;
@@ -425,6 +432,7 @@ export function depositWallet(state: CareerEconomyState, wanted?: number): { ok:
 
 /** At the bank: up to this much comes out into the Wallet */
 export function withdrawFromBank(state: CareerEconomyState, wanted: number): { ok: boolean; msg: string } {
+  if (bankFrozen(state)) return { ok: false, msg: BANK_FROZEN };
   const amount = Math.min(wanted, state.bankCash);
   if (!(amount > 0)) return { ok: false, msg: 'Your Bank account is empty.' };
   state.bankCash -= amount;
@@ -608,7 +616,7 @@ export function hideoutRaidChance(state: CareerEconomyState): number {
 /** All your cash, also while it's packed for a move, plus your Fronts, vans and hideout tier at their price, minus your debt */
 export function netWorth(state: CareerEconomyState, city: CityConfig): number {
   const packed = (state.moving ?? []).reduce((sum, load) => sum + load.cash, 0);
-  const cash = cleanFunds(state) + state.dirtyCash + state.hideoutDirtyCash + state.safeDirtyCash + packed + cashInFrontSafes(state);
+  const cash = state.bankCash + state.cleanCash + state.dirtyCash + state.hideoutDirtyCash + state.safeDirtyCash + packed + cashInFrontSafes(state);
   const fronts = city.frontBusinesses.reduce((sum, f) => sum + (state.ownedFrontIds.includes(f.id) ? f.costClean : 0), 0);
   const vans = state.fleetContracts.reduce((sum, _, i) => sum + hirePrice(i), 0);
   return cash + fronts + vans + REAL_ESTATE_TIERS[state.realEstateTier].costClean - state.loanSharkDebt;

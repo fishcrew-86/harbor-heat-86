@@ -33,6 +33,8 @@ export interface DoorDef {
   home?: boolean;
   /** A security door only a heist opens; other security doors open for a keycard */
   vault?: boolean;
+  /** A cell door: no sensor and no keycard, only pressDoor */
+  cell?: boolean;
   /** Drawn with its heist (render/vaultHeistFx.ts) */
   drawnBy?: string;
   /** A vault door that a keycard opens too */
@@ -167,7 +169,7 @@ export const takesCard = (d: DoorDef) => !d.vault || Boolean(d.card);
 /** A shut security door right in front of the user that won't open for them, for the prompt */
 export function lockedDoorAhead(doors: readonly DoorState[], u: DoorUser): DoorState | null {
   return doors.find(({ def, open, hold }) => {
-    if (def.kind !== 'security' || u.driving || open > 0 || hold > 0 || !levelWith(def, u.pos)) return false;
+    if (def.kind !== 'security' || def.cell || u.driving || open > 0 || hold > 0 || !levelWith(def, u.pos)) return false;
     const { out, along } = toDoor(def, u.pos);
     return out > 0 && out < 2 && Math.abs(along) < def.width / 2 + 0.5 && facing(def, u, out) && !(takesCard(def) && u.hasAccess?.(def.buildingId));
   }) ?? null;
@@ -190,7 +192,7 @@ function facing(d: DoorDef, u: DoorUser, out: number): boolean {
 
 /** The door's own sensor: anyone leaving, and the owner arriving */
 function sensed(d: DoorDef, u: DoorUser): boolean {
-  if (d.shutter || !levelWith(d, u.pos)) return false;
+  if (d.cell || d.shutter || !levelWith(d, u.pos)) return false;
   const { out, along } = toDoor(d, u.pos);
   if (Math.abs(along) > d.width / 2 + (u.driving ? 2.5 : 1)) return false;
   if (d.kind === 'security') return !u.driving && (out < 0 ? out > -2.4 : out < 2.6 && takesCard(d) && Boolean(u.hasAccess?.(d.buildingId)));

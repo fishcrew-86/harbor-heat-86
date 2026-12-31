@@ -127,6 +127,8 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     welcome: shape({ opened: flag, read: amount }),
     cashGifts: shape({ out: list(shape({ id: text, to: text, toName: text, amount: whole(1, MAX_CASH_GIFT), dirty: flag, town: text })), got: list(text) }),
     scoopedLitter: shape({ week: amount, day: amount, ids: list(text) }),
+    custody: shape({ cell: maybe(shape({ n: whole(1, 3), bond: amount, caughtAt: vec })), service: maybe(shape({ picked: whole(0, 100) })) }),
+    crimeCarIds: list(text),
     emptiedBins: shape({ week: amount, day: amount, ids: list(text) }),
     // the first jobs had no kind, and called their pay something else
     activeFreightJob: maybe(shape({ id: text, kind: (v) => (v === 'taxi' ? v : 'pallet'), title: text, pickupNodeId: text, dropoffNodeId: text,
