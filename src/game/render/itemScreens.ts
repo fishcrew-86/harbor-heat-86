@@ -562,9 +562,9 @@ export class ItemScreenUI {
   private bayLines(v: ScreenView): string {
     const car = v.vehicle;
     if (!car) return '<div class="is-bay"><p class="is-dim">Park your own car outside for repairs.</p></div>';
-    const fine = car.health >= 1 && !car.disabled;
+    const fine = car.health >= 1 && !car.disabled && !car.flats;
     const bumper = car.bumper === 'fits' ? btn('bumper', `Fit it<small>${usd(RAM_BUMPER_COST)} clean</small>`) : `<b>${car.bumper === 'fitted' ? 'Fitted' : 'Pickups, 4x4s, vans and trucks only'}</b>`;
-    return `<div class="is-bay"><div class="is-car">${icon(car.archetype, car.disabled ? RED : MINT)}<div><b>${esc(car.label)}</b><small>${car.disabled ? 'WRECKED' : `${pct(car.health)}% condition`}</small>${bar(car.health, car.health > 0.5 ? MINT : RED)}</div></div>
+    return `<div class="is-bay"><div class="is-car">${icon(car.archetype, car.disabled ? RED : MINT)}<div><b>${esc(car.label)}</b><small>${car.disabled ? 'WRECKED' : `${pct(car.health)}% condition${car.flats ? ` · ${car.flats} flat tyre${car.flats > 1 ? 's' : ''}` : ''}`}</small>${bar(car.health, car.health > 0.5 ? MINT : RED)}</div></div>
       <div class="is-line"><span>Repair and respray</span>${fine ? '<b>Perfect shape</b>' : v.main?.action === 'repair' ? `<b>${usd(car.cost)}</b>` : btn('repair', `Repair<small>${usd(car.cost)} clean</small>`)}</div>
       <div class="is-line"><span>Armored ram bumper<small>Smashes one bridge roadblock</small></span>${bumper}</div></div>`;
   }

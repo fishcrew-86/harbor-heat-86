@@ -29,6 +29,8 @@ const BACK_IN_PLAYER_SPEED = 8;
 const SEAT_REACH_M = 1.4;
 /** A cop running in to arrest stops this close, inside the bust radius */
 const ARREST_STOP_M = 1.1;
+/** The officers who aren't cuffing you stay this far off */
+const STAND_OFF_M = 4;
 /** How far an arresting cop notices you */
 const ARREST_SIGHT_M = 30;
 /** Turn rate on foot (rad/s), so they don't snap round */
@@ -50,6 +52,8 @@ export interface CrewContext {
   heat: number;
   /** Police don't work the Outskirts (no busts there), so they stay in their cars */
   inOutskirts: boolean;
+  /** You lie critically injured (#47). `bust`: police come to cuff you, and `officer` is the one who does; everyone else is done with you. */
+  down?: { bust: boolean; officer: string | null } | null;
 }
 
 function flat(a: Vec3, b: Vec3): number {
@@ -62,6 +66,7 @@ export function wantsOut(bot: AgentState, car: VehicleState, ctx: CrewContext): 
   if (Math.abs(car.speed) > OUT_MAX_CAR_SPEED || !ctx.local.alive) return false;
   if (car.archetype === 'boat' || car.archetype === 'plane') return false;
   const d = flat(car.pos, ctx.local.pos);
+  if (ctx.down && !(bot.isPolice && ctx.down.bust)) return false;
   if (bot.isPolice) {
     const stopped = !ctx.localCar || Math.abs(ctx.localCar.speed) < PLAYER_STOPPED;
     return ctx.heat >= HEAT.chase && !ctx.inOutskirts && d <= POLICE_OUT_M && stopped;
@@ -73,7 +78,7 @@ export function wantsOut(bot: AgentState, car: VehicleState, ctx: CrewContext): 
 export function wantsBackIn(bot: AgentState, ctx: CrewContext): boolean {
   if (flat(bot.pos, ctx.local.pos) > BACK_IN_M) return true;
   if (ctx.localCar && Math.abs(ctx.localCar.speed) > BACK_IN_PLAYER_SPEED) return true;
-  if (!ctx.local.alive) return true;
+  if (!ctx.local.alive || (ctx.down && !(bot.isPolice && ctx.down.bust))) return true;
   if (bot.isPolice) return (ctx.heat < HEAT.chase || ctx.inOutskirts) && !bot.botHostileToLocal;
   return !bot.botHostileToLocal;
 }
@@ -341,11 +346,14 @@ export class CrewOnFoot {
       steerTarget = door;
       const dx = door.x - bot.pos.x, dz = door.z - bot.pos.z, d = Math.hypot(dx, dz) || 1;
       decision = { ...still, mode: 'patrol', moveDir: { x: dx / d, z: dz / d }, sprint: d > 6, lookYaw: Math.atan2(dx, dz) };
-    } else if (bot.isPolice && ctx.heat < HEAT.lockdown && !bot.botHostileToLocal) {
+    } else if (bot.isPolice && ctx.down?.bust) {
+      steerTarget = ctx.local.pos;
+      decision = this.cuff(bot, ctx, still);
+    } else if (bot.isPolice && ctx.heat < HEAT.shoot && !bot.botHostileToLocal) {
       steerTarget = ctx.local.pos;
       decision = this.arrest(bot, m, ctx, hour, zones, sight, dt) ?? still;
     } else {
-      const target = { id: ctx.local.id, pos: ctx.local.pos, alive: ctx.local.alive, hostile: !!bot.botHostileToLocal, heat: ctx.heat };
+      const target = { id: ctx.local.id, pos: ctx.local.pos, alive: ctx.local.alive && !ctx.down, hostile: !!bot.botHostileToLocal, heat: ctx.heat };
       decision = stepOnFootGuard(m.guard, bot, [target], zones, hour, sight, dt);
       steerTarget = m.guard.lastSeenPos ?? ctx.local.pos;
     }
@@ -355,6 +363,14 @@ export class CrewOnFoot {
     }
     bot.yaw = turnToward(bot.yaw, decision.lookYaw, TURN_RATE * dt);
     return { input: moveInput(bot.yaw, decision.moveDir, decision.sprint, decision.mode === 'shoot'), decision };
+  }
+
+  /** You are on the ground: one officer walks over to cuff you, and the others stand off */
+  private cuff(bot: AgentState, ctx: CrewContext, still: OnFootDecision): OnFootDecision {
+    const dx = ctx.local.pos.x - bot.pos.x, dz = ctx.local.pos.z - bot.pos.z, d = Math.hypot(dx, dz);
+    const lookYaw = d > 1e-6 ? Math.atan2(dx, dz) : bot.yaw;
+    if (d <= (ctx.down!.officer === bot.id ? ARREST_STOP_M : STAND_OFF_M)) return { ...still, mode: 'chase', lookYaw };
+    return { ...still, mode: 'chase', moveDir: { x: dx / d, z: dz / d }, lookYaw };
   }
 
   /** Below Heat 3 a cop runs in to arrest you rather than shoot: the bust timer does the rest */

@@ -1,3 +1,4 @@
+import { HEAT } from '../data/heatRules';
 import { readFileSync } from 'node:fs';
 import { MemorySaveStore } from '../../../server/diskStore';
 import { CrewRoom, type RoomClient } from '../../../server/crewRoom';
@@ -407,16 +408,16 @@ const played: { name: string; run: ReturnType<typeof coop> | (() => void) }[] = 
         h.sim.agents.forEach((x) => { if (x.isPolice) x.alive = false; });
         stand(h, at(crime));
       }
-      b.sim.addHeat(3);
+      b.sim.addHeat(HEAT.lockdown); // the heat ladder locks bridges from here (#47)
       room.tick(0.3);
       expect(locked(a) && locked(a) === locked(b), `both should see the same bridges locked: "${locked(a)}" / "${locked(b)}"`);
       expect(!a.sim.career.heat, 'a did nothing');
-      a.sim.addHeat(3);
+      a.sim.addHeat(HEAT.lockdown);
       room.tick(0.3);
       for (const h of [a, b]) stand(h, at(hideaway));
       room.tick(15.3);
-      expect(a.sim.career.heat === 2, `hiding should cool the host down, at ${a.sim.career.heat}`);
-      expect(b.sim.career.heat === 2, `hiding should cool the guest down too, but they are still at ${b.sim.career.heat}`);
+      expect(a.sim.career.heat === HEAT.lockdown - 1, `hiding should cool the host down, at ${a.sim.career.heat}`);
+      expect(b.sim.career.heat === HEAT.lockdown - 1, `hiding should cool the guest down too, but they are still at ${b.sim.career.heat}`);
       room.tick(0.3);
       expect(!locked(a) && !locked(b), 'and the bridges reopen');
     }),

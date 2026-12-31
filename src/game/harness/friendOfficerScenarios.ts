@@ -75,6 +75,29 @@ function aimGun(room: CoopRoom, h: AgentHarness, cop: AgentState, target: () => 
 
 export const friendOfficerScenarios: { name: string; run: () => void }[] = [
   {
+    name: 'critical (#47): a friend shoots the officer who is cuffing you, and the arrest is off',
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      room.tick(0.5);
+      const cop = officerOut(room, a);
+      room.click(a, (sim) => sim.injure(me(a), 'police'));
+      for (const x of a.sim.agents) if (x.isPolice && x !== cop) x.alive = false;
+      for (let i = 0; i < 200 && a.sim.getSnapshot().critical?.cuffs == null; i++) room.tick(0.05);
+      expect(a.sim.getSnapshot().critical?.officer === cop.id && a.sim.getSnapshot().critical?.cuffs !== null, 'the officer cuffs a');
+      for (let i = 0; i < 6 && cop.alive; i++) {
+        aimGun(room, b, cop, () => standIn(b, 'a', cop.id), 6);
+        b.press('fire');
+        holding(room, cop, 0.3);
+      }
+      expect(!cop.alive && a.sim.career.critical, 'b stops him in time');
+      room.tick(0.3);
+      expect(a.sim.getSnapshot().critical?.cuffs === null, 'nobody is cuffing a now');
+      expect(!a.sim.sandbox.eventLog.some((e) => e.text.startsWith('BUSTED')), 'and a is not arrested');
+      room.recount(a);
+      room.recount(b);
+    }),
+  },
+  {
     name: "friend's police (#768): an officer on foot chasing a friend is seen where and as they stand, and you walk into them, not through",
     run: coop('server', (room) => {
       const [a, b, c] = ['a', 'b', 'c'].map((n) => room.join(n, { delayMs: 40 }));
