@@ -88,7 +88,7 @@ export const scenarios: { name: string; run: () => void }[] = [
   {
     name: 'tow anything (#865): a boat is hauled out of the water, and stays ashore',
     run: () => {
-      const { h, sim, truck, car: boat, behind, drive, mode } = yard('boat', 13);
+      const { h, sim, me, truck, car: boat, behind, drive, mode, prompt } = yard('boat', 13);
       // a beach: water 13 m behind the truck and nothing but land under it
       const { city } = sim, ground = (x: number, z: number) => querySupportSurface(city, x, z, city.waterY + 1);
       const wet = (x: number, z: number) => ground(x, z).isWater;
@@ -123,13 +123,18 @@ export const scenarios: { name: string; run: () => void }[] = [
       truck.winch.on = undefined;
       h.wait(3);
       expect(gap(boat.pos, left) < 0.6 && boat.pos.y > city.waterY - 0.3, 'and stay where it was left');
+      truck.driverId = null;
+      me.vehicleId = boat.id;
+      boat.driverId = me.id;
+      h.wait(0.2);
+      expect(prompt().includes('Beached'), `at its wheel you should be told: "${prompt()}"`);
     },
   },
   {
     name: 'tow anything (#865): a car is carried off with its driver in it, who brakes all the way',
     run: () => {
       const speeds = [false, true].map((driven) => {
-        const { h, sim, truck, car, lift, drive, mode } = yard('sedan', 11, { ownerId: null, isPersonalOwned: false });
+        const { h, sim, me, truck, car, lift, drive, mode, prompt } = yard('sedan', 11, { ownerId: null, isPersonalOwned: false });
         if (driven) {
           const bot = sim.agents.find((a) => a.isBot && a.vehicleId && sim.vehicles.find((v) => v.id === a.vehicleId)?.driverId === a.id);
           expect(bot, 'someone should be driving in town');
@@ -143,7 +148,15 @@ export const scenarios: { name: string; run: () => void }[] = [
         drive();
         h.wait(3, { throttle: 1 });
         expect(mode() === 'lifted' && gap(car.pos, truck.pos) < 8, `it should still be on: ${gap(car.pos, truck.pos).toFixed(1)} m`);
-        return truck.speed;
+        const { speed } = truck;
+        if (!driven) { // and from its own seat, you are told why it won't go
+          truck.driverId = null;
+          me.vehicleId = car.id;
+          car.driverId = me.id;
+          h.wait(0.2);
+          expect(prompt().includes('Up on a tow truck'), `in the towed car: "${prompt()}"`);
+        }
+        return speed;
       });
       expect(speeds[1] > 3 && speeds[1] < speeds[0] - 1, `a driver on the brakes should slow you: ${speeds.map((s) => s.toFixed(1))}`);
     },

@@ -137,6 +137,7 @@ export class Towing {
     }
     const seat = vehicles.find((v) => v.id === me.vehicleId);
     if (seat && isTruck(seat)) return this.seatPrompt(seat, vehicles, me);
+    if (seat) return this.stuckPrompt(seat, vehicles);
     const loose = this.atHook(me, vehicles);
     if (loose) return `[E] Take the hook off the ${this.nameOf(loose, vehicles)}`;
     const truck = this.atWinch(me, vehicles);
@@ -146,6 +147,14 @@ export class Towing {
     if (truck.winch.mode === 'hooked') return `Hold [E] Reel in the ${name} · hold [F] Let cable out`;
     if (truck.winch.mode === 'held') return null;
     return handsFull ? 'Put away what you are holding to take the hook' : '[E] Take the tow hook';
+  }
+
+  /** Why a vehicle on the hook, or a boat on dry land, won't go for whoever sits in it */
+  private stuckPrompt(seat: VehicleState, vehicles: readonly VehicleState[]): string | null {
+    const truck = this.towedBy(seat, vehicles), spec = VEHICLE_ARCHETYPES[seat.archetype];
+    if (truck?.winch.mode === 'lifted') return 'Up on a tow truck, so it can’t drive · [E] at the back of the truck sets it down';
+    if (truck && (spec.water || spec.air)) return 'On a tow truck’s cable · take the hook off to go';
+    return seat.ashore ? 'Beached · a tow truck can pull it back to the water' : null;
   }
 
   private seatPrompt(truck: Truck, vehicles: readonly VehicleState[], me: AgentState): string | null {
