@@ -78,16 +78,16 @@ export const LOCK_SFX: Record<string, SfxDef> = {
   lock_set: {
     description: 'A pin sets: a firm double click', durationSec: 0.4,
     render: (ctx, out, t0) => {
-      clink(ctx, out, t0, 1450, 0.42, 0.09, 0.9);
-      clink(ctx, out, t0 + 0.045, 980, 0.5, 0.16, 1);
+      clink(ctx, out, t0, 1450, 0.3, 0.09, 0.9);
+      clink(ctx, out, t0 + 0.045, 980, 0.34, 0.16, 1);
       hiss(ctx, out, t0 + 0.045, 0.05, 420, 0.9, 0.8);
     },
   },
   lock_slip: {
     description: 'The pick slips: a sharp snap, and every pin drops back', durationSec: 0.6,
     render: (ctx, out, t0) => {
-      hiss(ctx, out, t0, 0.06, 2600, 1.6, 0.7);
-      clink(ctx, out, t0, 760, 0.5, 0.22, 1.2);
+      hiss(ctx, out, t0, 0.06, 2600, 0.6, 0.7);
+      clink(ctx, out, t0, 760, 0.24, 0.22, 0.8);
       [0.09, 0.15, 0.2, 0.29].forEach((at, i) => clink(ctx, out, t0 + at, 1700 - i * 210, 0.24 - i * 0.03, 0.08, 0.6));
     },
   },
@@ -95,8 +95,8 @@ export const LOCK_SFX: Record<string, SfxDef> = {
     description: 'The plug turns and the bolt draws back', durationSec: 0.8,
     render: (ctx, out, t0) => {
       for (let i = 0; i < 7; i++) hiss(ctx, out, t0 + i * 0.035, 0.05, 1100 + i * 90, 0.35, 2);
-      clink(ctx, out, t0 + 0.3, 620, 0.5, 0.2, 1);
-      hiss(ctx, out, t0 + 0.3, 0.13, 240, 2.2, 0.8);
+      clink(ctx, out, t0 + 0.3, 620, 0.32, 0.2, 1);
+      hiss(ctx, out, t0 + 0.3, 0.13, 240, 1.4, 0.8);
       clink(ctx, out, t0 + 0.36, 1240, 0.2, 0.14, 0.4);
     },
   },
