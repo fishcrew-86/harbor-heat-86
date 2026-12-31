@@ -113,7 +113,7 @@ const hump = (a: number, b: number, c: number, d: number, t: number) => step(a, 
 const DEPTH_SQUEEZE = `#include <project_vertex>
 	gl_Position.z = (-0.985 + 0.012 * clamp(gl_Position.z / gl_Position.w, -1.0, 1.0)) * gl_Position.w;`;
 const squeezed = new Map<THREE.Material, THREE.Material>();
-function squeeze(source: THREE.Material): THREE.Material {
+export function squeeze(source: THREE.Material): THREE.Material {
   let mat = squeezed.get(source);
   if (mat) return mat;
   mat = copyNightGlow(source, source.clone());
