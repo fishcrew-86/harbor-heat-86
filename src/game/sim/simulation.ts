@@ -3,7 +3,7 @@ import { createIdGen, createSimRng, createTownClock, restoreTownClock, townHours
 import { BAT_COOLDOWN, BAT_DAMAGE, BAT_RANGE, inBatCone, isBat } from './meleeBat';
 import { CAR_ALARM_SEC, startCarLockpick, stepCarLockpick, strikeCarLockpick, type CarLockpickState } from './carLockpick';
 import { TownTime } from './townTime';
-import type { CopHitWire, OfficerHitWire, ShotWire } from '../../../server/types';
+import type { BotBulletWire, CopHitWire, OfficerHitWire, ShotWire } from '../../../server/types';
 import { RACK_CARS, wreckedCarPrompt } from './wreckedCar';
 import type { PlayerSession } from './playerSession';
 import type { SavedSession } from './savedSession';
@@ -26,6 +26,7 @@ import { Fishing } from './fishing';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { StreetOrderRuns } from './streetOrderRuns';
 import type { StreetOrder } from './streetOrders';
+import { LockedCratesModule, OPENING_LABEL } from './lockedCratesModule';
 import { GetawayRuns, isGetawayCar, type GetawayView } from './getaway';
 import { CabBoard, type CabCall } from './cabBoard';
 import { cabStandPrompt, createTaxiModule, pressCabStand, type TaxiAction, type TaxiShift } from './taxi';
@@ -45,6 +46,11 @@ import { SharedCrowd } from './sharedCrowd';
 import { SharedTraffic } from './sharedTraffic';
 import { CrewHomes } from './crewHomes';
 import { FriendCars } from './friendCars';
+import { bulletDamage, shootCars, tellHealth } from './carBullets';
+import { botBulletOnCar, botBulletOnDriver, botBulletOnTraffic, botBulletOnYours } from './botBullets';
+import { driverAt } from './driverHit';
+import { TownCars } from './townCars';
+import { driverAfter, FriendCarDamage, type CarHurt } from './friendCarDamage';
 import { CarNoise } from './carNoise';
 import { FriendPoses } from './friendPoses';
 import { applyCopHit, FriendCruisers } from './friendCruisers';
@@ -196,7 +202,9 @@ import { openShopFronts, ShopGlass } from './shopGlass';
 import { LITTER_BAG, LITTER_BAG_PAY } from '../data/litterConfig';
 import { isBagFull, litterBagHint, pressServiceDesk, serviceDeskPrompt } from './litter';
 import { StoreRobbery } from './storeRobbery';
+import { VaultRobberies, type HeistStep } from './vaultRobbery';
 import type { StoreState } from './storeHeist';
+import type { RobberyWorld } from './robberyBase';
 import { computeBotVehicleInput, driveToLane, inspectionChance, unwedge } from './botAI';
 import { closedTo, closedToCars, PoliceFleet, type PoliceWorld } from './policeFleet';
 import { FrontRaidTeam, isRaidCrew, type RaidWorld } from './frontRaidTeam';
@@ -252,7 +260,6 @@ import {
   recoverVehicle,
   resolveVehicleToVehicleCollisions,
   stepVehiclePhysics,
-  SMOKES_BELOW,
 } from './vehiclePhysics';
 import { computeCargoMassKg } from './cargoWeight';
 import { canVehicleSleep, isVehicleMoving } from './vehicleSleep';
@@ -331,6 +338,9 @@ export interface SimSnapshot {
   store: StoreState;
   storeAlarmSec: number | null;
   drillOut: boolean;
+  /** At the casino or the precinct: the clock that matters most, and the next thing to do */
+  heistTimer: { label: string; sec: number } | null;
+  heistStep: HeistStep | null;
   carLockpick: CarLockpickState | null;
   roomId: string;
   peerCount: number;
@@ -465,6 +475,8 @@ export class GameSimulation {
   /** Static colliders plus deck and bridge floor slabs: everything a bullet can hit that never moves */
   /** The Gem Exchange robbery (#558) */
   public readonly robbery: StoreRobbery;
+  /** The casino's vault and the precinct's evidence cage */
+  public readonly vaults: VaultRobberies;
   private readonly shotColliders: SolidBox[];
   /** `shotColliders` with the see-through shop windows open: what stops a bullet, not what blocks sight (#514) */
   private readonly bulletColliders: SolidBox[];
@@ -545,6 +557,8 @@ export class GameSimulation {
   }
 
   private readonly modules: SimFeatureModule[] = [];
+  /** Locked Smuggled Crates (#15): spawns, cracking and the reel's result */
+  public readonly lockedCrates = new LockedCratesModule(this);
   private moduleContext?: SimContext;
 
   private getModuleContext(): SimContext {
@@ -673,6 +687,10 @@ export class GameSimulation {
   readonly sharedLoot: SharedLoot;
   readonly crewHomes: CrewHomes;
   readonly friendCars = new FriendCars();
+  /** Friends' cars shot and rammed (#750) */
+  private readonly friendCarHits = new FriendCarDamage();
+  /** The parked cars that belong to nobody, as hurt here as in friends' games (#750) */
+  private readonly townCars: TownCars;
   /** The horn, tyres and crashes of the vehicle the player drives (#782) */
   readonly carNoise = new CarNoise();
   private readonly friendPoses = new FriendPoses();
@@ -794,6 +812,9 @@ export class GameSimulation {
         store: () => this.robbery.state,
         onStore: (state) => this.robbery.onState(state),
         onStoreAct: (from, act) => this.robbery.onAct(from, act),
+        vaults: () => this.vaults.states(),
+        onVault: (state) => this.vaults.onState(state),
+        onVaultAct: (from, heist, act) => this.vaults.onAct(from, heist, act),
         onHostWorldSync: (blockedBridgeIds) => {
           this.bridgeLockdown.acceptHostList(this.career, this.roomSync, blockedBridgeIds);
         },
@@ -803,6 +824,8 @@ export class GameSimulation {
         onLoot: (msg) => this.sharedLoot.hear(msg),
         onHome: (msg) => this.crewHomes.hear(msg),
         onShot: (peerId, shot) => this.hearFriendShot(peerId, shot),
+        onBotBullet: (_peerId, bullet) => this.takeBotBullet(bullet),
+        onCarRam: (peerId, ram) => this.carHurt(peerId, 'rammed', this.friendCarHits.ram(this.roomSync.peers.get(peerId), ram, this.ownCar(), this.drivingOwnCar(), this.elapsedSec)),
         onCrowd: (peerId, crowd) => this.population && this.sharedCrowd.hear(this.population, this.roomSync.peerId, peerId, crowd),
         onCrowdHit: (peerId, hit) => this.population && this.sharedCrowd.applyHit(this.population, peerId, this.roomSync.peers.get(peerId)?.pos, hit),
         onCrowdAct: (peerId, act) => this.population && this.sharedCrowd.applyAct(this.population, this.roomSync.peers.get(peerId)?.pos, act),
@@ -855,15 +878,21 @@ export class GameSimulation {
     this.sharedHeists = new SharedHeists(this.roomSync);
     this.sharedLoot = new SharedLoot(this.roomSync, (item) => this.receiveLoot(item), (text) => this.sandbox.pushEvent(text, 'info'),
       () => saveCareerToStorage(this.career));
+    this.townCars = new TownCars(this.city);
     this.crewHomes = new CrewHomes(this.roomSync, (id) => this.buyHideout(id), (text) => this.sandbox.pushEvent(text, 'info'));
     const dice = createSimRng(seed); // its own, so a robbery never changes what the rest of the town rolls
-    this.robbery = new StoreRobbery({
+    const world: RobberyWorld = {
       city: this.city, net: () => this.roomSync, agents: () => this.agents, items: () => this.items, career: () => this.career,
       doors: this.doors, shotBoxes: this.shotColliders, walls: this.staticColliders, doorBoxes: () => this.doorColliders,
       random: () => dice.next(), say: (text, tone) => this.sandbox.pushEvent(text, tone), armed: (a) => this.armedOnFoot(a),
       bell: (at) => this.perception.alarm(at), seen: () => this.addHeat(1, 'You were seen robbing the store'),
-      shotDown: (a, from) => this.injure(a, 'police', { from }), shot: (e) => this.pushShotEvent(e),
-    });
+      shotDown: (a, from) => this.injure(a, 'police', { from }), arrested: (a) => this.triggerBusted(a), shot: (e) => this.storeCrewShot(e), drillInUse: () => this.robbery.drillOut || this.vaults.drillOut,
+      clock: () => ({ hour: townHours(this.townClock), day: this.townClock.day }),
+    };
+    this.robbery = new StoreRobbery(world);
+    const vaultDice = createSimRng(seed);
+    this.vaults = new VaultRobberies({ ...world, random: () => vaultDice.next(), seen: () => this.addHeat(1, 'You were seen robbing the place') });
+    this.perception.onReport = (at) => this.vaults.policeCalled(at);
     this.stickUps = new StickUps(this.city, {
       peerId: () => this.roomSync.peerId,
       isHost: () => this.roomSync.isHost,
@@ -882,6 +911,7 @@ export class GameSimulation {
     this.idGen = createIdGen(this.career.nextIdSeq ?? 0);
     this.townClock = restoreTownClock(this.career);
     this.registerModule(createTaxiModule(this));
+    this.registerModule(this.lockedCrates);
     this.registerModule(createFleetAppModule(this));
     this.registerModule(this.streetOrders);
     this.registerModule(this.getaway);
@@ -984,6 +1014,7 @@ export class GameSimulation {
     }
     this.spawnWorldEntities();
     this.robbery.reset();
+    this.vaults.reset();
     const ctx = this.getModuleContext();
     for (const mod of this.modules) mod.reset?.(ctx);
   }
@@ -1529,10 +1560,10 @@ export class GameSimulation {
     return this.population?.people.find((p) => p.state === 'heldUp' && this.apart(p.pos, local.pos) <= HOLD_UP.reach) ?? null;
   }
 
-  /** The [E] hold under way, for the ring: a wallet, a till, a store heist's job or a friend you are helping up */
+  /** The [E] hold under way, for the ring: a wallet, a till, a store or vault heist's job, or a friend you are helping up */
   public holdView(): { part: number; left: number; label: string } | null {
     const rob = this.robHold && { sec: this.robHold.sec, need: HOLD_UP.takeSec, label: 'Taking the wallet' };
-    const hold = rob || this.robbery.holding || this.stickUps.holding;
+    const hold = rob || this.robbery.holding || this.vaults.holding || this.stickUps.holding;
     return hold ? { part: Math.min(1, hold.sec / hold.need), left: hold.need - hold.sec, label: hold.label.toUpperCase() } : this.helpUp.view();
   }
 
@@ -2306,8 +2337,9 @@ export class GameSimulation {
     if (shared.send) this.roomSync.sendElevators(shared.send);
     const lifts = this.elevators.step(local, users.filter((u) => !u.driving), dt);
     for (const e of [...shared.events, ...lifts.events]) this.onElevator?.(e);
-    if (!doorsMoved && !lifts.moved) return;
-    if (doorsMoved) this.doorColliders = buildDoorColliders(this.doors);
+    const grilles = this.vaults.solidsMoved;
+    if (!doorsMoved && !lifts.moved && !grilles) return;
+    if (doorsMoved || grilles) this.doorColliders = [...buildDoorColliders(this.doors), ...this.vaults.solids()];
     this.solidColliders = [...this.staticColliders, ...this.doorColliders, ...this.elevators.colliders()];
   }
 
@@ -3381,6 +3413,7 @@ export class GameSimulation {
     this.bleedOut.clear();
     this.botBodies.clear();
     this.knockdown.clear();
+    this.friendCarHits.clear();
     this.helpUp.clear();
     this.policeFleet.clear();
     this.policeRespawnTimers.clear();
@@ -3696,7 +3729,7 @@ export class GameSimulation {
       if (input.interact && !onScreen && !fishing && !this.streetOrders.interact(local) && !this.interactOrder()) {
         const victim = this.victimInReach(local);
         if (this.helpUp.press(this.downedFriend(local))) { /* helping a friend up */ }
-        else if (this.robbery.press(local)) { /* the store took it */ }
+        else if (this.robbery.press(local) || this.vaults.press(local)) { /* the store took it */ }
         else {
           const atTill = this.stickUps.press(this.gunmen(local), this.tills, { hasLockpick: local.utilityBelt.lockpick, hasCrowbar: local.utilityBelt.crowbar });
           if (victim && !atTill) this.robHold = { id: victim.id, sec: 0 };
@@ -3925,6 +3958,7 @@ export class GameSimulation {
     // 3. Vehicle-to-vehicle collisions (ram damage, item spill, freight integrity)
     _mark('vehicles');
     const carHits = resolveVehicleToVehicleCollisions(this.vehicles);
+    for (const ram of this.friendCarHits.rams(this.getLocalVehicle(), this.friendCarTargets(), this.elapsedSec)) this.roomSync.sendCarRam(ram);
     this.friendCars.block(this.getLocalVehicle(), input.throttle, dt);
     for (const { hit, news } of this.friendCruisers.ram(this.getLocalVehicle())) {
       this.roomSync.sendCopHit(news);
@@ -4003,7 +4037,7 @@ export class GameSimulation {
         if (this.knockdown.step(a, this.ragdollWorld(footColliders), dt)) this.sandbox.pushEvent(`Back on your feet. (${Math.round(a.health)} HP)`, 'info');
       } else if (a.isLocal) {
         const before = { ...a.pos };
-        stepAgentOnFoot(a, input, this.city, footColliders, dt, holdingBulk ? 0.78 : 1.0);
+        stepAgentOnFoot(a, input, this.city, footColliders, dt, holdingBulk ? this.vaults.pace(a) ?? 0.78 : 1.0);
         a.insideBuildingId ??= this.elevators.cabOf(a)?.e.def.buildingId ?? null; // a rooftop cab stands outside its building
         this.tower.step(a, input);
         if (a.insideBuildingId) blockPrinters(a, [...this.career.placedHideoutItems, ...this.sharedPlaced.placed()]);
@@ -4029,6 +4063,8 @@ export class GameSimulation {
     this.rideAlong.step(local, dt, this.solidColliders);
     this.stepSpotterPin(local);
     this.friendCars.step(this.roomSync.peers.values(), this.vehicles);
+    this.lockedCrates.hear(this.roomSync.peers.values());
+    this.townCars.learn(this.roomSync.peers.values(), this.vehicles);
     this.friendCruisers.step(this.roomSync.peers.values(), dt, this.city);
     this.friendOfficers.step(this.roomSync.peers.values(), dt);
     this.friendHelicopters.step(this.roomSync.peers.values(), dt);
@@ -4123,6 +4159,7 @@ export class GameSimulation {
     _mark('items');
     this.stepActiveHeist(local, dt);
     this.robbery.step(local, input.interactHeld, dt);
+    this.vaults.step(local, this.vehicles, input.interactHeld, dt);
 
     {
       // Only the host's witnesses and patrols look for crimes. Everyone's own Heat still cools, and a stop they are in still ends.
@@ -4238,8 +4275,8 @@ export class GameSimulation {
     const activeItem = getActiveItem(local, this.items);
     const lv = this.getLocalVehicle();
     this.carNoise.step(lv, input ?? null, dt);
-    // a gun stays under the coat until the mask is on
-    const shown = activeItem && (local.masked || !isGun(activeItem.kind)) ? activeItem : null;
+    // a gun stays under the coat until the mask is on, and a crate's prize is a secret until it has floated down to you
+    const shown = activeItem && activeItem.label !== OPENING_LABEL && (local.masked || !isGun(activeItem.kind)) ? activeItem : null;
     this.sharedPlaced.keep(this.roomSync.peers.keys());
     if (!this.roomSync.canSend) this.sharedPlaced.lineLost();
     const placed = this.roomSync.peers.size && this.roomSync.canSend ? this.sharedPlaced.news(this.career.placedHideoutItems, this.roomSync.peers.keys(), dt) : null;
@@ -4276,11 +4313,13 @@ export class GameSimulation {
         pin: this.crewPin && this.crewPin === this.career.pinnedWaypoint ? { x: this.crewPin.x, z: this.crewPin.z } : undefined,
         parked: this.friendCars.news(local, this.vehicles, (car) => this.carRadio.playingIn(car)),
         riding: this.rideAlong.ride ?? undefined,
+        crack: this.lockedCrates.news(),
+        ...this.townCars.news(this.vehicles),
         ...this.sharedHeists.news(this.activeHeist?.nodeId),
         ...this.sharedPolice.news(local, this.agents, this.vehicles, this.elapsedSec, (id) => this.crewOnFoot.leftCar(id) || id === this.frontRaid.carId),
         ...this.sharedOfficers.news(local, this.agents, this.elapsedSec, (id) => this.crewOnFoot.isOut(id) || isRaidCrew(id)),
         ...ladderNews(this.policeResponse.roadblocks, this.helicopter),
-        car: lv ? { color: lv.color, accent: lv.accentColor, ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, ...(lv.flats ? { flats: lv.flats } : {}), damaged: lv.disabled || lv.health < lv.maxHealth * SMOKES_BELOW, ...(hasCrate ? { hasCrate: true } : {}), ...this.carNoise.news(lv) } : undefined,
+        car: lv ? { color: lv.color, accent: lv.accentColor, ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, damaged: false, ...tellHealth(lv), ...(lv.flats ? { flats: lv.flats } : {}), ...(hasCrate ? { hasCrate: true } : {}), ...this.carNoise.news(lv) } : undefined,
         radio: lv ? this.carRadio.now() ?? undefined : undefined,
         town: this.townTime.news(this.townClock),
         fallen: this.knockdown.state && !this.knockdown.state.rise ? fallenPose(this.knockdown.state.ragdoll, local.pos) : undefined,
@@ -4377,14 +4416,16 @@ export class GameSimulation {
     local.shootCooldown = spec.interval;
 
     const barricades = buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds);
+    const friendCars = this.friendCarTargets();
     const rayWorld: RayWorld = {
       colliders: [...this.bulletColliders, ...this.doorColliders, ...barricades],
       ramps: this.city.ramps, tunnels: this.city.tunnels,
-      vehicles: [...this.vehicles, ...this.friendCruisers.cars],
+      vehicles: [...this.vehicles, ...friendCars, ...this.friendCruisers.cars],
       agents: [...this.agents, ...this.friendOfficers.people],
       ignoreAgentId: local.id,
       civilians: [...(this.population?.people ?? []), ...this.stickUps.people()],
       friends: this.friendTargets(),
+      traffic: this.traffic?.bodies(),
     };
 
     let origin = aimOrigin;
@@ -4409,7 +4450,7 @@ export class GameSimulation {
       const hit = this.castBullet(rayWorld, local, origin, strayed(dir, spread, i, spec.pellets, this.shotSeq), minDist, spec.range);
       hits.push(hit);
       if (hit.kind === 'agent' && hit.agent) {
-        if (!this.friendOfficers.has(hit.agent)) damage.set(hit.agent, (damage.get(hit.agent) ?? 0) + spec.damage * (suppressed ? SUPPRESSED_DAMAGE : 1));
+        if (!this.friendOfficers.has(hit.agent)) damage.set(hit.agent, (damage.get(hit.agent) ?? 0) + spec.damage * (suppressed ? SUPPRESSED_DAMAGE : 1) * (hit.driver ?? 1));
         this.botBodies.struck(hit.agent.id, hit.point, dir);
       }
       if (hit.civilian) {
@@ -4439,6 +4480,7 @@ export class GameSimulation {
       }
     }
     for (const [target, hp] of damage) killed = this.shootAgent(target, hp) || killed;
+    shootCars(hits, bulletDamage(gun, suppressed), this.vehicles, this.sharedTraffic.following ? null : this.traffic ?? null);
     for (const hit of this.friendCruisers.shot(hits, spec.damage * (suppressed ? SUPPRESSED_DAMAGE : 1))) this.roomSync.sendCopHit(hit);
     for (const hit of this.friendOfficers.shot(hits, spec.damage * (suppressed ? SUPPRESSED_DAMAGE : 1))) this.roomSync.sendOfficerHit(hit);
 
@@ -4450,13 +4492,15 @@ export class GameSimulation {
       from: muzzle,
       to: main.point,
       hit: main.kind,
-      targetId: main.agent?.id ?? main.vehicle?.id ?? null,
+      targetId: main.agent?.id ?? main.vehicle?.id ?? (main.traffic === undefined ? null : `traffic_${main.traffic}`),
       killed,
       gun,
       suppressed,
       pellets: hits.length > 1 ? hits.filter((h) => h !== main).map((h) => ({ to: h.point, hit: h.kind })) : undefined,
     });
-    this.roomSync.sendShot({ gun, suppressed, from: muzzle, hits: hits.map((h) => ({ to: h.point, solid: h.kind === 'world', ...(h.friend ? { peer: h.friend } : {}) })) });
+    const whose = (h: RayHit) => (h.friend ? { peer: h.friend } : h.vehicle?.ownerId && friendCars.includes(h.vehicle) ? { peer: h.vehicle.ownerId, car: true, ...(h.driver ? { driver: h.driver } : {}) }
+      : h.traffic !== undefined ? { traffic: h.traffic } : h.vehicle && this.townCars.has(h.vehicle) ? { town: h.vehicle.id } : {});
+    this.roomSync.sendShot({ gun, suppressed, from: muzzle, hits: hits.map((h) => ({ to: h.point, solid: h.kind === 'world', ...whose(h) })) });
 
     // One audible find per second of automatic fire, independent of projectile damage.
     if (this.roomSync.isHost) {
@@ -4468,6 +4512,7 @@ export class GameSimulation {
     }
     for (const hit of hits) this.glass.shoot(muzzle, hit.point);
     this.robbery.fired(muzzle, hits.map((h) => h.point), suppressed);
+    this.vaults.fired(muzzle, suppressed);
   }
 
   private castBullet(world: RayWorld, local: AgentState, origin: Vec3, dir: Vec3, minDist: number, maxRange: number): RayHit {
@@ -4537,25 +4582,71 @@ export class GameSimulation {
     const from = { x: bot.pos.x, y: bot.pos.y + 1.4, z: bot.pos.z };
     // Deterministic roll per shot, so replays and tests agree
     const roll = (((this.shotSeq + 1) * 2654435761 + bot.id.charCodeAt(bot.id.length - 1) * 40503) >>> 0) % 1000 / 1000;
-    const shot = aimShot(from, local.pos, roll);
-    const world: RayWorld = {
-      colliders: [...this.shotColliders, ...this.doorColliders, ...buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds)],
-      ramps: this.city.ramps, vehicles: this.vehicles, agents: this.agents, ignoreAgentId: bot.id,
-    };
-    const hit = castRay(world, from, shot.dir, shot.range);
+    const mine = this.getLocalVehicle(), seat = mine && driverAt(mine);
+    const shot = aimShot(from, seat ? { ...seat, y: seat.y - 1.2 } : local.pos, roll); // at a driver, not the middle of their car
+    const hit = castRay(this.botRays(bot.id), from, shot.dir, shot.range);
+    // they are after a player: another driver in the way isn't hurt by them
+    if (hit.vehicle) Object.assign(hit, { kind: 'vehicle', agent: null });
     this.pushShotEvent({
       shooterId: bot.id, kind: 'shot', from, to: hit.point, hit: hit.kind,
-      targetId: hit.agent?.id ?? hit.vehicle?.id ?? null, killed: false, gun: 'sidearm', suppressed: false,
+      targetId: hit.agent?.id ?? hit.vehicle?.id ?? (hit.traffic === undefined ? null : `traffic_${hit.traffic}`), killed: false, gun: 'sidearm', suppressed: false,
     });
-    // A round through your car dents it, and some of them find you through the glass (#47),
-    // whether the ray meets the body first or you in your seat
-    const car = this.getLocalVehicle();
-    if (hit.kind === 'agent' && hit.agent === local && !car) this.hurtLocal(local, damage, bot);
-    if (car && ((hit.kind === 'vehicle' && hit.vehicle === car) || (hit.kind === 'agent' && hit.agent === local))) {
-      car.health = Math.max(0, car.health - POLICE_TACTICS.carShotDamage);
-      if (car.health <= 0) car.disabled = true;
-      this.hurtLocal(local, damage * 0.4, bot);
+    this.botBulletHit(hit, from, damage);
+    if (hit.kind === 'agent' && hit.agent === local) this.hurtLocal(local, damage, bot);
+    else if (mine && hit.vehicle === mine && hit.driver) this.hurtLocal(local, damage * hit.driver, bot);
+  }
+
+  /** What a police or gang bullet can hit: every car, whoever runs it (#750) */
+  private botRays(shooterId: string): RayWorld {
+    const ride = this.rideAlong.car;
+    return {
+      colliders: [...this.shotColliders, ...this.doorColliders, ...buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds)],
+      ramps: this.city.ramps, agents: this.agents, ignoreAgentId: shooterId, traffic: this.traffic?.bodies(),
+      vehicles: [...this.vehicles, ...this.friendCarTargets(), ...(ride ? [ride] : []), ...this.friendCruisers.cars],
+    };
+  }
+
+  /** `damage`: what it costs a person */
+  private botBulletHit(hit: RayHit, from: Vec3, damage: number): void {
+    const news = botBulletOnCar(hit, from, damage, { vehicles: this.vehicles, traffic: this.sharedTraffic.following ? null : this.traffic ?? null }, this.friendCruisers);
+    if (news) this.roomSync.sendBotBullet(news);
+    else if (hit.vehicle && hit.vehicle === this.ownCar()) this.sayCarShot(hit.vehicle);
+  }
+
+  /** The Gem Exchange's guards and officers: the dice say whether they hit a player (storeCrew.ts), but a car in the bullet's way takes it too */
+  private storeCrewShot(shot: Omit<ShotEvent, 'seq'>): void {
+    this.pushShotEvent(shot);
+    if (!this.roomSync.isHost) return; // the host's game runs them
+    const { from, to } = shot, far = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
+    if (far > 0.1) this.botBulletHit(castRay(this.botRays(shot.shooterId), from, { x: (to.x - from.x) / far, y: (to.y - from.y) / far, z: (to.z - from.z) / far }, far), from, 0); // the dice have said whom it hurts
+  }
+
+  /** A police or gang bullet of a friend's game hit a car (#750): it counts here if this game runs that car */
+  private takeBotBullet(bullet: BotBulletWire): void {
+    const ok = (p?: Vec3) => Boolean(p && [p.x, p.y, p.z].every(Number.isFinite));
+    if (!ok(bullet.from) || !ok(bullet.to)) return; // tabs and relays pass on what any game says
+    const players = [this.getLocalAgent().pos, ...[...this.roomSync.peers.values()].map((p) => p.pos)];
+    if (bullet.traffic !== undefined) {
+      if (this.traffic && !this.sharedTraffic.following) botBulletOnTraffic(bullet, players, this.traffic);
+      return;
     }
+    if (bullet.peer !== this.roomSync.peerId) return;
+    if (bullet.cop !== undefined) {
+      botBulletOnYours(bullet, players, this.vehicles.find((v) => v.id === bullet.cop && v.archetype === 'police' && this.sharedPolice.chasing(v.id)));
+      return;
+    }
+    const car = this.ownCar();
+    if (!car || !botBulletOnYours(bullet, players, car)) return;
+    this.sayCarShot(car);
+    if (this.drivingOwnCar()) this.hurtInSeat(botBulletOnDriver(bullet), bullet.from);
+  }
+
+  private sayCarShot(car: VehicleState): void {
+    this.sandbox.pushEvent(`Your ${car.label} was shot! (${this.howHurt(car)})`, 'alert');
+  }
+
+  private howHurt(car: VehicleState): string {
+    return car.disabled ? 'wrecked' : `${Math.round((car.health / car.maxHealth) * 100)}%`;
   }
 
   /** You were shot by a police or gang member (#461, #47) */
@@ -4708,7 +4799,7 @@ export class GameSimulation {
 
   /** Returns true when it kills them */
   private shootAgent(target: AgentState, damage: number): boolean {
-    if (target.storeCrew) return this.robbery.hurtCrew(target, damage);
+    if (target.storeCrew) return this.robbery.hurtCrew(target, damage) || this.vaults.hurtCrew(target, damage);
     target.health = Math.max(0, target.health - damage);
     target.botHostileToLocal = true;
     if (target.health > 0) {
@@ -4930,6 +5021,41 @@ export class GameSimulation {
       suppressed: Boolean(shot.suppressed), pellets, friendAtMs: Date.now(),
     });
     this.takeFriendFire(shooterId, shot);
+    const shooter = this.roomSync.peers.get(shooterId);
+    if (this.traffic) this.sharedTraffic.applyShot(this.traffic, shooter, shot);
+    this.townCars.shot(shooter, shot, this.vehicles);
+    this.carHurt(shooterId, 'shot', this.friendCarHits.shot(this.roomSync.peers.get(shooterId), shot, this.roomSync.peerId, this.ownCar(), this.drivingOwnCar()));
+  }
+
+  /** Friends' cars your bullets and bumper can hit (#750) */
+  private friendCarTargets(): VehicleState[] {
+    return this.friendCarHits.targets(this.roomSync.peers.values(), this.friendCars.cars, this.rideAlong.ride?.driverId ?? null, this.friendPoses);
+  }
+
+  /** Your car as friends see it: the one you drive, or the one you got out of */
+  private ownCar(): VehicleState | null {
+    return this.getLocalVehicle() ?? this.vehicles.find((v) => v.id === this.friendCars.left && !v.driverId && !v.impounded) ?? null;
+  }
+
+  private drivingOwnCar(): boolean {
+    return Boolean(this.getLocalVehicle());
+  }
+
+  /** A friend's bullets or bumper hurt your car (#750), and you a little if you sit in it */
+  private carHurt(peerId: string, how: 'shot' | 'rammed', hurt: CarHurt | null): void {
+    const friend = this.roomSync.peers.get(peerId);
+    if (!hurt || !friend) return;
+    this.sandbox.pushEvent(`${friend.name} ${how} your ${hurt.car.label}! (${this.howHurt(hurt.car)})`, 'alert');
+    this.hurtInSeat(hurt.driverDamage, friend.pos);
+  }
+
+  /** Hurt at the wheel by a friend, or by a bullet meant for one: never knocked out by it */
+  private hurtInSeat(damage: number, from: Vec3): void {
+    if (!(damage > 0)) return;
+    const me = this.getLocalAgent();
+    me.health = driverAfter(me.health, damage);
+    me.hurts = (me.hurts ?? 0) + 1;
+    me.hurtFrom = { ...from };
   }
 
   /** Friends on foot a bullet can hit (#720), where you see them */
@@ -4948,7 +5074,7 @@ export class GameSimulation {
     const spec = GUNS[shot.gun as GunItemKind];
     if (distXZ(shot.from, shooter.pos) > FRIEND_FIRE.fromSlack || distXZ(shot.from, me.pos) > spec.range + FRIEND_FIRE.fromSlack) return;
     const struck = shot.hits.slice(0, spec.pellets).filter((h) =>
-      h.peer === this.roomSync.peerId && distXZ(h.to, me.pos) < FRIEND_FIRE.hitSlack && h.to.y > me.pos.y - 0.5 && h.to.y < me.pos.y + 2.5);
+      h.peer === this.roomSync.peerId && !h.car && distXZ(h.to, me.pos) < FRIEND_FIRE.hitSlack && h.to.y > me.pos.y - 0.5 && h.to.y < me.pos.y + 2.5);
     if (!struck.length) return;
     me.health = Math.max(0, me.health - struck.length * spec.damage * (shot.suppressed ? SUPPRESSED_DAMAGE : 1));
     me.hurts = (me.hurts ?? 0) + 1;
@@ -5004,7 +5130,7 @@ export class GameSimulation {
     if (!station || this.lootAtFeet(local)) return null;
     if (station.id === 'fence' && !this.isHoldingKind(local, 'cyber_stash') && !this.isHoldingKind(local, 'lab_sample') && this.looseLoot(local)) return null;
     // these counters take no goods from your hands, so loot by the desk always comes first
-    if ((station.id === 'loan_shark' || station.id === 'bait_shop') && this.looseLoot(local)) return null;
+    if ((station.id === 'loan_shark' || station.id === 'bait_shop' || station.id === 'cracker') && this.looseLoot(local)) return null;
     const car = (findNearestVehicleRearTrunk(local, this.carsInReach(local)) ?? this.nearVehicleCabDoor(local))?.pos
       ?? (this.nearFriendsDoor(local) ? this.rideAlong.offer(local, this.carsInReach(local)) : null);
     // at home a car is often parked right beside the furniture: whatever you look at wins
@@ -5511,14 +5637,14 @@ export class GameSimulation {
   private trafficToSteal(local: AgentState) {
     // only the game that runs the traffic can take a car out of it, for now (#764)
     if (!this.traffic || this.sharedTraffic.following || this.items.some((it) => it.category === 'bulk' && local.slots.includes(it.id))) return null;
-    return trafficInReach(local, this.traffic.cars);
+    return trafficInReach(local, this.traffic.cars.filter((c) => c.health !== 0)); // not one shot until it stopped (#750)
   }
 
   /** Pull the driver out and take the wheel. Whoever sees it phones it in, and so does the driver once clear. */
   private stealFromTraffic(local: AgentState): boolean {
     const car = this.trafficToSteal(local);
     if (!car) return false;
-    const kind = trafficKind(car.id), pos = { ...car.pos }, { yaw } = car;
+    const kind = trafficKind(car.id), pos = { ...car.pos }, { yaw, health } = car;
     const people = this.population?.people.map((p) => p.pos) ?? [];
     const seen = (p: Vec3) => this.inPlayerView(local, p), friendSees = this.friendSees();
     if (!this.traffic!.replace(car, pos, [...this.vehicles.map((v) => v.pos), ...people], (p) => seen(p) || friendSees(p))) return false;
@@ -5528,7 +5654,7 @@ export class GameSimulation {
     do this.carsStolen++; while (this.vehicles.some((v) => v.id === stolenCarId(this.carsStolen)));
     this.spawnVehicle({ id: stolenCarId(this.carsStolen), kind: 'street_car', archetype: kind, x: pos.x, z: pos.z, baseY: pos.y, yaw, label: `Stolen ${civilianCarName(kind)}` });
     const stolen = this.vehicles[this.vehicles.length - 1];
-    Object.assign(stolen, { color: trafficPaint(car.id), isStolen: true, driverId: local.id, ownerId: local.id });
+    Object.assign(stolen, { color: trafficPaint(car.id), isStolen: true, driverId: local.id, ownerId: local.id, health: health ?? stolen.maxHealth });
     this.addCrimeHeat(1, 'You were seen stealing a car', 'witness');
     // the driver's door is on the car's left, which is +x
     this.population?.throwOut({ x: pos.x + Math.cos(yaw) * 1.6, y: pos.y, z: pos.z - Math.sin(yaw) * 1.6 }, pos);
@@ -5989,16 +6115,17 @@ export class GameSimulation {
     const atHome = local.insideBuildingId !== null && this.isOwnedHideout(local.insideBuildingId);
     if (atHome || local.insideBuildingId === this.city.placements.hideout?.siteId) {
       const lv = this.getLocalVehicle();
-      const paysHere = (it?: ItemEntity) => it?.kind === 'vault_duffel' ? local.insideBuildingId === this.city.placements.hideout?.siteId : it?.kind === 'jewelry_bag' && atHome;
-      const loot = (it: ItemEntity) => (it.kind === 'jewelry_bag' ? 'JEWELRY BAG' : 'BANK VAULT DUFFEL');
+      const paysHere = (it?: ItemEntity) => it?.heistLoot ? true : it?.kind === 'vault_duffel' ? local.insideBuildingId === this.city.placements.hideout?.siteId : it?.kind === 'jewelry_bag' && atHome;
+      const loot = (it: ItemEntity) => (it.heistLoot ? it.label.split(' · ')[0].toUpperCase() : it.kind === 'jewelry_bag' ? 'JEWELRY BAG' : 'BANK VAULT DUFFEL');
       const duffelsInHand = local.slots.filter((sid) => sid && paysHere(this.items.find((i) => i.id === sid)));
       for (const sid of duffelsInHand) {
         const it = this.items.find((i) => i.id === sid)!;
         local.slots[local.slots.indexOf(sid)] = null;
         it.consumed = true;
-        this.career.dirtyCash += it.value;
+        const { value, note } = this.vaults.cashIn(it) ?? { value: it.value, note: '' };
+        this.career.dirtyCash += value;
         saveCareerToStorage(this.career);
-        this.sandbox.pushEvent(`EXTRACTED ${loot(it)} TO HIDEOUT! +$${it.value.toLocaleString()} Dirty Cash!`, 'success');
+        this.sandbox.pushEvent(`EXTRACTED ${loot(it)} TO HIDEOUT! +$${value.toLocaleString()} Dirty Cash!${note}`, 'success');
       }
       if (lv) {
         for (let i = lv.trunkSlots.length - 1; i >= 0; i--) {
@@ -6006,9 +6133,10 @@ export class GameSimulation {
           if (it && paysHere(it)) {
             lv.trunkSlots.splice(i, 1);
             it.consumed = true;
-            this.career.dirtyCash += it.value;
+            const { value, note } = this.vaults.cashIn(it) ?? { value: it.value, note: '' };
+            this.career.dirtyCash += value;
             saveCareerToStorage(this.career);
-            this.sandbox.pushEvent(`UNLOADED ${loot(it)} AT HIDEOUT! +$${it.value.toLocaleString()} Dirty Cash!`, 'success');
+            this.sandbox.pushEvent(`UNLOADED ${loot(it)} AT HIDEOUT! +$${value.toLocaleString()} Dirty Cash!${note}`, 'success');
           }
         }
       }
@@ -6298,6 +6426,8 @@ export class GameSimulation {
     if (delivery && !delivery.blocked) return delivery.prompt;
     const ride = this.rideAlong.prompt(local, this.carsInReach(local), this.items);
     if (this.rideAlong.ride) return ride;
+    const crack = this.lockedCrates.reelPrompt();
+    if (crack) return crack;
     const parcel = this.movingInReach(local);
     if (parcel) return `[E] Pick up ${parcel.label} · Take to your new Hideout`;
 
@@ -6317,7 +6447,7 @@ export class GameSimulation {
     if (this.victimInReach(local)) return this.robHold ? 'Taking the wallet… keep holding [E]' : '[E] Hold to take their wallet';
     if (this.population?.people.some((p) => p.state === 'heldUp' && this.holdingUp.has(p.id) && this.apart(p.pos, local.pos) <= HOLD_UP.releaseRange)) return 'Keep them covered · get close and hold [E] for the wallet';
 
-    const store = this.robbery.prompt(local);
+    const store = this.robbery.prompt(local) ?? this.vaults.prompt(local);
     if (store) return store;
     const door = doorInReach(this.doors, this.localDoorUser(local));
     if (door) return `[E] Open the ${door.def.label}`;
@@ -6513,7 +6643,7 @@ export class GameSimulation {
   private idleHint(local: AgentState): string | null {
     const held = getActiveItem(local, this.items);
     if (held?.kind === 'garbage_bag' && !local.vehicleId) return litterBagHint(this.city, held, local.pos, this.collectedLitterIds);
-    return this.hangarHint(local) ?? cabStandPrompt(this, local);
+    return this.hangarHint(local) ?? cabStandPrompt(this, local) ?? this.lockedCrates.hint(local);
   }
 
   /** Pays riding friends a crew assist bonus while keeping the driver's full delivery payout (#733) */
@@ -6569,7 +6699,9 @@ export class GameSimulation {
       contextPrompt: this.computeContextPrompt(local),
       store: this.robbery.state,
       storeAlarmSec: this.robbery.countdown(local),
-      drillOut: this.robbery.drillOut,
+      drillOut: this.robbery.drillOut || this.vaults.drillOut,
+      heistTimer: this.vaults.timer(local),
+      heistStep: this.vaults.objective(local),
       carLockpick: this.carLockpick,
       printerCard: this.printerCard(local),
       screen: this.screens.view(),

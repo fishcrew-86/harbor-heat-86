@@ -243,6 +243,8 @@ export function createDoorMeshes(doors: readonly DoorState[], lampLitWalls: Read
         glass: [transom, ...leaves.map((l) => l.window)], parts: [transom, ...leaves.flatMap((l) => [l.leaf, l.window])],
       };
     }
+    // a vault's own door is drawn with its heist; only its sound is made here
+    if (def.drawnBy) return { group: g, lights: null, rolling: null, panels: [], drawn: NaN, moving: 0, glass: [], parts: [] };
     const inLight = lampLitWalls.has(def.buildingId);
     (inLight ? floodlitFrames : steelFrames).push(frame(def).applyMatrix4(frameMtx));
     const bulbs = buttonSpots(def, def.wallThickness).map(([z, side]) =>
@@ -326,7 +328,7 @@ export function createDoorMeshes(doors: readonly DoorState[], lampLitWalls: Read
       }
       if (open === rig.drawn) return;
       rig.drawn = open;
-      if (def.kind === 'security') securityLeaves(def, open).forEach((x, k) => { rig.panels[k].part.position.x = x; });
+      if (def.kind === 'security' && rig.panels.length) securityLeaves(def, open).forEach((x, k) => { rig.panels[k].part.position.x = x; });
       if (def.kind === 'slide') slidePanels(def, open).forEach((p, k) => rig.panels[k].part.position.set(p.along, 0, p.out));
       const { rolling } = rig;
       if (!rolling) return place(rig);

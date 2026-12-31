@@ -882,7 +882,8 @@ class AtmospherePass extends Pass {
             + texture2D(tShafts, uv + vec2(o.x, -o.y)).rg + texture2D(tShafts, uv + vec2(-o.x, o.y)).rg);
         }
         void main(){
-          vec3 col = finite(texture2D(tColor, vUv).rgb);
+          vec4 seen = texture2D(tColor, vUv);
+          vec3 col = finite(seen.rgb);
           float d = texture2D(tDepth, vUv).x;
           vec2 beam = shafts > 0.0 ? shaftAt(vUv) * shafts : vec2(0.0);
           vec3 shaft = sunCol * beam.x;
@@ -901,8 +902,9 @@ class AtmospherePass extends Pass {
           float k = b * rd.y * dist;
           float integ = abs(b * rd.y) < 1e-4 ? dist : (1. - exp(-k)) / (b * rd.y);
           float od = a * exp(-b * camPos.y) * integ + 0.00045 * density * dist;
+          // alpha: how much of this distance shows past the smoke in front of it (damageSmoke.ts), 1 everywhere else
           // haze scatters blue out of the light first, so under a low sun the distance turns gold
-          vec3 f = 1. - exp(-od * mix(vec3(1.0), vec3(0.85, 0.97, 1.2), golden));
+          vec3 f = (1. - exp(-od * mix(vec3(1.0), vec3(0.85, 0.97, 1.2), golden))) * clamp(seen.a, 0.0, 1.0);
           float sunUp = smoothstep(-0.1, 0.08, sunDir.y);
           float scatter = pow(max(dot(rd, normalize(sunDir)), 0.0), 8.0) * sunUp;
           float broad = pow(max(dot(rd, normalize(sunDir)), 0.0), 2.0) * golden * (1.0 - smoothstep(0.2, 0.5, night));

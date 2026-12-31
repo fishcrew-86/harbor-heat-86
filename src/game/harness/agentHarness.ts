@@ -1,3 +1,4 @@
+import { trafficKind } from '../sim/traffic';
 import { canvasQuality, cutProgress } from '../sim/canvasCut';
 import { AGENT_STANDING } from '../sim/botBodies';
 import { COMMUNITY_SERVICE } from '../data/cityHall';
@@ -438,6 +439,8 @@ export class AgentHarness {
     for (const gb of city.garageBays) pois.push({ id: `bay_${gb.bayIndex}`, name: `Garage Bay ${gb.bayIndex} apron`, kind: 'garage_bay', x: gb.x, y: 0, z: gb.z });
 
     if (city.placements.loan_shark) pois.push({ id: 'loan_shark', name: 'Loan Shark', kind: 'loan_shark', ...resolveCityPlacementVec3(city, 'loan_shark') });
+
+    if (city.placements.cracker_counter) pois.push({ id: 'cracker', name: 'The Cracker', kind: 'cracker', ...resolveCityPlacementVec3(city, 'cracker_counter') });
 
     // Spots that sit inside a walk-in interior (e.g. bank vault / lab heists) inherit its doorway
     const interiors = pois.filter((p) => p.kind.startsWith('interior:'));
@@ -937,7 +940,7 @@ export class AgentHarness {
     };
     const placed = c.placedHideoutItems.find((p) => p.hideoutId === home.id && (kinds[id] ?? ((k) => k === id))(p.kind));
     const front = city.frontBusinesses.find((f) => f.id === (id === 'front' ? 'front_laundromat' : id === 'auto_bay' ? 'front_respray' : id));
-    const counter = { bank: 'bank_counter', precinct: 'impound_counter', loan_shark: 'loan_shark' }[id];
+    const counter = { bank: 'bank_counter', precinct: 'impound_counter', loan_shark: 'loan_shark', cracker: 'cracker_counter' }[id];
     const sale = city.buildings.find((b) => b.id !== home.id && sim.whyNotForSale(b.id) === null && getHideoutListing(b));
     const till = city.sites.find((s) => s.id === (id === 'bait_shop' ? BAIT_SHOPS[0] : BAIT_SHOPS.find((b) => b === id)))?.nodes;
     const at = till ? { x: (till.till.x * 2 + till.customer.x) / 3, y: till.till.baseY, z: (till.till.z * 2 + till.customer.z) / 3 }
@@ -1059,8 +1062,13 @@ export class AgentHarness {
     return car.id;
   }
 
-  /** Test setup: a car's health as a share of its most, 0 to 1; at 0 it is a wreck. Returns the car's id */
+  /** Test setup: a car's health as a share of its most, 0 to 1; at 0 it is a wreck. Returns the car's id, and for one in traffic (traffic_3) where it is */
   public cheatCarHealth(share: number, id?: string): string | null {
+    const t = this.sim.traffic?.cars.find((c) => `traffic_${c.id}` === id);
+    if (t) {
+      t.health = VEHICLE_ARCHETYPES[trafficKind(t.id)].maxHealth * Math.max(0, Math.min(1, share));
+      return `${id}@${[t.pos.x, t.pos.z, t.yaw].map((n) => n.toFixed(2)).join()}`;
+    }
     const v = id ? this.sim.vehicles.find((c) => c.id === id) : this.sim.getLocalVehicle();
     if (!v) return null;
     v.health = v.maxHealth * Math.max(0, Math.min(1, share));

@@ -5,11 +5,13 @@ import {
   type PeerStateWire,
   type PropWire,
   type StoreWire,
+  type VaultWire,
   type ServerMessage,
 } from './types';
 import { compareStores } from './storeRank';
 import { emptyLoot, TownLoot } from './townLoot';
 import { TownTime } from './townTime';
+import { compareVaults } from './vaultRank';
 import { isValidId, MAX_BROKEN_GLASS, MAX_KNOCKED_PROPS, normalizeCrewCode, validateClientMessage } from './validators';
 
 export interface RoomClient {
@@ -55,6 +57,8 @@ export class CrewRoom {
   private saveFailedAt: number | null = null;
   /** The newest word on the Gem Exchange robbery (#558). Not saved: a restarted server starts with a fresh store. */
   private robbery: StoreWire | null = null;
+  /** The same for the casino and the precinct, by their id */
+  private readonly vaults = new Map<string, VaultWire>();
   /** Street props lying about (#141), and when each is due to stand back up. Not saved: they all stand again after a restart. */
   private readonly knocked = new Map<string, { prop: PropWire; until: number }>();
 
@@ -130,6 +134,7 @@ export class CrewRoom {
       brokenGlassIds: [...this.saveState.brokenGlassIds],
       knockedProps: [...this.knocked.values()].map(({ prop, until }) => ({ ...prop, remainingSec: Math.max(0, until - this.now()) / 1000 })),
       store: this.robbery,
+      vaults: [...this.vaults.values()],
       bayOwners: { ...this.saveState.bayOwners },
       hideoutReservations: { ...this.saveState.hideoutReservations },
       ownerNames: Object.fromEntries(Object.values(this.saveState.hideoutReservations).map((id) => [id, this.saveState.players[id]?.name ?? 'a friend'])),
@@ -211,6 +216,8 @@ export class CrewRoom {
         break;
       }
       case 'shot':
+      case 'car_ram':
+      case 'bot_bullet':
       case 'crowd':
       case 'crowd_hit':
       case 'crowd_act':
@@ -297,6 +304,19 @@ export class CrewRoom {
         this.broadcast({ ...msg, peerId: session.playerId }, client.sessionId);
         break;
       }
+      case 'vault_act': {
+        this.broadcast({ type: 'vault_act', peerId: session.playerId, heist: msg.heist, act: msg.act }, client.sessionId);
+        break;
+      }
+      case 'vault': {
+        const kept = this.vaults.get(msg.state.id);
+        // a word meant for one player always reaches them: they weigh it against their own
+        const stands = !kept || this.sessions.size < 2 || compareVaults(msg.state, kept) > 0;
+        if (stands) this.vaults.set(msg.state.id, msg.state);
+        else if (msg.forPeer === undefined) break;
+        this.broadcast({ ...msg, peerId: session.playerId }, client.sessionId);
+        break;
+      }
       case 'chat_event': {
         this.broadcast({ type: 'chat_event', peerId: session.playerId, text: msg.text }, client.sessionId);
         break;
@@ -365,8 +385,11 @@ export class CrewRoom {
     if (!session) return;
     this.advanceTime();
     this.sessions.delete(client.sessionId);
-    // whoever is left plays on without telling the server, so this word gets old
-    if (this.robbery && this.sessions.size < 2) this.robbery = { ...this.robbery, shared: false };
+    // whoever is left plays on without telling the server, so the room's word on these robberies gets old
+    if (this.sessions.size < 2) {
+      if (this.robbery) this.robbery = { ...this.robbery, shared: false };
+      for (const [id, vault] of this.vaults) this.vaults.set(id, { ...vault, shared: false });
+    }
     const rec = this.saveState.players[session.playerId];
     if (rec) rec.lastSeenMs = this.now();
     // Bay ownership and hideoutReservations deliberately stay persisted for offline crewmates (#227).
