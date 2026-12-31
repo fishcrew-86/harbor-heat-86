@@ -2,7 +2,7 @@ import { flatCount, needsRepair, newTyres, TYRE_COST } from './flatTyres';
 import { fixSolids, joinSolids } from './nearby';
 import { createIdGen, createSimRng, createTownClock, restoreTownClock, townHours, type SimIdGen, type SimRng, type TownClock } from './simClock';
 import { BAT_COOLDOWN, BAT_DAMAGE, BAT_RANGE, inBatCone, isBat } from './meleeBat';
-import { CAR_ALARM_SEC, startCarLockpick, stepCarLockpick, strikeCarLockpick, type CarLockpickState } from './carLockpick';
+import { CAR_ALARM_SEC, carLock, LockPicking, TILL_LOCK, type LockState } from './lockPick';
 import { TownTime } from './townTime';
 import type { BotBulletWire, CopHitWire, OfficerHitWire, ShotWire } from '../../../server/types';
 import { RACK_CARS, wreckedCarPrompt } from './wreckedCar';
@@ -30,6 +30,7 @@ import { Fishing } from './fishing';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { StreetOrderRuns } from './streetOrderRuns';
 import type { StreetOrder } from './streetOrders';
+import { prizeOf, spokenName } from './lockedCrates';
 import { LockedCratesModule, OPENING_LABEL } from './lockedCratesModule';
 import { GetawayRuns, isGetawayCar, type GetawayView } from './getaway';
 import { TimeTrials, type TrialView } from './timeTrials';
@@ -360,7 +361,8 @@ export interface SimSnapshot {
   /** At the casino or the precinct: the clock that matters most, and the next thing to do */
   heistTimer: { label: string; sec: number } | null;
   heistStep: HeistStep | null;
-  carLockpick: CarLockpickState | null;
+  /** The lock being picked (#885) */
+  lock: LockState | null;
   roomId: string;
   peerCount: number;
   /** A smuggling run is on, but all its crates are lost */
@@ -678,7 +680,8 @@ export class GameSimulation {
   public items: ItemEntity[] = [];
   private policeRamCooldownSec = 0;
   public activeHeist: ActiveHeistProgress | null = null;
-  public carLockpick: CarLockpickState | null = null;
+  /** The lock being picked: a parked car's or a shop till's (#885) */
+  public readonly locks = new LockPicking();
   /** Live ghost preview while the player is in Hideout Placement Mode (#220, ADR-022) */
   public placementPreview: PlacementPreviewState | null = null;
   private placementYawOffset = 0;
@@ -1522,6 +1525,41 @@ export class GameSimulation {
     this.sandbox.pushEvent('Took spare Baseball Bat from Tool Locker.', 'success');
   }
 
+  /** Picking a lock (#885): what a slip costs and what opening it gives depend on whose lock it is */
+  private stepLock(local: AgentState, input: PlayerInput, dt: number): void {
+    const { id, kind } = this.locks.active!;
+    const car = kind === 'car' ? this.vehicles.find((v) => v.id === id && v.locked) : undefined;
+    const till = kind === 'till' && this.stickUps.lockedTill(this.gunmen(local), this.tills, 0.4) === id;
+    if (!(car || till) || !local.alive || local.vehicleId) {
+      this.locks.stop();
+      return;
+    }
+    if (input.drop && car) {
+      this.smashLockedCarWindow(local, car);
+      return;
+    }
+    if (input.drop && local.utilityBelt.crowbar) {
+      this.locks.stop();
+      this.stickUps.pry(this.gunmen(local), this.tills);
+      return;
+    }
+    local.yaw = this.locks.turn(local.pos, local.yaw, dt);
+    const news = this.locks.step(local.pos, input, dt);
+    if (news === 'slip' && car) {
+      this.sandbox.pushEvent('Lifted too far: the pick slipped.', 'alert');
+      this.locks.stop();
+      this.triggerCarAlarm(car);
+    } else if (news === 'slip') {
+      this.sandbox.pushEvent('Lifted too far: the pins dropped. Start again.', 'alert');
+    } else if (news === 'open' && car) {
+      car.locked = false;
+      this.sandbox.pushEvent(`Unlocked ${car.label} silently!`, 'success');
+      this.exitOrEnter(local);
+    } else if (news === 'open') {
+      this.stickUps.unlock(this.gunmen(local), this.tills);
+    }
+  }
+
   private triggerCarAlarm(v: VehicleState): void {
     v.alarmSec = CAR_ALARM_SEC;
     this.perception.notice('glass', v.pos);
@@ -1531,7 +1569,7 @@ export class GameSimulation {
 
   private smashLockedCarWindow(local: AgentState, v: VehicleState): void {
     v.locked = false;
-    this.carLockpick = null;
+    this.locks.stop();
     this.glass.shoot({ x: local.pos.x, y: local.pos.y + 1.3, z: local.pos.z }, v.pos);
     this.triggerCarAlarm(v);
     if (!local.vehicleId) {
@@ -1724,7 +1762,7 @@ export class GameSimulation {
     this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => p.id !== item.placedHideoutItemId);
     item.placedHideoutItemId = undefined;
     this.savePrinters();
-    this.sandbox.pushEvent(`Picked up the ${ITEM_TEMPLATES[item.kind].shortLabel}`, 'gold');
+    this.sandbox.pushEvent(`Picked up the ${spokenName(item)}`, 'gold');
   }
 
   public printerInfo(item: ItemEntity): PrinterCard | null {
@@ -2729,9 +2767,9 @@ export class GameSimulation {
     local.slots[local.slots.indexOf(hide.id)] = null;
     hide.holderId = null;
     hide.consumed = true;
-    c.hiddenItems.push({ kind: hide.kind, value: hide.value, hideoutId: home.id, printer: hide.printer });
+    c.hiddenItems.push({ kind: hide.kind, ...(prizeOf(hide) ? { label: hide.label } : {}), value: hide.value, hideoutId: home.id, printer: hide.printer });
     saveCareerToStorage(c);
-    this.sandbox.pushEvent(`Stored ${ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label} in ${storageLabel}. A raid won't find it.`, 'success');
+    this.sandbox.pushEvent(`Stored ${spokenName(hide)} in ${storageLabel}. A raid won't find it.`, 'success');
     return true;
   }
 
@@ -2766,6 +2804,7 @@ export class GameSimulation {
     }
     const item = createItem(last.kind as keyof typeof ITEM_TEMPLATES, { ...local.pos });
     item.value = last.value;
+    if (prizeOf(last)) item.label = last.label!;
     item.printer = last.printer ?? item.printer;
     if (!giveItemToAgent(local, item)) {
       this.sandbox.pushEvent('Your hands are full. Put something down first.', 'info');
@@ -2774,7 +2813,7 @@ export class GameSimulation {
     this.items.push(item);
     this.career.hiddenItems.splice(index, 1);
     this.savePrinters();
-    this.sandbox.pushEvent(`Took the ${ITEM_TEMPLATES[last.kind]?.shortLabel ?? item.label} out of ${storageLabel}.`, 'success');
+    this.sandbox.pushEvent(`Took the ${spokenName(item)} out of ${storageLabel}.`, 'success');
   }
 
   /** Only Hideout furniture & equipment (never illicit loot crates/duffels) may be stowed in Placeable Inventory (#220 review). */
@@ -3657,7 +3696,8 @@ export class GameSimulation {
     if (this.knockdown.down) {
       this.wires.stop();
       input = onTheGround(input);
-      this.carLockpick = this.tower.pose = null; // picking a lock ends the step early, so you would never get up
+      this.tower.pose = null;
+      this.locks.stop();
       this.canvases.stepAway();
       if (this.fishing.line) this.fishing.letGo(this.sandbox.pushEvent);
       if (this.policeStop) this.policeStop.pushed = true; // thrown out of a stop isn't running from it
@@ -3752,9 +3792,15 @@ export class GameSimulation {
     if (input.lockCar) {
       const v = this.getLocalVehicle();
       if (v) {
-        v.locked = !v.locked;
-        v.ownerId = local.id;
-        this.sandbox.pushEvent(`${v.label} ${v.locked ? 'LOCKED' : 'UNLOCKED'}`, 'info');
+        if (v.isPersonalOwned && v.ownerId === local.id) {
+          v.locked = !v.locked;
+          this.sandbox.pushEvent(`${v.label} ${v.locked ? 'LOCKED' : 'UNLOCKED'}`, 'info');
+        } else if (v.locked) {
+          v.locked = false;
+          this.sandbox.pushEvent(`${v.label} UNLOCKED`, 'info');
+        } else {
+          this.sandbox.pushEvent(`Cannot lock ${v.label} — you do not hold the key`, 'info');
+        }
       }
     }
 
@@ -3771,6 +3817,11 @@ export class GameSimulation {
       const friendFirst = !this.canvases.active && this.downedFriend(local) !== null;
       const cutting = this.canvases.step(local, onScreen || friendFirst ? this.canvases.steer(input) : input, dt, this.sandbox.pushEvent, this.roomSync.peers.values());
       if (cutting) input = this.canvases.steer(input);
+      if (this.locks.active) {
+        const seen = input;
+        input = this.locks.steer(input);
+        this.stepLock(local, onScreen || friendFirst ? input : seen, dt);
+      }
       if (this.wires.box) {
         const seen = input;
         input = this.wires.steer(input);
@@ -3800,7 +3851,9 @@ export class GameSimulation {
         if (this.helpUp.press(this.downedFriend(local))) { /* helping a friend up */ }
         else if (this.robbery.press(local) || this.vaults.press(local)) { /* the store took it */ }
         else {
-          const atTill = this.stickUps.press(this.gunmen(local), this.tills, { hasLockpick: local.utilityBelt.lockpick, hasCrowbar: local.utilityBelt.crowbar });
+          const lockedTill = local.utilityBelt.lockpick ? this.stickUps.lockedTill(this.gunmen(local), this.tills) : null;
+          if (lockedTill) this.locks.start(lockedTill, 'till', 'Register', TILL_LOCK, local.pos, this.stickUps.tillAt(lockedTill)!);
+          const atTill = lockedTill !== null || this.stickUps.press(this.gunmen(local), this.tills, { hasLockpick: local.utilityBelt.lockpick, hasCrowbar: local.utilityBelt.crowbar });
           if (victim && !atTill) this.robHold = { id: victim.id, sec: 0 };
           else if (atTill) this.robHold = null;
           else if (this.atRoomPanel(local)) this.roomDoor.until = this.elapsedSec + 10;
@@ -3817,8 +3870,9 @@ export class GameSimulation {
       this.stickUps.step(dt, { pos: local.pos, gunmen: this.gunmen(local), interactHeld: input.interactHeld, walls: this.staticColliders, tills: this.tills, tools: { hasLockpick: local.utilityBelt.lockpick, hasCrowbar: local.utilityBelt.crowbar } });
     }
 
+    local.pickingLock = this.locks.active !== null || undefined;
     local.atWires = this.wires.box !== null || undefined;
-    local.holdingUse = this.holdView() !== null || local.atWires || this.towing.carrying(local, this.vehicles) !== null || undefined;
+    local.holdingUse = this.holdView() !== null || local.pickingLock || local.atWires || this.towing.carrying(local, this.vehicles) !== null || undefined;
 
     if (input.give && !this.towing.prompt(local, this.vehicles, false)) this.handleGive(local);
 
@@ -3826,34 +3880,6 @@ export class GameSimulation {
     for (const v of this.vehicles) {
       if (v.alarmSec && v.alarmSec > 0) v.alarmSec = Math.max(0, v.alarmSec - dt);
     }
-    // Step active 3-tumbler car lockpick minigame (#723)
-    if (this.carLockpick) {
-      const lp = this.carLockpick;
-      const targetCar = this.vehicles.find((v) => v.id === lp.vehicleId);
-      if (!targetCar || local.vehicleId || distXZ(local.pos, targetCar.pos) > 4.6) {
-        this.carLockpick = null;
-      } else {
-        stepCarLockpick(lp, dt);
-        if (input.drop) {
-          this.smashLockedCarWindow(local, targetCar);
-        } else if (input.interact || input.jump) {
-          const outcome = strikeCarLockpick(lp);
-          if (outcome === 'unlocked') {
-            targetCar.locked = false;
-            this.carLockpick = null;
-            this.sandbox.pushEvent(`Unlocked ${targetCar.label} silently!`, 'success');
-            this.exitOrEnter(local);
-          } else if (outcome === 'alarm') {
-            this.carLockpick = null;
-            this.triggerCarAlarm(targetCar);
-          } else {
-            this.sandbox.pushEvent(`Tumbler ${lp.tumbler}/${lp.totalTumblers} set!`, 'info');
-          }
-        }
-        return;
-      }
-    }
-
     if (input.toggleSuppressor && local.masked && !local.vehicleId && !handsBusy(local)) this.toggleSuppressor(local);
     this.stepReload(local, dt);
     const inHand = getActiveItem(local, this.items);
@@ -4390,6 +4416,7 @@ export class GameSimulation {
         masked: local.masked,
         maskUp: local.maskUp && { ...local.maskUp },
         holdingUse: local.holdingUse,
+        pickingLock: local.pickingLock,
         atWires: local.atWires,
         aiming: Boolean(!lv && input?.aim && shown && isGun(shown.kind) && !handsBusy(local)),
         carryingBulk: Boolean(!lv && activeItem && activeItem.category === 'bulk'),
@@ -5815,8 +5842,7 @@ export class GameSimulation {
       const car = res.vehicle;
       if (car && !car.ownerId) {
         if (local.utilityBelt.lockpick) {
-          this.carLockpick = startCarLockpick(car);
-          this.sandbox.pushEvent(`Lockpicking ${car.label} — [SPACE]/[E] strike pin · [G] smash window (30s alarm)`, 'info');
+          this.locks.start(car.id, 'car', car.label, carLock(car.archetype), local.pos, car.pos);
         } else {
           this.sandbox.pushEvent(`${car.label} is locked — get a Lockpick or smash the window with a Baseball Bat.`, 'alert');
         }
@@ -6619,6 +6645,12 @@ export class GameSimulation {
     car.impounded = true;
   }
 
+  /** What [E] does at a car's door: get in, or pick its lock first */
+  private enterPrompt(local: AgentState, v: VehicleState): string {
+    if (!v.locked || v.ownerId) return `[E] Enter ${v.label}`;
+    return local.utilityBelt.lockpick ? `[E] Pick the lock · ${v.label}` : `${v.label} is locked`;
+  }
+
   private computeContextPrompt(local: AgentState): string | null {
     if (this.career.critical) return criticalPrompt(this.career.critical, this.bleedOut.view(this.career.critical).cuffs !== null);
     if (this.screens.open || this.knockdown.down) return null;
@@ -6697,6 +6729,8 @@ export class GameSimulation {
       return `EXECUTING ${this.activeHeist.label}: ${Math.round(this.activeHeist.progress * 100)}%${this.activeHeist.jammed ? ' [JAMMED]' : ''}`;
     }
 
+    const lock = this.locks.prompt(this.locks.active?.kind === 'car' ? 'Smash window' : local.utilityBelt.crowbar ? 'Pry open, loud' : null);
+    if (lock) return lock;
     const wires = this.wires.prompt();
     if (wires) return wires;
     const canvas = this.canvases.prompt(local);
@@ -6742,7 +6776,7 @@ export class GameSimulation {
       if (heldPrinter?.printer) return `[B] Place the ${ITEM_TEMPLATES[heldPrinter.kind].shortLabel} · Take it to the ${storageLabel} to hide it`;
       if (delivery?.blocked) return delivery.blocked;
       const hide = this.hideableInHands(local);
-      if (hide) return `Take the ${ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label} to the ${storageLabel} to hide it · [G] Place on floor`;
+      if (hide) return `Take the ${spokenName(hide)} to the ${storageLabel} to hide it · [G] Place on floor`;
       if (!busy) return `${hideoutBldg.name.toUpperCase()} (${storageLabel}) · [B] Place items`;
     }
 
@@ -6830,7 +6864,7 @@ export class GameSimulation {
       }
       if (this.nearFriendsDoor(local)) return ride;
       const cabCar = this.nearVehicleCabDoor(local);
-      if (cabCar) return this.custody.held(cabCar, local) ? KEYS_HELD : `[E] Enter ${cabCar.label}`;
+      if (cabCar) return this.custody.held(cabCar, local) ? KEYS_HELD : this.enterPrompt(local, cabCar);
       const target = this.trafficToSteal(local);
       if (target) return `[E] Steal the ${civilianCarName(trafficKind(target.id))} · the driver is inside`;
       const heldBag = getActiveItem(local, this.items);
@@ -6883,7 +6917,7 @@ export class GameSimulation {
             ? `Too big for the cabin · [E] Load it at the ${v.label} rear doors`
             : `Too big for the cabin · load it into a pickup, van or truck`;
         }
-        return `[E] Enter ${v.label}`;
+        return this.enterPrompt(local, v);
       }
       const tooMany = this.nearestLoose(local);
       if (tooMany) return `Hands full · drop something [G] to pick up the ${tooMany.label}`;
@@ -6982,7 +7016,7 @@ export class GameSimulation {
       drillOut: this.robbery.drillOut || this.vaults.drillOut,
       heistTimer: this.vaults.timer(local),
       heistStep: this.vaults.objective(local),
-      carLockpick: this.carLockpick,
+      lock: this.locks.active,
       printerCard: this.printerCard(local),
       screen: this.screens.view(),
       roomId: this.roomSync.roomId,

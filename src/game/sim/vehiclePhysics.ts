@@ -482,13 +482,26 @@ export function resolveVehicleToVehicleCollisions(vehicles: VehicleState[], join
           // who rammed whom: the one driving into the other faster, going in (the hit itself passes that speed on)
           const intoB = a.vel.x * nx + a.vel.z * nz;
           const intoA = -(b.vel.x * nx + b.vel.z * nz);
-          const impulse = -relNormal * 1.1;
+          const impulse = -relNormal * 1.18;
           a.vel.x -= nx * impulse * ratioA;
           a.vel.z -= nz * impulse * ratioA;
           b.vel.x += nx * impulse * ratioB;
           b.vel.z += nz * impulse * ratioB;
 
           const impactSpeed = -relNormal;
+          // Off-center hits impart yaw torque/spin proportional to lever arm and mass ratio (#704)
+          if (impactSpeed > 2.5) {
+            const midX = (a.pos.x + b.pos.x) * 0.5;
+            const midZ = (a.pos.z + b.pos.z) * 0.5;
+            const rxA = midX - a.pos.x, rzA = midZ - a.pos.z;
+            const rxB = midX - b.pos.x, rzB = midZ - b.pos.z;
+            const crossA = rzA * (-nx) - rxA * (-nz);
+            const crossB = rzB * nx - rxB * nz;
+            a.yaw += clamp(crossA * impulse * 0.018 * ratioA, -0.32, 0.32);
+            b.yaw += clamp(crossB * impulse * 0.018 * ratioB, -0.32, 0.32);
+          }
+          a.speed = a.vel.x * Math.sin(a.yaw) + a.vel.z * Math.cos(a.yaw);
+          b.speed = b.vel.x * Math.sin(b.yaw) + b.vel.z * Math.cos(b.yaw);
           if (impactSpeed > RAM_SPEED) {
             const attacker = intoB >= intoA ? a : b;
             const victim = attacker === a ? b : a;
