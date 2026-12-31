@@ -23,7 +23,7 @@ export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRo
       { keys: ['E'], does: 'Use, pick up, open, get in, trunk', codes: ['KeyE'] },
       { keys: ['Hold E'], does: 'Rob someone at gunpoint' },
       { keys: ['G'], does: 'Drop what you hold', codes: ['KeyG'] },
-      { keys: ['T'], does: 'Hand it to someone close', codes: ['KeyT'] },
+      { keys: ['F'], does: 'Give what you hold. Empty hand: give a friend cash', codes: ['KeyF'] },
       { keys: ['1', '2', '3'], does: 'Switch hand slot', codes: ['Digit1', 'Digit2', 'Digit3'] },
       { keys: ['Hold X'], does: 'Mask on, or off inside your hideout', codes: ['KeyX'] },
       { keys: ['Left click'], does: 'Fire (mask on)' },

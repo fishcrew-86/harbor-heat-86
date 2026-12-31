@@ -7,7 +7,7 @@ import type { SharedLoot } from './sharedLoot';
 /** As far as the drivers in town reach for what you hand them */
 const REACH = 6.2;
 
-/** The friend [T] is for: the nearest one, whoever else is around */
+/** The friend [F] is for: the nearest one, whoever else is around */
 export function friendInReach(local: AgentState, peers: Iterable<PeerStatePacket>, sameRoom: (peer: PeerStatePacket) => boolean): PeerStatePacket | null {
   let best: PeerStatePacket | null = null;
   let reach = REACH;
@@ -24,10 +24,10 @@ const onFoot = (local: AgentState, friend: PeerStatePacket): boolean => !local.v
 
 export function handOverPrompt(local: AgentState, friend: PeerStatePacket, items: ItemEntity[], loot: SharedLoot): string | null {
   const held = getActiveItem(local, items);
-  return held && onFoot(local, friend) && !loot.keeps(held) ? `[T] Give ${held.label} to ${friend.name}` : null;
+  return held && onFoot(local, friend) && !loot.keeps(held) ? `[F] Give ${held.label} to ${friend.name}` : null;
 }
 
-/** [T] beside a friend sets what you hold down between you, where the crew server lets them pick it up (#25). Returns what to say, and what to tell the crew. */
+/** [F] beside a friend sets what you hold down between you, where the crew server lets them pick it up (#25). Returns what to say, and what to tell the crew. */
 export function handOver(local: AgentState, friend: PeerStatePacket, items: ItemEntity[], loot: SharedLoot): { text: string; given: boolean; news?: string } {
   const held = getActiveItem(local, items);
   if (!held) return { text: 'Nothing held to hand off.', given: false };
