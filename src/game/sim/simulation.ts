@@ -6078,6 +6078,12 @@ export class GameSimulation {
     car.impounded = true;
   }
 
+  /** What [E] does at a car's door: get in, or pick its lock first */
+  private enterPrompt(local: AgentState, v: VehicleState): string {
+    if (!v.locked || v.ownerId) return `[E] Enter ${v.label}`;
+    return local.utilityBelt.lockpick ? `[E] Pick the lock · ${v.label}` : `${v.label} is locked`;
+  }
+
   private computeContextPrompt(local: AgentState): string | null {
     if (this.screens.open || this.knockdown.down) return null;
     const cargo = getActiveItem(local, this.items);
@@ -6276,7 +6282,7 @@ export class GameSimulation {
       }
       if (this.nearFriendsDoor(local)) return ride;
       const cabCar = this.nearVehicleCabDoor(local);
-      if (cabCar) return `[E] Enter ${cabCar.label}`;
+      if (cabCar) return this.enterPrompt(local, cabCar);
       const target = this.trafficToSteal(local);
       if (target) return `[E] Steal the ${civilianCarName(trafficKind(target.id))} · the driver is inside`;
       const heldBag = getActiveItem(local, this.items);
@@ -6329,8 +6335,7 @@ export class GameSimulation {
             ? `Too big for the cabin · [E] Load it at the ${v.label} rear doors`
             : `Too big for the cabin · load it into a pickup, van or truck`;
         }
-        if (v.locked && !v.ownerId) return local.utilityBelt.lockpick ? `[E] Pick the lock · ${v.label}` : `${v.label} is locked`;
-        return `[E] Enter ${v.label}`;
+        return this.enterPrompt(local, v);
       }
       const tooMany = this.nearestLoose(local);
       if (tooMany) return `Hands full · drop something [G] to pick up the ${tooMany.label}`;
