@@ -15,6 +15,7 @@
 
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { PREVIEW_SEC, previewEngine } from './engineAudio';
+import { CANVAS_SFX } from './canvasSounds';
 import { FISHING_SFX } from './fishingSounds';
 import { FOOTSTEP_PREVIEWS, FOOTSTEP_SFX } from './footstepSounds';
 import { FRIEND_STEP_PREVIEWS } from './friendStepPreviews';
@@ -173,6 +174,7 @@ const ENGINE_PREVIEWS: Record<string, SfxDef> = Object.fromEntries(Object.values
 }]));
 
 export const SFX_BANK: Record<string, SfxDef> = {
+  ...CANVAS_SFX,
   ...FISHING_SFX,
   traffic_pass: { description: 'Civilian sedan accelerating past the listener', durationSec: 8.2, render: previewPass },
   traffic_horn: { description: 'Short two-tone civilian horn', durationSec: 0.3, render: horn },
