@@ -3659,9 +3659,15 @@ export class GameSimulation {
     if (input.lockCar) {
       const v = this.getLocalVehicle();
       if (v) {
-        v.locked = !v.locked;
-        v.ownerId = local.id;
-        this.sandbox.pushEvent(`${v.label} ${v.locked ? 'LOCKED' : 'UNLOCKED'}`, 'info');
+        if (v.isPersonalOwned && v.ownerId === local.id) {
+          v.locked = !v.locked;
+          this.sandbox.pushEvent(`${v.label} ${v.locked ? 'LOCKED' : 'UNLOCKED'}`, 'info');
+        } else if (v.locked) {
+          v.locked = false;
+          this.sandbox.pushEvent(`${v.label} UNLOCKED`, 'info');
+        } else {
+          this.sandbox.pushEvent(`Cannot lock ${v.label} — you do not hold the key`, 'info');
+        }
       }
     }
 
