@@ -25,7 +25,7 @@ const NECK = 0.8;
 /** The glove, in chambers for each metre: smaller than the lock is drawn, or it would hide the street */
 const HAND = 15;
 const GLOW = 0.2;
-const STEEL = new THREE.Color(0xaeb8c4);
+const STEEL = new THREE.Color(0x6f7985);
 /** The stiff pin's stretch of the line while it drags, brighter the nearer it is */
 const AMBER = new THREE.Color(0xff9d1f);
 const MINT = new THREE.Color(0x3dffb0);
