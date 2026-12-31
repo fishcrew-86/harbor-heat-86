@@ -5,6 +5,7 @@ import type { EventTone } from '../modes/sandbox';
 import type { RoomSyncAdapter } from '../net/roomSync';
 import type { RayWorld } from './ballistics';
 import type { DoorState } from './doors';
+import type { Air } from './weather';
 import { createItem, giveItemToAgent } from './itemSystem';
 import type { SolidBox } from './math';
 import { recordCleanTake } from './worldMemory';
@@ -30,6 +31,8 @@ export interface RobberyWorld {
   seen: () => void;
   shotDown: (a: AgentState) => void;
   shot: (e: Omit<ShotEvent, 'seq'>) => void;
+  /** Today's weather (#864) */
+  air?: () => Air | undefined;
 }
 
 /** Hurt players recover on their own after a while out of the fire */
@@ -193,6 +196,7 @@ export class StoreRobbery {
   step(me: AgentState, interactHeld: boolean, dt: number): void {
     if (!this.store.places) return;
     const net = this.w.net();
+    this.store.crew.deaf = Boolean(this.w.air?.()?.thunder);
     if (me.swingSec) me.swingSec = Math.max(0, me.swingSec - dt);
     this.stepHold(me, interactHeld, dt);
     this.behindSec -= dt;
@@ -259,7 +263,7 @@ export class StoreRobbery {
       ...[...net.peers.values()].map((p) => ({ id: p.peerId, pos: p.pos, masked: Boolean(p.masked), heat: p.heat, onFoot: !p.inVehicle && !p.riding })),
     ];
     const doors = this.w.doorBoxes();
-    const rays: RayWorld = { colliders: [...this.shotBoxes, ...doors], ramps: this.ramps, vehicles: [], agents: [], ignoreAgentId: null };
+    const rays: RayWorld = { colliders: [...this.shotBoxes, ...doors], ramps: this.ramps, vehicles: [], agents: [], ignoreAgentId: null, air: this.w.air?.() };
     return { city: this.w.city, players, rays, solids: [...this.walls, ...doors], random: this.w.random };
   }
 
