@@ -68,6 +68,20 @@ function validateCopHit(raw: unknown): CopHitWire | null {
   return { owner: h.owner, car: h.car, kind: h.kind, damage: h.damage, at: vec(h.at), dv: vec(h.dv) };
 }
 
+const MAX_BUMPS = 1_000_000;
+const within = (v: unknown, lo: number, hi: number): v is number => isFiniteNum(v) && v >= lo && v <= hi;
+/** How a friend's car sounds (#782). Each bad field is dropped on its own; the car still shows. */
+function carNoise(car: Record<string, unknown>): Partial<NonNullable<PeerStateWire['car']>> {
+  const out: Partial<NonNullable<PeerStateWire['car']>> = {};
+  if (within(car.revs, 0, 1)) out.revs = car.revs;
+  if (within(car.throttle, -1, 1)) out.throttle = car.throttle;
+  if (within(car.skid, 0, 1)) out.skid = car.skid;
+  if (typeof car.horn === 'boolean') out.horn = car.horn;
+  const bump = car.bump as Record<string, unknown> | null | undefined;
+  if (bump && Number.isInteger(bump.n) && within(bump.n, 0, MAX_BUMPS - 1) && within(bump.power, 0, 1)) out.bump = { n: bump.n, power: bump.power };
+  return out;
+}
+
 export const MAX_OFFICERS = 4;
 /** Faster than anyone runs (m/s) */
 const MAX_OFFICER_SPEED = 30;
@@ -140,6 +154,7 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
       steer: car.steer,
       damaged: car.damaged === true,
       ...(car.hasCrate === true ? { hasCrate: true } : {}),
+      ...carNoise(car),
     };
   }
   const pin = p.pin as Record<string, unknown> | null | undefined;
