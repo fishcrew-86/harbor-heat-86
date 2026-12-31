@@ -109,6 +109,8 @@ interface Walker extends Pedestrian {
   /** Held up: seconds left before they bolt, and the gun they face */
   cover: number;
   threat?: Vec3;
+  /** Seconds left of looking at a noise */
+  glance: number;
   /** Seconds left of running away */
   fleeSec: number;
   /** Following another game's crowd (#663): until then this game shows what its own player did to them */
@@ -152,7 +154,7 @@ function makeWalker(id: number, pos: Vec3, pace: number, pause: number): Walker 
     id, pos: { ...pos }, anchor: pos, trail: [pos], yaw: 0, speed: 0, near: false, state: 'idle',
     pace, pause, stalled: 0, path: [], rerouted: -Infinity, shutIn: false, pending: 0, waiting: 0,
     health: TUNING.health, scale: 0.94 + (id * 7 % 13) / 100, rise: 0, faceUp: false, fade: 1,
-    hurtAt: new Map(), timer: 0, stumble: { x: 0, y: 0, z: 0 }, hitByPlayer: false, lastThud: -1, blocked: 0, fading: false, cover: 0, fleeSec: 0,
+    hurtAt: new Map(), timer: 0, stumble: { x: 0, y: 0, z: 0 }, hitByPlayer: false, lastThud: -1, blocked: 0, fading: false, cover: 0, glance: 0, fleeSec: 0,
   };
 }
 
@@ -286,6 +288,16 @@ export class PedestrianPopulation {
     w.threat = { ...from };
     w.yaw = Math.atan2(from.x - w.pos.x, from.z - w.pos.z);
     return 'heldUp';
+  }
+
+  /** A small noise (#885): whoever is near stops and turns to look. Nobody stops in the road for it. */
+  glance(at: Vec3, radius: number, sec: number): void {
+    if (this.following) return; // the crowd's owner turns them
+    for (const w of this.walkers) {
+      if ((w.state !== 'walking' && w.state !== 'idle' && w.state !== 'planning') || w.call || w.fleeSec > 0 || distance(w.pos, at) > radius || this.nav.crossingAt(w.pos.x, w.pos.z)) continue;
+      w.yaw = Math.atan2(at.x - w.pos.x, at.z - w.pos.z);
+      w.glance = sec;
+    }
   }
 
   /** They hand over their wallet and run. False if they weren't being held up. */
@@ -862,6 +874,11 @@ export class PedestrianPopulation {
       if (w.call?.run === 0 && !this.nav.crossingAt(w.pos.x, w.pos.z)) {
         w.speed = 0;
         w.pending = 0;
+        continue;
+      }
+      if (w.glance > 0 && !w.call && w.fleeSec <= 0) {
+        w.glance -= dt;
+        w.speed = w.pending = 0;
         continue;
       }
       if (w.pause > 0) w.pause -= dt;

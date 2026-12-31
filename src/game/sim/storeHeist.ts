@@ -283,7 +283,7 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
         this.grant(from, { kind: 'bag', value: GEM.safePay });
         return true;
       case 'lid': return openLid(s.alarm, () => this.warn());
-      case 'snip': return snipWire(s.alarm, s.seed, act.i, () => this.warn()) !== null;
+      case 'snip': return snipWire(s.alarm, s.seed, 'gem', act.i, () => this.warn()) !== null;
       case 'jam':
         if (s.alarm.jammed || this.stage !== 'alarm_delay') return false;
         s.alarm.jammed = true;
@@ -420,7 +420,7 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
       if (s.alarm.cut) return null;
       if (this.ringing) return { key: 'late', label: 'Too late: the alarm has gone out', sec: 0 };
       if (!me.belt.cutters) return { key: 'nocut', label: 'Alarm box: bring Wire Cutters', sec: 0 };
-      return masked({ key: 'wires', label: boxLabel(s.alarm, false), sec: 0, act: { do: 'lid' }, wires: { at: places.boxes[s.box], byHand: false } });
+      return masked({ key: 'wires', label: boxLabel(s.alarm, false), sec: 0, act: { do: 'lid' }, wires: { at: places.boxes[s.box], site: 'gem', byHand: false } });
     });
     return best;
   }

@@ -1071,11 +1071,10 @@ export function dressArmoredDepot(group: THREE.Group): void {
     box(steel, 0.4, 0.05, 0.08, lx, UPPER_Y + h * 0.6, 10.8);
   }
 
-  /* ---------------- cameras (data/armoredDepot.ts camera_* nodes) ---------------- */
-  const camWhite = std(0xece8df, 0.45);
+  /* ---------------- what the cameras hang from (cctvFx.ts draws the cameras, at data/armoredDepot.ts camera_* nodes) ---------------- */
   // the ceiling each one hangs from (the upper floors' underside, the dock canopy), or 0 for a wall bracket only
   const UNDER = UPPER_Y - 0.25;
-  for (const [x, y, z, yaw, ceiling] of [[17.3, 3.4, -11.3, -0.75, UNDER], [11.6, 3.2, -11.3, -0.25, UNDER], [-17.3, 3.2, -1.6, 0.5, UNDER],
+  for (const [x, y, z, yaw, ceiling] of [[17.3, 3.4, -11.3, -0.25, UNDER], [11.6, 3.2, -11.3, -0.25, UNDER], [-17.3, 3.2, -1.6, 0.5, UNDER],
     [-10.6, 3.45, 1.35, -0.78, UNDER], [-17.3, 3.6, 11.3, 0.75, UNDER], [4.3, 3.6, 12.4, 0, 4.76], [-3.9, 2.6, 37.3, 1, 0], [-18.4, 3.4, -2.6, -0.5, 0],
     [18.4, 3.9, -4.2, 0.5, 0]] as const) {
     if (ceiling) {
@@ -1113,22 +1112,6 @@ export function dressArmoredDepot(group: THREE.Group): void {
       back.add(arm, plate);
       group.add(back);
     }
-    const cam = new THREE.Group();
-    cam.position.set(x, y, z);
-    cam.rotation.y = yaw * Math.PI;
-    cam.rotation.x = -0.35;
-    cam.scale.setScalar(1.35);
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.28, 0.78), camWhite);
-    const hood = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.05, 0.92), steel);
-    hood.position.set(0, 0.16, 0.08);
-    const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.05), darkSteel);
-    bezel.position.z = 0.4;
-    const camLens = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.04), std(0x111111, 0.15));
-    camLens.position.z = 0.43;
-    const tally = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.08), led);
-    tally.position.set(0.11, 0.1, 0.42);
-    cam.add(body, hood, bezel, camLens, tally);
-    group.add(cam);
   }
 }
 

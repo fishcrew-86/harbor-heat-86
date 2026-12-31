@@ -83,6 +83,14 @@ export const LOCK_SFX: Record<string, SfxDef> = {
       hiss(ctx, out, t0 + 0.045, 0.05, 420, 0.9, 0.8);
     },
   },
+  lock_skid: {
+    description: 'The pick skids off a pin: a harsh scrape that carries across a street', durationSec: 0.45,
+    render: (ctx, out, t0) => {
+      for (let i = 0; i < 6; i++) hiss(ctx, out, t0 + i * 0.032, 0.05, 1900 + i * 260, 1.1 - i * 0.1, 3);
+      clink(ctx, out, t0 + 0.02, 1120, 0.26, 0.2, 0.9);
+      clink(ctx, out, t0 + 0.21, 1500, 0.16, 0.12, 0.6);
+    },
+  },
   lock_slip: {
     description: 'The pick slips: a sharp snap, and every pin drops back', durationSec: 0.6,
     render: (ctx, out, t0) => {

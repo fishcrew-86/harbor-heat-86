@@ -1,4 +1,4 @@
-import { cutPhone, phoneWire, workBox } from './alarmBox';
+import { cutWires, disarmBox } from './alarmBox';
 import { VAULT_BAGS } from '../../../server/vaultRank';
 import { DRILL, VAULT, VAULTS, VAULT_IDS, WAYS_IN, type Spot, type VaultId } from '../data/vaultHeist';
 import type { UtilityToolId, Vec3 } from '../data/types';
@@ -154,7 +154,7 @@ export const vaultHeistScenarios: { name: string; run: (h: AgentHarness) => void
       expect(g.prompt().includes('mask'), `the wires need a mask: ${g.prompt()}`);
       g.me.masked = true;
       expect(g.prompt().includes('no Wire Cutters'), `no cutters, so by hand: ${g.prompt()}`);
-      workBox(h, phoneWire(g.store));
+      disarmBox(h, g.store);
       expect(g.s.alarm.cut, 'then the alarm is cut');
       const front = id === 'casino' ? 'vault_gate' : 'cage_front';
       g.me.pos = { ...nodes[upstairs] };
@@ -264,7 +264,7 @@ export const vaultHeistScenarios: { name: string; run: (h: AgentHarness) => void
         } else expect(s.crew.every((c) => !c.keys), `${key}: off duty, nobody has it`);
         s.crew = [];
         g.atAlarm();
-        workBox(h, phoneWire(g.store));
+        disarmBox(h, g.store);
         expect(s.alarm.cut, `${key}: the alarm can be cut, prompt ${g.prompt()}`);
         g.atGate();
         if (p.keeper) g.hold(VAULT.openSec + 0.1);
@@ -306,12 +306,15 @@ export const vaultHeistScenarios: { name: string; run: (h: AgentHarness) => void
         return g.me.pos.y < 6;
       };
       for (const chained of WAYS_IN) {
+        // Scout the entrances in plain sight, masking only for the cut (#801).
+        g.me.masked = false;
         g.night(seedWith(id, (p) => p.chained === chained));
         for (const [way, [out, inside]] of Object.entries(ways)) {
           const open = go(out, inside);
           expect(open === (way !== chained), `chained ${chained}: in by the ${way} ${open}`);
         }
         expect(drop() === (chained !== 'roof'), `chained ${chained}: in by the roof`);
+        g.me.masked = true;
         // it says why, and what helps
         const at = g.places.chains[chained];
         if (chained === 'roof') { const e = g.sim.city.sites.find((x) => x.id === g.def.buildingId)!.nodes.roof_entry; g.me.pos = { x: e.x, y: e.baseY!, z: e.z }; g.face(at); } else g.beside(at, 0, 1.2);
@@ -321,6 +324,7 @@ export const vaultHeistScenarios: { name: string; run: (h: AgentHarness) => void
         g.me.utilityBelt.cutters = true;
         g.hold(VAULT.chainSec + 0.1);
         expect(g.s.chainOff, 'cutters take it off');
+        g.me.masked = false;
         expect(chained === 'roof' ? drop() : go(...ways[chained]), `then the ${chained} is open`);
         // out through it with the chain on
         if (chained !== 'roof') {
@@ -343,7 +347,7 @@ export const vaultHeistScenarios: { name: string; run: (h: AgentHarness) => void
       g.store.warn();
       h.wait(1);
       expect(g.sim.getSnapshot().heistTimer?.label === 'ALARM IN', 'the countdown shows');
-      workBox(h, phoneWire(g.store));
+      disarmBox(h, g.store);
       expect(g.s.alarm.cut && g.store.stage === 'quiet', 'cut in time');
       h.wait(15);
       expect(!g.store.rang, 'no bell');
@@ -654,7 +658,7 @@ vaultHeistScenarios.push(
           store.state.key = true;
           store.act('x', { do: 'open' });
           store.act('x', { do: 'take', i: 2 });
-          store.act('x', cutPhone(store));
+          cutWires(store, (a) => store.act('x', a));
           wait(a, 1);
           const before = structuredClone(of(a).state);
           const b = load();
@@ -711,7 +715,7 @@ vaultHeistScenarios.push(
         const bagsOf = (sim: GameSimulation) => sim.items.filter((i) => i.heistLoot?.heist === id && !i.consumed);
         of(host).state.crew = [];
         expect(of(host).state.epoch === of(guest).state.epoch && of(host).state.seed === of(guest).state.seed, `${id}: the same night for both`);
-        ask(guest, cutPhone(of(guest).store));
+        cutWires(of(guest).store, (a) => ask(guest, a));
         of(host).state.key = true;
         ask(guest, { do: 'open' });
         run(0.3);
@@ -842,7 +846,7 @@ vaultHeistScenarios.push(
       g.alone(VAULT.calmSec);
       expect(g.s.outer!.way === 'open' && g.s.outer!.slam === null, `the guards open it again: ${JSON.stringify(g.s.outer)}`);
       // the alarm is cut, but somebody in the street has called about a robbery
-      g.act(cutPhone(g.store));
+      cutWires(g.store, (a) => g.act(a));
       g.act({ do: 'fitGate' });
       report(nodes.street);
       g.alone(1);

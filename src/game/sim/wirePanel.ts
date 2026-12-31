@@ -5,15 +5,26 @@ import { distXZ } from './math';
 /**
  * The wires behind an alarm box's lid (#888), for every robbery that has one. Eight sockets along the top, each marked with
  * what it feeds; eight straight ends along the bottom, where the cutters reach. Between them the wires cross over each
- * other. The one from the telephone socket carries the call to the police, so follow it down and cut that one. The layout
- * comes from the robbery's own seed: the same for everyone, and another one whenever the place is set out again. Opening
- * the lid sets off a countdown, and tracing the wire takes a good part of it.
+ * other. Three of them have to be cut, in an order that is that building's own and never changes: it is in the Security
+ * Panel Guidebook. Where the wires run comes from the robbery's own seed: the same for everyone, and another run whenever
+ * the place is set out again. Opening the lid sets off a countdown.
  */
 export const WIRES = 8;
 /** How many times the wires can change places on their way down */
 export const ROWS = 12;
-export const SOCKETS = ['phone', 'lamp', 'battery', 'clock', 'door', 'bell', 'key', 'fan'] as const;
-export type Socket = (typeof SOCKETS)[number];
+
+export type Site = 'gem' | 'casino' | 'lockup';
+export type Socket =
+  | 'phone' | 'lamp' | 'battery' | 'clock' | 'door' | 'bell' | 'key' | 'fan'
+  | 'spade' | 'heart' | 'diamond' | 'club' | 'dice' | 'chip' | 'seven' | 'crown'
+  | 'badge' | 'cuffs' | 'radio' | 'siren' | 'bars' | 'file' | 'eye' | 'bolt';
+
+/** Each building wires its own box: its own eight labels, its own five colours, and the three to cut, in order */
+export const PANELS: Record<Site, { name: string; sockets: readonly Socket[]; order: readonly [Socket, Socket, Socket]; colors: readonly number[] }> = {
+  gem: { name: 'Gem Exchange', sockets: ['phone', 'lamp', 'battery', 'clock', 'door', 'bell', 'key', 'fan'], order: ['bell', 'clock', 'phone'], colors: [0xe0402f, 0xf0c83c, 0x3f8fe0, 0xeee8d8, 0xa05ad8] },
+  casino: { name: 'Pierlight Casino', sockets: ['spade', 'heart', 'diamond', 'club', 'dice', 'chip', 'seven', 'crown'], order: ['diamond', 'seven', 'spade'], colors: [0x1fae6e, 0xe0479a, 0xd9a520, 0x38c6d9, 0xf4efe2] },
+  lockup: { name: 'Old Town Precinct', sockets: ['badge', 'cuffs', 'radio', 'siren', 'bars', 'file', 'eye', 'bolt'], order: ['radio', 'siren', 'badge'], colors: [0xf07a24, 0x9bd13a, 0x6f7ee8, 0x9a6a44, 0xc9ced6] },
+};
 
 export interface PanelLayout {
   /** What each place along the top feeds */
@@ -22,10 +33,10 @@ export interface PanelLayout {
   paths: number[][];
   /** Where wires cross: under which row, the left of the two places, and which wire is in front */
   crossings: { row: number; lane: number; front: number }[];
-  /** Which of five colours each wire has. Two others always share the telephone's. */
+  /** Which of the building's five colours each wire has */
   colors: number[];
-  /** Where along the bottom the telephone's wire comes out */
-  phone: number;
+  /** Where along the bottom the three wires to cut come out, in the order to cut them */
+  targets: number[];
 }
 
 /** What a robbery's alarm keeps of its box, sent to everyone with the rest */
@@ -35,12 +46,15 @@ export interface AlarmWires {
   lid?: boolean;
   /** Places along the bottom that have been cut, in order */
   snips?: number[];
+  /** Cuts at the wrong wire, or the right one too soon, and where the last one was */
+  wrong?: number;
+  miss?: number;
 }
 
-export const wrongSnips = (a: AlarmWires): number => (a.snips?.length ?? 0) - (a.cut ? 1 : 0);
+export const wrongSnips = (a: AlarmWires): number => a.wrong ?? 0;
 
-/** From the lid opening to the call going out, unless you cut the right wire first */
-export const LID_SEC = 15;
+/** From the lid opening to the call going out, unless all three are cut first */
+export const LID_SEC = 20;
 /** Every wrong wire takes this off the time you have left; in a quiet place it starts the warning first */
 export const WRONG_SEC = 6;
 
@@ -62,9 +76,9 @@ const shuffled = <T>(items: readonly T[], roll: (n: number) => number): T[] => {
   return out;
 };
 
-function tangle(seed: number): PanelLayout {
+function tangle(seed: number, site: Site): PanelLayout {
   const roll = dice(seed);
-  const sockets = shuffled(SOCKETS, roll), order = Array.from({ length: WIRES }, (_, i) => i);
+  const sockets = shuffled(PANELS[site].sockets, roll), order = Array.from({ length: WIRES }, (_, i) => i);
   const paths = order.map((i) => [i]), crossings: PanelLayout['crossings'] = [];
   let last: number[] = [];
   for (let row = 0; row < ROWS; row++) {
@@ -80,41 +94,43 @@ function tangle(seed: number): PanelLayout {
     last = pairs;
     order.forEach((wire, lane) => { paths[wire][row + 1] = lane; });
   }
-  const phone = sockets.indexOf('phone'), shades = shuffled([0, 1, 2, 3, 4], roll);
-  const others = shuffled([0, 0, 1, 1, 2, 3, 4], roll).map((c) => shades[c]);
-  const colors = order.map((_, wire) => (wire === phone ? shades[0] : others.pop()!));
-  return { sockets, paths, crossings, colors, phone: paths[phone][ROWS] };
+  const colors = shuffled([0, 0, 1, 1, 2, 2, 3, 4], roll);
+  return { sockets, paths, crossings, colors, targets: PANELS[site].order.map((label) => paths[sockets.indexOf(label)][ROWS]) };
 }
 
 /**
- * Worth tracing: the telephone's wire crosses at least seven times, over five different ones and both of its own colour,
- * and changes direction three times. It doesn't end under its socket, and no two wires just wind round each other.
+ * Worth tracing: each of the three wires to cut moves at least five times and turns back twice, ends somewhere else than
+ * under its socket and is crossed by one of its own colour. No two wires just wind round each other.
  */
-function tricky({ sockets, paths, crossings, colors, phone }: PanelLayout): boolean {
-  const wire = sockets.indexOf('phone'), path = paths[wire];
-  const ways = path.flatMap((lane, row) => (row && lane !== path[row - 1] ? [lane - path[row - 1]] : []));
-  if (phone === wire || ways.length < 7 || ways.filter((way, i) => i && way !== ways[i - 1]).length < 3) return false;
-  const times = new Map<string, number>(), crossed = new Set<number>();
+function tricky({ sockets, paths, crossings, colors }: PanelLayout, site: Site): boolean {
+  const times = new Map<string, number>(), met = paths.map(() => new Set<number>());
   for (const { row, lane } of crossings) {
     const [a, b] = paths.flatMap((p, w) => (p[row] === lane || p[row] === lane + 1 ? [w] : [])), pair = `${a},${b}`;
     times.set(pair, (times.get(pair) ?? 0) + 1);
-    if (a === wire || b === wire) crossed.add(a === wire ? b : a);
+    met[a].add(b);
+    met[b].add(a);
   }
-  return crossed.size >= 5 && Math.max(...times.values()) <= 2 && colors.every((c, w) => w === wire || c !== colors[wire] || crossed.has(w));
+  return Math.max(...times.values()) <= 2 && PANELS[site].order.every((label) => {
+    const wire = sockets.indexOf(label), path = paths[wire];
+    const ways = path.flatMap((lane, row) => (row && lane !== path[row - 1] ? [lane - path[row - 1]] : []));
+    return path[ROWS] !== wire && ways.length >= 5 && ways.filter((way, i) => i && way !== ways[i - 1]).length >= 2
+      && [...met[wire]].some((other) => colors[other] === colors[wire]);
+  });
 }
 
-let last: { seed: number; layout: PanelLayout } | null = null;
-export function panelLayout(seed: number): PanelLayout {
-  if (last?.seed === seed) return last.layout;
-  let layout = tangle(seed);
-  for (let i = 1; i <= 4000 && !tricky(layout); i++) layout = tangle(seed + i * 7919);
-  last = { seed, layout };
+let last: { key: string; layout: PanelLayout } | null = null;
+export function panelLayout(seed: number, site: Site): PanelLayout {
+  const key = `${site}:${seed}`;
+  if (last?.key === key) return last.layout;
+  let layout = tangle(seed, site);
+  for (let i = 1; i <= 4000 && !tricky(layout, site); i++) layout = tangle(seed + i * 7919, site);
+  last = { key, layout };
   return layout;
 }
 
 /** What the prompt offers. Opened already, its clock has run. */
 export const boxLabel = (alarm: AlarmWires, byHand: boolean): string =>
-  (alarm.lid ? `Work on the alarm box${byHand ? ' (no Wire Cutters: slower)' : ''}` : `Open the alarm box · ${LID_SEC} s to cut the line${byHand ? ' (no Wire Cutters: slower)' : ''}`);
+  (alarm.lid ? `Work on the alarm box${byHand ? ' (no Wire Cutters: slower)' : ''}` : `Open the alarm box · ${LID_SEC} s to disarm it${byHand ? ' (no Wire Cutters: slower)' : ''}`);
 
 /** Host only: opens the box. That is noticed: from here the call goes out in LID_SEC, or later if the warning already had more left. */
 export function openLid(alarm: AlarmWires, warn: () => void): boolean {
@@ -127,18 +143,29 @@ export function openLid(alarm: AlarmWires, warn: () => void): boolean {
   return true;
 }
 
-/** Host only: cuts one. 'right' stops the alarm for good, 'wrong' costs time; null when there was nothing to cut. */
-export function snipWire(alarm: AlarmWires, seed: number, place: number, warn: () => void): 'right' | 'wrong' | null {
+/** How many of the three are cut. They only ever come apart in order. */
+export const cutSoFar = (alarm: AlarmWires, targets: readonly number[]): number => targets.filter((place) => alarm.snips?.includes(place)).length;
+
+/**
+ * Host only: cuts one. 'step' is the next of the three, 'right' the last of them and the alarm is dead. 'wrong' costs
+ * time: a wire that isn't one of the three comes apart, one that is but comes later holds. Null: nothing to cut.
+ */
+export function snipWire(alarm: AlarmWires, seed: number, site: Site, place: number, warn: () => void): 'step' | 'right' | 'wrong' | null {
   const { run } = alarm, snips = alarm.snips ??= [];
   if (alarm.cut || run.escalation === 'loud' || !(place >= 0 && place < WIRES) || snips.includes(place)) return null;
-  snips.push(place);
+  const { targets } = panelLayout(seed, site), done = cutSoFar(alarm, targets);
   alarm.lid = true;
-  if (place === panelLayout(seed).phone) {
+  if (place === targets[done]) {
+    snips.push(place);
+    if (done + 1 < targets.length) return 'step';
     alarm.cut = true;
     run.escalation = 'quiet';
     run.alarmGraceSec = 0;
     return 'right';
   }
+  if (!targets.includes(place)) snips.push(place);
+  alarm.wrong = (alarm.wrong ?? 0) + 1;
+  alarm.miss = place;
   if (run.escalation === 'quiet') warn();
   run.alarmGraceSec = Math.max(0.05, run.alarmGraceSec - WRONG_SEC);
   return 'wrong';
@@ -150,6 +177,7 @@ export interface OpenBox {
   key: string;
   at: Vec3 & { yaw: number };
   seed: number;
+  site: Site;
   /** No cutters: each wire has to be worked loose */
   byHand: boolean;
   alarm: () => AlarmWires;
@@ -160,7 +188,7 @@ export interface OpenBox {
 
 const PLACE_PX = 50;
 export const SNIP_SEC = 0.35;
-export const PULL_SEC = 2.6;
+export const PULL_SEC = 1.5;
 /** A wrong wire's jolt: your hand comes off for this long */
 const JOLT_SEC = 1.1;
 /** You see it go dead before you step back */
@@ -178,6 +206,7 @@ export class WirePanel {
   jolt = 0;
   private done = 0;
   private asked = -1;
+  private wrongAtAsk = 0;
   private spot: Vec3 | null = null;
   private hurts = 0;
   /** They have let go of the movement keys since they opened it */
@@ -203,7 +232,8 @@ export class WirePanel {
     if (!this.box) return null;
     if (this.box.alarm().cut) return 'The line is dead';
     if (this.jolt > 0) return 'Wrong wire';
-    return `Follow the telephone's wire down · Mouse: move · ${this.box.byHand ? 'Hold click: pull it out' : 'Click: cut it'} · [E] Step back`;
+    const { alarm, seed, site } = this.box, { targets } = panelLayout(seed, site);
+    return `Cut three wires in order (${cutSoFar(alarm(), targets)}/3) · Mouse: move · ${this.box.byHand ? 'Hold click: pull it out' : 'Click: cut it'} · [E] Step back`;
   }
 
   /** What the rest of the game may still do with the player's input */
@@ -229,9 +259,11 @@ export class WirePanel {
       return;
     }
     if (!box.ok()) return this.stop();
-    if (this.asked >= 0 && alarm.snips?.includes(this.asked)) { // the host cut it, and it wasn't the one
-      this.asked = -1;
-      this.jolt = JOLT_SEC;
+    if (this.asked >= 0) { // what the host made of it
+      if (wrongSnips(alarm) > this.wrongAtAsk) {
+        this.asked = -1;
+        this.jolt = JOLT_SEC;
+      } else if (alarm.snips?.includes(this.asked)) this.asked = -1;
     }
     if (this.jolt > 0) {
       this.jolt = Math.max(0, this.jolt - dt);
@@ -250,6 +282,7 @@ export class WirePanel {
     if ((this.cutting += dt) < this.cutSec) return;
     this.cutting = null;
     this.asked = this.place;
+    this.wrongAtAsk = wrongSnips(alarm);
     box.snip(this.place);
   }
 }

@@ -290,6 +290,10 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     kind: 'tool_locker', category: 'bulk', label: 'Tool Locker', shortLabel: 'Tool Locker',
     value: 600, colorHex: 0x26766d, weightKg: 75,
   },
+  security_manual: {
+    kind: 'security_manual', category: 'compact', label: 'Security Panel Guidebook', shortLabel: 'Guidebook',
+    value: 650, colorHex: 0x2b4a6f, weightKg: 1,
+  },
   corkboard: {
     kind: 'corkboard', category: 'bulk', label: 'Corkboard', shortLabel: 'Corkboard',
     value: 150, colorHex: 0xc99355, weightKg: 6,

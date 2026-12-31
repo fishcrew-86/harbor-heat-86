@@ -7,6 +7,7 @@ import { lightItemPos, stridePhase, walkBob } from './crewPose';
 import { prizeShown } from './prizeModels';
 import { createItemRig, itemHold, syncAgentRig, type AgentRig, type ItemRig } from './entityMeshes';
 import { gunModelKind } from './gunMeshes';
+import { dropGuidebook, holdGuidebook } from './guidebookHold';
 import { clearLongGunPose, cycleSlide, foldBipod, holdPistol, poseLongGun, RAISED_AFTER_SHOT_SEC } from './gunPoses';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -46,6 +47,7 @@ export class FriendHands {
     const age = time - this.firedSec;
     const stance = peer.aiming || (gun && item && age >= 0 && age < RAISED_AFTER_SHOT_SEC) ? 'aim' : gun && item ? 'low' : 'none';
     clearLongGunPose(rig);
+    dropGuidebook(rig);
     syncAgentRig(rig, agent, false, bulk && (item ? itemHold(item) : true), stance, time);
     rig.root.position.set(0, 0, 0);
     rig.root.rotation.set(0, 0, 0);
@@ -65,7 +67,8 @@ export class FriendHands {
       const up = hold.up + walkBob(stridePhase(agent.walkPhase)) * moving;
       at.position.set(agent.pos.x + Math.sin(agent.yaw) * hold.forward, agent.pos.y + up, agent.pos.z + Math.cos(agent.yaw) * hold.forward);
       at.quaternion.setFromAxisAngle(UP, agent.yaw);
-    } else {
+    } else if (kind === 'security_manual') holdGuidebook(rig, at, agent, time);
+    else {
       at.position.copy(lightItemPos(agent));
       at.quaternion.setFromAxisAngle(UP, agent.yaw);
     }
