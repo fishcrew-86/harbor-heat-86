@@ -3,6 +3,7 @@ import { GUNS } from '../data/gunConfig';
 import { HOLD_UP, walletCash } from '../data/civilianConfig';
 import { pedestrianCrossings } from '../data/streetLayout';
 import type { PlayerInput, Vec3 } from '../data/types';
+import { AGENT_RADIUS, bodyFits } from '../sim/agentPhysics';
 import { castRay } from '../sim/ballistics';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { createPopulation, PedestrianPopulation, type Pedestrian } from '../sim/pedestrians';
@@ -70,6 +71,8 @@ function behind(room: CoopRoom, owner: AgentHarness, h: AgentHarness, metres: nu
     const yaw = (i * Math.PI) / 8, dx = Math.sin(yaw), dz = Math.cos(yaw);
     if (not.some((y) => Math.abs(Math.atan2(Math.sin(y - yaw), Math.cos(y - yaw))) < 1)) continue;
     const from = { x: spot.x - dx * metres, y: spot.y, z: spot.z - dz * metres };
+    // room to stand: a planter or lamp here would push them aside, and their shot wide
+    if (!bodyFits(from, AGENT_RADIUS, [...h.sim.staticColliders, ...h.sim.props.solid()])) continue;
     if (castRay(rays, { ...from, y: spot.y + 1.2 }, { x: dx, y: 0, z: dz }, metres).kind !== 'none') continue;
     if (castRay(rays, { ...from, y: spot.y + 0.6 }, { x: dx, y: 0, z: dz }, metres).kind !== 'none') continue;
     pop.place(person.id, spot, 20);

@@ -72,7 +72,9 @@ export interface InteriorDef {
   dockSide?: DoorSide;
   detailedBank?: boolean;
   /** A hand-dressed hero interior (ADR-020): its roof is walkable decks and its detail comes from a dressing function */
-  dressing?: 'jewelry_exchange' | 'art_gallery' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat' | 'fence' | 'synchem_lab' | 'credit_tower' | 'credit_tower_top' | 'tower' | 'tower_top' | 'walk_in';
+  dressing?: 'jewelry_exchange' | 'art_gallery' | 'art_gallery_first' | 'art_gallery_second' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat' | 'fence' | 'synchem_lab' | 'credit_tower' | 'credit_tower_top' | 'tower' | 'tower_top' | 'walk_in';
+  /** Another storey's building stands on this one and its stairs go on up into it, so the whole height is indoors */
+  openAbove?: boolean;
   doorWidth: number;
   doorHeight: number;
   wallThickness: number;
@@ -353,6 +355,8 @@ export interface SecurityDoorDef {
   height: number;
   /** Opens only when its heist cracks it, not for a keycard */
   vault: boolean;
+  /** A vault door that a keycard opens too */
+  card?: boolean;
 }
 
 /** An OTIS elevator (ADR-023): one shaft with a cab at each stop, all at the same x and z */

@@ -4,7 +4,8 @@ import { SHOP_INTERIORS } from './shopInteriors';
 import { isDressedShopProp } from '../data/exchangeShops';
 import { dressHarborBank } from './bankInterior';
 import { dressJewelryExchange } from './jewelryInterior';
-import { dressArtGallery } from './galleryInterior';
+import { dressArtGallery, dressArtGalleryFirst, dressArtGallerySecond } from './galleryInterior';
+import { dressGalleryShell, hasGalleryModel } from './galleryShell';
 import { dressCasino } from './casinoInterior';
 import { dressArmoredDepot } from './depotInterior';
 import { dressEvidenceLockup } from './lockupInterior';
@@ -261,11 +262,28 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
   // hand-dressed interiors bring their own roof (walkable decks), signage and lighting
   const detailed = intr.detailedBank || intr.dressing !== undefined;
 
+  // the Art Gallery's upper floors: walkable decks inside one shell, which is drawn with the ground floor
+  if (intr.dressing === 'art_gallery_first' || intr.dressing === 'art_gallery_second') {
+    (intr.dressing === 'art_gallery_first' ? dressArtGalleryFirst : dressArtGallerySecond)(group);
+    const vol = extractInteriorDetails(group, b, 0);
+    if (vol) interiorVolumes.push(vol);
+    return group;
+  }
+
   // Interior floor slab flush at y = 0.03
   const floor = new THREE.Mesh(new THREE.BoxGeometry(b.width - t, 0.06, b.depth - t), flatMat(intr.floorColor, 0.9, 0.05));
   floor.position.y = 0.03;
   floor.receiveShadow = true;
   group.add(floor);
+
+  if (intr.dressing === 'art_gallery') {
+    dressGalleryShell(group);
+    const shell = group.children.length;
+    dressArtGallery(group);
+    const vol = extractInteriorDetails(group, b, shell);
+    if (vol) interiorVolumes.push(vol);
+    return group;
+  }
 
   // a tower draws its own walls: glass at the street and round the top, windowed storeys between
   if (intr.dressing === 'credit_tower') {
@@ -529,8 +547,6 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
     dressHarborBank(group);
   } else if (intr.dressing === 'jewelry_exchange') {
     dressJewelryExchange(group);
-  } else if (intr.dressing === 'art_gallery') {
-    dressArtGallery(group);
   } else if (intr.dressing === 'casino') {
     dressCasino(group);
   } else if (intr.dressing === 'armored_depot') {
@@ -1439,7 +1455,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     root.add(slab);
   }
   for (const p of city.pillars) {
-    if (drawsWorks(p.id)) continue;
+    if (drawsWorks(p.id) || (p.id.startsWith('gal_quay_post') && hasGalleryModel())) continue; // the gallery's columns are in its model
     const h = p.topY - p.baseY;
     const pil = new THREE.Mesh(new THREE.BoxGeometry(p.width, h, p.depth), flatMat(p.color, 0.85, 0.08));
     pil.position.set(p.x, p.baseY + h * 0.5, p.z);
