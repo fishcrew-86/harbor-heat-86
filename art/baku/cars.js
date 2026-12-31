@@ -516,11 +516,11 @@ if (K === 'tow_truck') {
   both((s) => { lampF(s * 0.7, gy + 0.035, 0.21, 0.16); lampF(s * 0.7, gy - 0.1, 0.21, 0.06, s > 0 ? 'turnL' : 'turnR');
     for (const [z0, z1] of [[-0.3, 1.42], [2.46, 2.76]]) { stripe('accent', s, z0, z1, 0.8, 0.12); stripe('white', s, z0, z1, 0.725, 0.03); }
     rod('body', 'chrome', [s * 0.97, 0.47, -0.2], [s * 0.97, 0.47, 1.36], 0.1, 0.07, [0, 1, 0], 0.02); // step
-    const x = onSide(s, 0.55, 1.0, 0.008)[0], at = (h) => (u, v) => [x, h + v, 0.62 - s * u];
+    const at = (h) => (u, v) => onSide(s, 0.62 - s * u, h + v, 0.012); // the door leans in towards its top, and the words with it
     text('white', 'HARBOR', 0.13, at(1.03), [s, 0, 0]); text('white', 'TOWING', 0.13, at(0.885), [s, 0, 0]);
     turned('body', 'chrome', 'z', [s * 0.34, C.yr + 0.12, 0.2], [[0, 0.03], [0.34, 0.03], [0.42, 0.075]], 10); // twin air horns
   });
-  plate(0.42, half + 0.12);
+  plate(0.66, half + 0.18);
   // the light bar: named lamps, so each can turn
   box('body', 'trim', 1.16, 0.045, 0.2, 0, C.yr + 0.1, 0.62, 0.012); both((s) => box('body', 'trim', 0.06, 0.08, 0.14, s * 0.4, C.yr + 0.06, 0.62));
   both((s) => { const g = s > 0 ? 'beacon_l' : 'beacon_r', m = s > 0 ? 'beaconL' : 'beaconR'; pivot(g, s * 0.42, C.yr + 0.12, 0.62);
@@ -578,7 +578,7 @@ if (K === 'tow_truck') {
   rod('body', 'dark', [-0.79, rt, rz], [0.79, rt, rz], 0.08, 0.08); rod('body', 'dark', [-0.84, 1.38, rz], [0.84, 1.38, rz], 0.05, 0.05);
   for (let i = -4; i <= 4; i++) rod('body', 'dark', [i * 0.15, 1.38, rz], [i * 0.15, rt, rz], 0.022, 0.022);
   // on the deck: a fuel can and a spare wheel
-  box('body', 'hazRed', 0.16, 0.3, 0.24, 0.45, 1.09, -0.68, 0.02); box('body', 'trim', 0.03, 0.03, 0.14, 0.45, 1.26, -0.68);
+  box('body', 'hazRed', 0.16, 0.3, 0.24, 0.45, 1.09, -0.68, 0.02);
   turned('body', 'tyre', 'x', [-0.53, 1.12, -0.74], [[0, 0.13], [0.03, 0.17], [0.13, 0.17], [0.16, 0.13]], 14); turned('body', 'rim', 'x', [-0.375, 1.12, -0.74], [[0, 0.1], [0.012, 0.08]], 10);
 
   // the winch: a frame bolted to the deck, and a drum that turns in it
@@ -604,7 +604,8 @@ if (K === 'tow_truck') {
 
   // the hook, its origin at the eye the cable ends in
   const H = [0, 1.86, TIP[2] - 0.11];
-  pivot('hook', ...H);
+  pivot('hook', 0, TIP[1], H[2]); // it swings from where the cable leaves the pulley
+  rod('hook', 'grille', [0, H[1] - 0.02, H[2]], [0, TIP[1], H[2]], 0.034, 0.034, [0, 0, 1]);
   turned('hook', 'chrome', 'y', [0, H[1] - 0.09, H[2]], [[0, 0.045], [0.09, 0.03]], 8); box('hook', 'hazRed', 0.1, 0.13, 0.13, 0, H[1] - 0.15, H[2], 0.02);
   { const c = [H[1] - 0.33, H[2]], pts = Array.from({ length: 10 }, (_, i) => { const a = Math.PI / 2 + i / 9 * Math.PI * 1.5; return [0, c[0] + Math.sin(a) * 0.115, c[1] + Math.cos(a) * 0.115]; }); pts.unshift([0, H[1] - 0.2, H[2]]); pts.slice(1).forEach((p, i) => rod('hook', 'steel', pts[i], p, 0.055, 0.055 - i * 0.003, [1, 0, 0])); }
 
