@@ -862,10 +862,26 @@ function sitInBoat(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 'masked'
   rig.body.rotation.set(0.04, 0, 0);
   bendElbow(rig.leftArm, 0);
   bendElbow(rig.rightArm, 0);
+  bendLegs(rig, -1.45, 1.5);
+}
+
+function bendLegs(rig: AgentRig, hip: number, knee: number): void {
   for (const leg of [rig.leftLeg, rig.rightLeg]) {
-    leg.rotation.set(-1.45, 0, 0);
-    (leg.userData.knee as THREE.Group | undefined)?.rotation.set(1.5, 0, 0);
+    leg.rotation.set(hip, 0, 0);
+    (leg.userData.knee as THREE.Group | undefined)?.rotation.set(knee, 0, 0);
   }
+}
+
+/** A friend on a 0.77 m stool at a casino table (#868), hands at its edge so they never cover the chips. `floor`: what the stool stands on */
+export function poseOnStool(rig: AgentRig, floor: number): void {
+  rig.root.position.y = floor + 0.77 - SEATED_HIP;
+  rig.body.position.y = 0;
+  rig.body.rotation.set(0.04, 0, 0);
+  bendLegs(rig, -1.42, 1.3);
+  rig.rightArm.rotation.set(-0.32, 0.1, 0);
+  rig.leftArm.rotation.set(-0.26, -0.1, 0);
+  bendElbow(rig.rightArm, -1.1);
+  bendElbow(rig.leftArm, -1.15);
 }
 
 const holds = new WeakMap<ItemRig, BulkHold>();

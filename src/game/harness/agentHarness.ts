@@ -1,6 +1,8 @@
 import { trafficKind } from '../sim/traffic';
 import { canvasQuality, cutProgress } from '../sim/canvasCut';
 import { AGENT_STANDING } from '../sim/botBodies';
+import { CASINO_BETS } from '../modes/casinoGamble';
+import { LAND_SEC, spotAt } from '../sim/roulette';
 import { COMMUNITY_SERVICE } from '../data/cityHall';
 import type { FleetOrder } from '../sim/fleetApp';
 import { FISH, type FishId } from '../data/fishConfig';
@@ -320,6 +322,14 @@ export class AgentHarness {
     return { phase: l.phase, biting: this.sim.fishing.biting, ...(f && {
       move: f.move?.kind ?? null, side: f.move?.side ?? 0, tension: round1(f.tension), drag: round1(f.drag), lineOut: round1(f.lineOut), slipping: f.slipping,
     }) };
+  }
+
+  /** The roulette table you sit at (#868): the spot under your hand, the chips in it, your bets and the ball */
+  private describeRoulette() {
+    const { seat, bets, tables } = this.sim.roulette;
+    if (!seat) return null;
+    const { spin } = tables[seat.table];
+    return { over: spotAt(seat.x, seat.z)?.id ?? null, seat: seat.seat, hand: seat.hand.map((c) => CASINO_BETS[c]), bets: bets?.chips.map(([spot, c]) => `${spot} $${CASINO_BETS[c]}`) ?? [], ballSec: spin && round1(spin.sec), landed: spin && spin.sec >= LAND_SEC ? spin.pocket : null };
   }
 
   /** The canvas being cut (#859): which side the blade is on, how far off its line in centimetres (+ is into the paint) */
@@ -846,6 +856,7 @@ export class AgentHarness {
         critical: this.sim.getSnapshot().critical,
         fish: this.sim.career.catches.map((f) => ({ ...f })),
         fishing: this.describeFishing(),
+        roulette: this.describeRoulette(),
         cutting: this.describeCutting(),
         masked: me.masked,
         maskPull: maskPull(me.maskUp) ?? undefined,

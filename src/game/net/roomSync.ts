@@ -3,7 +3,7 @@ import type { CrackNews } from '../sim/lockedCratesModule';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
-import type { HelicopterWire, OfficerHitWire, OfficerWire, PropWire, RoadblockWire } from '../../../server/types';
+import type { HelicopterWire, OfficerHitWire, OfficerWire, PropWire, RoadblockWire, RouletteWire } from '../../../server/types';
 import { PROPS_A_MESSAGE } from '../../../server/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { RadioSetting } from '../data/radioStations';
@@ -37,6 +37,8 @@ export interface PeerStatePacket extends HeistNews {
   masked?: boolean;
   /** Putting the mask on or taking it off (#545) */
   maskUp?: MaskUpState;
+  /** The roulette table they are at (sim/roulette.ts) */
+  roulette?: RouletteWire;
   /** Holding [E] on something, so what they carry is put away (#869) */
   holdingUse?: boolean;
   aiming?: boolean;

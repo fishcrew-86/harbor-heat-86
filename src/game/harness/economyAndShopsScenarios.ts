@@ -1,5 +1,5 @@
 import { createInitialCareerState, buyFrontBusiness } from '../modes/economy';
-import { gambleDirtyCash } from '../modes/casinoGamble';
+import { payCasinoWins, takeCasinoBets } from '../modes/casinoGamble';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import { HARBOR_CITY } from '../data/harborCity';
 import { checkout, offers } from '../sim/storefront';
@@ -27,15 +27,9 @@ export const economyAndShopsScenarios: { name: string; run: (h: AgentHarness) =>
 
       const dirty = () => c.dirtyCash;
       const clean = () => c.cleanCash;
-      const win = gambleDirtyCash(c, 1000, () => 0.1);
-      expect(win.ok && win.won && win.payoutClean === 2000 && dirty() === 49000 && clean() === 2000,
-        `expected casino win to pay 2x clean cash: ${JSON.stringify(win)}`);
-      const lose = gambleDirtyCash(c, 1000, () => 0.9);
-      expect(lose.ok && !lose.won && lose.payoutClean === 0 && dirty() === 48000 && clean() === 2000,
-        `expected casino loss to burn dirty cash: ${JSON.stringify(lose)}`);
-      const push = gambleDirtyCash(c, 1000, () => 0.5);
-      expect(push.ok && push.payoutClean === 800 && dirty() === 47000 && clean() === 2800,
-        `expected casino push to clean 80%: ${JSON.stringify(push)}`);
+      expect(takeCasinoBets(c, 1000, 2000) && dirty() === 49000 && clean() === 0, 'the casino takes Dirty Cash when the betting closes');
+      expect(payCasinoWins(c) === 2000 && clean() === 2000 && dirty() === 49000, 'and pays winnings in Clean Cash');
+      expect(payCasinoWins(c) === 0 && clean() === 2000, 'only once');
 
       // Fence sale pays Clean Cash
       h.sim.career.cleanCash = 0;

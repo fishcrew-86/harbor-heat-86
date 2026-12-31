@@ -79,8 +79,9 @@ const props: PropDef[] = [
   // the casino floor: blackjack tables, a craps table, roulette and two slot banks (cover), the hotel desk
   ...[[1, -3.5], [1, 3.5], [6, -3.5]].map(([lx, lz]) => solid(`blackjack_${lx}_${lz}`, 'counter', lx, lz, 2.6, 1.3, 0.9, 0x1f5a3c)),
   solid('craps', 'counter', 6, 3.5, 3.4, 1.6, 0.95, 0x1f5a3c),
-  solid('roulette', 'counter', -2.5, 0.2, 1.6, 1.6, 0.95, 0x2a1a14),
-  solid('roulette_2', 'counter', -3, -5.5, 1.6, 1.6, 0.95, 0x2a1a14),
+  // roulette (#868): the wheel at the west end, the players along the south side. sim/roulette.ts plays on these.
+  solid('roulette', 'counter', -2.9, -0.9, 2.8, 1.4, 0.95, 0x2a1a14),
+  solid('roulette_2', 'counter', -3, -6, 2.8, 1.4, 0.95, 0x2a1a14),
   ...[-1.8, 1.8].map((lz) => solid(`poker_${lz}`, 'counter', 11.5, lz, 2.6, 1.3, 0.9, 0x1f5a3c)),
   solid('slots_stair', 'partition', 1, 6.5, 4, 0.9, 1.9, 0x6b2a4e),
   solid('slots_pit', 'partition', 5.5, -7.2, 4, 0.9, 1.9, 0x6b2a4e),
@@ -195,6 +196,8 @@ const site: Site = {
     roof_entry: node(-9.75, -6.3, Math.PI, H, { roadNodeId: YARD_ROAD, via: roofPath }),
     getaway: node(-6, -18, Math.PI / 2, 0, { roadNodeId: YARD_ROAD, via: [GATE, IN_GATE] }),
     counter: node(-5.4, -2.5, -Math.PI / 2),
+    roulette: node(-2.4, 0.25, Math.PI),
+    roulette_2: node(-2.5, -4.85, Math.PI),
     breach: node(-14.5, 1, Math.PI),
     vault: node(-12, 5, 0, 0, { roadNodeId: YARD_ROAD, via: [...yardIn, p3(SERVICE_DOOR_X, -8.5), p3(-12.9, -5.2), p3(-15.1, -2.0), p3(SERVICE_DOOR_X, 3)] }),
     security_office: node(-12, -6, -Math.PI / 2, UPPER),
@@ -228,6 +231,8 @@ export function addCasino(city: CityConfig): CityConfig {
     placements: {
       ...city.placements,
       casino_counter: { siteId: ID, nodeId: 'counter' },
+      casino_roulette: { siteId: ID, nodeId: 'roulette' },
+      casino_roulette_2: { siteId: ID, nodeId: 'roulette_2' },
       casino_vault: { siteId: ID, nodeId: 'vault' },
       casino_getaway: { siteId: ID, nodeId: 'getaway' },
       casino_roof_entry: { siteId: ID, nodeId: 'roof_entry' },

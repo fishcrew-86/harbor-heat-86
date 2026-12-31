@@ -1,5 +1,5 @@
 import { MAX_CASH_GIFT } from './types';
-import type { OfficerHitWire, OfficerWire } from './types';
+import type { OfficerHitWire, OfficerWire, RouletteWire } from './types';
 import { CREW_CALLS, CREW_SAY_MAX, PROPS_A_MESSAGE } from './types';
 import type { BotBulletWire, CarRamWire, ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, HelicopterWire, LootWire, PeerStateWire, PlacedWire, PropWire, RoadblockWire, ShotWire, StoreActWire, StoreWire, TillsWire, TownCarWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
 
@@ -175,6 +175,29 @@ function validateEcho(raw: unknown): PeerStateWire['echo'] | null {
   return out;
 }
 
+const ROULETTE = { tables: 2, seats: 4, chips: 100, stack: 10, kinds: 3, sec: 13 };
+const BOX = /^(red|black|odd|even|low|high|dozen[1-3]|column[1-3])$/;
+const POCKET = /^(00|[0-9]|[12][0-9]|3[0-6])$/;
+/** A box of the layout, or a chip on one number or on the lines between up to six */
+const isRouletteSpot = (id: string): boolean => BOX.test(id) || (id.length <= 20 && id.split('-').length <= 6 && id.split('-').every((n) => POCKET.test(n)));
+function validateRoulette(raw: unknown): RouletteWire | null {
+  const r = raw as Record<string, unknown> | null | undefined;
+  const below = (v: unknown, n: number): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < n;
+  if (!r || !below(r.table, ROULETTE.tables) || !below(r.seat, ROULETTE.seats) || !Array.isArray(r.chips) || r.chips.length > ROULETTE.chips) return null;
+  const chips: RouletteWire['chips'] = [];
+  let count = 0;
+  for (const c of r.chips) {
+    if (!Array.isArray(c) || typeof c[0] !== 'string' || !isRouletteSpot(c[0]) || !below(c[1], ROULETTE.kinds)
+      || !below(c[2], ROULETTE.chips + 1) || c[2] < 1 || (count += c[2]) > ROULETTE.chips) return null;
+    chips.push([c[0], c[1], c[2]]);
+  }
+  const s = r.spin as Record<string, unknown> | null | undefined;
+  const spin = s && isValidId(s.id) && typeof s.pocket === 'string' && POCKET.test(s.pocket) && isFiniteNum(s.sec) && s.sec >= 0 && s.sec <= ROULETTE.sec
+    ? { id: s.id, pocket: s.pocket, sec: s.sec } : null;
+  const rail = Array.isArray(r.rail) && r.rail.length === ROULETTE.kinds && r.rail.every((n) => below(n, ROULETTE.stack + 1)) ? (r.rail as number[]) : null;
+  return { table: r.table, seat: r.seat, ...(rail ? { rail } : {}), chips, ...(spin ? { spin } : {}) };
+}
+
 /** The fields a game may leave out. A bad one is dropped on its own: it only costs a detail, never the player's position. */
 function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   const out: Partial<PeerStateWire> = {};
@@ -212,6 +235,8 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (townCars.length) out.townCars = townCars;
   const maskUp = p.maskUp as Record<string, unknown> | null | undefined;
   if (maskUp && typeof maskUp.to === 'boolean' && isFiniteNum(maskUp.sec) && maskUp.sec >= 0 && maskUp.sec <= MAX_MASK_UP_SEC) out.maskUp = { to: maskUp.to, sec: maskUp.sec };
+  const roulette = validateRoulette(p.roulette);
+  if (roulette) out.roulette = roulette;
   if (p.holdingUse === true) out.holdingUse = true;
   if (isValidId(p.heist)) out.heist = p.heist;
   if (p.heistHits && typeof p.heistHits === 'object') {

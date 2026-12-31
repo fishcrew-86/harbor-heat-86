@@ -238,7 +238,7 @@ export class CameraRig {
   /** Where a fishing line meets the water, or null */
   public waterPoint: THREE.Vector3 | null = null;
   public showingCatch = false;
-  /** Close on a canvas being cut (#859), or null */
+  /** Leaning over a table (#868) or close on a canvas being cut (#859), or null */
   public closeUp: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
   private catchK = 0;
   private fishK = 0;

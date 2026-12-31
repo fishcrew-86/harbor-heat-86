@@ -18,7 +18,6 @@ import { emptyRaidedSafe } from '../modes/frontRaid';
 import { cashInCarriedItems } from './itemSystem';
 import { boxPen, feedPen, packPen, penById, penMain, penNote, pensInReach, penView, sellRats, type RanchResult, type RatPenView } from './ratRanch';
 import { repairCost, type GameSimulation, type PrinterCard } from './simulation';
-import { CASINO_BETS, gambleDirtyCash } from '../modes/casinoGamble';
 
 /**
  * Item screens (#542): every usable thing in the world opens its own screen with [E]. [E] again does the screen's
@@ -26,7 +25,7 @@ import { CASINO_BETS, gambleDirtyCash } from '../modes/casinoGamble';
  */
 export type StationId =
   | 'laptop' | 'tool_locker' | 'key_rack' | 'corkboard' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer' | 'rat_pen' | 'fuse_box'
-  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'casino' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk' | 'bait_shop' | 'cracker';
+  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk' | 'bait_shop' | 'cracker';
 
 export interface Station {
   id: StationId;
@@ -91,7 +90,7 @@ const SELLABLE = ['cyber_stash', 'lab_sample'] as const;
 const NAMES: Record<StationId, string> = {
   laptop: 'Laptop', tool_locker: 'Tool Locker', key_rack: 'Key Rack', corkboard: 'Corkboard', cash_stash: 'Cash Stash', hidden_safe: 'Hidden Safe', bed: 'Bed',
   fleet_screen: 'Fleet Screen', printer: 'Money Printer', rat_pen: 'Rat Pen', fuse_box: 'Fuse Box', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Harbor Credit Bank',
-  fence: 'Fence', casino: 'Casino Table', precinct: 'Impound window', keypad: 'For Sale Keypad', loan_shark: 'Loan Shark', trunk: 'Vehicle Trunk',
+  fence: 'Fence', precinct: 'Impound window', keypad: 'For Sale Keypad', loan_shark: 'Loan Shark', trunk: 'Vehicle Trunk',
   bait_shop: 'Bait Shop', cracker: 'The Cracker',
 };
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -191,12 +190,6 @@ export class ItemScreens {
       }
     }
     if (sim.lockedCrates.atBench(me) && sim.lockedCrates.benchPrompt(me)) add('cracker', 'cracker', resolveCityPlacementVec3(sim.city, 'cracker'), false);
-    if (sim.city.placements.casino_counter) {
-      const at = resolveCityPlacementVec3(sim.city, 'casino_counter');
-      if (me.insideBuildingId === sim.city.placements.casino_counter.siteId && flat(me.pos, at) < 4.5 && Math.abs(me.pos.y - at.y) < 2.5) {
-        add('casino', 'casino', at, false, 'Pierlight Casino Table');
-      }
-    }
     const score = (s: Station) => s.aim * 1.5 - s.d / 3;
     return found.sort((a, b) => score(b) - score(a));
   }
@@ -385,11 +378,6 @@ export class ItemScreens {
         view.baitShop = baitShopView(sim, me);
         view.main = baitShopMain(view.baitShop);
         break;
-      case 'casino': {
-        const defaultBet = CASINO_BETS[0];
-        main('bet', `Bet ${usd(defaultBet)} Dirty`, shortBy(c.dirtyCash, defaultBet, 'Dirty Cash'), String(defaultBet));
-        break;
-      }
       case 'precinct': {
         view.impounded = sim.vehicles.filter((v) => v.impounded && v.ownerId === me.id).map(({ id, label, archetype }) => ({ id, label, archetype }));
         const car = view.impounded[0];
@@ -580,10 +568,6 @@ export class ItemScreens {
       }
       case 'bait_shop:buy': return buyRod(sim, me);
       case 'bait_shop:sell': return sellCatch(sim, key);
-      case 'casino:bet': {
-        const res = gambleDirtyCash(c, Number(key));
-        return sim.sandbox.pushEvent(res.msg, !res.ok ? 'alert' : res.won ? 'gold' : 'info');
-      }
 
       case 'trunk:load': this.put = true; return sim.transferTrunkItem(open.ref, 'load', key);
       case 'trunk:unload': return sim.transferTrunkItem(open.ref, 'unload', key);

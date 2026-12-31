@@ -8,7 +8,6 @@ import type { ItemKind, PrinterStatus, UtilityToolId } from '../data/types';
 import { DEBT_DAILY_GROWTH, IMPOUND_FEE, cleanFunds, debtTomorrow, equippedTools, hiddenCashCap, isIllicit, shortBy } from '../modes/economy';
 import { powerLimit } from '../modes/coolerPower';
 import { FRONT_DAILY_LAUNDER_CAP, launderTimeLeft } from '../modes/frontSafe';
-import { CASINO_BETS } from '../modes/casinoGamble';
 import type { ScreenView } from '../sim/itemScreens';
 import { corkNotes } from '../sim/corkboard';
 import { paidAtHideout } from '../sim/lootAdvice';
@@ -242,7 +241,6 @@ export class ItemScreenUI {
       case 'fence': return this.fence(s, v);
       case 'cracker': return ''; // his reel floats in the world (crackerBoard.ts)
       case 'bait_shop': return baitShopScreen(s, v);
-      case 'casino': return this.casino(s, v);
       case 'precinct': return this.impound(s, v);
       case 'loan_shark': return this.loanShark(s, v);
       case 'keypad': return this.keypad(s, v);
@@ -631,19 +629,6 @@ export class ItemScreenUI {
           || '<div class="is-empty">"Got something for me?"<small>The Fence buys Tech Crates and Sample Cases. Click items on the right to sell one, or sell all below.</small></div>'}</div>
       <div class="is-scale"><i></i><div><strong class="is-clean">${usd(total)}</strong><span>offer, in Clean Cash</span></div></div>${mainBtn(v)}${cashChips(s)}</div>`;
     return `<div class="is-split">${left}${this.playerTray(s, v)}</div>`;
-  }
-
-  private casino(s: SimSnapshot, v: ScreenView): string {
-    const dirty = s.career.dirtyCash;
-    const buttons = CASINO_BETS.map((bet) =>
-      btn('bet', `Bet ${usd(bet)} Dirty`, { key: String(bet), cls: dirty >= bet ? 'is-on' : '', off: dirty < bet }),
-    ).join('');
-    return `<div class="is-split-left" style="width:100%">
-      <div class="is-mat"><div class="is-plate">PIERLIGHT CASINO — DIRTY CASH TABLE</div>
-        <div class="is-empty">"Dirty chips go in. Clean winnings come out."<small>Wager Dirty Cash at the table (48% win 2× Clean · 8% push 80% Clean · 44% house wins).</small></div>
-        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:12px 0">${buttons}</div>
-      </div>
-      ${mainBtn(v)}${cashChips(s)}</div>`;
   }
 
   private trunk(s: SimSnapshot, v: ScreenView): string {
