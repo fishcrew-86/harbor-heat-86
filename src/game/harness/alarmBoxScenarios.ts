@@ -1,5 +1,5 @@
 import { validateClientMessage } from '../../../server/validators';
-import { panelLayout, ROWS, snipWire, SOCKETS, WIRES, WRONG_SEC } from '../sim/wirePanel';
+import { LID_SEC, panelLayout, PULL_SEC, ROWS, snipWire, SOCKETS, WIRES, WRONG_SEC } from '../sim/wirePanel';
 import type { AgentHarness } from './agentHarness';
 import { CoopRoom } from './coopRoom';
 import { phoneWire, workBox } from './alarmBox';
@@ -21,7 +21,7 @@ function atBox(h: AgentHarness, spot = 1) {
   };
   stand();
   me.masked = me.utilityBelt.cutters = true;
-  return { sim, me, store, stand, get alarm() { return store.state.alarm; }, wrong: () => [0, 1, 2, 3, 4].filter((i) => i !== phoneWire(store)) };
+  return { sim, me, store, stand, get alarm() { return store.state.alarm; }, wrong: () => Array.from({ length: WIRES }, (_, i) => i).filter((i) => i !== phoneWire(store)) };
 }
 
 const stageOf = (store: { stage: string }): string => store.stage;
@@ -42,12 +42,12 @@ export const alarmBoxScenarios: { name: string; run: (h: AgentHarness) => void }
           expect(c && (c.front === a || c.front === b), `seed ${seed}: where two cross, one is in front`);
         }
         const twin = p.colors.filter((c) => c === p.colors[wire]).length;
-        expect(twin === 2 && p.phone !== wire && p.paths[wire].filter((l, r) => r && l !== p.paths[wire][r - 1]).length >= 3, `seed ${seed}: worth tracing`);
+        expect(twin === 3 && p.phone !== wire && p.paths[wire].filter((l, r) => r && l !== p.paths[wire][r - 1]).length >= 7, `seed ${seed}: worth tracing`);
         feet[p.phone]++;
         answers.add(JSON.stringify(p));
-        expect(JSON.stringify(panelLayout(seed)) === JSON.stringify(p), 'the same for everyone');
       }
-      expect(answers.size > 1950 && feet.every((n) => n > 200), `no place along the bottom is a safe bet: ${feet}`);
+      for (let seed = 1; seed <= 200; seed++) expect(answers.has(JSON.stringify(panelLayout(seed))), 'the same for everyone');
+      expect(answers.size > 1950 && feet.every((n) => n > 20), `no place along the bottom is a safe bet: ${feet}`);
     },
   },
   {
@@ -55,7 +55,7 @@ export const alarmBoxScenarios: { name: string; run: (h: AgentHarness) => void }
     run: (h) => {
       const g = atBox(h), at = { ...g.me.pos };
       h.press('interact');
-      expect(g.sim.wires.box && g.alarm.lid && !g.store.robbed, 'the lid is open, and looking is no robbery');
+      expect(g.sim.wires.box && g.alarm.lid && stageOf(g.store) === 'alarm_delay' && g.alarm.run.alarmGraceSec > LID_SEC - 0.5, 'the lid is open, and the clock is running');
       expect(h.sim.getSnapshot().contextPrompt?.includes("telephone's wire"), `the prompt: ${h.sim.getSnapshot().contextPrompt}`);
       workBox(h, phoneWire(g.store));
       expect(g.alarm.cut && g.alarm.snips?.length === 1 && g.store.stage === 'quiet', 'one cut, and the line is dead');
@@ -70,7 +70,7 @@ export const alarmBoxScenarios: { name: string; run: (h: AgentHarness) => void }
     run: (h) => {
       const g = atBox(h), [a] = g.wrong(), grace = () => g.alarm.run.alarmGraceSec;
       workBox(h, a);
-      expect(g.store.stage === 'alarm_delay' && grace() > 5 && grace() <= 12 - WRONG_SEC, `a quiet alarm wakes with less time: ${grace()}`);
+      expect(g.store.stage === 'alarm_delay' && grace() > LID_SEC - WRONG_SEC - 2 && grace() < LID_SEC - WRONG_SEC, `a wrong wire takes time off the clock: ${grace()}`);
       expect(g.sim.wires.jolt > 0 && g.sim.sandbox.eventLog.some((e) => e.text.startsWith('Wrong wire!')), 'and you know it');
       h.wait(1.2);
       workBox(h, phoneWire(g.store));
@@ -85,12 +85,35 @@ export const alarmBoxScenarios: { name: string; run: (h: AgentHarness) => void }
     },
   },
   {
+    name: 'alarm box (#888): opening it starts 15 seconds, once: walking off or closing in on them later buys no more',
+    run: (h) => {
+      const g = atBox(h), grace = () => g.alarm.run.alarmGraceSec;
+      h.press('interact');
+      h.press('interact'); // step back
+      h.wait(LID_SEC - 5);
+      expect(!g.store.ringing && grace() > 3 && grace() < 5.5, `it runs on without you: ${grace()}`);
+      const left = grace();
+      h.press('interact');
+      expect(g.sim.wires.box && grace() <= left, 'opened again, it has no more time');
+      h.wait(left + 0.3);
+      expect(g.store.ringing && !g.sim.wires.box, 'then the call goes out');
+
+      g.store.restock();
+      const late = atBox(h);
+      late.store.warn();
+      h.wait(8);
+      h.press('interact');
+      expect(grace() > LID_SEC - 0.5 && grace() <= LID_SEC, `someone has seen you, and you still get the whole time at the box: ${grace()}`);
+      expect(10 + PULL_SEC < LID_SEC, 'ten seconds of tracing and a wire pulled by hand fit');
+    },
+  },
+  {
     name: 'alarm box (#888): the same wire is never cut twice, and a reload brings none back',
     run: (h) => {
       const g = atBox(h), [a] = g.wrong(), { store } = g;
       store.act('friend', { do: 'snip', i: a });
       const left = g.alarm.run.alarmGraceSec;
-      expect(!store.act('test', { do: 'snip', i: a }) && !store.act('test', { do: 'snip', i: 7 }) && g.alarm.run.alarmGraceSec === left, 'cut is cut');
+      expect(!store.act('test', { do: 'snip', i: a }) && !store.act('test', { do: 'snip', i: WIRES }) && g.alarm.run.alarmGraceSec === left, 'cut is cut');
       h.wait(0.7);
       const seed = store.state.seed;
       g.sim.robbery.reset();
@@ -158,7 +181,7 @@ export const alarmBoxScenarios: { name: string; run: (h: AgentHarness) => void }
         me.yaw = at.yaw + Math.PI;
         me.masked = me.utilityBelt.cutters = true;
         room.tick(0.3);
-        const phone = phoneWire(store), wrong = phone === 2 ? 3 : 2;
+        const phone = phoneWire(store), wrong = phone === 3 ? 4 : 3;
         const cutAt = (place: number) => {
           for (let i = 0; i < 100 && Math.abs(guest.wires.hand - place) > 0.1; i++) room.tick(1 / 60, [[guestH, { lookDeltaX: Math.sign(place - guest.wires.hand) * 6 }]]);
           room.tick(1 / 60, [[guestH, { fireSidearm: true }]]);

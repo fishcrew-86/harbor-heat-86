@@ -3,15 +3,16 @@ import type { HeistRunState } from './heistEngine';
 import { distXZ } from './math';
 
 /**
- * The wires behind an alarm box's lid (#888), for every robbery that has one. Five sockets along the top, each marked with
- * what it feeds; five straight ends along the bottom, where the cutters reach. Between them the wires cross over each
+ * The wires behind an alarm box's lid (#888), for every robbery that has one. Eight sockets along the top, each marked with
+ * what it feeds; eight straight ends along the bottom, where the cutters reach. Between them the wires cross over each
  * other. The one from the telephone socket carries the call to the police, so follow it down and cut that one. The layout
- * comes from the robbery's own seed: the same for everyone, and another one whenever the place is set out again.
+ * comes from the robbery's own seed: the same for everyone, and another one whenever the place is set out again. Opening
+ * the lid sets off a countdown, and tracing the wire takes a good part of it.
  */
-export const WIRES = 5;
+export const WIRES = 8;
 /** How many times the wires can change places on their way down */
-export const ROWS = 6;
-export const SOCKETS = ['phone', 'lamp', 'battery', 'clock', 'door'] as const;
+export const ROWS = 12;
+export const SOCKETS = ['phone', 'lamp', 'battery', 'clock', 'door', 'bell', 'key', 'fan'] as const;
 export type Socket = (typeof SOCKETS)[number];
 
 export interface PanelLayout {
@@ -21,7 +22,7 @@ export interface PanelLayout {
   paths: number[][];
   /** Where wires cross: under which row, the left of the two places, and which wire is in front */
   crossings: { row: number; lane: number; front: number }[];
-  /** Which of three colours each wire has. No colour is ever only the telephone's. */
+  /** Which of five colours each wire has. Two others always share the telephone's. */
   colors: number[];
   /** Where along the bottom the telephone's wire comes out */
   phone: number;
@@ -38,6 +39,8 @@ export interface AlarmWires {
 
 export const wrongSnips = (a: AlarmWires): number => (a.snips?.length ?? 0) - (a.cut ? 1 : 0);
 
+/** From the lid opening to the call going out, unless you cut the right wire first */
+export const LID_SEC = 15;
 /** Every wrong wire takes this off the time you have left; in a quiet place it starts the warning first */
 export const WRONG_SEC = 6;
 
@@ -63,30 +66,65 @@ function tangle(seed: number): PanelLayout {
   const roll = dice(seed);
   const sockets = shuffled(SOCKETS, roll), order = Array.from({ length: WIRES }, (_, i) => i);
   const paths = order.map((i) => [i]), crossings: PanelLayout['crossings'] = [];
-  let last = -1;
+  let last: number[] = [];
   for (let row = 0; row < ROWS; row++) {
-    // one or two pairs change places in each row, never the pair that just did
-    const pairs = [[0, 2], [0, 3], [1, 3], [1], [2]][roll(5)].filter((lane) => lane !== last || row === 0);
+    // two or three pairs change places in each row, never one that just did
+    const pairs: number[] = [];
+    for (const lane of shuffled(order.slice(1).map((_, i) => i), roll)) {
+      if (pairs.length < 3 && !last.includes(lane) && pairs.every((p) => Math.abs(p - lane) > 1)) pairs.push(lane);
+    }
     for (const lane of pairs) {
       crossings.push({ row, lane, front: order[lane + roll(2)] });
       [order[lane], order[lane + 1]] = [order[lane + 1], order[lane]];
     }
-    last = pairs[pairs.length - 1] ?? -1;
+    last = pairs;
     order.forEach((wire, lane) => { paths[wire][row + 1] = lane; });
   }
-  const colors = shuffled([0, 0, 1, 1, 2], roll);
-  return { sockets, paths, crossings, colors, phone: paths[sockets.indexOf('phone')][ROWS] };
+  const phone = sockets.indexOf('phone'), shades = shuffled([0, 1, 2, 3, 4], roll);
+  const others = shuffled([0, 0, 1, 1, 2, 3, 4], roll).map((c) => shades[c]);
+  const colors = order.map((_, wire) => (wire === phone ? shades[0] : others.pop()!));
+  return { sockets, paths, crossings, colors, phone: paths[phone][ROWS] };
 }
 
-/** Worth tracing: the telephone's wire crosses three different ones, doesn't end under its socket and isn't the odd colour, and no two wires just wind round each other */
-export function panelLayout(seed: number): PanelLayout {
-  for (let i = 0; ; i++) {
-    const p = tangle(seed + i * 7919), wire = p.sockets.indexOf('phone');
-    const met = p.crossings.map(({ row, lane }) => p.paths.flatMap((path, w) => (path[row] === lane || path[row] === lane + 1 ? [w] : [])).join());
-    const twisted = met.some((pair) => met.filter((other) => other === pair).length > 2);
-    const others = new Set(met.filter((pair) => pair.includes(String(wire))));
-    if (i > 400 || others.size >= 3 && !twisted && p.phone !== wire && p.colors[wire] !== 2) return p;
+/**
+ * Worth tracing: the telephone's wire crosses at least seven times, over five different ones and both of its own colour,
+ * and changes direction three times. It doesn't end under its socket, and no two wires just wind round each other.
+ */
+function tricky({ sockets, paths, crossings, colors, phone }: PanelLayout): boolean {
+  const wire = sockets.indexOf('phone'), path = paths[wire];
+  const ways = path.flatMap((lane, row) => (row && lane !== path[row - 1] ? [lane - path[row - 1]] : []));
+  if (phone === wire || ways.length < 7 || ways.filter((way, i) => i && way !== ways[i - 1]).length < 3) return false;
+  const times = new Map<string, number>(), crossed = new Set<number>();
+  for (const { row, lane } of crossings) {
+    const [a, b] = paths.flatMap((p, w) => (p[row] === lane || p[row] === lane + 1 ? [w] : [])), pair = `${a},${b}`;
+    times.set(pair, (times.get(pair) ?? 0) + 1);
+    if (a === wire || b === wire) crossed.add(a === wire ? b : a);
   }
+  return crossed.size >= 5 && Math.max(...times.values()) <= 2 && colors.every((c, w) => w === wire || c !== colors[wire] || crossed.has(w));
+}
+
+let last: { seed: number; layout: PanelLayout } | null = null;
+export function panelLayout(seed: number): PanelLayout {
+  if (last?.seed === seed) return last.layout;
+  let layout = tangle(seed);
+  for (let i = 1; i <= 4000 && !tricky(layout); i++) layout = tangle(seed + i * 7919);
+  last = { seed, layout };
+  return layout;
+}
+
+/** What the prompt offers. Opened already, its clock has run. */
+export const boxLabel = (alarm: AlarmWires, byHand: boolean): string =>
+  (alarm.lid ? `Work on the alarm box${byHand ? ' (no Wire Cutters: slower)' : ''}` : `Open the alarm box · ${LID_SEC} s to cut the line${byHand ? ' (no Wire Cutters: slower)' : ''}`);
+
+/** Host only: opens the box. That is noticed: from here the call goes out in LID_SEC, or later if the warning already had more left. */
+export function openLid(alarm: AlarmWires, warn: () => void): boolean {
+  const { run } = alarm;
+  if (alarm.lid) return false;
+  alarm.lid = true;
+  if (alarm.cut || run.escalation === 'loud') return true;
+  if (run.escalation === 'quiet') warn();
+  run.alarmGraceSec = Math.max(run.alarmGraceSec, LID_SEC);
+  return true;
 }
 
 /** Host only: cuts one. 'right' stops the alarm for good, 'wrong' costs time; null when there was nothing to cut. */
@@ -120,7 +158,7 @@ export interface OpenBox {
   snip: (place: number) => void;
 }
 
-const PLACE_PX = 70;
+const PLACE_PX = 50;
 export const SNIP_SEC = 0.35;
 export const PULL_SEC = 2.6;
 /** A wrong wire's jolt: your hand comes off for this long */
@@ -128,12 +166,13 @@ const JOLT_SEC = 1.1;
 /** You see it go dead before you step back */
 const DONE_SEC = 0.9;
 const REACH_M = 1.2;
+const MIDDLE = Math.floor((WIRES - 1) / 2);
 
 /** One player's hand in the box */
 export class WirePanel {
   box: OpenBox | null = null;
-  /** Along the bottom, 0 to 4: where the cutters are */
-  hand = 2;
+  /** Along the bottom, from 0: where the cutters are */
+  hand = MIDDLE;
   /** Seconds into the cut, or null */
   cutting: number | null = null;
   jolt = 0;
@@ -149,7 +188,7 @@ export class WirePanel {
 
   open(box: OpenBox, me: AgentState): void {
     this.box = box;
-    this.hand = 2;
+    this.hand = MIDDLE;
     this.cutting = null;
     this.jolt = this.done = 0;
     this.asked = -1;

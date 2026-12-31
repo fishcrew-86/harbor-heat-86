@@ -214,7 +214,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
     this.remember(was, now);
     if (now.visit !== was.visit || !this.store.nearby(me.pos, 70)) return;
     if (now.wrong > was.wrong) this.w.say(`Wrong wire! ${Math.ceil(this.state.alarm.run.alarmGraceSec)} s until the police are called`, 'alert');
-    else if (now.stage !== was.stage && now.stage === 'alarm_delay') this.w.say(`ALARM WARNING · ${GEM.warningSec} s until the police are called`, 'alert');
+    else if (now.stage !== was.stage && now.stage === 'alarm_delay') this.w.say(`ALARM WARNING · ${Math.ceil(this.state.alarm.run.alarmGraceSec)} s until the police are called`, 'alert');
     if (now.stage !== was.stage && now.stage === 'loud') this.w.say('ALARM! The police are on their way.', 'alert');
     if (now.cut && !was.cut) this.w.say('Alarm wires cut. No call will go out.', 'success');
     if (now.jam && !was.jam) this.w.say(`Alarm Jammer: ${GEM.jammerSec} s more before the call goes out`, 'gold');

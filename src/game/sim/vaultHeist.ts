@@ -5,7 +5,7 @@ import { createBigScoreHeist, stepHeistEngine, triggerHeistDetection } from './h
 import type { HeistJob, HostedHeist } from './robberyBase';
 import { member, StoreCrew, type CrewMember, type CrewWorld } from './storeCrew';
 import { roll, type StoreGrant } from './storeHeist';
-import { snipWire, type AlarmWires } from './wirePanel';
+import { boxLabel, openLid, snipWire, type AlarmWires } from './wirePanel';
 
 /**
  * Robbing a vault: the casino's and the precinct's evidence cage, both described in data/vaultHeist.ts. Like the Gem
@@ -81,7 +81,7 @@ export interface OuterDoor extends Bore {
   raided: boolean;
 }
 
-export type VaultClue = 'seen' | 'door' | 'drill' | 'noise' | 'called' | 'wire';
+export type VaultClue = 'seen' | 'door' | 'drill' | 'noise' | 'called' | 'wire' | 'box';
 export type VaultGrant = StoreGrant | { seq: number; to: string; value: number; kind: 'loot' | 'told' | 'out' | 'flash' };
 
 export type VaultAct =
@@ -370,9 +370,7 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
         s.taken[act.i] = true;
         this.grant(from, { kind: 'loot', value: act.i });
         return true;
-      case 'lid':
-        if (s.alarm.lid) return false;
-        return s.alarm.lid = true;
+      case 'lid': return openLid(s.alarm, () => this.warn('box'));
       case 'snip': return snipWire(s.alarm, s.seed, act.i, () => this.warn('wire')) !== null;
       case 'jam':
         if (s.alarm.jammed || this.stage !== 'alarm_delay') return false;
@@ -558,7 +556,7 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
     offer({ ...places.alarms[plan.alarm], y: places.alarms[plan.alarm].y - 1.5 }, 1.8, true, () => {
       if (s.alarm.cut) return null;
       if (this.ringing) return { key: 'late', label: 'Too late: the alarm has gone out', sec: 0 };
-      return masked({ key: 'wires', label: me.belt.cutters ? 'Open the alarm box' : 'Open the alarm box (no Wire Cutters: slower)', sec: 0, act: { do: 'lid' }, wires: { at: places.alarms[plan.alarm], byHand: !me.belt.cutters } });
+      return masked({ key: 'wires', label: boxLabel(this.state.alarm, !me.belt.cutters), sec: 0, act: { do: 'lid' }, wires: { at: places.alarms[plan.alarm], byHand: !me.belt.cutters } });
     });
     if (this.chainOn) offer(places.chains[plan.chained], plan.chained === 'roof' ? 2.4 : 2, plan.chained !== 'roof', () => me.belt.cutters
       ? masked({ key: 'chain', label: 'Hold to cut the chain', sec: VAULT.chainSec, act: { do: 'chain' } })

@@ -3,12 +3,12 @@ import { panelLayout, ROWS, WIRES, type AlarmWires, type PanelLayout, type Socke
 import { join } from './heistRigs';
 
 /** The wires in an open alarm box (#888): sockets marked along the top, wires crossing over and under each other, terminals along the bottom. In the box's own space, in metres. */
-export const placeX = (place: number): number => (place - (WIRES - 1) / 2) * 0.068;
+export const placeX = (place: number): number => (place - (WIRES - 1) / 2) * 0.042;
 /** Where the cutters bite */
 export const CUT_Y = -0.145;
-const TOP = 0.18, TANGLE = 0.165, ROW = 0.043, FOOT = -0.2, Z = 0.05;
-const COLORS = [0xe0402f, 0xf0c83c, 0x3f8fe0];
-const THICK = 0.0075, OVER = 0.016;
+const TOP = 0.18, TANGLE = 0.165, ROW = 0.0215, FOOT = -0.2, Z = 0.05;
+const COLORS = [0xe0402f, 0xf0c83c, 0x3f8fe0, 0xeee8d8, 0xa05ad8];
+const THICK = 0.0058, OVER = 0.013;
 
 type Pt = [number, number, number];
 
@@ -57,6 +57,17 @@ const icon: Record<Socket, (c: CanvasRenderingContext2D) => void> = {
   door: (c) => {
     c.lineWidth = 8; c.strokeRect(-24, -36, 48, 74); c.beginPath(); c.arc(11, 3, 5, 0, 7); c.fill();
   },
+  bell: (c) => {
+    c.beginPath(); c.moveTo(-34, 24); c.quadraticCurveTo(-22, 14, -22, -8); c.arc(0, -10, 22, Math.PI, 0); c.quadraticCurveTo(22, 14, 34, 24); c.closePath(); c.fill();
+    c.beginPath(); c.arc(0, 32, 7, 0, 7); c.fill();
+  },
+  key: (c) => {
+    c.lineWidth = 9; c.beginPath(); c.arc(-20, 0, 15, 0, 7); c.stroke(); c.fillRect(-4, -5, 44, 10); c.fillRect(18, 2, 8, 16); c.fillRect(32, 2, 8, 16);
+  },
+  fan: (c) => {
+    for (const turn of [0, 1, 2]) { c.save(); c.rotate(turn * Math.PI * 2 / 3); c.beginPath(); c.ellipse(8, -22, 13, 20, 0.5, 0, 7); c.fill(); c.restore(); }
+    c.beginPath(); c.arc(0, 0, 8, 0, 7); c.fill();
+  },
 };
 
 /** The plate over the sockets */
@@ -79,7 +90,7 @@ function plate(): { mesh: THREE.Mesh; write: (sockets: readonly Socket[]) => voi
       c.fillStyle = c.strokeStyle = '#1a1c20';
       c.lineJoin = 'round';
       c.translate(canvas.width / 2 + placeX(i) * 3000, 76);
-      c.scale(1.25, 1.25);
+      c.scale(1.08, 1.08);
       icon[s](c);
       c.restore();
     });

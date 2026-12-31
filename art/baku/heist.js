@@ -85,10 +85,10 @@ const KINDS = {
     b('green', 0.36, 0.36, 0.008, 0, 0.0, 0.024);                   // the board the wires cross in front of
     b('dark', 0.36, 0.055, 0.05, 0, 0.222, 0.045, 0.004);           // sockets, one for each thing it feeds (#888)
     b('black', 0.36, 0.045, 0.045, 0, -0.226, 0.043, 0.004);        // terminals: the wires end here, bare just above
-    for (let i = 0; i < 5; i++) {
-      const x = (i - 2) * 0.068;
+    for (let i = 0; i < 8; i++) {
+      const x = (i - 3.5) * 0.042;
       turned('frame', 'bright', 'y', [x, 0.178, 0.05], [[0, 0.013], [0.018, 0.013]], 12);
-      b('brass', 0.034, 0.024, 0.012, x, -0.222, 0.069, 0.003);
+      b('brass', 0.03, 0.024, 0.012, x, -0.222, 0.069, 0.003);
       turned('frame', 'dark', 'z', [x, -0.222, 0.075], [[0, 0.007], [0.002, 0.007]], 10);
       turned('frame', 'bright', 'y', [x, -0.204, 0.05], [[0, 0.013], [0.01, 0.011]], 12);
     }

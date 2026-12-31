@@ -4,7 +4,7 @@ import { compareStores } from '../../../server/storeRank';
 import { createBigScoreHeist, stepHeistEngine, triggerHeistDetection } from './heistEngine';
 import type { HeistJob, HostedHeist } from './robberyBase';
 import { member, StoreCrew, type CrewMember, type CrewWorld } from './storeCrew';
-import { snipWire, type AlarmWires } from './wirePanel';
+import { boxLabel, openLid, snipWire, type AlarmWires } from './wirePanel';
 
 /**
  * Robbing the Harbor Gem Exchange (#558). One plain `StoreState` holds the whole robbery. Only the host changes it:
@@ -282,9 +282,7 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
         s.safe.loot = false;
         this.grant(from, { kind: 'bag', value: GEM.safePay });
         return true;
-      case 'lid':
-        if (s.alarm.lid) return false;
-        return s.alarm.lid = true;
+      case 'lid': return openLid(s.alarm, () => this.warn());
       case 'snip': return snipWire(s.alarm, s.seed, act.i, () => this.warn()) !== null;
       case 'jam':
         if (s.alarm.jammed || this.stage !== 'alarm_delay') return false;
@@ -422,7 +420,7 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
       if (s.alarm.cut) return null;
       if (this.ringing) return { key: 'late', label: 'Too late: the alarm has gone out', sec: 0 };
       if (!me.belt.cutters) return { key: 'nocut', label: 'Alarm box: bring Wire Cutters', sec: 0 };
-      return masked({ key: 'wires', label: 'Open the alarm box', sec: 0, act: { do: 'lid' }, wires: { at: places.boxes[s.box], byHand: false } });
+      return masked({ key: 'wires', label: boxLabel(s.alarm, false), sec: 0, act: { do: 'lid' }, wires: { at: places.boxes[s.box], byHand: false } });
     });
     return best;
   }

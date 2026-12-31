@@ -11,7 +11,7 @@ import { wrongSnips } from './wirePanel';
 const money = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 const CLUES: Record<VaultClue, string> = {
-  seen: 'You were seen', door: 'A guard found the open bar door', drill: 'A guard found the drill', noise: 'Someone heard a shot', called: 'Someone nearby called the police', wire: 'Wrong wire',
+  seen: 'You were seen', door: 'A guard found the open bar door', drill: 'A guard found the drill', noise: 'Someone heard a shot', called: 'Someone nearby called the police', wire: 'Wrong wire', box: 'Opening the box set it off',
 };
 const KEEP_PAID = 60;
 const TOGETHER_SEC = 3;
@@ -306,7 +306,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
     if (now.visit !== was.visit || !this.store.nearby(me.pos, 70)) return;
     if (now.key && !was.key) say('You have the key to the bar door.', 'success');
     if (now.wrong > was.wrong) say(`${CLUES.wire}! ${Math.ceil(this.state.alarm.run.alarmGraceSec)} s until the police are called`, 'alert');
-    else if (now.stage !== was.stage && now.stage === 'alarm_delay') say(`${CLUES[this.state.alarm.why]}! ${VAULT.warningSec} s until the police are called`, 'alert');
+    else if (now.stage !== was.stage && now.stage === 'alarm_delay') say(`${CLUES[this.state.alarm.why]}! ${Math.ceil(this.state.alarm.run.alarmGraceSec)} s until the police are called`, 'alert');
     if (now.stage !== was.stage && now.stage === 'loud') say(this.state.alarm.why === 'called' ? `${CLUES.called}! They are on their way. You can still finish the job.` : 'ALARM! The police are on their way. You can still finish the job.', 'alert');
     if (now.cut && !was.cut) say('Alarm wires cut. No call will go out.', 'success');
     if (now.jam && !was.jam) say(`Alarm Jammer: ${VAULT.jammerSec} s more before the call goes out`, 'gold');
