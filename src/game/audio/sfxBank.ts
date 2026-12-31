@@ -254,14 +254,14 @@ export const SFX_BANK: Record<string, SfxDef> = {
     },
   },
   garage_door_open: {
-    description: 'Roll-up garage door opening: motor hum, slats rattling up onto the drum, a clunk at the top',
-    durationSec: 1.9,
-    render: (ctx, out, t0) => rollupDoor(ctx, out, t0, 1.55, 1),
+    description: 'Roll-up garage door opening: a real motor and rattling panels, then the same thud as the closing as it stops at the top',
+    durationSec: 2.5,
+    ...sampleOrFallback('garage_door_open', (ctx, out, t0) => rollupDoor(ctx, out, t0, 1.55, 1), 0.75),
   },
   garage_door_close: {
-    description: 'Roll-up garage door closing: the slats rattle down, then a rubber-edged thud on the concrete',
-    durationSec: 2.7,
-    render: (ctx, out, t0) => rollupDoor(ctx, out, t0, 2.15, -1),
+    description: 'Roll-up garage door closing: a real motor and rattling panels, then a thud on the concrete',
+    durationSec: 3.1,
+    ...sampleOrFallback('garage_door_close', (ctx, out, t0) => rollupDoor(ctx, out, t0, 2.15, -1), 0.75),
   },
   shop_glass: {
     description: 'Shop pane breaking, followed by shards scattering on paving',

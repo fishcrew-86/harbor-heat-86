@@ -2,9 +2,11 @@ import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { GUNS, gunAmmoText, isGun } from '../data/gunConfig';
 import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP, isPrinter } from '../data/itemConfig';
 import { RAT_FEEDS, RAT_PEN, RATS, type RatFeed, type RatKind, type RatPenStatus } from '../data/ratPen';
+import { isPowerGear } from '../data/powerGear';
 import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import type { ItemKind, PrinterStatus, UtilityToolId } from '../data/types';
 import { DEBT_DAILY_GROWTH, IMPOUND_FEE, debtTomorrow, equippedTools, hiddenCashCap, isIllicit } from '../modes/economy';
+import { powerLimit } from '../modes/coolerPower';
 import { FRONT_DAILY_LAUNDER_CAP, launderTimeLeft } from '../modes/frontSafe';
 import type { ScreenView } from '../sim/itemScreens';
 import { corkNotes } from '../sim/corkboard';
@@ -15,6 +17,7 @@ import { RAM_BUMPER_COST, type SimSnapshot } from '../sim/simulation';
 import { parcelName, parcelStep, type ParcelAt } from '../sim/storeParcel';
 import { offers, type Offer } from '../sim/storefront';
 import { baitShopScreen } from './baitShopScreen';
+import { fuseBoxScreen } from './fuseBoxScreen';
 import { fitToWindow } from './fitToWindow';
 import { FleetBoard } from './fleetBoard';
 import { icon } from './itemScreenIcons';
@@ -24,6 +27,7 @@ import './itemScreens.css';
 import { facePicture, vehiclePicture } from './portraits';
 import './baitShopScreen.css';
 import './fleetBoard.css';
+import './fuseBoxScreen.css';
 
 /**
  * The pictures behind [E] (#542, ADR-026). Each usable item's screen is shaped like the item, with the Burner Phone's
@@ -195,6 +199,7 @@ export class ItemScreenUI {
       case 'fleet_screen': return this.fleet(s, v);
       case 'printer': return this.printer(v);
       case 'rat_pen': return this.ratPen(v);
+      case 'fuse_box': return fuseBoxScreen(s.career, v);
       case 'front': return this.register(s, v);
       case 'auto_bay': return this.workOrder(s, v);
       case 'bank': return this.teller(s, v);
@@ -303,11 +308,11 @@ export class ItemScreenUI {
       ${isEssential(it.kind) && it.value ? btn('sell', `Sell ${usd(it.value / 2)}`, { key: it.id, cls: 'is-quiet' }) : ''}</div>`).join('');
     const freeRack = !s.keyRack.placed && !c.placeableInventory.some((i) => i.kind === 'key_rack')
       ? `<div class="is-spare">${icon('key_rack', MINT)}<b>Key Rack</b>${btn('place', 'Place · free', { key: 'keys' })}</div>` : '';
-    const stow = held && (held.kind === 'power_cooler' || isPrinter(held.kind))
+    const stow = held && (isPowerGear(held.kind) || isPrinter(held.kind))
       ? btn('stow', `Put the ${esc(nameOf(held.kind))} you hold in storage`, { cls: 'is-wide' }) : '';
     const safeSlots = c.hiddenItems.length + c.storedGear.filter((g) => g.hidden).length;
     return `<h2>${esc(REAL_ESTATE_TIERS[c.realEstateTier].name)}</h2>
-      <div class="is-meter"><span>POWER <b>${c.powerUsed} / ${c.powerCapacity}</b></span>${bar(c.powerUsed / c.powerCapacity, c.powerUsed >= c.powerCapacity ? GOLD : MINT)}</div>
+      <div class="is-meter"><span>POWER <b>${c.powerUsed} / ${powerLimit(c)}</b></span>${bar(c.powerUsed / powerLimit(c), c.powerUsed >= powerLimit(c) ? GOLD : MINT)}</div>
       <div class="is-safe-summary"><span>HIDDEN SAFE</span><b>${usd(c.safeDirtyCash)} / ${usd(hiddenCashCap(c))} Dirty · ${safeSlots} / ${s.locker.capacity} raid-proof slots</b></div>
       <h3>Not placed yet</h3>
       ${spare + freeRack || '<p class="is-dim">Everything you own is placed. Buy more in Darkweb.</p>'}${stow}
@@ -508,7 +513,7 @@ export class ItemScreenUI {
     const [state, color] = PEN_LIGHT[p.status];
     const rat = (kind: string) => `<i class="is-rat is-${kind}">${icon('rat_pen')}</i>`;
     const { grownCount, grownText, boxedText } = ratPenDisplay(p);
-    const next = { breeding: `${RAT_PEN.litter} ${RATS[p.raising].plural} in ${launderTimeLeft(p.litterSec)}`, full: 'Box them up to make room', no_feed: 'Fill the hopper to start', no_power: 'Your hideout is at its Power Limit' }[p.status];
+    const next = { breeding: `${RAT_PEN.litter} ${RATS[p.raising].plural} in ${launderTimeLeft(p.litterSec)}`, full: 'Box them up to make room', no_feed: 'Fill the hopper to start', no_power: 'Check your fuse box' }[p.status];
     const feeds = (Object.keys(RAT_FEEDS) as RatFeed[]).map((k) => {
       const { label, raises } = RAT_FEEDS[k], cost = p.fills[k], swap = p.feed !== k && p.feedLeft > 0;
       return btn('feed', `${label} · ${cost ? usd(cost) : 'full'}<small>Raises ${RATS[raises].plural}, ${usd(RATS[raises].price)} each${swap ? '. Replaces what’s in there' : ''}</small>`, { key: k, off: !cost, cls: p.feed === k && p.feedLeft > 0 ? 'is-on' : '' });
@@ -625,7 +630,7 @@ export class ItemScreenUI {
     return `<div class="is-clip"></div><div class="is-paper"><div class="is-head"><b>I.O.U.</b><span>PRIVATE LOANS</span></div>
         <div class="is-owed"><small>You owe</small><strong>${usd(owed)}</strong></div>
         ${owed > 0 ? `<div class="is-line"><span>Grows every day</span><b>${pct(DEBT_DAILY_GROWTH)}%</b></div><div class="is-line"><span>If you wait until tomorrow</span><b>${usd(debtTomorrow(owed))}</b></div>
-          <div class="is-part"><span>Pay part</span>${part}</div>` : '<div class="is-line"><span>"We\'re square. Unpaid rent and fines end up on my desk."</span></div><div class="is-stamp">PAID</div>'}</div>
+          <div class="is-part"><span>Pay part</span>${part}</div>` : '<div class="is-line"><span>"We\'re square. Unpaid fines end up on my desk."</span></div><div class="is-stamp">PAID</div>'}</div>
       ${mainBtn(v)}${cashChips(s)}`;
   }
 

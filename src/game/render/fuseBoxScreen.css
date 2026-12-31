@@ -1,0 +1,36 @@
+/* The fuse box (#806): a grey steel cabinet with a breaker for each rig */
+.sr-modal.is-fuse_box { --accent: #ffd164; width: min(540px, 96vw); }
+.fx-box { padding: 0 14px 14px; border: 4px solid #4a555b; border-radius: 10px; background: linear-gradient(#93a0a3, #6d797d); box-shadow: inset 0 0 0 2px #b7c2c4; }
+.fx-lid { display: flex; align-items: center; justify-content: space-between; margin: 0 -14px 12px; padding: 7px 16px; border-bottom: 4px solid #4a555b; background: repeating-linear-gradient(-45deg, #ffd164 0 14px, #1e1d2a 14px 28px); }
+.fx-lid b, .fx-lid span:not(:empty) { padding: 2px 12px; border-radius: 4px; background: #1e1d2a; color: #ffd164; font: bold 17px var(--hh-mono); letter-spacing: 3px; }
+.fx-lid span:not(:empty) { color: #66efd0; font-size: 13px; letter-spacing: 0; }
+.fx-meter { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 9px 14px; border: 3px solid #13131b; border-radius: 8px; background: #0b1924; }
+.fx-meter strong { font: bold 22px var(--hh-mono); color: #ffd164; white-space: nowrap; }
+.fx-meter span { font-size: 13px; color: #b9cfd4; }
+.fx-lamps { display: flex; flex: 1; gap: 4px; }
+.fx-lamps i { flex: 1; max-width: 26px; height: 18px; border-radius: 3px; background: #24343d; }
+.fx-lamps i.is-lit { background: #ffd164; box-shadow: 0 0 8px #ffd16499; }
+.fx-rows { max-height: 58vh; margin: 0; padding: 0; list-style: none; }
+.fx-row { display: flex; align-items: center; gap: 10px; margin-top: 5px; padding: 3px 10px; border-radius: 7px; background: #262735; box-shadow: inset 0 1px #6b697c; }
+.fx-row > div { flex: 1; min-width: 0; }
+.fx-row strong { display: block; font-size: 16px; }
+.fx-row small { font: bold 12px var(--hh-mono); color: #66efd0; }
+.fx-row.is-off small { color: #b9b5c6; }
+.fx-row.is-no_room small { color: #ff7989; }
+.fx-row .is-tile { width: 32px; border-radius: 9px; }
+.fx-no { width: 16px; text-align: right; font: bold 15px var(--hh-mono); color: #b9b5c6; }
+.fx-row em { margin-left: 8px; padding: 0 5px; border: 1px solid; border-radius: 4px; font-style: normal; }
+.fx-row em.fx-loud { color: #ffd164; }
+.fx-row em.fx-muffled { color: #6dceff; }
+.is-screen .fx-switch { display: flex; align-items: center; gap: 9px; width: 120px; padding: 6px 11px; font-size: 13px; }
+.fx-switch i { position: relative; flex: none; width: 16px; height: 26px; border-radius: 4px; background: #11111b; }
+.fx-switch i::after { content: ''; position: absolute; inset: 2px 2px 12px; border-radius: 3px; background: #66efd0; }
+/* tripped: halfway, like a real breaker */
+.fx-row.is-no_room .fx-switch i::after { inset: 7px 2px; background: #ff7989; }
+.fx-row.is-off .fx-switch i::after { inset: 12px 2px 2px; background: #8b8894; }
+.is-screen .fx-power { max-width: 132px; padding: 4px 10px; background: #ffd164; color: #141529; font-size: 14px; line-height: 1.15; }
+.is-screen .fx-row .fx-power small { color: #5a2410; font: bold 12px var(--hh-label); opacity: 1; }
+.is-screen .fx-gone { visibility: hidden; }
+.is-screen.is-fuse_box button.is-main { background: #363649; color: #f2eff7; font-size: 16px; box-shadow: inset 0 1px #6b697c, 0 3px #11111b; }
+.fx-none { margin: 0; padding: 18px 14px; border-radius: 7px; background: #262735; text-align: center; }
+.is-fuse_box button.is-main kbd { background: #141529; color: #ffd164; }

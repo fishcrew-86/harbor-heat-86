@@ -2,6 +2,7 @@ import { SMOKES_BELOW } from '../sim/vehiclePhysics';
 import { HELM_SEAT } from '../data/roadLayout';
 import { movingRig } from './movingMesh';
 import { createCooler } from './coolerMesh';
+import { createBatteryBank, createVentFilter } from './powerGearMesh';
 import { createJewelryBag } from './storeHeistFx';
 import { createArtItem, type FreightCargo } from './itemMeshes';
 import { createLaptop } from './laptopMesh';
@@ -110,6 +111,10 @@ export interface ItemRig {
   syncLaptop?: (open: boolean, dt: number) => void;
   syncLocker?: (open: boolean, dt: number) => void;
   syncCooler?: (powered: boolean, dt: number) => void;
+  /** A Vent Filter's fan */
+  syncVent?: (busy: boolean, dt: number) => void;
+  /** A Battery Bank's needle: how much of the hideout's power is in use, 0..1 */
+  syncBattery?: (load: number, dt: number) => void;
   syncPrinter?: PrinterModel['sync'];
   syncRats?: RatPenModel['syncRats'];
   gun?: GunModel;
@@ -861,6 +866,8 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
   if (item.kind === 'key_rack') return createKeyRack();
   if (item.kind === 'corkboard') return createCorkboard();
   if (item.kind === 'power_cooler') return createCooler();
+  if (item.kind === 'battery_bank') return createBatteryBank();
+  if (item.kind === 'vent_filter') return createVentFilter();
   if (item.kind === 'jewelry_bag') return createJewelryBag();
   if (item.kind === 'tool_locker') return createLocker();
   if (item.kind === 'rat_pen') return createRatPen();
