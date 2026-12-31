@@ -113,15 +113,20 @@ function runGateAsync(gate) {
   });
 }
 
-/** GitHub runs every scenario on each push, so nobody's PC has to. Waits for the checks on the commit just compared with origin. */
+/** GitHub runs every scenario on each push, so nobody's PC has to. Waits for its CI run of this commit. */
 async function githubPassed(pr) {
-  console.log('… waiting for the checks on GitHub (every scenario runs there)');
-  const child = spawn('gh', ['pr', 'checks', String(pr), '--required', '--watch', '--interval', '20'], { stdio: ['ignore', 'pipe', 'pipe'] });
-  let out = '';
-  child.stdout.on('data', (d) => { out = String(d); });
-  child.stderr.on('data', (d) => { out += d; });
+  const sha = git('rev-parse', 'HEAD');
+  const find = () => ghJson('run', 'list', '--workflow', 'ci.yml', '--event', 'pull_request', '--commit', sha, '--limit', '1', '--json', 'databaseId,url')[0];
+  let ci = find();
+  for (let i = 0; !ci && i < 12; i++) { // just pushed: it takes GitHub a moment to start
+    await new Promise((r) => setTimeout(r, 10_000));
+    ci = find();
+  }
+  if (!ci) throw new Error(`GitHub has no CI run for ${sha.slice(0, 8)} (gh pr checks ${pr}). It starts none while the PR conflicts with its base`);
+  console.log(`… waiting for GitHub, which runs every scenario: ${ci.url}`);
+  const child = spawn('gh', ['run', 'watch', String(ci.databaseId), '--exit-status', '--interval', '20'], { stdio: 'ignore' });
   const code = await new Promise((resolve, reject) => { child.on('close', resolve); child.on('error', reject); });
-  if (code !== 0) throw new Error(`GitHub's checks did not pass (gh pr checks ${pr}):\n${out.trim().split('\n').slice(-8).join('\n')}`);
+  if (code !== 0) throw new Error(`GitHub's checks did not pass: ${ci.url}`);
   console.log('✓ GitHub checks');
 }
 
