@@ -1,5 +1,6 @@
 import { playSfx, SFX_BANK } from './sfxBank';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { CarNoiseAudio } from './carNoiseAudio';
 import { EngineAudio } from './engineAudio';
 import { RadioPlayer } from './radioPlayer';
 import { TrafficAudio } from './trafficAudio';
@@ -13,6 +14,11 @@ export function createEngineAudio() {
   const audio = new EngineAudio(ctx, master);
   audio.warm(Object.keys(VEHICLE_ARCHETYPES));
   return audio;
+}
+
+/** Horns, tyres and crashes of the players' vehicles (#782) */
+export function createCarNoiseAudio() {
+  return ctx?.state === 'running' && master ? new CarNoiseAudio(ctx, master) : undefined;
 }
 
 export function createRadioPlayer() {

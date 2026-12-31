@@ -4,7 +4,8 @@ import { SHOP_INTERIORS } from './shopInteriors';
 import { isDressedShopProp } from '../data/exchangeShops';
 import { dressHarborBank } from './bankInterior';
 import { dressJewelryExchange } from './jewelryInterior';
-import { dressArtGallery } from './galleryInterior';
+import { dressArtGallery, dressArtGalleryFirst, dressArtGallerySecond } from './galleryInterior';
+import { dressGalleryShell, hasGalleryModel } from './galleryShell';
 import { dressCasino } from './casinoInterior';
 import { dressArmoredDepot } from './depotInterior';
 import { dressEvidenceLockup } from './lockupInterior';
@@ -34,6 +35,7 @@ import { shopWindows } from '../sim/shopGlass';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { keepCockpitsDry } from './boatMesh';
+import { goldenWater } from './goldenHour';
 import { tunnelFootprints } from '../sim/belowGround';
 import { addTunnelArt, drawsTunnel } from './tunnelArt';
 import { buildTunnels, holesInPaint, openingEdges, roundOpenings } from './tunnelMeshes';
@@ -45,11 +47,11 @@ import { addConstructionSiteArt, drawsWorks } from './constructionSiteArt';
 import { buildGarbageBinGroups } from './garbageBins';
 import { buildAsciiBillboards } from './asciiBillboard';
 import { clearOfNeighbours } from './facadeSigns';
-import { extractInteriorDetails, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
+import { extractInteriorDetails, inHiddenInterior, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
 import { STAIR_RAIL_HEIGHT, STAIR_RAIL_INSET } from '../sim/rampSides';
 import { applyWorldTopUVs, getAsphaltMaps, getPavingMap, getSoilMap, getWaterMaps, GROUND_UV } from './surfaceTextures';
 import { bakeLinearAO, bakeVerticalAO } from './vertexAO';
-import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, getSharedWindowMaterial, glowsAtNight, neonMaterial, eraGrade, radialTexture } from './atmosphere';
+import { PALETTE, applyWindowUVs, atmoTime, createDistantSkyline, createNeonSign, createStreetLighting, getSharedWindowMaterial, glowsAtNight, neonMaterial, eraGrade, radialTexture } from './atmosphere';
 import { HALL_COLUMN_ID } from '../data/cityHall';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import { ROOM_SOLID_ID } from '../data/roomSolids';
@@ -92,6 +94,8 @@ export interface BuiltCityScene {
   interiorGroups: THREE.Group[];
   /** Toggle interior detail groups based on distance from the camera to each building AABB */
   updateInteriors: (cameraPos: THREE.Vector3, maxDistance: number) => void;
+  /** Whether somebody at `pos` is in a room hidden by `updateInteriors` */
+  inHiddenInterior: (pos: { x: number; y: number; z: number }) => boolean;
 }
 
 function flatMat(color: number, roughness = 0.82, metalness = 0.08): THREE.MeshStandardMaterial {
@@ -258,11 +262,28 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
   // hand-dressed interiors bring their own roof (walkable decks), signage and lighting
   const detailed = intr.detailedBank || intr.dressing !== undefined;
 
+  // the Art Gallery's upper floors: walkable decks inside one shell, which is drawn with the ground floor
+  if (intr.dressing === 'art_gallery_first' || intr.dressing === 'art_gallery_second') {
+    (intr.dressing === 'art_gallery_first' ? dressArtGalleryFirst : dressArtGallerySecond)(group);
+    const vol = extractInteriorDetails(group, b, 0);
+    if (vol) interiorVolumes.push(vol);
+    return group;
+  }
+
   // Interior floor slab flush at y = 0.03
   const floor = new THREE.Mesh(new THREE.BoxGeometry(b.width - t, 0.06, b.depth - t), flatMat(intr.floorColor, 0.9, 0.05));
   floor.position.y = 0.03;
   floor.receiveShadow = true;
   group.add(floor);
+
+  if (intr.dressing === 'art_gallery') {
+    dressGalleryShell(group);
+    const shell = group.children.length;
+    dressArtGallery(group);
+    const vol = extractInteriorDetails(group, b, shell);
+    if (vol) interiorVolumes.push(vol);
+    return group;
+  }
 
   // a tower draws its own walls: glass at the street and round the top, windowed storeys between
   if (intr.dressing === 'credit_tower') {
@@ -526,8 +547,6 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
     dressHarborBank(group);
   } else if (intr.dressing === 'jewelry_exchange') {
     dressJewelryExchange(group);
-  } else if (intr.dressing === 'art_gallery') {
-    dressArtGallery(group);
   } else if (intr.dressing === 'casino') {
     dressCasino(group);
   } else if (intr.dressing === 'armored_depot') {
@@ -1245,6 +1264,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   );
   canalWater.position.set(0, city.waterY - 0.3, canalZ);
   keepCockpitsDry(canalWater.material, tunnelFootprints(city.tunnels ?? []));
+  goldenWater(canalWater.material, atmoTime);
   root.add(canalWater);
 
   // Canal Landing Apron stripe on South Outskirts Shore opposite Secret Canal Stunt Crossing (x=62, z=104..116)
@@ -1435,7 +1455,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     root.add(slab);
   }
   for (const p of city.pillars) {
-    if (drawsWorks(p.id)) continue;
+    if (drawsWorks(p.id) || (p.id.startsWith('gal_quay_post') && hasGalleryModel())) continue; // the gallery's columns are in its model
     const h = p.topY - p.baseY;
     const pil = new THREE.Mesh(new THREE.BoxGeometry(p.width, h, p.depth), flatMat(p.color, 0.85, 0.08));
     pil.position.set(p.x, p.baseY + h * 0.5, p.z);
@@ -1764,6 +1784,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     updateGarbageBins,
     interiorGroups: interiorVolumes.map((v) => v.group),
     updateInteriors: (cameraPos, maxDistance) => updateInteriorVisibility(interiorVolumes, cameraPos, maxDistance),
+    inHiddenInterior: (pos) => inHiddenInterior(interiorVolumes, pos),
     hideoutBooms: hideoutDressing.booms,
     tunnels,
     updateHideoutBooms: hideoutDressing.updateBooms,

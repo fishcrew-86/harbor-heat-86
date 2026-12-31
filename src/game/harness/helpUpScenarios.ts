@@ -66,6 +66,25 @@ export const helpUpScenarios: { name: string; run: (h: AgentHarness) => void }[]
     }),
   },
   {
+    name: 'help up (#859): a friend down beside a painting comes before cutting it, but not once you are cutting',
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      room.tick(0.5);
+      downBeside(room, a, b, 1.2);
+      const me = a.sim.getLocalAgent(), { canvases } = a.sim;
+      canvases.hang({ id: 'beside', x: me.pos.x, y: me.pos.y + 1.6, z: me.pos.z + 1, yaw: Math.PI, w: 1.6, h: 1.1 });
+      expect(canvases.prompt(me), 'the painting is in reach');
+      const said = a.sim.getSnapshot().contextPrompt;
+      expect(said?.includes('Hold to help'), `the friend comes first, not "${said}"`);
+      holdE(room, a, HELP_UP.holdSec + 0.1);
+      room.tick(0.2);
+      expect(!canvases.active && helpUps(room) === 1, 'and [E] helps them rather than cutting');
+      room.tick(KNOCKDOWN.riseSec + 1);
+      room.together([[a, { interact: true }]]);
+      expect(canvases.active, 'once they are up, [E] cuts');
+    }),
+  },
+  {
     name: 'help up (#753): from too far away there is no prompt, and a message sent anyway does nothing',
     run: coop('server', (room) => {
       const a = room.join('a'), b = room.join('b');

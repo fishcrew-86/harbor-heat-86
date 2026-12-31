@@ -1,3 +1,4 @@
+import { canvasQuality, cutProgress } from '../sim/canvasCut';
 import { AGENT_STANDING } from '../sim/botBodies';
 import { CASINO_BETS } from '../modes/casinoGamble';
 import { LAND_SEC, spotAt } from '../sim/roulette';
@@ -321,6 +322,14 @@ export class AgentHarness {
     if (!seat) return null;
     const { spin } = tables[seat.table];
     return { over: spotAt(seat.x, seat.z)?.id ?? null, seat: seat.seat, hand: seat.hand.map((c) => CASINO_BETS[c]), bets: bets?.chips.map(([spot, c]) => `${spot} $${CASINO_BETS[c]}`) ?? [], ballSec: spin && round1(spin.sec), landed: spin && spin.sec >= LAND_SEC ? spin.pocket : null };
+  }
+
+  /** The canvas being cut (#859): which side the blade is on, how far off its line in centimetres (+ is into the paint) */
+  private describeCutting() {
+    const a = this.sim.canvases.active;
+    if (!a) return null;
+    const { cut } = a;
+    return { side: (['top', 'right', 'bottom', 'left'] as const)[Math.min(3, Math.floor(cut.along))], offCm: round1(cut.off * 100), push: round1(cut.push), percent: Math.round(cutProgress(cut) * 100), scraping: cut.scraping, taut: a.taut, quality: canvasQuality(cut), done: cut.done };
   }
 
   /** Hold continuous input (driving / walking) for a duration */
@@ -836,6 +845,7 @@ export class AgentHarness {
         fish: this.sim.career.catches.map((f) => ({ ...f })),
         fishing: this.describeFishing(),
         roulette: this.describeRoulette(),
+        cutting: this.describeCutting(),
         masked: me.masked,
         maskPull: maskPull(me.maskUp) ?? undefined,
         hands: me.slots.map((s, i) => (i === me.activeSlot ? `*${itemLabel(s) ?? 'empty'}` : itemLabel(s) ?? 'empty')),

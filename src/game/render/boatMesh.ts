@@ -3,6 +3,7 @@ import type { VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createBoatWake } from './boatWake';
 import type { VehicleRig } from './entityMeshes';
+import { CRAFT_FAR, createFarCar } from './farCar';
 import { crewPaint, mountVehicleModel, softLight } from './vehicleModels';
 
 /** World-to-hull transform of each boat afloat, for the water shader; a free slot points far away */
@@ -62,6 +63,7 @@ export function createBoatRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     });
   }
   let animate: VehicleRig['animate'];
+  const rig: Pick<VehicleRig, 'far'> = {}; // filled in once the model has loaded
   mountVehicleModel('boat', root, body, { ...crewPaint(hullMat, v.accentColor, 1.2), ...helmPaint().dash }, [W, 0.6, L], (part) => {
     const [helm, outboard, screw] = ['helm', 'outboard', 'screw'].map(part);
     helm.traverse((o) => {
@@ -74,6 +76,7 @@ export function createBoatRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       outboard.rotation.y = steer * 0.45;
       screw.rotation.z = s.wheelSpin;
     };
+    rig.far = createFarCar(root, body, part('body').parent, [helm, outboard], hullMat, CRAFT_FAR);
   }, ['helm', 'outboard', 'screw']);
 
   const wake = createBoatWake(L, W);
@@ -88,12 +91,12 @@ export function createBoatRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   const cargoAnchor = new THREE.Group();
   cargoAnchor.position.set(0, 0.36, -L * 0.42);
   body.add(cargoAnchor);
-  return {
+  return Object.assign(rig, {
     root, bodyGroup: body, frontWheelPivots: [], wheelMeshes: [], smokeMesh, trunkPivot: none, rearDoors: [], ramBumperMesh,
-    chassisMat: hullMat, cargoAnchor, cargoStyle: 'lid',
+    chassisMat: hullMat, cargoAnchor, cargoStyle: 'lid' as const,
     exhaustLocal: new THREE.Vector3(0, 0.9, -L / 2 - 0.55),
     rearWheelLocal: [new THREE.Vector3(-W * 0.3, 0.05, -L / 2), new THREE.Vector3(W * 0.3, 0.05, -L / 2)],
-    animate: (s, t) => {
+    animate: (s: VehicleState, t: number) => {
       if (slots[slot] === root) {
         body.updateWorldMatrix(true, false);
         hulls.value[slot].copy(body.matrixWorld).invert();
@@ -101,5 +104,5 @@ export function createBoatRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       animate?.(s, t);
       wake.update(s, t);
     },
-  };
+  });
 }

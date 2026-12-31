@@ -61,7 +61,8 @@ export const economyAndShopsScenarios: { name: string; run: (h: AgentHarness) =>
       const shop = sim.city.buildings.find((b) => b.id === shopId)!;
       const tillNode = sim.city.sites.find((s) => s.id === shopId)!.nodes.till!;
       const tillPos = { x: tillNode.x, y: tillNode.baseY, z: tillNode.z };
-      const gunman = { pos: tillPos, yaw: 0, aiming: true, isLocal: true };
+      const clerkNode = sim.city.sites.find((s) => s.id === shopId)!.nodes.clerk!;
+      const gunman = { pos: { x: clerkNode.x, y: clerkNode.baseY, z: clerkNode.z }, yaw: 0, aiming: true, isLocal: true };
       sticks.step(0.05, { pos: tillPos, gunmen: [gunman], interactHeld: false, walls: [], tills: {} });
       const clerk = sticks.people()[0];
       expect(Boolean(clerk && sticks.isShopPerson(clerk.id)), 'expected shop clerk with shop ID');

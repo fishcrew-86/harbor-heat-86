@@ -1,5 +1,5 @@
 import { createEmptyPlayerInput } from '../sim/botAI';
-import type { PlayerInput } from '../data/types';
+import type { PlayerInput, UtilityToolId } from '../data/types';
 import { GameSimulation } from '../sim/simulation';
 import { AgentHarness, TICK_DT } from './agentHarness';
 import { CrewHost, type Caller } from '../../../server/crewHost';
@@ -48,6 +48,14 @@ export interface Books {
   goods: string;
 }
 
+const lent = new WeakMap<AgentHarness, UtilityToolId[]>();
+/** Gives a player a tool the scenario needs, left out of their books */
+export function lend(h: AgentHarness, tool: UtilityToolId): void {
+  if (h.sim.career.utilityBelt[tool]) return;
+  h.cheatGiveTool(tool);
+  lent.set(h, [...(lent.get(h) ?? []), tool]);
+}
+
 /** What a player has: every dollar they hold, and every item in their hands, vehicles, home and world */
 export function booksOf(h: AgentHarness): Books {
   const c = h.sim.career;
@@ -58,7 +66,7 @@ export function booksOf(h: AgentHarness): Books {
     ...live.map((i) => i.kind),
     ...c.placeableInventory.map((i) => `packed ${i.kind}`),
     ...c.hiddenItems.map((i) => `hidden ${i.kind}`),
-    ...Object.entries(c.utilityBelt).filter(([, has]) => has).map(([tool]) => `tool ${tool}`),
+    ...Object.entries(c.utilityBelt).filter(([tool, has]) => has && !lent.get(h)?.includes(tool as UtilityToolId)).map(([tool]) => `tool ${tool}`),
   ];
   return {
     money: Math.round(c.cleanCash + c.bankCash + c.dirtyCash + c.hideoutDirtyCash + c.safeDirtyCash + cash + safes - c.loanSharkDebt),
