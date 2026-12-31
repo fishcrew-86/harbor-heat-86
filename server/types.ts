@@ -160,6 +160,7 @@ export interface PeerStateWire {
   /** Holding [E] on something with both hands, so their gun is away */
   holdingUse?: boolean;
   pickingLock?: boolean;
+  atWires?: boolean;
   /** The place they are robbing, and those they finished with the seconds each stays shut */
   heist?: string;
   heistHits?: Record<string, number>;

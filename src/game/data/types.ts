@@ -665,6 +665,8 @@ export interface AgentState {
   holdingUse?: boolean;
   /** Bent over a lock with a pick in it (#885) */
   pickingLock?: boolean;
+  /** Both hands in an alarm box (#888) */
+  atWires?: boolean;
   insideBuildingId: string | null;
   health: number;
   alive: boolean;
