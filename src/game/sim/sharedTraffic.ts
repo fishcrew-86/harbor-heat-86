@@ -1,6 +1,7 @@
 import type { Vec3 } from '../data/types';
-import type { TrafficBumpWire, TrafficWire } from '../../../server/types';
-import type { TrafficFleet } from './traffic';
+import type { ShotWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
+import { CAR_BULLETS, friendBullets } from './carBullets';
+import { trafficKind, type TrafficFleet } from './traffic';
 
 /**
  * Everyone in town sees the same traffic (#764). One game runs the cars and tells the others ten times a second; they
@@ -58,7 +59,8 @@ export class SharedTraffic {
     this.sendIn -= dt;
     if (this.leader || !peers.size || !canSend || (this.sendIn > 0 && !(jolt && this.sendIn <= SEND_SEC - SOONEST_SEC))) return null;
     this.sendIn = SEND_SEC;
-    return { age: this.age, cars: fleet.rows() };
+    const hurt = fleet.hurt();
+    return { age: this.age, cars: fleet.rows(), ...(hurt.length ? { hurt } : {}) };
   }
 
   /** A friend's traffic. This game shows it if theirs is the older, or was already being shown, and it fits this town. */
@@ -69,7 +71,7 @@ export class SharedTraffic {
       const us = this.leader ?? me;
       if (!(wire.age > this.age + SAME_AGE_SEC || (Math.abs(wire.age - this.age) <= SAME_AGE_SEC && from < us)) && !this.stuckWith(me, from)) return false;
     }
-    if (!fleet.follow(wire.cars)) return false;
+    if (!fleet.follow(wire.cars, Array.isArray(wire.hurt) ? wire.hurt : [])) return false;
     this.leader = from;
     this.rival = null;
     this.heardAt = this.clock;
@@ -108,5 +110,14 @@ export class SharedTraffic {
     if (this.leader || !friendPos) return false;
     const near = Math.hypot(bump.at.x - friendPos.x, bump.at.z - friendPos.z) <= BUMP_REACH_M && Math.abs(bump.at.y - friendPos.y) <= 4;
     return near && fleet.bump(bump.id, bump.at, BUMP_REACH_M);
+  }
+
+  /** A friend's shot on the traffic (#750): only the game that runs it counts it, and tells everyone what is left */
+  applyShot(fleet: TrafficFleet, shooter: { pos: Vec3 } | undefined, shot: ShotWire): void {
+    if (this.leader) return;
+    for (const id of new Set(shot.hits.map((h) => h.traffic))) {
+      const car = id === undefined ? undefined : fleet.cars.find((c) => c.id === id);
+      if (car) fleet.shoot(car.id, friendBullets(shooter, shot, { archetype: trafficKind(car.id), pos: car.pos }, (h) => h.traffic === id) * CAR_BULLETS.share);
+    }
   }
 }

@@ -20,12 +20,12 @@ function watch(kind: RoadKind, v: VehicleState) {
   let top = -Infinity, shown = 0, widest = 0, behind = 0;
   for (let t = 0; t < 5; t += 1 / 30) {
     smoke.update(v, t);
-    const puffs = smoke.group.children.filter((p) => p.visible);
+    const puffs = smoke.puffs.filter((p) => p.alpha > 0);
     shown = Math.max(shown, puffs.length);
     for (const p of puffs) {
-      top = Math.max(top, p.position.y);
-      widest = Math.max(widest, p.scale.x);
-      behind = Math.min(behind, p.position.z - SMOKE_ENGINE[kind][1]);
+      top = Math.max(top, p.at.y);
+      widest = Math.max(widest, p.size);
+      behind = Math.min(behind, p.at.z - SMOKE_ENGINE[kind][1]);
     }
   }
   const color = ((smoke.group.children[0] as THREE.Mesh).material as THREE.MeshLambertMaterial).color;
@@ -67,9 +67,9 @@ export const damageSmokeScenarios: { name: string; run: (h: AgentHarness) => voi
           const smoke = createDamageSmoke(engine, roof);
           for (let t = 0; t < 5; t += 1 / 30) {
             smoke.update(v, t);
-            for (const p of smoke.group.children.filter((q) => q.visible)) {
+            for (const p of smoke.puffs.filter((q) => q.alpha > 0)) {
               // either side of the cab alike: a passenger has eyes too
-              const near = Math.hypot(Math.abs(p.position.x) - ex, p.position.y - ey, p.position.z - ez) - p.scale.x / 2;
+              const near = Math.hypot(Math.abs(p.at.x) - ex, p.at.y - ey, p.at.z - ez) - p.size / 2;
               expect(near > 0.15, `${kind}: a puff comes ${near.toFixed(2)} m from the driver's eyes`);
             }
           }
@@ -84,7 +84,7 @@ export const damageSmokeScenarios: { name: string; run: (h: AgentHarness) => voi
         const smoke = createDamageSmoke(SMOKE_ENGINE.sedan, ROAD_LAYOUT.sedan.roof);
         const root = new THREE.Group().add(smoke.group);
         smoke.update(car(0.4), 1);
-        return { smoke, root, puff: smoke.group.children[0] as THREE.Mesh };
+        return { smoke, root, puff: smoke.group.children[0] as THREE.InstancedMesh };
       };
       const a = make(), b = make();
       const paintOf = (m: THREE.Mesh) => m.material as THREE.MeshLambertMaterial;
@@ -95,10 +95,12 @@ export const damageSmokeScenarios: { name: string; run: (h: AgentHarness) => voi
       expect(paintOf(a.puff).opacity < full, 'darker smoke stays faded');
       for (let i = 0; i < 60; i++) easeObjectFade(a.root, 1);
       expect(paintOf(a.puff).opacity === full, 'and comes back in full');
-      let freed = 0;
+      let freed = 0, own = 0;
       b.puff.geometry.addEventListener('dispose', () => freed++);
+      a.puff.addEventListener('dispose', () => own++);
       removeRig(a.root);
       expect(!freed, "removing one car must not free the shape the others' smoke is drawn with");
+      expect(own === 1, 'but it frees its own list of puffs');
     },
   },
   {
@@ -106,6 +108,29 @@ export const damageSmokeScenarios: { name: string; run: (h: AgentHarness) => voi
     run: () => {
       const parked = watch('sedan', car(0.2)), driving = watch('sedan', car(0.2, false, 12));
       expect(driving.behind < parked.behind - 1, `a moving car should trail its smoke: ${driving.behind} vs ${parked.behind}`);
+    },
+  },
+  {
+    name: 'damage smoke (#750): puffs are see-through, thin out to nothing, and a car draws them all in one go',
+    run: () => {
+      const smoke = createDamageSmoke(SMOKE_ENGINE.sedan, ROAD_LAYOUT.sedan.roof);
+      expect(smoke.group.children.length === 1, `one draw a car, not ${smoke.group.children.length}`);
+      const cloud = smoke.group.children[0] as THREE.InstancedMesh, paint = cloud.material as THREE.MeshLambertMaterial;
+      expect(paint.transparent && !paint.depthWrite, "see-through, and it must not hide what's drawn behind it later");
+      for (const v of [car(0.4), car(0, true), car(0.15, false, 20)]) {
+        const last = smoke.puffs.map(() => 0);
+        for (let t = 0; t < 5; t += 1 / 60) {
+          smoke.update(v, t);
+          for (const [i, p] of smoke.puffs.entries()) {
+            expect(p.alpha < 0.95, `a puff is as good as solid: ${p.alpha}`);
+            // gone before it starts again at the engine, or it would blink out of the top of the column
+            if (t > 0 && p.alpha > 0 && last[i] > 0) expect(Math.abs(p.alpha - last[i]) < 0.12, `puff ${i} jumps from ${last[i].toFixed(2)} to ${p.alpha.toFixed(2)}`);
+            last[i] = p.alpha;
+            const { center, radius } = cloud.boundingSphere!;
+            expect(p.alpha === 0 || p.at.distanceTo(center) + p.size * 0.72 < radius, `a puff at ${p.at.toArray().map((n) => n.toFixed(1))} is outside what the camera checks`);
+          }
+        }
+      }
     },
   },
 ];
