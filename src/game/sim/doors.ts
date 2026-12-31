@@ -33,6 +33,8 @@ export interface DoorDef {
   home?: boolean;
   /** A security door only a heist opens; other security doors open for a keycard */
   vault?: boolean;
+  /** Drawn with its heist (render/vaultHeistFx.ts) */
+  drawnBy?: string;
   /** A vault door that a keycard opens too */
   card?: boolean;
   /** A roll-up that rests open and only drops when a Big Score goes loud (#860); see shutters.ts */
@@ -53,6 +55,10 @@ export interface DoorState {
   leaving?: boolean;
   /** Whether a locked door blocked the way when the colliders were last built */
   blocking?: boolean;
+  /** A vault's outer door (sim/vaultHeist.ts): how far open its heist wants it. No sensor moves it, not even from inside. */
+  to?: number;
+  /** It shuts with a slam */
+  slams?: boolean;
   /** A shutter that has come down and not been forced yet */
   dropped?: boolean;
   /** Which way it last moved, for sound and the button lamp */
@@ -86,7 +92,7 @@ export interface DoorBody {
 const NORMAL: Record<DoorSide, [number, number]> = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
 const OPEN_SEC = { rollup: 1.6, slide: 3, security: 0.5 };
 const CLOSE_SEC = { rollup: 2.2, slide: 3.6, security: 0.9 };
-const VAULT_OPEN_SEC = 2.6;
+const VAULT_OPEN_SEC = 2.6, VAULT_SLAM_SEC = 0.4;
 /** How long a door waits after the last person near it has gone, and after someone presses its button */
 const LINGER_SEC = 1.5;
 const BUTTON_HOLD_SEC = 6;
@@ -312,14 +318,23 @@ export function stepDoors(doors: readonly DoorState[], users: readonly DoorUser[
       door.blocking = blocking;
       continue;
     }
-    door.hold = def.shutter && !door.dropped ? LINGER_SEC : Math.max(0, door.hold - dt);
-    if (users.some((u) => sensed(def, u))) door.hold = Math.max(door.hold, LINGER_SEC);
-    // never close on someone or something: reopen and wait for the way to clear
-    if (door.hold === 0 && door.open > 0 && bodies.some((b) => {
+    const inTheWay = () => bodies.some((b) => {
       if (b.camera || !levelWith(def, b.pos)) return false;
       const { out, along } = toDoor(def, b.pos);
       return Math.abs(out) < b.radius + 0.5 && Math.abs(along) < def.width / 2 + b.radius;
-    })) door.hold = LINGER_SEC;
+    });
+    if (door.to !== undefined) {
+      const before = door.open, way = Math.sign(door.to - before);
+      if (way < 0 && !inTheWay()) door.open = Math.max(door.to, before - dt / (door.slams ? VAULT_SLAM_SEC : VAULT_OPEN_SEC));
+      else if (way > 0) door.open = Math.min(door.to, before + dt / VAULT_OPEN_SEC);
+      door.moving = Math.sign(door.open - before) as DoorState['moving'];
+      moved ||= door.moving !== 0;
+      continue;
+    }
+    door.hold = def.shutter && !door.dropped ? LINGER_SEC : Math.max(0, door.hold - dt);
+    if (users.some((u) => sensed(def, u))) door.hold = Math.max(door.hold, LINGER_SEC);
+    // never close on someone or something: reopen and wait for the way to clear
+    if (door.hold === 0 && door.open > 0 && inTheWay()) door.hold = LINGER_SEC;
     const before = door.open;
     door.open = door.hold > 0
       ? Math.min(1, before + dt / (def.vault ? VAULT_OPEN_SEC : OPEN_SEC[def.kind]))

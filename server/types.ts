@@ -368,6 +368,8 @@ export type TillsWire = Record<string, { readyIn: number; visit: number; by?: st
 /** The Gem Exchange robbery (#558). The game's host decides it (sim/storeHeist.ts); the server checks its shape, keeps the
  *  newest one for whoever joins, and passes it on. */
 export type StoreWire = Record<string, unknown> & { epoch: number; visit: number; rev: number };
+/** The casino and precinct robberies (sim/vaultHeist.ts), handled the same way: one state for each `id` */
+export type VaultWire = StoreWire & { id: string };
 export type StoreActWire = { do: string; i?: number; npc?: string; value?: number; pos?: { x: number; y: number; z: number } };
 
 export type ClientMessage =
@@ -417,6 +419,8 @@ export type ClientMessage =
   | { type: 'loot_got'; id: string }
   | { type: 'store_act'; act: StoreActWire }
   | { type: 'store'; state: StoreWire; forPeer?: string }
+  | { type: 'vault_act'; heist: string; act: StoreActWire }
+  | { type: 'vault'; state: VaultWire; forPeer?: string }
   | { type: 'save_career'; careerJson: string }
   | { type: 'set_blocked_bridges'; blockedBridgeIds: string[] };
 
@@ -433,6 +437,7 @@ export type ServerMessage =
       /** Street props lying about, where they were last told of (#141). An older server leaves it out. */
       knockedProps?: PropWire[];
       store: StoreWire | null;
+      vaults?: VaultWire[];
       bayOwners: Record<number, string>;
       hideoutReservations: Record<string, string>;
       /** Names of the players in `hideoutReservations`, who may be away */
@@ -479,6 +484,8 @@ export type ServerMessage =
   | { type: 'loot_refused'; id: string }
   | { type: 'store_act'; peerId: string; act: StoreActWire }
   | { type: 'store'; peerId: string; state: StoreWire; forPeer?: string }
+  | { type: 'vault_act'; peerId: string; heist: string; act: StoreActWire }
+  | { type: 'vault'; peerId: string; state: VaultWire; forPeer?: string }
   /** Still here: a page can't see the server's pings, and a dead line looks just like a quiet town (#715) */
   | { type: 'beat' }
   | { type: 'error'; code: string; message: string };

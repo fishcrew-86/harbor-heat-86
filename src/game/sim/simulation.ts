@@ -202,7 +202,9 @@ import { openShopFronts, ShopGlass } from './shopGlass';
 import { LITTER_BAG, LITTER_BAG_PAY } from '../data/litterConfig';
 import { isBagFull, litterBagHint, pressServiceDesk, serviceDeskPrompt } from './litter';
 import { StoreRobbery } from './storeRobbery';
+import { VaultRobberies, type HeistStep } from './vaultRobbery';
 import type { StoreState } from './storeHeist';
+import type { RobberyWorld } from './robberyBase';
 import { computeBotVehicleInput, driveToLane, inspectionChance, unwedge } from './botAI';
 import { closedTo, closedToCars, PoliceFleet, type PoliceWorld } from './policeFleet';
 import { FrontRaidTeam, isRaidCrew, type RaidWorld } from './frontRaidTeam';
@@ -336,6 +338,9 @@ export interface SimSnapshot {
   store: StoreState;
   storeAlarmSec: number | null;
   drillOut: boolean;
+  /** At the casino or the precinct: the clock that matters most, and the next thing to do */
+  heistTimer: { label: string; sec: number } | null;
+  heistStep: HeistStep | null;
   carLockpick: CarLockpickState | null;
   roomId: string;
   peerCount: number;
@@ -470,6 +475,8 @@ export class GameSimulation {
   /** Static colliders plus deck and bridge floor slabs: everything a bullet can hit that never moves */
   /** The Gem Exchange robbery (#558) */
   public readonly robbery: StoreRobbery;
+  /** The casino's vault and the precinct's evidence cage */
+  public readonly vaults: VaultRobberies;
   private readonly shotColliders: SolidBox[];
   /** `shotColliders` with the see-through shop windows open: what stops a bullet, not what blocks sight (#514) */
   private readonly bulletColliders: SolidBox[];
@@ -805,6 +812,9 @@ export class GameSimulation {
         store: () => this.robbery.state,
         onStore: (state) => this.robbery.onState(state),
         onStoreAct: (from, act) => this.robbery.onAct(from, act),
+        vaults: () => this.vaults.states(),
+        onVault: (state) => this.vaults.onState(state),
+        onVaultAct: (from, heist, act) => this.vaults.onAct(from, heist, act),
         onHostWorldSync: (blockedBridgeIds) => {
           this.bridgeLockdown.acceptHostList(this.career, this.roomSync, blockedBridgeIds);
         },
@@ -871,13 +881,18 @@ export class GameSimulation {
     this.townCars = new TownCars(this.city);
     this.crewHomes = new CrewHomes(this.roomSync, (id) => this.buyHideout(id), (text) => this.sandbox.pushEvent(text, 'info'));
     const dice = createSimRng(seed); // its own, so a robbery never changes what the rest of the town rolls
-    this.robbery = new StoreRobbery({
+    const world: RobberyWorld = {
       city: this.city, net: () => this.roomSync, agents: () => this.agents, items: () => this.items, career: () => this.career,
       doors: this.doors, shotBoxes: this.shotColliders, walls: this.staticColliders, doorBoxes: () => this.doorColliders,
       random: () => dice.next(), say: (text, tone) => this.sandbox.pushEvent(text, tone), armed: (a) => this.armedOnFoot(a),
       bell: (at) => this.perception.alarm(at), seen: () => this.addHeat(1, 'You were seen robbing the store'),
-      shotDown: (a, from) => this.injure(a, 'police', { from }), shot: (e) => this.storeCrewShot(e),
-    });
+      shotDown: (a, from) => this.injure(a, 'police', { from }), arrested: (a) => this.triggerBusted(a), shot: (e) => this.storeCrewShot(e), drillInUse: () => this.robbery.drillOut || this.vaults.drillOut,
+      clock: () => ({ hour: townHours(this.townClock), day: this.townClock.day }),
+    };
+    this.robbery = new StoreRobbery(world);
+    const vaultDice = createSimRng(seed);
+    this.vaults = new VaultRobberies({ ...world, random: () => vaultDice.next(), seen: () => this.addHeat(1, 'You were seen robbing the place') });
+    this.perception.onReport = (at) => this.vaults.policeCalled(at);
     this.stickUps = new StickUps(this.city, {
       peerId: () => this.roomSync.peerId,
       isHost: () => this.roomSync.isHost,
@@ -999,6 +1014,7 @@ export class GameSimulation {
     }
     this.spawnWorldEntities();
     this.robbery.reset();
+    this.vaults.reset();
     const ctx = this.getModuleContext();
     for (const mod of this.modules) mod.reset?.(ctx);
   }
@@ -1544,10 +1560,10 @@ export class GameSimulation {
     return this.population?.people.find((p) => p.state === 'heldUp' && this.apart(p.pos, local.pos) <= HOLD_UP.reach) ?? null;
   }
 
-  /** The [E] hold under way, for the ring: a wallet, a till, a store heist's job or a friend you are helping up */
+  /** The [E] hold under way, for the ring: a wallet, a till, a store or vault heist's job, or a friend you are helping up */
   public holdView(): { part: number; left: number; label: string } | null {
     const rob = this.robHold && { sec: this.robHold.sec, need: HOLD_UP.takeSec, label: 'Taking the wallet' };
-    const hold = rob || this.robbery.holding || this.stickUps.holding;
+    const hold = rob || this.robbery.holding || this.vaults.holding || this.stickUps.holding;
     return hold ? { part: Math.min(1, hold.sec / hold.need), left: hold.need - hold.sec, label: hold.label.toUpperCase() } : this.helpUp.view();
   }
 
@@ -2318,8 +2334,9 @@ export class GameSimulation {
     if (shared.send) this.roomSync.sendElevators(shared.send);
     const lifts = this.elevators.step(local, users.filter((u) => !u.driving), dt);
     for (const e of [...shared.events, ...lifts.events]) this.onElevator?.(e);
-    if (!doorsMoved && !lifts.moved) return;
-    if (doorsMoved) this.doorColliders = buildDoorColliders(this.doors);
+    const grilles = this.vaults.solidsMoved;
+    if (!doorsMoved && !lifts.moved && !grilles) return;
+    if (doorsMoved || grilles) this.doorColliders = [...buildDoorColliders(this.doors), ...this.vaults.solids()];
     this.solidColliders = [...this.staticColliders, ...this.doorColliders, ...this.elevators.colliders()];
   }
 
@@ -3709,7 +3726,7 @@ export class GameSimulation {
       if (input.interact && !onScreen && !fishing && !this.streetOrders.interact(local) && !this.interactOrder()) {
         const victim = this.victimInReach(local);
         if (this.helpUp.press(this.downedFriend(local))) { /* helping a friend up */ }
-        else if (this.robbery.press(local)) { /* the store took it */ }
+        else if (this.robbery.press(local) || this.vaults.press(local)) { /* the store took it */ }
         else {
           const atTill = this.stickUps.press(this.gunmen(local), this.tills, { hasLockpick: local.utilityBelt.lockpick, hasCrowbar: local.utilityBelt.crowbar });
           if (victim && !atTill) this.robHold = { id: victim.id, sec: 0 };
@@ -4017,7 +4034,7 @@ export class GameSimulation {
         if (this.knockdown.step(a, this.ragdollWorld(footColliders), dt)) this.sandbox.pushEvent(`Back on your feet. (${Math.round(a.health)} HP)`, 'info');
       } else if (a.isLocal) {
         const before = { ...a.pos };
-        stepAgentOnFoot(a, input, this.city, footColliders, dt, holdingBulk ? 0.78 : 1.0);
+        stepAgentOnFoot(a, input, this.city, footColliders, dt, holdingBulk ? this.vaults.pace(a) ?? 0.78 : 1.0);
         a.insideBuildingId ??= this.elevators.cabOf(a)?.e.def.buildingId ?? null; // a rooftop cab stands outside its building
         this.tower.step(a, input);
         if (a.insideBuildingId) blockPrinters(a, [...this.career.placedHideoutItems, ...this.sharedPlaced.placed()]);
@@ -4139,6 +4156,7 @@ export class GameSimulation {
     _mark('items');
     this.stepActiveHeist(local, dt);
     this.robbery.step(local, input.interactHeld, dt);
+    this.vaults.step(local, this.vehicles, input.interactHeld, dt);
 
     {
       // Only the host's witnesses and patrols look for crimes. Everyone's own Heat still cools, and a stop they are in still ends.
@@ -4491,6 +4509,7 @@ export class GameSimulation {
     }
     for (const hit of hits) this.glass.shoot(muzzle, hit.point);
     this.robbery.fired(muzzle, hits.map((h) => h.point), suppressed);
+    this.vaults.fired(muzzle, suppressed);
   }
 
   private castBullet(world: RayWorld, local: AgentState, origin: Vec3, dir: Vec3, minDist: number, maxRange: number): RayHit {
@@ -4774,7 +4793,7 @@ export class GameSimulation {
 
   /** Returns true when it kills them */
   private shootAgent(target: AgentState, damage: number): boolean {
-    if (target.storeCrew) return this.robbery.hurtCrew(target, damage);
+    if (target.storeCrew) return this.robbery.hurtCrew(target, damage) || this.vaults.hurtCrew(target, damage);
     target.health = Math.max(0, target.health - damage);
     target.botHostileToLocal = true;
     if (target.health > 0) {
@@ -6079,16 +6098,17 @@ export class GameSimulation {
     const atHome = local.insideBuildingId !== null && this.isOwnedHideout(local.insideBuildingId);
     if (atHome || local.insideBuildingId === this.city.placements.hideout?.siteId) {
       const lv = this.getLocalVehicle();
-      const paysHere = (it?: ItemEntity) => it?.kind === 'vault_duffel' ? local.insideBuildingId === this.city.placements.hideout?.siteId : it?.kind === 'jewelry_bag' && atHome;
-      const loot = (it: ItemEntity) => (it.kind === 'jewelry_bag' ? 'JEWELRY BAG' : 'BANK VAULT DUFFEL');
+      const paysHere = (it?: ItemEntity) => it?.heistLoot ? true : it?.kind === 'vault_duffel' ? local.insideBuildingId === this.city.placements.hideout?.siteId : it?.kind === 'jewelry_bag' && atHome;
+      const loot = (it: ItemEntity) => (it.heistLoot ? it.label.split(' · ')[0].toUpperCase() : it.kind === 'jewelry_bag' ? 'JEWELRY BAG' : 'BANK VAULT DUFFEL');
       const duffelsInHand = local.slots.filter((sid) => sid && paysHere(this.items.find((i) => i.id === sid)));
       for (const sid of duffelsInHand) {
         const it = this.items.find((i) => i.id === sid)!;
         local.slots[local.slots.indexOf(sid)] = null;
         it.consumed = true;
-        this.career.dirtyCash += it.value;
+        const { value, note } = this.vaults.cashIn(it) ?? { value: it.value, note: '' };
+        this.career.dirtyCash += value;
         saveCareerToStorage(this.career);
-        this.sandbox.pushEvent(`EXTRACTED ${loot(it)} TO HIDEOUT! +$${it.value.toLocaleString()} Dirty Cash!`, 'success');
+        this.sandbox.pushEvent(`EXTRACTED ${loot(it)} TO HIDEOUT! +$${value.toLocaleString()} Dirty Cash!${note}`, 'success');
       }
       if (lv) {
         for (let i = lv.trunkSlots.length - 1; i >= 0; i--) {
@@ -6096,9 +6116,10 @@ export class GameSimulation {
           if (it && paysHere(it)) {
             lv.trunkSlots.splice(i, 1);
             it.consumed = true;
-            this.career.dirtyCash += it.value;
+            const { value, note } = this.vaults.cashIn(it) ?? { value: it.value, note: '' };
+            this.career.dirtyCash += value;
             saveCareerToStorage(this.career);
-            this.sandbox.pushEvent(`UNLOADED ${loot(it)} AT HIDEOUT! +$${it.value.toLocaleString()} Dirty Cash!`, 'success');
+            this.sandbox.pushEvent(`UNLOADED ${loot(it)} AT HIDEOUT! +$${value.toLocaleString()} Dirty Cash!${note}`, 'success');
           }
         }
       }
@@ -6409,7 +6430,7 @@ export class GameSimulation {
     if (this.victimInReach(local)) return this.robHold ? 'Taking the wallet… keep holding [E]' : '[E] Hold to take their wallet';
     if (this.population?.people.some((p) => p.state === 'heldUp' && this.holdingUp.has(p.id) && this.apart(p.pos, local.pos) <= HOLD_UP.releaseRange)) return 'Keep them covered · get close and hold [E] for the wallet';
 
-    const store = this.robbery.prompt(local);
+    const store = this.robbery.prompt(local) ?? this.vaults.prompt(local);
     if (store) return store;
     const door = doorInReach(this.doors, this.localDoorUser(local));
     if (door) return `[E] Open the ${door.def.label}`;
@@ -6661,7 +6682,9 @@ export class GameSimulation {
       contextPrompt: this.computeContextPrompt(local),
       store: this.robbery.state,
       storeAlarmSec: this.robbery.countdown(local),
-      drillOut: this.robbery.drillOut,
+      drillOut: this.robbery.drillOut || this.vaults.drillOut,
+      heistTimer: this.vaults.timer(local),
+      heistStep: this.vaults.objective(local),
       carLockpick: this.carLockpick,
       printerCard: this.printerCard(local),
       screen: this.screens.view(),
