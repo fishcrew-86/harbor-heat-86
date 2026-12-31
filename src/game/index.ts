@@ -1,3 +1,4 @@
+import { createDealRig } from './render/dealRig';
 import { curfewLight, inCurfew } from './data/curfew';
 import { createCoastGuardVisuals } from './render/coastGuardVisuals';
 import { createHeatLadderVisuals } from './render/heatLadderVisuals';
@@ -312,6 +313,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const streetOrderMeshes = new StreetOrderMeshes(scene, sim.city);
   const fishingRig = createFishingRig(scene, sim.city.waterY);
   const fishingHud = createFishingHud(container);
+  const deals = createDealRig(scene, sim);
   const canvasRig = createCanvasRig(scene, sim.canvases);
   const canvasHud = createCanvasHud(container, sim.canvases);
   const canvasPractice = params.has('canvas') ? createCanvasPractice(canvasRig, sim.canvases, scene) : null;
@@ -1191,7 +1193,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       if (a.isLocal) limpRigs.after(rig, limp, a.pos, poses.alpha, dt || Math.min(0.25, Math.max(0, sim.elapsedSec - lastRenderSimSec)));
       if (a.isLocal) fishingRig.sync(rig, sim.fishing, dt || Math.min(0.25, Math.max(0, sim.elapsedSec - lastRenderSimSec)));
       // In the loading shot, once the load is in, the player steps out of the picture so the hold reads clearly.
-      if (a.isLocal && cameraRig.isTrunkShot && !held) rig.root.visible = false;
+      if (a.isLocal && ((cameraRig.isTrunkShot && !held) || sim.screens.open?.id === 'fence')) rig.root.visible = false;
       // the driver shows at the wheel, or at an open boat's helm (#233)
       const ridden = a.vehicleId && a.alive && !(a.isLocal && cameraRig.hidesLocalBody) ? snap.vehicles.find((v) => v.id === a.vehicleId) : undefined;
       const riddenRig = ridden && vehicleRigs.get(ridden.id);
@@ -1224,7 +1226,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       syncItemRig(rig, item, snap.items);
       if (item.holderId === null && item.inVehicleTrunkId === null) {
         const d = Math.hypot(item.pos.x - camPos.x, item.pos.y - camPos.y, item.pos.z - camPos.z);
-        if (culledWorldItems.has(item.id)) {
+        if (culledWorldItems.has(item.id) || (sim.screens.open?.id === 'fence' && snap.localAgent.slots.includes(item.id))) {
           if (d <= 130) culledWorldItems.delete(item.id);
         } else if (d > 138) {
           culledWorldItems.add(item.id);
@@ -1439,7 +1441,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     cameraRig.waterPoint = fishingRig.watch;
     cameraRig.showingCatch = fishingRig.showing;
     canvasPractice?.sync(sim.getLocalAgent(), dt);
-    cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt);
+    cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt) ?? deals.sync();
   };
   // Cull against the final camera for this frame, including debug camera jumps.
   const updateStreetLife = () => {
@@ -1868,6 +1870,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     sim.dispose();
     fishingRig.dispose();
     fishingHud.dispose();
+    deals.dispose();
     canvasRig.dispose();
     canvasHud.dispose();
     taxiMeshes.dispose();

@@ -358,7 +358,8 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Decision:**
   - **Scope:** menus only. The HUD keeps its current look.
   - **Look:** every menu follows the Burner Phone: chunky 1986 plastic, dark LCD screens, bright app icons and our own fonts. Money keeps the HUD's colours: green for Clean Cash, gold for Dirty Cash.
-  - **Item Screens:** every usable item and counter opens its own screen, shaped like the object: a laptop, a steel locker, a key board, a cash register, a clipboard. The world stays in view and time keeps going.
+  - **Fence (#886)** uses a live counter with the goods and cash on a mat. The player can accept immediately or bargain.
+  - **Item Screens:** except for the Fence, every usable item and counter opens its own screen, shaped like the object: a laptop, a steel locker, a key board, a cash register, a clipboard. The world stays in view and time keeps going.
   - **One key:** **[E]** opens the screen, **[E]** again does its main action, and **Esc** closes it. [E] never undoes what you just did, and a quick double tap only opens. Picking things up, doors and vehicles stay a single press. There is no menu that works away from its item.
   - **Laptop:** three apps. **Darkweb** sells, **Orders** tracks the parcel, **Hideout** shows power and items not placed yet.
   - **Laundering** happens at a Front's cash register, and only at Fronts.

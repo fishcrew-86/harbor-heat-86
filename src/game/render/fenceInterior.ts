@@ -296,9 +296,6 @@ export function dressFenceShop(group: THREE.Group): void {
   if (shaped) desk.counter(0, [0.2, 0.065, 0.15], { wood: 0x6a4630, trim: 0x422c20, top: 0x8a5f40 });
   else box(darkWood, 4.4, 0.07, 1.05, desk.x, 1.03, desk.z);
   for (let i = 0; i < 8; i++) brick(desk.x + 1 + (i % 4) * 0.22, 1.12 + Math.floor(i / 4) * 0.095, desk.z + 0.1);
-  cyl(brass, 0.02, 0.4, desk.x - 0.2, 1.27, desk.z);
-  box(brass, 0.6, 0.03, 0.03, desk.x - 0.2, 1.47, desk.z);
-  for (const s of [-1, 1]) cyl(brass, 0.12, 0.02, desk.x - 0.2 + s * 0.28, 1.25 + s * 0.03, desk.z, 'y', 14);
   box(red, 0.4, 0.05, 0.3, desk.x - 1, 1.09, desk.z - 0.1).rotation.y = 0.15;
   cyl(dark, 0.1, 0.04, desk.x - 1.7, 1.08, desk.z + 0.1);
   cyl(brass, 0.018, 0.4, desk.x - 1.7, 1.28, desk.z + 0.1);
@@ -312,13 +309,7 @@ export function dressFenceShop(group: THREE.Group): void {
   };
   chair(desk.x, desk.z - 1.05, Math.PI);
   chair(6.5, 3.4, -Math.PI / 2);
-  // Visible Fence NPC stationed behind the desk facing the doorway (#705)
-  const fenceNpc = createAgentRig(0x2a2420, 0x8f2d26);
-  fenceNpc.root.position.set(desk.x, 0.07, desk.z - 0.92);
-  fenceNpc.root.rotation.y = 0;
-  fenceNpc.leftArm.rotation.x = -0.35;
-  fenceNpc.rightArm.rotation.x = -0.35;
-  group.add(fenceNpc.root);
+  // The clerk moves independently of the static interior (dealRig.ts).
   // the bench: a piece on felt, a lamp, and three cameras' worth of shop and street
   box(std(0x2f5a48, 0.9), 0.8, 0.02, 1.3, 7.55, 0.92, 3.1);
   cyl(brass, 0.14, 0.05, 7.5, 0.95, 3.1, 'y', 8);

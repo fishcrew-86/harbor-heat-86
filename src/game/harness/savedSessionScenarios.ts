@@ -751,6 +751,19 @@ export const savedSessionScenarios = [
     expect(worth.length > 10 && worth.every((w) => w === BUNDLE + 1000 || w === BUNDLE), `saves were worth ${[...new Set(worth)]}`);
   }),
 
+  scenario('fence (#886) keeps a negotiated offer on the goods across a reload', (p) => {
+    p.walkTo(p.site('fence'));
+    p.hold('cyber_stash', 2000);
+    p.h.cheatStation('fence');
+    p.h.wait(1);
+    p.sim.screens.act('push');
+    const bid = p.sim.screens.fenceNews()!.cash;
+    expect(bid !== 2000, 'the price changed');
+    p.reload({ killed: true });
+    p.h.cheatStation('fence');
+    expect(p.sim.screens.fenceNews()?.cash === bid, 'the deal survived reloading');
+  }),
+
   scenario('sold loot, a taken secret crate, a printer, a parcel and a moving box never come back twice', (p) => {
     // sold at the fence
     p.walkTo(p.site('fence'));

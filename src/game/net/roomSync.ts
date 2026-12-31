@@ -36,6 +36,7 @@ export interface PeerStatePacket extends HeistNews {
   /** Optional on-foot pose hints (#342); older clients omit these and show a normal walk. */
   masked?: boolean;
   /** Putting the mask on or taking it off (#545) */
+  deal?: { count: number; cash: number; mood: number; lift: number; truck: boolean };
   maskUp?: MaskUpState;
   /** Holding [E] on something, so what they carry is put away (#869) */
   holdingUse?: boolean;
