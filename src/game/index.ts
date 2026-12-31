@@ -6,6 +6,7 @@ import { coolerPowered, powerLimit, ventBusy } from './modes/coolerPower';
 import { createDockDressing } from './render/dockDressing';
 import { createDeadDrop } from './render/deadDrop';
 import { StreetOrderMeshes } from './render/streetOrders';
+import { createWirePanelRig } from './render/wirePanelRig';
 import { createTrialGates } from './render/trialGates';
 import { createTrialHud } from './render/trialHud';
 import { createCanvasHud, createCanvasPractice, createCanvasRig } from './render/canvasRig';
@@ -132,6 +133,8 @@ import { uploadPictures } from './render/pictureSheets';
 import { batchStaticMeshes, collectAtlasTextures, freezeStaticSubtree } from './render/staticBatcher';
 import { crewMarkers } from './render/crewMarkers';
 import { ownMarkers } from './render/ownMarkers';
+import { BustHud } from './render/bustHud';
+import { QuickCabMesh } from './render/bustMeshes';
 import { GpsMinimap } from './render/gpsMinimap';
 import { CashGiftPromptUI } from './render/cashGiftPrompt';
 import { createCrackerBoard } from './render/crackerBoard';
@@ -321,6 +324,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const trialGates = createTrialGates(scene, sim.city);
   const trialHud = createTrialHud(container);
   const canvasRig = createCanvasRig(scene, sim.canvases);
+  const wireRig = createWirePanelRig(scene, sim.wires);
   const canvasHud = createCanvasHud(container, sim.canvases);
   const canvasPractice = params.has('canvas') ? createCanvasPractice(canvasRig, sim.canvases, scene) : null;
   let traffic: TrafficMeshes | undefined;
@@ -537,6 +541,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   // Corner GPS minimap with the road route to the pinned waypoint; [M] expands it to the full city (ADR-011)
   const gps = new GpsMinimap(container, sim.city, (point) => sim.pinOnMap(point), hud.gpsCorner);
   // Crew chat [Enter] and quick calls [Y] (#760): the box has the keyboard while it is open
+  const bustHud = new BustHud(container);
+  const cabMesh = new QuickCabMesh(scene);
   const crewHud = new CrewChatHud(container, (text) => sim.crewChat.say(text), () => {
     if (!menuOpen() && !gps.open) grabMouse();
   });
@@ -1500,6 +1506,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     hud.cashDisplayHold = feedbackFx.pendingCash(sim.elapsedSec);
     hud.deliveryBeat = feedbackFx.deliveryBeat(sim.elapsedSec);
     hud.update(snap);
+    bustHud.update(snap, overlaysVisible && !gps.open);
+    cabMesh.update(snap.quickCab);
     // behind a menu or the map its keys would still give
     if ((menuOpen() || gps.open) && !sim.cashGifts.prompt?.staged) sim.cashGifts.close();
     cashPrompt.update(sim.cashGifts.view());
@@ -1534,7 +1542,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     cameraRig.waterPoint = fishingRig.watch;
     cameraRig.showingCatch = fishingRig.showing;
     canvasPractice?.sync(sim.getLocalAgent(), dt);
-    cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt);
+    cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt) ?? wireRig.sync(cameraRig.camera, dt, sim.getLocalAgent().utilityBelt.cutters);
   };
   // Cull against the final camera for this frame, including debug camera jumps.
   const updateStreetLife = () => {
@@ -1835,7 +1843,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const simVeh = sim.getLocalVehicle();
     const localVeh = simVeh ? poses.vehicle(simVeh) : rideView();
     const viewAgent =
-      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && !sim.canvases.active && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
+      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && !sim.canvases.active && !sim.wires.box && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
         ? { ...me, yaw: me.yaw - mouseLookX * LOOK_SENS_X, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, me.pitch - mouseLookY * LOOK_SENS_Y)) }
         : me;
     cameraRig.knockedDown = sim.knockdown.down;
@@ -1970,6 +1978,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     trialGates.dispose();
     trialHud.dispose();
     canvasRig.dispose();
+    wireRig.dispose();
     canvasHud.dispose();
     taxiMeshes.dispose();
     crowd.dispose();

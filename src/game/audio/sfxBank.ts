@@ -23,6 +23,7 @@ import { FRIEND_STEP_PREVIEWS } from './friendStepPreviews';
 import { GUN_SFX } from './gunSounds';
 import { HEIST_SFX } from './heistSounds';
 import { TOW_SFX } from './towSounds';
+import { PANEL_SFX } from './panelSounds';
 import { MASK_SFX } from './maskSounds';
 import { horn, previewPass } from './trafficAudio';
 import { TYRE_SFX } from './tyreSounds';
@@ -331,6 +332,7 @@ export const SFX_BANK: Record<string, SfxDef> = {
   ...ENGINE_PREVIEWS,
   ...HEIST_SFX,
   ...TOW_SFX,
+  ...PANEL_SFX,
   ...MASK_SFX,
   ...FOOTSTEP_SFX,
   ...FOOTSTEP_PREVIEWS,

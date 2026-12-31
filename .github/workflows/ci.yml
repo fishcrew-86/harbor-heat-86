@@ -8,8 +8,13 @@ on:
   # the merge queue tests main + the PR together before it lands; the required `verify` check must report there (#147)
   merge_group:
 
+# a new push to a PR replaces the run for the old one. main and the merge queue always finish theirs
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
-  verify:
+  checks:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -30,8 +35,39 @@ jobs:
       - name: Spatial & geometry validation
         run: npm run verify:spatial
 
-      - name: Agent playtest scenarios
-        run: npm run test:scenarios
-
       - name: Production build
         run: npm run build:bundle
+
+  # The whole suite, shared out over six machines. An organization on the free plan gets 20 jobs at once.
+  scenarios:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # show every failure, not only the first
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Agent playtest scenarios
+        env:
+          SCENARIO_WORKERS: 4
+        run: npm run test:scenarios -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+  # The one check main requires. It must report failure, not "skipped", when another job didn't pass: skipped would let a PR land.
+  verify:
+    needs: [checks, scenarios]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Everything passed
+        run: test "${{ needs.checks.result }}" = success && test "${{ needs.scenarios.result }}" = success

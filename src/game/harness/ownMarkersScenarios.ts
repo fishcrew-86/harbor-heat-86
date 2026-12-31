@@ -4,6 +4,7 @@ import { buyFrontBusiness, saveCareerToStorage } from '../modes/economy';
 import { freeSpot, ownMarkers, type OwnMarkerKind, type Spot } from '../render/ownMarkers';
 import { DROP_LABEL } from '../sim/storefront';
 import { AgentHarness } from './agentHarness';
+import { leaveCell } from './leaveCell';
 import { withSavedCareer } from './saveFixture';
 
 function expect(cond: unknown, msg: string): asserts cond {
@@ -62,6 +63,7 @@ export const ownMarkersScenarios: { name: string; run: (h: AgentHarness) => void
         expect(!shown(h, 'vehicle').some((m) => near(m, lot)), 'marked twice');
         sim.resetWorld();
         expect(held().length === 1 && near(held()[0], lot), 'still there after a reload');
+        leaveCell(h);
         const desk = resolveCityPlacementVec3(sim.city, 'impound_counter');
         sim.career.bankCash = 5000;
         h.cheatTeleport(desk.x, desk.z);

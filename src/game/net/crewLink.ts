@@ -188,6 +188,8 @@ export class CrewLink implements RoomTransport {
       case 'coop_drop':
       case 'coop_payout':
       case 'help_up':
+      case 'litter_help':
+      case 'break_out':
       case 'glass':
       case 'props':
       case 'props_up':
@@ -270,6 +272,10 @@ export class CrewLink implements RoomTransport {
         return { type: 'coop_payout', toPeerId: msg.toPeerId, amount: msg.amount, currency: msg.currency, label: msg.label };
       case 'help_up':
         return { type: 'help_up', to: msg.to };
+      case 'litter_help':
+        return { type: 'litter_help', to: msg.to, litter: msg.litter };
+      case 'break_out':
+        return { type: 'break_out', to: msg.to };
       case 'chat_event':
         return { type: 'chat_event', text: msg.text };
       case 'crew_say':
