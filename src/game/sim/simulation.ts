@@ -5779,7 +5779,7 @@ export class GameSimulation {
       const car = res.vehicle;
       if (car && !car.ownerId) {
         if (local.utilityBelt.lockpick) {
-          this.locks.start(car.id, 'car', car.label, carLock(car.archetype), local.pos, car.pos, carLockSpot(local.pos, car, VEHICLE_ARCHETYPES[car.archetype].width, VEHICLE_PASSENGER_SEATS[car.archetype][0]?.localOffset.z ?? 0));
+          this.locks.start(car.id, 'car', car.label, carLock(car.archetype), local.pos, car.pos, carLockSpot(local.pos, car, VEHICLE_ARCHETYPES[car.archetype].width, VEHICLE_PASSENGER_SEATS[car.archetype][0]?.localOffset ?? { y: 0.6, z: 0 }));
         } else {
           this.sandbox.pushEvent(`${car.label} is locked — get a Lockpick or smash the window with a Baseball Bat.`, 'alert');
         }

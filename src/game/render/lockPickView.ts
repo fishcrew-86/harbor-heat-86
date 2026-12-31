@@ -30,6 +30,8 @@ const TOP = 2.13;
 const PLUG_Y = -0.85;
 const TURN = 1.05;
 const NECK = 1.1;
+/** The pick is drawn this much longer than its model, so that its handle stays clear of the lock at the furthest pin */
+const REACH = 1.2;
 /** The glove, in chambers for each metre: smaller than the lock is drawn, or it would hide the street */
 const HAND = 15;
 const GLOW = 0.2;
@@ -133,14 +135,16 @@ export class LockPickView {
     fist.scale.setScalar(HAND);
     forearm.scale.setScalar(HAND);
     hand.add(fist);
-    hand.position.set(-6.6, -0.22, 0);
+    hand.position.set(-6.6 * REACH, -0.22, 0);
     hand.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, -1)));
     hand.rotateZ(-0.35);
     hand.scale.z = -1;
     forearm.position.set(0.074, 0.183, 0.02).multiplyScalar(HAND);
     forearm.rotation.set(0, Math.PI / 2, 0);
     hand.add(forearm);
-    this.pick.add(this.part('pick'), hand);
+    const pick = this.part('pick');
+    pick.scale.x = REACH; // from its tip back
+    this.pick.add(pick, hand);
     this.wrench.add(this.part('wrench'));
     this.wrench.position.set(-NECK - 0.05, -1.45 - PLUG_Y, 0.02);
     this.plug.add(plate, this.pick, this.wrench);

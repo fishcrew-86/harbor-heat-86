@@ -229,7 +229,7 @@ export class StickUps {
     if (!shop) return null;
     const { till, clerk } = shop, far = Math.hypot(till.x - clerk.x, till.z - clerk.z) || 1;
     const into = { x: (till.x - clerk.x) / far, z: (till.z - clerk.z) / far };
-    return { at: { x: till.x - into.x * 0.85, y: clerk.baseY + 1.12, z: till.z - into.z * 0.85 }, into, kind: 'till' };
+    return { at: { x: till.x - into.x * 0.85, y: clerk.baseY + 0.86, z: till.z - into.z * 0.85 }, into, kind: 'till' };
   }
 
   /** The locked till you stand at, if its clerk is dead and it is still full (#885) */

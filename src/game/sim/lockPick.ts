@@ -144,15 +144,17 @@ export interface LockSpot { at: Vec3; into: { x: number; z: number }; kind: Lock
 
 /** A front door's lock is this far behind the front seat (m) */
 const BEHIND_SEAT = 0.15;
+/** And this far above its cushion, under the window, but no lower off the ground than you can kneel to (m) */
+const ABOVE_SEAT = 0.25, LOWEST = 0.62;
 
-/** The lock in the front door on your side of a car. `seatZ`: how far ahead of the car's middle its front seats are */
-export function carLockSpot(me: Vec3, car: { pos: Vec3; yaw: number }, width: number, seatZ: number): LockSpot {
+/** The lock in the front door on your side of a car. `seat`: where the car's front seats are, from its middle on the ground */
+export function carLockSpot(me: Vec3, car: { pos: Vec3; yaw: number }, width: number, seat: { y: number; z: number }): LockSpot {
   const right = { x: Math.cos(car.yaw), z: -Math.sin(car.yaw) }, ahead = { x: Math.sin(car.yaw), z: Math.cos(car.yaw) };
   const dx = me.x - car.pos.x, dz = me.z - car.pos.z;
   const side = dx * right.x + dz * right.z < 0 ? -1 : 1;
-  const along = seatZ - BEHIND_SEAT, out = (side * width) / 2;
+  const along = seat.z - BEHIND_SEAT, out = (side * width) / 2;
   return {
-    at: { x: car.pos.x + right.x * out + ahead.x * along, y: car.pos.y + 0.95, z: car.pos.z + right.z * out + ahead.z * along },
+    at: { x: car.pos.x + right.x * out + ahead.x * along, y: car.pos.y + Math.max(LOWEST, seat.y + ABOVE_SEAT), z: car.pos.z + right.z * out + ahead.z * along },
     into: { x: -side * right.x, z: -side * right.z }, kind: 'car',
   };
 }

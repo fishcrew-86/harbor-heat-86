@@ -323,7 +323,7 @@ export const lockPickScenarios: { name: string; run: (h: AgentHarness) => void |
     run: () => {
       for (const yaw of [0, 0.7, 2, -2.5]) for (const side of [1, -1]) {
         const car = { pos: { x: 50, y: 2, z: -30 }, yaw }, out = { x: side * Math.cos(yaw), z: -side * Math.sin(yaw) }; // synthetic fixture
-        const { at, into } = carLockSpot({ x: 50 + out.x * 2, y: 2, z: -30 + out.z * 2 }, car, 1.8, 0.85), ahead = { x: Math.sin(yaw), z: Math.cos(yaw) };
+        const { at, into } = carLockSpot({ x: 50 + out.x * 2, y: 2, z: -30 + out.z * 2 }, car, 1.8, { y: 0.5, z: 0.85 }), ahead = { x: Math.sin(yaw), z: Math.cos(yaw) };
         expect(Math.hypot(at.x - 50 - out.x * 0.9 - ahead.x * 0.7, at.z + 30 - out.z * 0.9 - ahead.z * 0.7) < 1e-6 && Math.hypot(into.x + out.x, into.z + out.z) < 1e-6, `yaw ${yaw}, side ${side}`);
       }
     },
