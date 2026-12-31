@@ -99,6 +99,7 @@ import type {
   UtilityToolId,
   VehicleArchetypeId,
   VehicleState,
+  HeistNodeDef,
 } from '../data/types';
 import { CIVILIAN_TUNING, HOLD_UP, walletCash } from '../data/civilianConfig';
 import { BotBodies, type BotBody } from './botBodies';
@@ -251,6 +252,7 @@ import {
   SMOKES_BELOW,
 } from './vehiclePhysics';
 import { computeCargoMassKg } from './cargoWeight';
+import { canVehicleSleep, isVehicleMoving } from './vehicleSleep';
 
 export interface PrinterCard {
   name: string;
@@ -3525,7 +3527,17 @@ export class GameSimulation {
   /** Writes the running game into its save (savedSession.ts); only the browser and its tests have one */
   public session?: SavedSession;
 
+  /** Opt-in sub-phase CPU profiler for step() (null = zero overhead). */
+  public stepProfile: Record<string, number> | null = null;
   public step(input: PlayerInput, dt: number): void {
+    const _prof = this.stepProfile;
+    let _t0 = _prof ? performance.now() : 0;
+    const _mark = (key: string) => {
+      if (!_prof) return;
+      const now = performance.now();
+      _prof[key] = (_prof[key] ?? 0) + (now - _t0);
+      _t0 = now;
+    };
     this.session?.beginStep();
     this.elapsedSec += dt;
     this.sandbox.tick(dt);
@@ -3567,7 +3579,10 @@ export class GameSimulation {
       return { pos: v.pos, vel: v.vel, yaw: v.yaw, width: spec.width, length: spec.length, height: spec.height, mass: spec.mass * VEHICLE_KG,
         unshared: !!v.driverId && unshared.has(v.driverId) && !this.sharedPolice.chasing(v.id) };
     };
-    this.props.knockByVehicles(this.vehicles.map(carBody), this.elapsedSec, dt);
+    const movingCars = this.vehicles.filter((v) => !v.impounded && isVehicleMoving(v));
+    if (movingCars.length > 0) {
+      this.props.knockByVehicles(movingCars.map(carBody), this.elapsedSec, dt);
+    }
     // vehicles meet props through their footprint (blockVehicles below); people on foot hit every standing prop
     this.stepWorldDoors(local, dt);
     const activeColliders = barricadeColliders.length > 0 ? [...this.solidColliders, ...barricadeColliders] : this.solidColliders;
@@ -3750,6 +3765,7 @@ export class GameSimulation {
     this.stepHeatLadder(local, dt);
 
     // 2. Step all vehicles
+    _mark('prepAndInput');
     const canFreeRecover = this.career.heat === 0;
     // Economy ticks later in the frame. Use the same zone snapshot for dispatch.
     this.career.clockPausedInOutskirts = inOutskirts;
@@ -3820,9 +3836,10 @@ export class GameSimulation {
       const patrol = solo && driver && driver.alive && driver.isBot && !driver.isFleetDriver &&
         !v.disabled && !v.impounded ? fleet : undefined;
       if (!patrol) fleet?.releasePatrol(v);
+      const sleeping = canVehicleSleep(v);
       // everyone's own cars break windows, but only the host's traffic does: friends can't see yours
-      if ((this.roomSync.isHost || !(driver && driver.isBot)) && !v.impounded) this.glass.ram(v, dt);
-      v.cargoMassKg = computeCargoMassKg(v, this.items);
+      if (!sleeping && (this.roomSync.isHost || !(driver && driver.isBot)) && !v.impounded) this.glass.ram(v, dt);
+      v.cargoMassKg = v.trunkSlots.length > 0 ? computeCargoMassKg(v, this.items) : 0;
       if (v.driverId === local.id) {
         stepVehiclePhysics(v, input, this.city, activeColliders, dt, canFreeRecover, callbacks);
       } else if (v.driverId) {
@@ -3860,10 +3877,11 @@ export class GameSimulation {
           // a cruiser boxing the player in keeps pushing; anywhere else a wedged bot backs out
           if (cmd && this.apart(v.pos, local.pos) > 10) cmd = unwedge(v, cmd, dt);
           this.noCarBoxes ??= closedToCars(this.city);
-          const walls = bot.isFleetDriver ? activeColliders : [...activeColliders, ...closedTo(v, this.noCarBoxes)];
-          if (cmd) stepVehiclePhysics(v, bot.botState === 'police_pursuit' ? cmd : this.policeResponse.holdShort(v, cmd), this.city, walls, dt, false);
+            const extraWalls = bot.isFleetDriver ? [] : closedTo(v, this.noCarBoxes);
+            const walls = extraWalls.length > 0 ? [...activeColliders, ...extraWalls] : activeColliders;
+            if (cmd) stepVehiclePhysics(v, bot.botState === 'police_pursuit' ? cmd : this.policeResponse.holdShort(v, cmd), this.city, walls, dt, false);
         }
-      } else {
+      } else if (!sleeping) {
         stepVehiclePhysics(
           v,
           // an empty plane shuts its engine down: its power otherwise stays where the pilot left it
@@ -3884,6 +3902,7 @@ export class GameSimulation {
     this.roomSync.sendProps(this.props.takeOutgoing(this.elapsedSec));
 
     // 3. Vehicle-to-vehicle collisions (ram damage, item spill, freight integrity)
+    _mark('vehicles');
     const carHits = resolveVehicleToVehicleCollisions(this.vehicles);
     this.friendCars.block(this.getLocalVehicle(), input.throttle, dt);
     for (const { hit, news } of this.friendCruisers.ram(this.getLocalVehicle())) {
@@ -3943,6 +3962,7 @@ export class GameSimulation {
     this.strikeLocal(local, dt);
 
     // 4. Sync agent positions / step on-foot WASD + Mouse-Look (update insideBuildingId even when driving into Hideout Bay 1!)
+    _mark('carCollisions');
     const holdingBulk = local.slots.some((sid) => sid && this.items.find((i) => i.id === sid)?.category === 'bulk');
     for (const a of this.agents) {
       if (a.vehicleId) {
@@ -4012,6 +4032,7 @@ export class GameSimulation {
     this.policeFleet.step(dt, this.policeWorld(local));
 
     // 5. Step world items
+    _mark('agents');
     this.items = this.usedItems.sweep(this.items, dt);
     stepWorldItems(this.items, this.agents, this.city, dt);
     this.sharedLoot.step(this.items, local.id, dt);
@@ -4078,6 +4099,7 @@ export class GameSimulation {
     this.botBodies.step(dt, [...this.agents, ...this.friendOfficers.people], () => this.ragdollWorld(footColliders), this.seenFrom([local.pos, ...[...this.roomSync.peers.values()].map((p) => p.pos)]));
 
     // 6. Step active timed Heist (Lockpick / Keycard / Bank Vault Drill)
+    _mark('items');
     this.stepActiveHeist(local, dt);
     this.robbery.step(local, input.interactHeld, dt);
 
@@ -4144,6 +4166,7 @@ export class GameSimulation {
     }
 
     // 7. Chop shop cooldown
+    _mark('perception');
     this.chopLift.step(dt, this.chopShopCooldownSec);
     if (this.chopShopCooldownSec > 0) this.chopShopCooldownSec = Math.max(0, this.chopShopCooldownSec - dt);
 
@@ -4243,6 +4266,7 @@ export class GameSimulation {
       this.career.blockedBridgeIds,
       dt
     );
+    _mark('tailAndNet');
     this.session?.endStep();
     this.sharedLoot.confirm();
   }
@@ -4953,9 +4977,13 @@ export class GameSimulation {
       ?? (this.nearFriendsDoor(local) ? this.rideAlong.offer(local, this.carsInReach(local)) : null);
     // at home a car is often parked right beside the furniture: whatever you look at wins
     if (car && !(station.home && station.aim > 0.75 && station.d < distXZ(local.pos, car))) return null;
-    const heist = !this.activeHeist && !this.looseLoot(local) && this.city.heistNodes.some((hn) =>
-      Math.abs(local.pos.y - hn.baseY) < 2 && Math.hypot(local.pos.x - hn.x, local.pos.z - hn.z) < 4.5);
+    const heist = !this.activeHeist && !this.looseLoot(local) && this.city.heistNodes.some((hn) => this.atHeist(local, hn));
     return heist ? null : station;
+  }
+
+  /** Close enough to rob it, and not with a wall in between */
+  private atHeist(local: AgentState, hn: HeistNodeDef): boolean {
+    return Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5 && !walledOff(local.pos, hn, this.solidColliders);
   }
 
   /** Why the home at this For Sale Keypad can't be bought, or null when it can */
@@ -5268,7 +5296,7 @@ export class GameSimulation {
     // Loot you can carry comes first, or the heist spot would keep it out of reach (#483)
     if (!local.vehicleId && !this.activeHeist && !this.looseLoot(local)) {
       for (const hn of this.city.heistNodes) {
-        if (Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
+        if (this.atHeist(local, hn)) {
           if (!local.masked) {
             this.sandbox.pushEvent('Hold [X] to put on your mask and start a heist.', 'info');
             return;
@@ -6395,7 +6423,7 @@ export class GameSimulation {
         }
       }
       for (const hn of this.city.heistNodes) {
-        if (!this.activeHeist && Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
+        if (!this.activeHeist && this.atHeist(local, hn)) {
           const robber = this.sharedHeists.robber(hn.id);
           if (robber) return `${robber} is robbing ${hn.name}`;
           const cd = this.sharedHeists.lockdown(hn.id);

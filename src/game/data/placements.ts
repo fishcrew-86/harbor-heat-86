@@ -69,7 +69,6 @@ export const PLACEMENTS = {
   hideout_bay_3: { siteId: 'bldg_hideout_bay3', nodeId: 'parking' },
   hideout_bay_4: { siteId: 'bldg_hideout_bay4', nodeId: 'parking' },
   heist_apt_breach: { siteId: 'bldg_alley_west', nodeId: 'breach' },
-  heist_shop_extort: { siteId: 'bldg_front_pawn', nodeId: 'shakedown' },
   front_pawn: { siteId: 'bldg_front_pawn', nodeId: 'counter' },
   heist_synchem_lab: { siteId: 'bldg_synchem_lab', nodeId: 'vault' },
   heist_bank_vault: { siteId: 'bldg_clearing_bank', nodeId: 'vault' },
