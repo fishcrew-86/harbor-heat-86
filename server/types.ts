@@ -65,6 +65,23 @@ export interface OfficerHitWire {
   at: Vec3Wire;
 }
 
+/** A police blockade or spike strip (#47): the middle of it on the road, the axis it lies along and half its length */
+export interface RoadblockWire {
+  id: string;
+  kind: 'blockade' | 'spikes';
+  x: number;
+  z: number;
+  axis: 'x' | 'z';
+  half: number;
+}
+
+/** The police helicopter after a player (#47). `light`: where its searchlight falls, while it is on */
+export interface HelicopterWire {
+  pos: Vec3Wire;
+  yaw: number;
+  light?: Vec3Wire;
+}
+
 export interface ParkedWire {
   archetype: string;
   pos: Vec3Wire;
@@ -77,6 +94,8 @@ export interface ParkedWire {
   /** Smoking: shot or rammed (#750) */
   damaged?: boolean;
   health?: number;
+  /** burst tyres, one bit per wheel (#47) */
+  flats?: number;
   /** Its radio, while it plays on for its owner: the setting and their broadcast clock (#757) */
   radio?: { setting: string; sec: number };
 }
@@ -115,7 +134,7 @@ export interface PeerStateWire {
   radio?: { setting: string; sec: number };
   /** How the vehicle they drive looks */
   car?: {
-    color: number; accent: number; ram: boolean; steer: number; damaged: boolean; health?: number; hasCrate?: boolean;
+    color: number; accent: number; ram: boolean; steer: number; damaged: boolean; health?: number; flats?: number; hasCrate?: boolean;
     /** How it sounds: revs 0..1, throttle -1..1, skid 0..1, the horn held, and a count of crashes with the last one's strength */
     revs?: number; throttle?: number; skid?: number; horn?: boolean; bump?: { n: number; power: number };
   };
@@ -136,8 +155,13 @@ export interface PeerStateWire {
   officers?: OfficerWire[];
   /** The police cars after them */
   police?: CruiserWire[];
+  /** What the police put across the road for them, and the helicopter after them (#47) */
+  roadblocks?: RoadblockWire[];
+  heli?: HelicopterWire;
   /** Lying limp: each joint from `pos`, in cm */
   fallen?: number[];
+  /** Critically injured: whole seconds left to help them up, and 0..1 while an officer cuffs them */
+  critical?: { left: number; cuffs?: number };
   /** Their clock when they sent it (ms), and for each friend the last such clock heard and how long ago (ms) */
   sent?: number;
   echo?: Record<string, [number, number]>;

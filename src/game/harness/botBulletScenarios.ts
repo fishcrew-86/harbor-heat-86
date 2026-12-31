@@ -74,7 +74,7 @@ const trafficHealth = (h: AgentHarness, id: number) => carsOf(h).find((c) => c.i
 
 export const botBulletScenarios: { name: string; run: () => void }[] = [
   {
-    name: 'bot bullets (#750): a cop at Heat 3 shoots at you in your car: it stops, you are hurt at the wheel, and at 0 health you are Busted',
+    name: 'bot bullets (#750): a cop at Heat 3 shoots at you in your car: it stops, you are hurt at the wheel, and at 0 health you go down',
     run: coop('server', (room) => {
       const a = room.join('a'), sim = a.sim;
       const car = staged(a, 'spawn_player_sedan', 'sedan', true);
@@ -98,9 +98,8 @@ export const botBulletScenarios: { name: string; run: () => void }[] = [
       expect(Math.hypot(car.pos.x - from.x, car.pos.z - from.z) < 0.3, 'and it drives no more');
       me(a).health = 1;
       sim.career.heat = 3;
-      const busted = () => sim.sandbox.eventLog.filter((e) => e.text.includes('BUSTED')).length, before = busted();
-      for (let i = 0; i < 20 && busted() === before; i++) sim['crewShot'](cop, me(a), ON_YOU);
-      expect(busted() === before + 1 && me(a).health === 100, `at 0 health you are Busted, once: ${busted() - before}, ${me(a).health} HP`);
+      for (let i = 0; i < 20 && !sim.career.critical; i++) sim['crewShot'](cop, me(a), ON_YOU);
+      expect(sim.career.critical?.cause === 'police' && me(a).health === 0 && !me(a).vehicleId, `at 0 health you lie hurt beside your car (#47): ${JSON.stringify(sim.career.critical)}, ${me(a).health} HP`);
       room.recount(a); // the cop on foot carries a pistol
     }),
   },

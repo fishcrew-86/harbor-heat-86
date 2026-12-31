@@ -2,7 +2,7 @@ import type { BotBulletWire, CarRamWire, ClientMessage, CopHitWire, CrewCallWire
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
-import type { OfficerHitWire, OfficerWire, PropWire } from '../../../server/types';
+import type { HelicopterWire, OfficerHitWire, OfficerWire, PropWire, RoadblockWire } from '../../../server/types';
 import { PROPS_A_MESSAGE } from '../../../server/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { RadioSetting } from '../data/radioStations';
@@ -48,6 +48,9 @@ export interface PeerStatePacket extends HeistNews {
   police?: CruiserWire[];
   /** Their officers on foot (sim/friendOfficers.ts) */
   officers?: OfficerWire[];
+  /** What the police put down for them, and the helicopter after them (sim/sharedLadder.ts) */
+  roadblocks?: RoadblockWire[];
+  heli?: HelicopterWire;
   /** A spot they marked on the map for the crew (#398) */
   pin?: { x: number; z: number };
   parked?: ParkedCar;
@@ -61,6 +64,8 @@ export interface PeerStatePacket extends HeistNews {
   radio?: { setting: RadioSetting; sec: number };
   /** Thrown off their feet (#719): every joint from `pos`, in cm (sim/playerKnockdown.ts) */
   fallen?: number[];
+  /** Lying there at 0 health (#47): seconds left to help them up, and 0..1 while an officer cuffs them. Read it with friendCritical. */
+  critical?: { left: number; cuffs?: number };
   /** What time it is in their game (sim/townTime.ts). Missing through a crew server, which has its own clock. */
   town?: TownTimeNews;
   /** Their clock when they sent it, and the last clock they heard from each friend with how long ago (net/peerClock.ts) */
@@ -87,6 +92,8 @@ export interface PeerCar {
   color: number;
   accent: number;
   ram: boolean;
+  /** burst tyres, one bit per wheel (#47) */
+  flats?: number;
   /** Steering angle, as VehicleState.steerAngle */
   steer: number;
   /** Badly enough hurt to smoke */

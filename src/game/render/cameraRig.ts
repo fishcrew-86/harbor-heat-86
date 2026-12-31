@@ -408,10 +408,10 @@ export class CameraRig {
     }
 
     if (target === 'garage_bridge') {
-      if (angle === 'approach') return { pos: new THREE.Vector3(35.5, 10.1, -95.0), lookAt: new THREE.Vector3(60.0, 8.6, -94.0) };
-      if (angle === 'side') return { pos: new THREE.Vector3(51.0, 8.2, -74.5), lookAt: new THREE.Vector3(51.0, 6.2, -95.0) };
-      if (angle === 'ground') return { pos: new THREE.Vector3(51.0, 1.0, -81.5), lookAt: new THREE.Vector3(51.0, 2.2, -95.0) };
-      return { pos: new THREE.Vector3(16.0, 34.0, -58.0), lookAt: new THREE.Vector3(48.0, 6.5, -86.0) };
+      if (angle === 'approach') return { pos: new THREE.Vector3(35.5, 10.1, -96.8), lookAt: new THREE.Vector3(60.0, 8.6, -96.4) };
+      if (angle === 'side') return { pos: new THREE.Vector3(51.5, 8.2, -76.5), lookAt: new THREE.Vector3(51.5, 6.2, -97.0) };
+      if (angle === 'ground') return { pos: new THREE.Vector3(51.5, 1.0, -83.0), lookAt: new THREE.Vector3(51.5, 2.2, -97.0) };
+      return { pos: new THREE.Vector3(8.0, 36.0, -46.0), lookAt: new THREE.Vector3(38.0, 4.0, -88.0) };
     }
 
     if (target === 'plaza_ramp') {
@@ -1126,8 +1126,9 @@ export class CameraRig {
           // lens has to be down before one comes between them, and to stay down until it is out from under it
           const { pos, vel } = localVehicle;
           const front = { x: pos.x + vel.x * CEILING_AHEAD_SEC, z: pos.z + vel.z * CEILING_AHEAD_SEC };
-          ceiling = ceilingOver(this.collisionWorld, targetPos, front, above);
-          if (prevFrame === 'chase' && this.currentPos.distanceToSquared(targetPos) < SNAP_DIST_SQ) ceiling = Math.min(ceiling, ceilingOver(this.collisionWorld, this.currentPos, pos, above));
+          const road = this.collisionWorld.ownRoad?.(pos);
+          ceiling = ceilingOver(this.collisionWorld, targetPos, front, above, road);
+          if (prevFrame === 'chase' && this.currentPos.distanceToSquared(targetPos) < SNAP_DIST_SQ) ceiling = Math.min(ceiling, ceilingOver(this.collisionWorld, this.currentPos, pos, above, road));
           const maxLensY = ceiling - CEILING_GAP;
           if (targetPos.y > maxLensY) {
             // under a low slab a box truck's roof is out of reach: look at its back doors rather than into the concrete

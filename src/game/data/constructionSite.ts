@@ -63,11 +63,11 @@ const stair = (id: string, x: number, z: number, length: number, baseY: number, 
   dirX, dirZ, solidBase: true, stairs: true, color: 0x8f8a7c, stripeColor: 0xd9b23c, approachClearance: 1.4,
 });
 export const KICKER: RampDef = {
-  id: `${ID}_kicker`, name: 'Ring Street Kicker', category: 'stunt', x: -225.5, z: JUMP_Z, baseY: 0, topY: 1.95, length: 12, width: 6.5,
+  id: `${ID}_kicker`, build: 'dirt', name: 'Ring Street Kicker', category: 'stunt', x: -225.5, z: JUMP_Z, baseY: 0, topY: 1.95, length: 12, width: 6.5,
   dirX: 1, dirZ: 0, solidBase: true, color: 0xb9b4a6, stripeColor: 0xd9a13c, landingTargetId: `${ID}_podium`, approachClearance: 11,
 };
 export const HAUL_RAMP: RampDef = {
-  id: `${ID}_haul_ramp`, name: 'Ring Street Haul Ramp', category: 'return', x: PODIUM.x1 + 8, z: JUMP_Z, baseY: 0, topY: FLOOR, length: 16, width: 8,
+  id: `${ID}_haul_ramp`, build: 'dirt', name: 'Ring Street Haul Ramp', category: 'return', x: PODIUM.x1 + 8, z: JUMP_Z, baseY: 0, topY: FLOOR, length: 16, width: 8,
   dirX: -1, dirZ: 0, solidBase: true, color: CONCRETE, stripeColor: 0xd9b23c, landingTargetId: `${ID}_podium`, approachClearance: 9,
 };
 export const stairs: RampDef[] = [
