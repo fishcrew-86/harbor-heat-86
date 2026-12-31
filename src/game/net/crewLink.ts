@@ -1,5 +1,6 @@
-import { HELLO_ERRORS, PROTOCOL, type ClientMessage, type HelloMessage, type PeerStateWire, type ServerMessage, type StoreWire } from '../../../server/types';
+import { HELLO_ERRORS, PROTOCOL, type ClientMessage, type HelloMessage, type PeerStateWire, type ServerMessage, type StoreWire, type VaultWire } from '../../../server/types';
 import type { StoreState } from '../sim/storeHeist';
+import type { VaultState } from '../sim/vaultHeist';
 import type { PeerStatePacket, RoomSyncMessage, RoomTransport } from './roomSync';
 
 /**
@@ -35,6 +36,7 @@ const isRefusal = (code: string): boolean => (HELLO_ERRORS as readonly string[])
 export class CrewLink implements RoomTransport {
   readonly peerId: string;
   readonly bayIndex: number;
+  readonly crewCode: string;
   onMessage: ((msg: RoomSyncMessage) => void) | null = null;
   /** The same browser joined in another tab, or the server won't have us back. It never reconnects after this. */
   onEnd: ((message: string) => void) | null = null;
@@ -85,6 +87,7 @@ export class CrewLink implements RoomTransport {
   private constructor(private readonly request: JoinRequest, private socket: WebSocket | null, welcome: Welcome) {
     this.peerId = welcome.playerId;
     this.bayIndex = welcome.bayIndex;
+    this.crewCode = welcome.crewCode;
     this.listen(socket!);
     this.early.push(welcome);
   }
@@ -165,6 +168,7 @@ export class CrewLink implements RoomTransport {
         tell({ type: 'props', peerId: 'server', forPeer: this.peerId, props: msg.knockedProps ?? [] });
         tell({ type: 'loot', items: msg.loot });
         if (msg.store) tell({ type: 'store', peerId: 'server', forPeer: this.peerId, state: msg.store as unknown as StoreState });
+        for (const vault of msg.vaults ?? []) tell({ type: 'vault', peerId: 'server', forPeer: this.peerId, state: vault as unknown as VaultState });
         tell({ type: 'homes', owners: msg.hideoutReservations, names: msg.ownerNames ?? {} });
         if (this.lost) this.say('Back with the crew.');
         this.lost = false;
@@ -184,6 +188,8 @@ export class CrewLink implements RoomTransport {
       case 'coop_drop':
       case 'coop_payout':
       case 'help_up':
+      case 'litter_help':
+      case 'break_out':
       case 'glass':
       case 'props':
       case 'props_up':
@@ -192,6 +198,8 @@ export class CrewLink implements RoomTransport {
       case 'crew_ping':
       case 'bridge_smashed':
       case 'shot':
+      case 'car_ram':
+      case 'bot_bullet':
       case 'placed':
       case 'crowd':
       case 'crowd_hit':
@@ -206,9 +214,14 @@ export class CrewLink implements RoomTransport {
       case 'tills':
       case 'store':
       case 'store_act':
+      case 'vault':
+      case 'vault_act':
       case 'loot_added':
       case 'loot_taken':
       case 'loot_refused':
+      case 'cash_sent':
+      case 'cash_refused':
+      case 'cash_gift':
       case 'hideout_updated':
         tell(msg as unknown as RoomSyncMessage);
         break;
@@ -259,6 +272,10 @@ export class CrewLink implements RoomTransport {
         return { type: 'coop_payout', toPeerId: msg.toPeerId, amount: msg.amount, currency: msg.currency, label: msg.label };
       case 'help_up':
         return { type: 'help_up', to: msg.to };
+      case 'litter_help':
+        return { type: 'litter_help', to: msg.to, litter: msg.litter };
+      case 'break_out':
+        return { type: 'break_out', to: msg.to };
       case 'chat_event':
         return { type: 'chat_event', text: msg.text };
       case 'crew_say':
@@ -269,6 +286,10 @@ export class CrewLink implements RoomTransport {
         return { type: 'bridge_smashed', bridgeId: msg.bridgeId };
       case 'shot':
         return { type: 'shot', shot: msg.shot };
+      case 'car_ram':
+        return { type: 'car_ram', ram: msg.ram };
+      case 'bot_bullet':
+        return { type: 'bot_bullet', bullet: msg.bullet };
       case 'placed':
         return { type: 'placed', items: msg.items };
       case 'crowd':
@@ -297,9 +318,15 @@ export class CrewLink implements RoomTransport {
         return { type: 'store', state: msg.state as unknown as StoreWire, forPeer: msg.forPeer };
       case 'store_act':
         return { type: 'store_act', act: msg.act };
+      case 'vault':
+        return { type: 'vault', state: msg.state as unknown as VaultWire, forPeer: msg.forPeer };
+      case 'vault_act':
+        return { type: 'vault_act', heist: msg.heist, act: msg.act };
       case 'loot_drop':
       case 'loot_take':
       case 'loot_got':
+      case 'cash_give':
+      case 'cash_got':
       case 'claim_hideout':
       case 'release_hideout':
         return msg;

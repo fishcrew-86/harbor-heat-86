@@ -28,7 +28,10 @@ function voice(ctx: BaseAudioContext, out: AudioNode, spec: EngineSpec, layers: 
       // the foot on the throttle shows as the speed it gains, or holding a high one
       const gain = speed === null ? 0 : (engine.speed - speed) * Math.sign(engine.speed || 1) / dt;
       speed = engine.speed;
-      const pull = Math.max(0, Math.min(1, gain / 7 + (gain > -1.5 ? (engine.revs - 0.15) * 0.75 : 0)));
+      // a friend's throttle comes with their car (#782): their speed only changes when a packet lands
+      const pull = Math.max(0, Math.min(1, engine.throttle === undefined
+        ? gain / 7 + (gain > -1.5 ? (engine.revs - 0.15) * 0.75 : 0)
+        : Math.max(0, engine.throttle) * 0.7 + (engine.throttle > -0.05 ? (engine.revs - 0.15) * 0.75 : 0)));
       load += (pull - load) * Math.min(1, dt * 7);
       const since = time - born;
       const flare = since < 0.7 ? 0.22 * Math.sin((Math.PI * since) / 0.7) : 0; // it catches, then settles

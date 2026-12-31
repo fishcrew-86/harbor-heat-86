@@ -41,7 +41,8 @@ export const lootPickupScenarios: LootPickupScenario[] = [
   {
     name: 'loot (#483): a crate beside a heist spot is picked up, and does not start another robbery',
     run: (h) => {
-      const node = atHeist(h, 'heist_shop_extort');
+      const node = atHeist(h, 'heist_synchem_lab');
+      h.cheatGiveTool('keycard');
       const me = h.sim.getLocalAgent();
       const crate = drop(h, 'cyber_stash', me.pos.x, me.pos.z, me.pos.y);
       expect(h.observe().prompt?.startsWith('[E] Pick up'), `prompt: ${h.observe().prompt}`);
@@ -104,7 +105,7 @@ export const lootPickupScenarios: LootPickupScenario[] = [
     name: 'loot (#483): with full hands you are told why you cannot pick something up',
     run: (h) => {
       const me = h.sim.getLocalAgent();
-      const node = atHeist(h, 'heist_shop_extort');
+      const node = atHeist(h, 'heist_synchem_lab');
       me.masked = false;
       // a spot on the street with no car or heist in reach
       const spot = h.sim.city.freightNodes

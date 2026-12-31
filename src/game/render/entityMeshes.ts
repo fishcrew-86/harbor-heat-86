@@ -1,13 +1,17 @@
 import { SMOKES_BELOW } from '../sim/vehiclePhysics';
 import { HELM_SEAT } from '../data/roadLayout';
 import { movingRig } from './movingMesh';
+import { createLockedCrateRig, isLockedCrateMesh } from './lockedCrateMesh';
 import { createCooler } from './coolerMesh';
+import { createBatteryBank, createVentFilter } from './powerGearMesh';
 import { createJewelryBag } from './storeHeistFx';
+import { createSeizedDuffel } from './bustMeshes';
 import { createArtItem, type FreightCargo } from './itemMeshes';
 import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
 import * as THREE from 'three';
+import { wearServiceVest } from './serviceVest';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { batchStaticMeshes } from './staticBatcher';
 import { isGun } from '../data/gunConfig';
@@ -68,6 +72,8 @@ export interface VehicleRig {
   setInside?: (inside: boolean) => void;
   /** Where a road vehicle's steering wheel is, in its body's space, once the model has loaded */
   steering?: () => { hub: THREE.Vector3; radius: number; tilt: number } | undefined;
+  /** Shows which tyres have burst, once the model has loaded (shreddedTyre.ts, #47) */
+  tyres?: (v: Pick<VehicleState, 'flats'>) => void;
   /** Swaps in one plain mesh when the car is far off */
   far?: FarCar;
   /** Road vehicles: height of the roof, and half width and height at the doors (for the taxi sign and stripes) */
@@ -103,6 +109,8 @@ export interface ItemRig {
   /** Local-space bounds of the model at rest (for seating it in a trunk or on a floor). */
   bounds: THREE.Box3;
   lidPivot?: THREE.Group;
+  /** a ground glow shown only while the item lies loose (locked crates, #15) */
+  halo?: THREE.Object3D;
   innerContentsGroup?: THREE.Group;
   lastContentsSig?: string;
   syncDispatch?: (routes: readonly string[]) => void;
@@ -110,6 +118,10 @@ export interface ItemRig {
   syncLaptop?: (open: boolean, dt: number) => void;
   syncLocker?: (open: boolean, dt: number) => void;
   syncCooler?: (powered: boolean, dt: number) => void;
+  /** A Vent Filter's fan */
+  syncVent?: (busy: boolean, dt: number) => void;
+  /** A Battery Bank's needle: how much of the hideout's power is in use, 0..1 */
+  syncBattery?: (load: number, dt: number) => void;
   syncPrinter?: PrinterModel['sync'];
   syncRats?: RatPenModel['syncRats'];
   gun?: GunModel;
@@ -166,6 +178,7 @@ export function moveVehicleParts(rig: VehicleRig, v: VehicleState, elapsed: numb
 
   for (const p of rig.frontWheelPivots) p.rotation.y = -v.steerAngle * 0.45;
   for (const w of rig.wheelMeshes) w.rotation.x = v.wheelSpin;
+  rig.tyres?.(v);
   rig.animate?.(v, elapsed);
   rig.smokeMesh.visible = v.health < v.maxHealth * SMOKES_BELOW || v.disabled;
   // Flashing car alarm pulse (#723)
@@ -520,6 +533,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   rig.root.scale.setScalar(1); // and full height again after a low car
   rig.head.rotation.x = 0;
   setMasked(rig, a.masked);
+  wearServiceVest(rig, Boolean(a.serviceVest));
   if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = true;
   if (rig.stance) rememberArms(rig);
 
@@ -601,6 +615,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.leftArm.rotation.z = 0.06;
   }
   if (rig.stance) standEasy(rig, rig.stance, hands, speed < 0.2 && !a.maskUp, a.yaw, time, pose.breath);
+  if (a.atWires && !bulkCarry) poseAtWires(rig, time);
   if (a.maskUp && !bulkCarry) poseMaskUp(rig, a.maskUp);
   if (a.swingSec) {
     // an elbow-high blow down onto a display case (#558)
@@ -608,8 +623,18 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.rightArm.rotation.set(t < 0.45 ? -2.5 * (t / 0.45) : -2.5 + 1.7 * ((t - 0.45) / 0.55), 0, -0.1);
     rig.body.rotation.x += 0.22 * Math.sin(t * Math.PI);
   }
-  if (a.pose) poseBeaten(rig, a.pose);
+  if (a.pose === 'cuffing') poseCuffing(rig, time);
+  else if (a.pose) poseBeaten(rig, a.pose);
   showZipTie(rig, a.pose === 'tied');
+  showCuffs(rig, a.pose === 'cuffing');
+}
+
+/** At an alarm box on a wall: one hand on its edge, the other working the cutters inside, face close to the wires */
+function poseAtWires(rig: AgentRig, time: number): void {
+  const work = Math.sin(time * 2.3) * 0.5 + Math.sin(time * 5.1) * 0.5;
+  rig.rightArm.rotation.set(-1.42 + work * 0.07, 0, -0.16 + work * 0.05);
+  rig.leftArm.rotation.set(-1.28, 0, -0.34);
+  rig.body.rotation.x += 0.1;
 }
 
 const ZIP_TIE = new THREE.BoxGeometry(0.27, 0.032, 0.14);
@@ -627,8 +652,46 @@ function showZipTie(rig: AgentRig, on: boolean): void {
   tie.visible = on;
 }
 
+const CUFF = new THREE.TorusGeometry(0.085, 0.024, 6, 14);
+const CUFF_LINK = new THREE.BoxGeometry(0.07, 0.022, 0.022);
+const CUFF_MAT = new THREE.MeshStandardMaterial({ color: 0xe4e9f0, roughness: 0.3, metalness: 0.5, emissive: 0x9fb4cc, emissiveIntensity: 0.25 });
+
+/** Steel handcuffs between an officer's hands (#47), made the first time they cuff someone */
+function showCuffs(rig: AgentRig, on: boolean): void {
+  let cuffs = rig.body.userData.cuffs as THREE.Group | undefined;
+  if (!cuffs) {
+    if (!on) return;
+    cuffs = rig.body.userData.cuffs = new THREE.Group();
+    for (const side of [1, -1]) {
+      const ring = new THREE.Mesh(CUFF, CUFF_MAT);
+      ring.position.x = side * 0.105;
+      cuffs.add(ring);
+    }
+    cuffs.add(new THREE.Mesh(CUFF_LINK, CUFF_MAT));
+    cuffs.position.set(0, 1.2, 0.5); // on the wrists behind the back (critical.ts)
+    cuffs.rotation.x = 0.9;
+    rig.body.add(cuffs);
+  }
+  cuffs.visible = on;
+}
+
+/** An officer on one knee over someone on the ground, both hands down at their wrists (#47) */
+function poseCuffing(rig: AgentRig, time: number): void {
+  const work = Math.sin(time * 5) * 0.07;
+  rig.leftLeg.rotation.set(-1.45, 0, 0);
+  rig.rightLeg.rotation.set(0.1, 0, 0);
+  (rig.leftLeg.userData.knee as THREE.Group | undefined)?.rotation.set(1.45, 0, 0);
+  (rig.rightLeg.userData.knee as THREE.Group | undefined)?.rotation.set(1.6, 0, 0);
+  rig.body.position.y = -0.42;
+  rig.body.rotation.x = 0.5;
+  for (const [arm, side] of [[rig.leftArm, 1], [rig.rightArm, -1]] as const) {
+    arm.rotation.set(-1.0 + side * work, 0, side * -0.18);
+    bendElbow(arm, -0.25);
+  }
+}
+
 /** Out of the fight at the Gem Exchange (#558): hands up, or on their knees with their hands tied behind them */
-function poseBeaten(rig: AgentRig, pose: NonNullable<AgentState['pose']>): void {
+function poseBeaten(rig: AgentRig, pose: 'handsUp' | 'tied' | 'down'): void {
   for (const [arm, side] of [[rig.leftArm, 1], [rig.rightArm, -1]] as const) {
     if (pose === 'handsUp') {
       arm.rotation.set(-2.75, 0, side * 0.35);
@@ -845,8 +908,12 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
   if (item.kind === 'key_rack') return createKeyRack();
   if (item.kind === 'corkboard') return createCorkboard();
   if (item.kind === 'power_cooler') return createCooler();
+  if (item.kind === 'battery_bank') return createBatteryBank();
+  if (item.kind === 'vent_filter') return createVentFilter();
   if (item.kind === 'jewelry_bag') return createJewelryBag();
+  if (item.kind === 'seized_duffel') return createSeizedDuffel();
   if (item.kind === 'tool_locker') return createLocker();
+  if (isLockedCrateMesh(item.kind)) return createLockedCrateRig(item.kind);
   if (item.kind === 'rat_pen') return createRatPen();
   // the shapes below stand in when the Blender models aren't loaded
   const art = createArtItem(item.kind, item.freightCargo);
@@ -1051,6 +1118,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
 }
 
 export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEntity[]): void {
+  if (rig.halo) rig.halo.visible = !item.holderId && !item.inVehicleTrunkId;
   if (rig.gun) {
     // Dropped, it lies on its side on the ground instead of standing on its grip.
     const dropped = item.holderId === null && item.inVehicleTrunkId === null;

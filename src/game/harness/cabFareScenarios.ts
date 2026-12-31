@@ -96,6 +96,38 @@ export const cabFareScenarios: { name: string; run: (h: AgentHarness) => void }[
     },
   },
   {
+    name: 'cab fares (#792): a jolt sounds a warning once per stop, and a smooth fare ends on a chime',
+    run: (h) => {
+      const { sim } = h, heard = () => sim.drainSfx().filter((id) => id.startsWith('taxi_'));
+      const stamp = (action: 'start' | 'urgent') => {
+        const { ride, car } = aboard(h, action), road = sim.city.roadGraph.find((n) => n.id === 'n_ow')!;
+        Object.assign(car.pos, { x: road.x, y: 0, z: road.z + 4 });
+        car.yaw = Math.PI / 2;
+        ride.roughWarnCooldown = 0;
+        h.hold({ throttle: 0.5 }, 1.5);
+        heard();
+        for (let i = 0; i < 4; i++) { // one stop, pumping the brakes
+          h.hold({ throttle: -1, handbrake: true }, 0.25);
+          h.hold({ throttle: 1 }, 0.35);
+        }
+        return heard();
+      };
+      const braked = stamp('start');
+      expect(braked.join() === 'taxi_jolt', `pumping the brakes should warn once: ${braked}`);
+      sim.taxi!.roughness = 99;
+      arrive(h);
+      expect(!heard().length, 'a rough fare should end without the chime');
+      const urgent = stamp('urgent');
+      expect(!urgent.length, `an Urgent rider does not mind: ${urgent}`);
+      arrive(h);
+      expect(!heard().length, 'nor is there comfort to praise');
+      aboard(h, 'start');
+      arrive(h);
+      const smooth = heard();
+      expect(smooth.join() === 'taxi_smooth_fare', `a comfortable fare should chime once: ${smooth}`);
+    },
+  },
+  {
     name: 'cab fares (#812): an Urgent clock is tighter, early pays a bonus, late pays less, and then the rider leaves',
     run: (h) => {
       const { sim } = h;

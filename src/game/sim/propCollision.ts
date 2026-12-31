@@ -3,6 +3,7 @@ import type { CityConfig } from '../data/types';
 import { PROP_ASSETS, propColliderBox, type PropAssetId } from '../data/propLibrary';
 import { streetLayout } from '../data/streetLayout';
 import { clamp, type SolidBox } from './math';
+import { BoxIndex, joinSolids } from './nearby';
 import { corners, makeRigidProp, stepRigidProp, strike, type RigidProp } from './propPhysics';
 
 /**
@@ -72,6 +73,9 @@ export class PropField {
   readonly bodies: PropBody[];
   /** Rigid props for the chase camera's collision world */
   readonly cameraBoxes: SolidBox[];
+  /** Where the props stand, or stood until they were knocked over */
+  private index: BoxIndex | null = null;
+  private indexed: readonly PropBody[] = [];
   private solidCache: SolidBox[] | null = null;
   /** Props this player knocked, kicked or saw come to rest since the last `takeOutgoing` */
   private outgoing = new Set<string>();
@@ -175,7 +179,7 @@ export class PropField {
     let all: SolidBox[] | null = null;
     for (const b of this.bodies) {
       if (!b.rigid || b.rigid.asleep) continue;
-      all ??= [...walls, ...this.rigid()];
+      all ??= joinSolids(walls, this.rigid());
       stepRigidProp(b.rigid, city, all, dt);
       if (b.rigid.asleep && b.mine) this.outgoing.add(b.id);
     }
@@ -256,13 +260,21 @@ export class PropField {
    * prop a parked car rolled into) and take away its speed into them.
    */
   blockVehicles(vehicles: readonly CarBody[]): void {
+    if (!this.index || this.indexed.length !== this.bodies.length || this.bodies.some((b, i) => b !== this.indexed[i])) {
+      this.indexed = [...this.bodies];
+      this.index = new BoxIndex(this.bodies.map((b) => b.box));
+    }
     for (const v of vehicles) {
-      for (const b of this.bodies) {
+      const { x, z } = v.pos, reach = (v.width + v.length) / 2;
+      let near = this.index.near(x, z, reach);
+      for (let n = 0; n < (near ?? this.bodies).length; n++) {
+        const at = near ? near[n] : n, b = this.bodies[at];
         if (b.knockedUntil > 0 || (v.unshared && b.knockable)) continue;
         const mtv = carOverlap(v, b.box, 0);
         if (!mtv) continue;
         v.pos.x += mtv.nx * mtv.depth;
         v.pos.z += mtv.nz * mtv.depth;
+        if (near && !BoxIndex.covers(x, z, v.pos.x, v.pos.z, reach)) [near, n] = [null, at]; // pushed far: all of them from here on
         const vn = v.vel.x * mtv.nx + v.vel.z * mtv.nz;
         if (vn < 0) {
           v.vel.x -= mtv.nx * vn * 1.3;

@@ -1,3 +1,6 @@
+import { fits, spaces } from './inventory';
+import { CRACKER_FEE } from '../data/cracker';
+import { ALL_FLAT } from './flatTyres';
 import { FISH } from '../data/fishConfig';
 import { GARBAGE_TRUCK_CAPACITY } from '../data/garbageRoute';
 import type { FishingLine } from './fishing';
@@ -34,7 +37,7 @@ const VERSION = 1;
 const NOTICE_EXTRA_SEC = 14;
 
 interface SavedCar extends Pick<VehicleState, 'id' | 'archetype' | 'label' | 'ownerId' | 'isPersonalOwned' | 'isStolen' | 'hasRamBumper' | 'locked'
-  | 'trunkOpen' | 'trunkSlots' | 'color' | 'accentColor' | 'health' | 'disabled' | 'pos' | 'yaw' | 'grounded' | 'lastSafePos' | 'lastSafeYaw'> {
+  | 'trunkOpen' | 'trunkSlots' | 'color' | 'accentColor' | 'health' | 'disabled' | 'pos' | 'yaw' | 'grounded' | 'lastSafePos' | 'lastSafeYaw' | 'flats'> {
   /** The hire slot of an AI van: its id changes from one login to the next */
   hire?: string;
   garbageLoad?: number;
@@ -51,7 +54,7 @@ interface Session {
   tab: string;
   /** An older build keeps this session but moves the career on; then the two clocks differ and the session is void */
   clock: { timeSec: number; day: number } | null;
-  me: Pick<AgentState, 'pos' | 'yaw' | 'pitch' | 'health' | 'slots' | 'activeSlot' | 'vehicleId'>;
+  me: Pick<AgentState, 'pos' | 'yaw' | 'pitch' | 'health' | 'slots' | 'packed' | 'backpack' | 'activeSlot' | 'vehicleId'>;
   /** The friend whose passenger they were. Older saves only say that there was one. */
   riding: string | boolean;
   cars: SavedCar[];
@@ -88,9 +91,9 @@ function saveCars(sim: GameSimulation, bots: AgentState[]): SavedCar[] {
       || (!hire && (moved || car.isPersonalOwned || bots.some((b) => b.vehicleId === car.id)));
     if (!wanted) return [];
     const { id, archetype, label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, trunkSlots, color, accentColor,
-      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw } = car;
+      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw, flats } = car;
     return [{ id, archetype, label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, trunkSlots, color, accentColor,
-      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw, garbageLoad: car.garbageLoad, hire, parked: !car.impounded && (!hire || mine) }];
+      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw, flats, garbageLoad: car.garbageLoad, hire, parked: !car.impounded && (!hire || mine) }];
   });
 }
 
@@ -107,7 +110,7 @@ function save(sim: GameSimulation, at: number, tab: string, robbedBefore: number
   return {
     v: VERSION, at, tab,
     clock: sim.career.townClock ?? null,
-    me: { pos: me.pos, yaw: me.yaw, pitch: me.pitch, health: me.health, slots: me.slots, activeSlot: me.activeSlot, vehicleId: me.vehicleId },
+    me: { pos: me.pos, yaw: me.yaw, pitch: me.pitch, health: me.health, slots: me.slots, packed: me.packed, backpack: me.backpack, activeSlot: me.activeSlot, vehicleId: me.vehicleId },
     riding: sim.rideAlong.ride?.driverId ?? false,
     cars: saveCars(sim, bots),
     bots: bots.map(({ id, pos, yaw, vehicleId, alive, health, botState, botHostileToLocal }) =>
@@ -211,6 +214,7 @@ function restoreCars(sim: GameSimulation, session: Session): Map<string, Vehicle
     if (!s.parked || car.impounded) continue;
     Object.assign(car, { label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, color, accentColor, disabled });
     car.health = clamp(num(s.health), 0, car.maxHealth);
+    car.flats = num(s.flats ?? 0) & ALL_FLAT;
     const spot = parkingSpot(sim, car, s, sim.vehicles.filter((v) => v !== car && !waiting.has(v)));
     if (!spot) continue;
     Object.assign(car, { pos: spot.pos, yaw: spot.yaw, lastSafePos: { ...spot.pos }, lastSafeYaw: spot.yaw, grounded: true,
@@ -279,6 +283,15 @@ function restoreItems(sim: GameSimulation, session: Session, cars: Map<string, V
     if (item) Object.assign(item, { holderId: me.id, grounded: false });
     return item?.id ?? null;
   });
+  me.backpack = session.me.backpack === true;
+  me.packed = [];
+  for (const p of session.me.packed ?? []) {
+    const item = byOldId.get(p.id);
+    if (!item || !free.has(item) || !Object.hasOwn(spaces, p.space) || !fits(me, sim.items, item, p)) continue;
+    free.delete(item);
+    Object.assign(item, { holderId: me.id, grounded: false });
+    me.packed.push({ ...p, id: item.id });
+  }
   me.activeSlot = clamp(Math.round(num(session.me.activeSlot)), 0, 2);
   for (const s of session.cars) {
     const car = cars.get(s.id);
@@ -343,11 +356,12 @@ function restore(sim: GameSimulation, saved: NonNullable<ReturnType<typeof readS
   me.yaw = me.vehicleId ? car!.yaw : num(session.me.yaw);
   Object.assign(me, { vel: { x: 0, y: 0, z: 0 }, pitch: clamp(num(session.me.pitch), -PITCH_LIMIT, PITCH_LIMIT), grounded: true, lastGroundY: me.pos.y,
     health: clamp(num(session.me.health), 1, 120), insideBuildingId: getContainingInteriorBuilding(sim.city, me.pos)?.id ?? null });
-  for (const id of me.slots) {
+  for (const id of [...me.slots, ...(me.packed ?? []).map(p => p.id)]) {
     const item = sim.items.find((i) => i.id === id);
     if (item) item.pos = { ...me.pos };
   }
   recoverLostCargo(sim);
+  sim.lockedCrates.relink();
   sim.storeParcel.recover(true); // saved before parcels were things you carry
 
   sim['airDroppedCrates'] = new Set(session.airDropped.flatMap((id) => items.get(id)?.id ?? []));
@@ -399,6 +413,31 @@ function reopenLabVault(sim: GameSimulation, session: Session, away: number): vo
   if (vault && left > 0) pressDoor(vault, left);
 }
 
+/**
+ * Decrypter Keys opened locked crates before the Cracker did (#15). The save guard set them aside as goods this version
+ * doesn't know, wherever they were: each comes back as the $1,000 Clean one opening costs, and an order as what was paid.
+ */
+function refundDecrypterKeys(sim: GameSimulation): void {
+  const { career } = sim, KEY = 'decrypter_key';
+  let clean = 0, dirty = 0;
+  for (const [place, things] of Object.entries(career.kept ?? {})) {
+    const left = (things as { kind?: unknown; product?: unknown; price?: unknown; dirty?: unknown }[]).filter((x) => {
+      if (x.kind !== KEY && x.product !== KEY) return true;
+      const paid = typeof x.price === 'number' && x.price > 0 && x.price <= 1200 ? x.price : CRACKER_FEE;
+      if (x.product === KEY && x.dirty === true) dirty += paid;
+      else clean += x.product === KEY ? paid : CRACKER_FEE;
+      return false;
+    });
+    if (left.length) career.kept![place] = left;
+    else delete career.kept![place];
+  }
+  if (!clean && !dirty) return;
+  career.cleanCash += clean;
+  career.dirtyCash += dirty;
+  const back = [clean && `$${clean.toLocaleString()} Clean`, dirty && `$${dirty.toLocaleString()} Dirty`].filter(Boolean).join(' and ');
+  sim.sandbox.pushEvent(`Decrypter Keys are gone: you got ${back} back. Somebody in town opens crates now.`, 'gold');
+}
+
 export class SavedSession {
   private readonly tab = `${Date.now()}-${Math.random()}`;
   private inStep = false;
@@ -418,9 +457,11 @@ export class SavedSession {
     const away = this.awaySec(); // asked first: a session that can't be resumed is gone after trying
     const resumed = this.resume();
     if (!resumed) this.sim.wakeAtBed();
+    this.sim.resumeCritical(resumed);
     // resumed or not, leaving the game doesn't stop a Front Raid (#517)
     this.sim.frontRaid.catchUp(this.sim.city, this.sim.career, away, (text, tone) => this.sim.sandbox.pushEvent(text, tone));
     this.returnGoods();
+    refundDecrypterKeys(this.sim);
     this.attach();
     this.write();
     return resumed;

@@ -23,6 +23,8 @@ import { FREIGHT_TRUCK_ID, hasNewText, hauls, jobPin, TEXT_SENDER, textStage, te
 import { radioVolume, stepRadioVolume } from '../audio/radioVolume';
 import { FleetApp } from './fleetApp';
 import { getawayDetail, getawayRows } from './getawayCard';
+import { trialRows } from './trialHud';
+import { RACER, RACER_BODY, racerPins } from '../sim/racerTexts';
 import type { HudCallbacks } from './hud';
 import { carryPress, keyPressed, pageTurned } from './menuFeel';
 import { radioLabel } from './radioDisplay';
@@ -123,6 +125,7 @@ export function journal(s: SimSnapshot, city: CityConfig) {
       point: { label: node.name, x: node.x, z: node.z },
     });
   }
+  if (s.heistStep) entries.push({ title: 'Heist', detail: `${s.heistStep.title}: ${s.heistStep.main}` });
   entries.push(...lootEntries(city, s.localAgent, s.vehicles, s.items));
   const bundle = s.items.find(i => i.kind === 'cash_dirty' && !i.consumed && i.holderId === s.localAgent.id);
   if (bundle) {
@@ -172,12 +175,11 @@ function textCard(o: StreetOrder, hour: number, career: SimSnapshot['career'], l
 
 function risk(level: number) {
   if (level === 0) return 'You are clean. A mask in sight raises suspicion.';
-  if (level < HEAT.chase) return 'Keep a low profile.';
-  if (level < HEAT.aggressive) return 'Police chase you. Stop near a cop and you’re busted.';
-  if (level < HEAT.lockdown) return 'They chase harder.';
-  if (level >= HEAT.hideoutRisk) return 'Lockdown. Your hideout is likelier to be raided.';
-  if (level === HEAT.lockdown) return 'Two bridges close: take the green gantry. Fronts can be raided.';
-  return 'Bridges stay closed. Fronts can be raided.';
+  if (level < HEAT.aggressive) return 'Officers come to detain you. Stop near a cop and you’re busted.';
+  if (level < HEAT.shoot) return 'Cruisers try to spin your car out. Blockades go up ahead.';
+  if (level < HEAT.lockdown) return 'Police shoot. Spike strips go down ahead. Fronts can be raided.';
+  if (level < HEAT.citywide) return 'Two bridges close: take the green gantry. A helicopter tracks you.';
+  return 'Every bridge closed. Cops shoot on sight. Your hideout is likelier to be raided.';
 }
 
 export class BurnerPhone {
@@ -194,7 +196,7 @@ export class BurnerPhone {
   now = () => performance.now() / 1000;
   private readonly fleet = new FleetApp();
 
-  constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onFleet' | 'onCancelJob' | 'onStreetOrder' | 'onTexts' | 'onGetaway'>, close: () => void) {
+  constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onFleet' | 'onCancelJob' | 'onStreetOrder' | 'onTexts' | 'onGetaway' | 'onTrial'>, close: () => void) {
     this.menu = new PhoneMenu(actions, close);
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-label', 'Burner phone');
@@ -227,6 +229,14 @@ export class BurnerPhone {
       else if (action.startsWith('getaway-accept-')) {
         actions.onGetaway('accept', action.slice(15));
         return close();
+      }
+      else if (action.startsWith('trial-pin-')) {
+        actions.onTrial('pin', action.slice(10));
+        return this.menu.map();
+      }
+      else if (action === 'delete-racer') {
+        actions.onTrial('delete-text');
+        this.menu.app = undefined;
       }
       else if (action === 'getaway-pin') {
         actions.onGetaway('pin');
@@ -306,7 +316,7 @@ export class BurnerPhone {
   }
 
   open(s: SimSnapshot) {
-    this.menu.app = hasNewText(s.career) ? 'Texts' : undefined;
+    this.menu.app = hasNewText(s.career) || s.career.racerText === 'new' ? 'Texts' : undefined;
     this.homeFocus = s.career.streetOrders?.offers.some(o => o.status === 'pending') ? 'Texts' : 'Jobly';
     this.shownApp = this.menu.app; // opening the phone has its own way in
     this.update(s, true);
@@ -352,6 +362,7 @@ export class BurnerPhone {
     const leaving = this.leaving?.key;
     const app = this.menu.app;
     if (app === 'Texts' && (hasNewText(c) || c.welcome?.opened === false)) this.actions.onTexts('read');
+    if (app === 'Texts' && c.racerText === 'new') this.actions.onTrial('read-text');
     const clock = formatTownClock(s.townClock);
     const raid = c.activeRaid;
     const job = c.activeFreightJob;
@@ -382,7 +393,7 @@ export class BurnerPhone {
     const accent = app ? apps[app][0] : '#66efd0';
     let body = '';
     if (!app) {
-      const badges: Partial<Record<App, number>> = { Heat: raid ? 1 : 0, Jobly: job || s.getaway ? 0 : 1, Texts: orders.filter(o => o.status === 'pending').length + (hasNewText(c) ? 1 : 0) };
+      const badges: Partial<Record<App, number>> = { Heat: raid ? 1 : 0, Jobly: job || s.getaway ? 0 : 1, Texts: orders.filter(o => o.status === 'pending').length + (hasNewText(c) ? 1 : 0) + (c.racerText === 'new' ? 1 : 0) };
       body = '<div class="bp-grid">' + (Object.keys(apps) as App[]).map(name => {
         const [color, path] = apps[name];
         const get = name === 'Fleet' && !hasFleetApp(c);
@@ -415,6 +426,7 @@ export class BurnerPhone {
         <p>Night pay +${CURFEW_BONUS}%${inCurfew(hour) ? ' (included)' : ', 22:00–05:00'}. Damage and delays cut pay.${supplied ? ` Town supply ${supplied} today (included).` : ''}${job && leaving !== 'freight' ? '<br>Press another run twice to swap.' : ''}</p>
         ${rows}
         ${getaway.note}
+        ${trialRows(c, s.townClock.day)}
         </div>`;
     } else if (app === 'Taxi') {
       body = s.taxi ? cabOnDuty(s.taxi, job, s.localVehicle?.pos ?? s.localAgent.pos) : cabApp(s);
@@ -442,10 +454,17 @@ export class BurnerPhone {
         return `<p class="bp-text" ${newest ? '' : 'data-old'}>${text(t.body)}</p>`
           + (newest ? t.buttons.map(b => `<button data-action="${b.action}">${b.label}</button>`).join('') + (t.note ? `<p class="bp-note">${text(t.note)}</p>` : '') : '');
       }).join('') + `<button class="bp-quiet" data-action="stop-texts">${textStage(c) === 5 ? 'Delete these texts' : 'Skip all of Sal’s texts'}</button>`;
+      const racer = c.racerText === 'new' || c.racerText === 'read';
+      if (racer) {
+        const pins = racerPins(this.city, s.localAgent.pos);
+        body += `<small>${text(RACER.toUpperCase())}</small>` + pins.map((p) =>
+          `<p class="bp-text">${text(RACER_BODY[p.kind])}</p><button data-action="trial-pin-${p.id}">Show ${text(p.name)}</button>`).join('')
+          + '<button class="bp-quiet" data-action="delete-racer">Delete this text</button>';
+      }
       if (orders.length) {
-        body += (thread.length ? '<small>CUSTOMERS</small>' : '') + orders.map(o => textCard(o, hour, c, leaving)).join('')
+        body += (thread.length || racer ? '<small>CUSTOMERS</small>' : '') + orders.map(o => textCard(o, hour, c, leaving)).join('')
           + `<p>The clock starts when you accept. Pays Clean Cash, +${CURFEW_BONUS}% 22:00–05:00${inCurfew(hour) ? ' (included)' : ''}.${supplyTag(c, 'street') ? ` Town supply ${supplyTag(c, 'street')} today (included).` : ''} Police take the package if they search you.</p>`;
-      } else if (!thread.length) {
+      } else if (!thread.length && !racer) {
         body = '<h2>No new texts</h2><p>Customers text when you have no Heat. Fetch their package at a dead-drop, bring it in time, get Clean Cash.</p>';
       }
     } else if (app === 'Radio') {

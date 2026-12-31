@@ -393,7 +393,7 @@ export const belowGroundScenarios: { name: string; run: (h: AgentHarness) => voi
       giveItemToAgent(me, loot);
       me.activeSlot = me.slots.indexOf(loot.id);
       expect(!h.observe().prompt, `nothing in reach through the street: ${h.observe().prompt}`);
-      h.press('hand_off');
+      h.press('give');
       expect(loot.holderId === me.id, 'nothing is handed through the street');
       h.press('enter_exit');
       expect(!me.vehicleId, 'nor does anyone get in');

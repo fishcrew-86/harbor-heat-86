@@ -187,7 +187,6 @@ export const townSupplyScenarios: { name: string; run: (h: AgentHarness) => void
       const front = h.sim.city.frontBusinesses[0]!;
       c.ownedFrontIds = [front.id];
       c.bankCash = 0;
-      c.dailyRent = 0;
       c.townSupply = recordFreightSupply(undefined, 'freight_east_depot', c.day).next;
       advanceWorkDay(c, h.sim.city, () => {}, () => 0.99);
       const expected = Math.round(front.dailyCleanRevenue * 1.1);

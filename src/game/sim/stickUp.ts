@@ -92,6 +92,13 @@ export function readTills(raw: unknown): Tills {
   return out;
 }
 
+/** At the till on the clerk's side of the counter, never across it (#882) */
+function behind({ till, clerk }: Shop, pos: Vec3, slack = 0): boolean {
+  const x = clerk.x - till.x, z = clerk.z - till.z;
+  const past = ((pos.x - till.x) * x + (pos.z - till.z) * z) / Math.hypot(x, z);
+  return distXZ(pos, till) <= STICK_UP.reach + slack && past >= STICK_UP.behind - slack;
+}
+
 export class StickUps {
   private readonly shops = new Map<string, Shop>();
   private readonly scenes = new Map<string, Scene>();
@@ -115,9 +122,11 @@ export class StickUps {
     this.hold = this.pending = null;
   }
 
-  /** 0..1 while emptying a till */
-  get progress(): number | null {
-    return this.hold ? this.hold.run.breachProgress : null;
+  /** The till being emptied or forced, in seconds */
+  get holding(): { sec: number; need: number; label: string } | null {
+    if (!this.hold) return null;
+    const { run, people } = this.hold;
+    return { sec: run.breachProgress * run.breachSec, need: run.breachSec, label: people[0].body.state === 'dead' ? 'Forcing the register' : 'Emptying the till' };
   }
 
   /** Clerks and customers near enough to be seen, for drawing */
@@ -218,14 +227,14 @@ export class StickUps {
     const clerkState = scene.people[0].body.state;
     if (clerkState === 'dead') {
       if (!this.full(scene, tills)) return loot ? null : 'This till is empty · let it fill up again';
-      if (distXZ(me.pos, scene.shop.till) > STICK_UP.reach) return 'Clerk is dead · get to the till to force it';
+      if (!behind(scene.shop, me.pos)) return 'Clerk is dead · get behind the counter to force the till';
       if (tools?.hasLockpick) return '[E] Hold to lockpick the register (silent)';
       if (tools?.hasCrowbar) return '[E] Hold to pry register with Crowbar (fast, LOUD)';
       return 'Clerk is dead · need a Lockpick (silent) or Crowbar (loud)';
     }
     if (clerkState !== 'heldUp') return null;
     if (!this.full(scene, tills)) return loot ? null : 'This till is empty · let it fill up again';
-    return this.atTill(gunmen) ? '[E] Hold to empty the till' : 'Keep the clerk covered · get to the till and hold [E]';
+    return this.atTill(gunmen) ? '[E] Hold to empty the till' : 'Keep the clerk covered · get behind the counter and hold [E]';
   }
 
   /** Standing at a full till without what it takes: what is still missing. `gunSlot`: 1 to 3, or 0 without a gun on you. */
@@ -264,12 +273,12 @@ export class StickUps {
     return !till || (till.readyIn <= 0 && till.visit === scene.visit);
   }
 
-  private atTill(gunmen: readonly Gunman[], reach: number = STICK_UP.reach): Scene | null {
+  private atTill(gunmen: readonly Gunman[], slack = 0): Scene | null {
     const me = gunmen.find((g) => g.isLocal);
     if (!me) return null;
     for (const s of this.scenes.values()) {
       const state = s.people[0].body.state;
-      if ((state === 'heldUp' || state === 'dead') && inside(s.shop.building, me.pos) && distXZ(me.pos, s.shop.till) <= reach) return s;
+      if ((state === 'heldUp' || state === 'dead') && inside(s.shop.building, me.pos) && behind(s.shop, me.pos, slack)) return s;
     }
     return null;
   }
@@ -344,7 +353,7 @@ export class StickUps {
   private stepHold(dt: number, { gunmen, interactHeld, tills }: StickUpWorld): void {
     const scene = this.hold;
     if (!scene) return;
-    if (!interactHeld || !this.full(scene, tills) || this.atTill(gunmen, STICK_UP.reach + 0.5) !== scene) {
+    if (!interactHeld || !this.full(scene, tills) || this.atTill(gunmen, 0.4) !== scene) {
       scene.run.breachProgress = 0;
       this.hold = null;
       return;

@@ -1,3 +1,4 @@
+import { GALLERY_ID, GALLERY_FURNITURE, GALLERY_VOLUMES, SHELL_SOLIDS } from './artGallery';
 import type { CityConfig, PropDef } from './types';
 
 /**
@@ -36,8 +37,10 @@ const ROOMS: Record<string, Solid[]> = {
   ],
   bldg_fence: at('chair', [[2.6, 4.7], [6.5, 3.4]], 0.6, 0.6, 1.1),
   bldg_pierlight_casino: [
-    ['vault_door', -12.9, -0.57, 0.7, 1.85, 2.4],
-    ['day_gate', -15.3, 2.7, 0.4, 2, 2.4],
+    // the bars round the vault's entrance: either side of the bar door, and back to the wall
+    ['vault_bars_w', -15.92, 3.5, 1.44, 0.1, 3],
+    ['vault_bars_e', -12.63, 3.5, 1.16, 0.1, 3],
+    ['vault_bars_side', -12.05, 2.36, 0.1, 2.28, 3],
     ['cash_pallet', -9.8, 3.4, 1.3, 0.6, 1.15],
     ['safe', -11, -10.2, 0.8, 0.8, 0.9],
     ...at('dealer', [[1, -4.55], [1, 2.45], [6, -4.55], [6.3, 2.3], [11.5, 2.85], [11.5, -2.85]], 0.6, 0.3, 1.85),
@@ -48,16 +51,6 @@ const ROOMS: Record<string, Solid[]> = {
     ['hub_typing_desk', -13, -9.95, 1.7, 0.8, 0.8, 4.5],
     ['wardrobe', -16.2, 3.2, 0.7, 1.4, 2, 4.5],
     ['television', -13.6, 1.5, 1, 0.5, 1, 4.5],
-  ],
-  bldg_art_gallery: [
-    ['leaning_frames', 16, -4.6, 0.7, 1.9, 1.5],
-    ['sheeted_sculpture', 5.8, 1.6, 0.9, 0.9, 1.7],
-    ['crate', 5.45, -1.1, 0.4, 1.4, 1.6],
-    ['climate_unit', 7, -1.4, 1.2, 0.6, 1.8],
-    ['vault_door', 9.85, -1.62, 2.3, 0.35, 2.9],
-    ['offcut_bin', 16.5, -2.9, 0.6, 0.6, 0.7],
-    ['rope', 8, 6.1, 1.6, 0.2, 0.95],
-    ['hand_truck', 13.25, 6.5, 0.7, 0.5, 1.3],
   ],
   bldg_armored_depot: [
     ['cash_pallet', -12.8, 9.6, 1.2, 1, 0.66],
@@ -97,5 +90,9 @@ export function addRoomSolids(city: CityConfig): CityConfig {
       id: `${prefix}${b.id}_${name}`, kind: 'counter', x: b.x + x, z: b.z + z, baseY: b.baseY + floor,
       width, depth, height, yaw: 0, color: 0, solid: true,
     })));
-  return { ...city, props: [...city.props, ...place(ROOM_SOLID_ID, ROOMS), ...place(OUTSIDE_SOLID_ID, OUTSIDE)] };
+  const g = GALLERY_VOLUMES.ground;
+  const shell = [...SHELL_SOLIDS, ...GALLERY_FURNITURE].map(({ name, x, z, w, d, y0, y1 }): PropDef => ({
+    id: `${ROOM_SOLID_ID}${GALLERY_ID}_${name}`, kind: 'partition', x: g.x + x, z: g.z + z, baseY: y0, width: w, depth: d, height: y1 - y0, yaw: 0, color: 0, solid: true,
+  }));
+  return { ...city, props: [...city.props, ...place(ROOM_SOLID_ID, ROOMS), ...place(OUTSIDE_SOLID_ID, OUTSIDE), ...shell] };
 }

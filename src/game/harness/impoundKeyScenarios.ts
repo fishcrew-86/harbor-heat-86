@@ -1,6 +1,7 @@
 import { getHideoutPlacementSlots } from '../data/hideoutCatalog';
 import type { ItemKind } from '../data/types';
 import type { AgentHarness } from './agentHarness';
+import { leaveCell } from './leaveCell';
 
 /** The Key Rack after an arrest: the car you were in is at the precinct, the other one hangs at home. */
 
@@ -36,6 +37,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       sedan.driverId = me.id;
       (sim as unknown as { triggerBusted(a: unknown): void }).triggerBusted(me);
       expect(sedan.impounded && c.roadKey === sedan.id, 'the sedan should be at the precinct');
+      leaveCell(h);
       h.cheatCash(0, 0);
       c.bankCash = 0;
 

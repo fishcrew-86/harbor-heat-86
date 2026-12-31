@@ -261,7 +261,7 @@ export const firstSessionScenarios: FirstSessionScenario[] = [
     run: () => {
       const listed = new Set(CONTROL_GROUPS.flatMap((g) => g.rows.flatMap((r) => r.codes ?? [])));
       const source = readFileSync(new URL('../index.ts', import.meta.url), 'utf8');
-      const used = new Set(Array.from(source.matchAll(/'((?:Key[A-Z]|Digit\d|Bracket\w+|Arrow\w+|Shift\w+|Alt\w+|Space|Escape|F11|Comma|Period))'/g), (m) => m[1]));
+      const used = new Set(Array.from(source.matchAll(/'((?:Key[A-Z]|Digit\d|Bracket\w+|Arrow\w+|Shift\w+|Alt\w+|Space|Tab|Escape|F11|Comma|Period))'/g), (m) => m[1]));
       used.delete('KeyV'); // debug only
       used.delete('KeyZ'); // shift down: the gearbox is automatic, so it changes nothing
       const missing = [...used].filter((k) => !listed.has(k));

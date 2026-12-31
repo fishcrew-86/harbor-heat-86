@@ -1,5 +1,5 @@
 import { createEmptyPlayerInput } from '../sim/botAI';
-import type { PlayerInput } from '../data/types';
+import type { PlayerInput, UtilityToolId } from '../data/types';
 import { GameSimulation } from '../sim/simulation';
 import { AgentHarness, TICK_DT } from './agentHarness';
 import { CrewHost, type Caller } from '../../../server/crewHost';
@@ -48,6 +48,14 @@ export interface Books {
   goods: string;
 }
 
+const lent = new WeakMap<AgentHarness, UtilityToolId[]>();
+/** Gives a player a tool the scenario needs, left out of their books */
+export function lend(h: AgentHarness, tool: UtilityToolId): void {
+  if (h.sim.career.utilityBelt[tool]) return;
+  h.cheatGiveTool(tool);
+  lent.set(h, [...(lent.get(h) ?? []), tool]);
+}
+
 /** What a player has: every dollar they hold, and every item in their hands, vehicles, home and world */
 export function booksOf(h: AgentHarness): Books {
   const c = h.sim.career;
@@ -58,7 +66,7 @@ export function booksOf(h: AgentHarness): Books {
     ...live.map((i) => i.kind),
     ...c.placeableInventory.map((i) => `packed ${i.kind}`),
     ...c.hiddenItems.map((i) => `hidden ${i.kind}`),
-    ...Object.entries(c.utilityBelt).filter(([, has]) => has).map(([tool]) => `tool ${tool}`),
+    ...Object.entries(c.utilityBelt).filter(([tool, has]) => has && !lent.get(h)?.includes(tool as UtilityToolId)).map(([tool]) => `tool ${tool}`),
   ];
   return {
     money: Math.round(c.cleanCash + c.bankCash + c.dirtyCash + c.hideoutDirtyCash + c.safeDirtyCash + cash + safes - c.loanSharkDebt),
@@ -84,6 +92,7 @@ export class CoopRoom {
   private readonly restore: () => void;
   /** The crew server, when they play through one */
   server: CrewHost | null = null;
+  private code = CODE;
   readonly store = new MemorySaveStore();
   private readonly links = new Map<Player, CrewLink>();
 
@@ -184,8 +193,10 @@ export class CoopRoom {
     Date.now = () => Math.floor(this.nowMs);
   }
 
-  startServer(): void {
-    this.server = new CrewHost(CODE, this.store, () => Math.floor(this.nowMs), (run, ms) => this.later(ms, run), nameOf);
+  /** Players who knock from now on use its code */
+  startServer(code = CODE): void {
+    this.code = code;
+    this.server = new CrewHost(code, this.store, () => Math.floor(this.nowMs), (run, ms) => this.later(ms, run), nameOf);
   }
 
   linkOf(h: AgentHarness): CrewLink {
@@ -200,7 +211,7 @@ export class CoopRoom {
   }
 
   /** What a browser gets for this code and name. `onTime` runs while it waits. */
-  knock(p: Player, code = CODE): CrewLink | JoinError {
+  knock(p: Player, code = this.code): CrewLink | JoinError {
     let answer: CrewLink | JoinError | null = null;
     this.as(p, () => CrewLink.knock({ url: RELAY, code, key: keyOf(p.name), name: p.name }, (a) => { answer = a; }));
     for (let i = 0; i < 600 && !answer; i++) this.step(new Map(), TICK_DT);

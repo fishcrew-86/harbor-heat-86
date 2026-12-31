@@ -122,7 +122,7 @@ export function pickContextualTooltip(
   }
 
   const hasPendingText = Boolean(snap.career.streetOrders?.offers.some((o) => o.status === 'pending'));
-  if (!seen.has('phone') && (hasPendingText || (elapsedSec >= 6 && !snap.career.activeFreightJob && !snap.streetOrder))) {
+  if (!seen.has('phone') && !snap.heistStep && (hasPendingText || (elapsedSec >= 6 && !snap.career.activeFreightJob && !snap.streetOrder))) {
     return CONTROL_TIPS.phone;
   }
 
@@ -137,7 +137,7 @@ export function pickContextualTooltip(
     return CONTROL_TIPS.reload_suppressor;
   }
 
-  if (!seen.has('help') && elapsedSec >= 15) {
+  if (!seen.has('help') && !snap.heistStep && elapsedSec >= 15) {
     return CONTROL_TIPS.help;
   }
 

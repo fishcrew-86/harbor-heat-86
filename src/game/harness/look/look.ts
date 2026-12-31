@@ -37,6 +37,8 @@ const UI_TARGETS: Record<string, { selector: string | null; panel?: 'pause' | 's
   'bottom-left': { selector: '.sr-bottom-left' },
   'bottom-right': { selector: '.sr-bottom-right' },
   prompt: { selector: '.sr-prompt' },
+  // --do "cheat cash_prompt=Sam:1" (#778)
+  'cash-gift': { selector: '.cg-prompt' },
   phone: { selector: '.sr-phone-modal', panel: 'phone' },
   // whichever item screen --do opened, e.g. --do "cheat station=laptop" (#542)
   screen: { selector: '.is-screen', panel: 'screen' },

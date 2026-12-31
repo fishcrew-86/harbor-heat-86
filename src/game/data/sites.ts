@@ -51,6 +51,8 @@ export const SITES: Site[] = [
       // the front desk faces West Harbor Ave; the lot is the strip between the precinct and the road
       impound_counter: { x: -145, baseY: 0, z: 2, yaw: Math.PI / 2 },
       impound_lot: { x: -137, baseY: 0, z: -12, yaw: 0 },
+      // the police helicopter waits on the precinct roof (#47)
+      helipad: { x: -162, baseY: 15, z: -6, yaw: 0 },
     },
   },
   {
@@ -143,9 +145,9 @@ export const SITES: Site[] = [
     district: 'Scrapyard & Auto District',
     tierHint: 'exterior',
     nodes: {
-      sedan_parking: { x: 38, baseY: 0, z: -68, yaw: Math.PI },
+      sedan_parking: { x: 35.2, baseY: 0, z: -80.9, yaw: -Math.PI / 2 },
       /** Street outside the ground-floor entrance, lined up with the ramp to deck 1 (review drives, #30) */
-      drive_in: { x: 26, baseY: 0, z: -46, yaw: Math.PI },
+      drive_in: { x: 18, baseY: 0, z: -46, yaw: Math.PI },
       dead_drop: { x: 63, baseY: 0, z: -55, yaw: Math.PI },
     },
   },
@@ -165,6 +167,8 @@ export const SITES: Site[] = [
     nodes: {
       dock_fishing: { x: -76, baseY: 0, z: 70, yaw: 0 },
       dropoff: { x: -76, baseY: 0, z: 64, yaw: 0 },
+      // a Locked Dockside Crate washes up here (#15)
+      crate_cache: { x: -70, baseY: 0, z: 68, yaw: Math.PI * 0.75 },
     },
   },
   {
@@ -234,19 +238,10 @@ export const SITES: Site[] = [
     },
   },
   {
-    id: 'bldg_alley_west',
-    district: 'Chrome Alley',
-    tierHint: 'exterior',
-    nodes: {
-      breach: { x: -51, baseY: 0, z: 14, yaw: 0 },
-    },
-  },
-  {
     id: 'bldg_front_pawn',
     district: 'Chrome Alley',
     tierHint: 'quick_stop',
     nodes: {
-      shakedown: { x: -76, baseY: 0, z: 14, yaw: 0 },
       // indoors, on the customer's side of the desk in the pawn shop's back office (#317)
       loan_shark: { x: -92.8, baseY: 0, z: 14, yaw: -Math.PI / 2 },
       // the pavement outside the big window: kept clear of street furniture, so the display shows

@@ -3,9 +3,10 @@ import { isGun } from '../data/gunConfig';
 import { ITEM_TEMPLATES } from '../data/itemConfig';
 import type { ItemEntity, ItemKind } from '../data/types';
 import type { LootMessage } from '../net/roomSync';
+import { readBag } from './bustPenalty';
 import { createItem } from './itemSystem';
 
-const LOOT_KINDS: readonly ItemKind[] = ['cash_dirty', 'cyber_stash', 'lab_sample', 'vault_duffel', 'garbage_bag'];
+const LOOT_KINDS: readonly ItemKind[] = ['cash_dirty', 'cyber_stash', 'lab_sample', 'vault_duffel', 'garbage_bag', 'seized_duffel'];
 /** A pickup the server hasn't answered by now is forgotten here; the answer still counts when it comes (s) */
 const ANSWER_SEC = 3;
 const SAVED_PICKUPS = 50;
@@ -13,7 +14,7 @@ const SAVED_PICKUPS = 50;
 const isLoot = (kind: ItemKind): boolean => isGun(kind) || LOOT_KINDS.includes(kind);
 /** Cargo of a job, furniture and crates of a run belong to one player and stay in their game */
 const canShare = (i: ItemEntity): boolean =>
-  isLoot(i.kind) && !i.chute && !i.freightJobId && !i.movingOwner && !i.placedHideoutItemId && !i.secretStashId;
+  isLoot(i.kind) && !i.chute && !i.freightJobId && !i.movingOwner && !i.placedHideoutItemId && !i.secretStashId && !i.heistLoot;
 
 interface Room {
   readonly peerId: string;
@@ -154,7 +155,7 @@ export class SharedLoot {
           return;
         }
         if (item) this.remove(id, item);
-        if (wanted) this.say(`${this.room.peers.get(by)?.name ?? 'Someone'} got there first.`);
+        if (wanted) this.say(item?.bag && !by ? 'Too late: the duffel is gone.' : `${this.room.peers.get(by)?.name ?? 'Someone'} got there first.`);
         break;
       }
       case 'loot_refused': {
@@ -187,6 +188,7 @@ export class SharedLoot {
     const item = this.offered.get(wire.id) ?? fromWire(wire);
     this.offered.delete(wire.id);
     if (!item) return;
+    if (item.bag && wire.bag) item.bag.leftSec = wire.bag.leftSec; // the server's clock ran on through a reload
     item.townLootId = wire.id;
     item.lootOffer = undefined;
     this.ground.set(wire.id, item);
@@ -204,12 +206,15 @@ function toWire(id: string, i: ItemEntity): LootWire {
   return {
     id, kind: i.kind, label: i.label, value: i.value, pos: { ...i.pos }, vel: { ...i.vel }, yaw: i.yaw,
     ammo: i.ammo, spareAmmo: i.spareAmmo, suppressor: i.suppressor, trashCount: i.trashCount,
+    ...(i.bag ? { bag: { ...i.bag, goods: i.bag.goods.map((g) => ({ ...g })) } } : {}),
   };
 }
 
 /** Null for something this game doesn't know */
-function fromWire({ id: _id, kind, pos, vel, ...rest }: LootWire): ItemEntity | null {
+function fromWire({ id: _id, kind, pos, vel, bag: sent, ...rest }: LootWire): ItemEntity | null {
   const known = Object.keys(ITEM_TEMPLATES).find((k) => ITEM_TEMPLATES[k].kind === kind);
   if (!known || !isLoot(ITEM_TEMPLATES[known].kind)) return null;
-  return Object.assign(createItem(known, pos), { ...rest, vel: { ...vel }, grounded: false });
+  const bag = readBag(sent) ?? undefined;
+  if (kind === 'seized_duffel' && !bag) return null; // an older server left out what is in it
+  return Object.assign(createItem(known, pos), { ...rest, bag, vel: { ...vel }, grounded: false });
 }

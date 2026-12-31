@@ -141,14 +141,14 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Status:** Proposed
 - **Decision:**
   - **Cash is physical.** Clean Cash splits into the **Wallet** (on you, can be robbed) and the **Bank** (safe). Dirty Cash exists on you, at your hideout, or in a front's safe.
-  - **Busts** confiscate only **Illicit Goods** on you and in your vehicle, including dirty cash, weapons and contraband tools (ADR-025). Legit cargo is kept. A fine scaled to the offense is paid from Clean Cash, with any shortfall added to Loan Shark Debt, and the vehicle is **impounded** until a fee is paid.
+  - **Busts** take **all** the Dirty Cash on you, at most **one** contraband tool, and all weapons and illicit cargo, which lie in a **Seized Duffel** near the spot for five minutes, for you or a friend to take back (#804). Job cargo is lost; legit cargo is kept. Your vehicle is **impounded** until a fee is paid only if you were caught in it, or you drove it while wanted and left it within 24 m of where you were caught; any other stays where it was, unsearched (only an island dock's boat, if wrecked or still out there, is brought to town). You wake up in a police cell and choose: pay a **Bond** from Clean Cash (Wallet, then Bank; it grows with Heat and what they found, $1,000 at least, so it always costs more than the hospital), or do **Community Service**: an orange vest and one bag of six pieces of litter, found around town without markers and put in a city bin. Friends can help fill it, or hand over cash for the bond through the bars. Or **wait for your crew**: a friend at the cell door breaks it open, slowly and quietly with a Lockpick or fast and loudly with a Crowbar. You then owe nothing for this bust, but you are both wanted at three stars at least. Until that is done the police hold your vehicle keys and your Bank is frozen. A bust never adds Loan Shark Debt. A cab offers a cheap ride back into town.
   - **Exposure** measures how much the police can tie crimes to you personally. Being caught with Illicit Goods raises it (ADR-027). It decays slowly over time and faster through bribes, changing your look, moving hideouts, community service and legit work.
   - **Hideout Raids** become more likely as Exposure rises. They confiscate all illicit goods and dirty cash that the player has not put in **Hidden Storage**. The starter garage has little hidden storage; upgraded hideouts add hidden storage and secret rooms.
   - **Going down** (0 health) sends you to the hospital with a bill; you lose illicit goods and dirty cash on you, and a gang that downs you also takes the clean cash in your Wallet. A player in a party is knocked first and can be revived (ADR-032).
   - **Dirty Cash vs. Clean Cash (#729):** Dirty Cash comes from bank/vault/Big Score heists and money printers, and **cannot be spent** directly on items, tools, fronts, or property. Mugging pedestrians at gunpoint and selling illegal goods (Fence, Tunnel Fence Truck, street orders) pay **Clean Cash**.
   - **Laundering (#729):** Happens through **Front Businesses** (steady, capped daily, raid risk; Dirty Cash sits in the front's safe and reaches the Bank bit by bit) **or** by **gambling Dirty Cash at the Pierlight Casino** (risky; winnings and push rebates pay out in Clean Cash).
 - **Rationale:** In the blind QA pass, busts cost nothing (cash untouched, vehicle repaired, heat reset), the mask only added heat, and the hideout was perfectly safe, so the crime loop had no stakes. Making cash and goods physical gives every carry, stash and hideout upgrade a meaning. Exposure separates *how hot you are right now* (heat) from *how much the police know about you* (Exposure), which gives the mask and legit work (Play Your Way, ADR-001) a real purpose. Builds on ADR-006's hideout raids.
-- **Considered Options:** Take a fixed share of an abstract dirty-cash balance on bust (rejected: no reason to stash); drive hideout raids from heat (rejected: heat already resets on bust, and the mask would have no long-term effect); keep busts free (rejected: no risk in the crime loop).
+- **Considered Options:** Take a fixed share of an abstract dirty-cash balance on bust (rejected: no reason to stash); take a share that grows with Heat (rejected in #804: cash on you should be at real risk, and the stash is there for it); impound every car nearby (rejected in #804: a car parked away from any crime did nothing wrong); a fine with the shortfall as debt (rejected in #804: community service gets a broke player going again); drive hideout raids from heat (rejected: heat already resets on bust, and the mask would have no long-term effect); keep busts free (rejected: no risk in the crime loop).
 
 ---
 
@@ -212,6 +212,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Status:** Proposed
 - **Decision:**
   - Every **Big Score** interior (bank, casino-hotel, art gallery, jewelry exchange, armored-car depot, police evidence lockup) follows one layout template, in the spirit of heist games like Payday. The template takes their structure, not their maps; no level copies a real game's layout.
+  - **A heist is played, not started.** No heist begins from an "[E] Start" prompt, and no timer alone pays one out. Players get in, deal with what guards the loot, and carry it away.
   - **Three zones**, each a Site area with named nodes:
     - **Public:** the lobby, shop floor or casino floor. Anyone can walk in unmasked. It has the counter or display cases.
     - **Staff:** offices, a break room and a **security room** with camera monitors, behind locked or keycard doors.
@@ -224,7 +225,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
     - **Already on `main`:** `front_entry` and `counter` (as on Quick Stops), `breach` for the secure-zone door and `vault` for the loot (as the heist Placements use).
     - **From the reference bank (preview branch):** `side_entry` (side door), `back_entry` (rear or alley service door), `roof_access` (where the roof route arrives on the roof), `roof_entry` (the hatch or roof door into the building) and `security_office`.
     - **New with this template:** `getaway`, plus `guard_*` and `camera_*` posts.
-    - Quick Stops on `main` have only `front_entry`, `back_room`, `counter` and `shakedown`. `back_entry` is a new name for them too: Quick Stops gain it for their back door when they're next touched.
+    - Quick Stops on `main` have only `front_entry`, `back_room` and `counter`. `back_entry` is a new name for them too: Quick Stops gain it for their back door when they're next touched.
   - **Reference build:** Harbor Credit Bank on the North Exchange preview (#40; [`src/game/data/harborBank.ts` at c36c5c3](https://github.com/Dudeltron14/harbor-heat-86/blob/c36c5c3a161b0a0fc3e37eee47dac86768ccd587/src/game/data/harborBank.ts), not on `main` yet): public lobby with teller stations, a separate security corridor to the vault, a west side door and rear service door, an east service stair to the roof, and a roof hatch down into security. It has `front_entry`, `counter`, `side_entry`, `back_entry`, `roof_access`, `roof_entry`, `security_office` and `vault`. It still **lacks** `breach`, `getaway`, `guard_*` and `camera_*`; they're added when the bank gets its heist wiring.
   - **Quick Stops** use a reduced version: a public front with a counter, a back room, and front and back doors.
   - **Review:** this checklist is an **addition** to the Rule 7 blind A/B review, not a replacement. The reviewer compares captures under randomized labels as usual: for a change to an existing building, before against after; for a new building with no "before", the new building against the reference bank from matching views. It is asked about the points above: the zones, the entries, cover, the interior second level and the carry-out route (front approach, each entry, the main room from the mezzanine, the secure room, the carry-out route).
@@ -269,6 +270,10 @@ This document records every locked design decision made for **Harbor Heat '86** 
     - **Tier 3 Hidden Rooms** are walk-in concealed chambers where players can place and run live Money Printers and Power Coolers.
     - **Secret Door & Raids:** A Tier 3 Hidden Room's secret door opens with `[E]` and **auto-closes after 10 seconds**, keeping everything inside permanently raid-proof.
     - **Shared Power Limit:** Live equipment inside a Tier 3 Hidden Room shares the Hideout's single Power Limit (4 / 8 / 14 by tier, per ADR-019) — anything that physically fits draws from the same Hideout power budget.
+  - **Fuse Box, Battery Bank & Vent Filter (#806):**
+    - Every Hideout's **Fuse Box** gives each powered item a breaker. Power goes to the top breakers first. Players switch rigs off or move them up; a new rig starts at the bottom.
+    - A **Battery Bank** adds 2 power to the limit, one per Hideout.
+    - Printers left running are loud: once you have any Exposure, each unit of power they use adds 2% to the day's raid chance. A **Vent Filter** hides every printer within 3.5 m and needs no power. Numbers are open to tuning.
   - **Visiting Friends' Hideouts:** Hideout interactions (placing, picking up, collecting, opening Hidden Storage) are **owner-only by default**. Friends can visit and walk inside, but cannot move or take the owner's gear (an optional co-op permission toggle may be added later).
 - **Rationale:**
   - Physically visiting For Sale properties and hauling Moving Boxes/Crates on "Moving Day" ties Hideout upgrades directly into Harbor Heat '86's driving, hauling, and neighborhood-exploration loops ("Play Your Way") without punishing players with lost or force-refunded gear.
@@ -287,6 +292,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Status:** Proposed
 - **Decision:**
   - **Grand Heist Footprint Scale:** Major heist locations (Casino-Hotel, Art Gallery, Armored-Car Depot, Bank, Jewelry Exchange, Evidence Lockup) and major warehouses are scaled to occupy **50%–75% of their city block**, reserving the remaining 25%–50% for flanking alleys, loading/getaway bays, exterior fire escapes, and street cover (preserving ADR-020's four entries).
+  - **The Art Gallery goes first (#858),** ahead of the MVP: a contemporary landmark on its present lot, in smooth curved bands of pale stone like the Guggenheim, with its art kept inside, about 44×22 m with a top floor leaning out over the canal, three gallery floors and a walkable roof (Tier 4). Boats keep a clear channel past it. The other buildings keep their size until after the MVP (#242).
   - **4-Tier Verticality Ladder (`docs/VERTICALITY_SPEC.md`):**
     - **Tier 1 (`F1 + Roof`):** Quick Stops, small shops, starter bays.
     - **Tier 2 (`F1 → F2 + Roof`):** Mid-size interiors and warehouses (stairs, mezzanines/catwalks, roof hatch).
@@ -296,7 +302,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Elevators (1980s OTIS Flavor):** All in-game elevators are subtly styled as classic **OTIS** lifts (understated brass `OTIS` nameplate on the transom/panel, brass/steel bi-parting doors, floor-indicator strip, soft chime). Riding uses animated doors + a ~1.5 s floor-counter transit beat transitioning cleanly to the destination cab (zero physics clipping with carried loot or multiplayer crewmates).
   - **Heat & Lockdown Behavior:** Elevators work freely with carried loot and bulk bags at **Heat 0–2**, and enter **safety lockdown at Heat 3+**, forcing players onto stairs, fire escapes, roof hatches, or rooftop escapes during hot pursuits. Skyscrapers have no stairs, so their lockdown only stops trips **up**; the elevator always goes down.
 - **Rationale:**
-  - Current Big Scores (e.g. Pierlight Casino at 34×22 m and Tideline Art Gallery at 34×16 m) read too small for multi-stage heists, and Harbor City's skyline skyscrapers currently lack interior payoff. Dedicating 50%–75% of a block to grand heist locations and connecting F1–F4 + F10 skyscraper penthouses via OTIS elevators gives Harbor City real vertical depth and memorable skyline vistas while keeping performance clean by skipping middle skyscraper floors.
+  - Big Scores at their first sizes (e.g. Pierlight Casino at 34×22 m and the old Tideline Art Gallery at 34×16 m) read too small for multi-stage heists, and Harbor City's skyline skyscrapers currently lack interior payoff. Dedicating 50%–75% of a block to grand heist locations and connecting F1–F4 + F10 skyscraper penthouses via OTIS elevators gives Harbor City real vertical depth and memorable skyline vistas while keeping performance clean by skipping middle skyscraper floors.
   - Limiting buyable Penthouse Hideouts to 1–2 exclusive towers keeps them prestigious while freeing other skyscrapers for heist targets and public overlooks/helipads.
   - Animated-door OTIS transitions (~1.5 s chime + floor counter) avoid moving-platform physics bugs with bulk bags and networked peers while preserving tactile 1980s flavor.
 - **Considered Options:**
@@ -337,13 +343,13 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - An AI smuggling van can depart only if the Cash Stash has room for the expected payout. Reserve that space at dispatch so other vans and manual deposits cannot use it twice. Release the reservation when the run pays out or ends without payment.
   - Players can sell old beds, empty Cash Stashes and printers for 50% of the price they paid, in the original currency. Free starter items have no resale value. Players can pack and redeploy their last laptop for free but cannot sell or discard it.
   - **Time:** the town clock belongs to the server and never pauses while the server runs. A day lasts about 24 minutes (tunable in playtests). Nowhere on the map stops time.
-  - **Offline:** everything an offline player owns or owes freezes: Hideout, printers, AI vans, Front revenue, rent, Loan Shark Debt and Hideout Raids. No raid starts while they are away. Rent comes due after a full day of their own play time.
+  - **Offline:** everything an offline player owns or owes freezes: Hideout, printers, AI vans, Front revenue, Loan Shark Debt and Hideout Raids. No raid starts while they are away. Their own day moves on after a full day of their own play time.
   - **Coming back:** reloading or reconnecting within two real hours resumes the previous session: same place, carried items and active jobs. After two hours or more away, it isn't resumed. A Front Raid already under way doesn't wait either way: time away counts against it, and once the officers would have had the safe open, the player comes back to an emptied safe.
   - **Raids** can take everything in the Cash Stash, plus weapons and contraband tools (Cloned Keycard, Alarm Jammer, Thermal Vault Drill) in the Tool Locker. Hidden Storage protects only what the player puts in it. The Mask and Lockpick Kit are legal and never seized.
   - **Moved elsewhere:** repairs and the Van Ram Bumper to the Quick-Spray Auto Bay; Fronts are bought at the business.
   - **Remaining planning issues:** #316 to #318, #320 to #323, and van routes in #22.
-- **Rationale:** One player's sleep can't skip time in a shared town, and a weekly player would be buried in rent if it came due while they were away. The long day keeps idle income, debt growth and Exposure decay slow for a player who stays online at home. Raids need real consequences, so valuables sit where a raid can reach them unless the player hides them. Checking payout capacity before departure keeps smuggling proceeds from accumulating in parked vans. The Key Rack rules stop vehicles becoming free Hidden Storage or a way to teleport loot home.
-- **Considered Options:** pausing time in the Outskirts or inside the Hideout (rejected: one player can't stop a shared town); keeping a 6-minute day with no pause (rejected: idle income and debt move too fast); capping idle earnings (rejected for now); rent running and raids starting while offline (rejected: punishes playing less often); seizing every tool (rejected: a raided player must be able to start again); free vehicle recall (rejected: skips the risky drive home).
+- **Rationale:** One player's sleep can't skip time in a shared town, and a weekly player would be buried in debt if it grew while they were away. The long day keeps idle income, debt growth and Exposure decay slow for a player who stays online at home. Raids need real consequences, so valuables sit where a raid can reach them unless the player hides them. Checking payout capacity before departure keeps smuggling proceeds from accumulating in parked vans. The Key Rack rules stop vehicles becoming free Hidden Storage or a way to teleport loot home.
+- **Considered Options:** pausing time in the Outskirts or inside the Hideout (rejected: one player can't stop a shared town); keeping a 6-minute day with no pause (rejected: idle income and debt move too fast); capping idle earnings (rejected for now); debt growing and raids starting while offline (rejected: punishes playing less often); seizing every tool (rejected: a raided player must be able to start again); free vehicle recall (rejected: skips the risky drive home).
 
 ---
 
@@ -362,7 +368,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Bulk Items** (duffels, printers, pallets, air crates) are carried by hand, one at a time. Trunks keep simple spaces, one per item.
   - **Cash takes space,** Clean and Dirty. Legal pay goes to the Bank. A Dirty Cash payout that doesn't fit drops nearby for its owner only and disappears after 5 minutes. Cash dropped on purpose is not protected.
   - **Rarity:** one fixed level per item type (common, uncommon, rare, epic), judged from value, quality, source and spawn rate. It colours the square and changes no stats. A separate badge marks Illicit Goods.
-  - **Busts and going down** take Illicit Goods from anywhere on the player. The Backpack and legal items stay.
+  - **Busts and going down** take Illicit Goods from anywhere on the player (a Bust within the limits of ADR-015). The Backpack and legal items stay.
   - **Controls:** Tab opens the Inventory, R rotates, Ctrl-click moves an item across.
   - **Order:** the lost-tools fix (#315), menu style and icons, Inventory, then the Essentials (ADR-025) and the phone.
   - **Still open:** each item's rarity; grid and stack sizes; moving existing saves into the grid.
@@ -465,7 +471,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Decision:**
   - **Place:** one loan shark for the whole town, at a desk at the back of the pawn shop in Chrome Alley. Always there: day, night and at any Heat. The GPS map marks the spot, and the phone's Wallet shows the debt and pins the way there.
   - **Payment:** only in person, in Clean Cash (Bank first, then Wallet), part or all. You can't pay more than you owe, and Dirty Cash is refused.
-  - **No borrowing:** debt only comes from rent and fines you couldn't cover.
+  - **No borrowing:** debt only comes from fines you couldn't cover.
   - **Growth:** 15% a day, with no limit and no collectors for now.
   - **Your debt is yours:** a friend can't pay it for you.
 - **Rationale:** These are the smallest answers that make paying a debt a trip through town (ADR-014) without adding a new system. Refusing Dirty Cash keeps **Fronts** the only way to clean it.
@@ -513,3 +519,35 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - Start with a provisional limit of 12 displayed decor pieces per Hideout, including displayed trophies. Essentials, work equipment and packed items do not count. Review the limit after profiling furnished homes.
 - **Rationale:** A player can make a place to unwind and show friends what happened in town without taking space from the equipment their hustle depends on. Floor placement keeps the first set compatible with Moving Day.
 - **Considered Options:** A playable arcade cabinet would need its own game. A purely decorative set would leave players unable to sit together or choose music.
+
+---
+
+## ADR-037: Big Score Heists: Identity, Stealth & Security Shutters
+- **Status:** Proposed (#799)
+- **Decision:**
+  - **Each Big Score is its own game on shared parts.** Shared: the alarm warning, guards, police waves, carried bags, a layout picked per visit, saves and co-op. Its own: one feeling, one main action, one way of going wrong. The Art Gallery is about a steady hand (tell real paintings from forgeries and cut them out cleanly); the Armored Depot is about greed (choose how much to load into the truck, then drive it).
+  - **Stealth bar for all seven:** armed guards on rounds, monitored cameras (#801), and a complete run from entry to getaway with no alarm. The Gallery and Depot get it first; the others follow in their own PRs.
+  - **Being seen is not failure.** It starts the alarm warning, and stealth progress carries into the loud job.
+  - **Every alarm box is worked by hand, on one shared panel (#888).** Opening the lid gives you 15 seconds before the police are called. Behind it eight wires cross, a different way each visit and the same for everyone; tracing the right one should take about 10 seconds. Trace the telephone's wire down and cut it: that stops the call to the police. The answer can always be found by looking, never by colour alone. A wrong wire costs 6 of those seconds, and never ends the job.
+  - **Security shutters** drop only when the alarm rings. A crowbar pries one slowly; a drill is faster, noisy and then busy. A longer way in and out always stays open.
+  - **Every vault works the same way:**
+    - **The outer door** stands open in business hours. Any alarm at the building, or a call to the police from nearby, slams it shut. After that, and outside business hours, it has to be drilled.
+    - **The inner bar door** is always locked. One guard carries its key and is only on duty some days. Without the key, drill it or burn it with **Thermite**: fast, loud and used up, where the drill is slow, reusable and heard only by guards nearby.
+    - **Caught inside:** an emergency release opens the outer door in about 20 seconds, enough to slip out while police gather, and a friend can drill it from outside. Anyone still in there once police have secured the area is flashbanged through the opening and arrested. The slam is loud and obvious, so it reads as the price of the alarm.
+  - **Loot can lose quality through the player's own hands,** never by chance: a canvas ends pristine, scuffed or slashed. Damaged loot still pays.
+  - **Solo always works.** A second player gets a useful job, never a required one.
+- **Rationale:** Seven heists on one template would play alike. A shared base keeps them learnable and cheap to build; one distinct action each makes them worth retelling. The principles come from `docs/research/`.
+- **Considered Options:** the same vault job in every building (rejected: they play alike); a separate system per heist (rejected: repeats co-op, save and police code); shutters that seal the only way out (rejected: a dead end is frustration, not tension); a vault that traps whoever is inside until police open it (rejected: a player alone could only wait); a vault that shuts itself on a timer (rejected: nothing in the building explains it).
+
+---
+
+## ADR-038: Event Nights & Town Weather
+- **Status:** Proposed (#799, #864)
+- **Decision:**
+  - **Events belong to one building,** such as an opening night at the Gallery or payroll night at the Depot. They roll with that visit's layout, on about one visit in three. Ordinary nights stay the normal case.
+  - **Weather is town-wide:** clear, fog or storm, rolled with the town's day and the same for everyone. Clear is usual.
+  - **Every special night helps one way and hurts another.** Fog hides you and the patrols. Thunder covers a noise made during the clap, and lightning lights dark rooms.
+  - **It can be known before committing,** from the radio, posters or a look around unmasked.
+  - Weather changes sight, sound and looks. It doesn't change driving.
+- **Rationale:** Repeat runs stay fresh without hiding information. A night that only punishes would teach players to wait it out.
+- **Considered Options:** events only (rejected: a storm over one building looks wrong); one town-wide roll that every job reacts to (rejected: touches every loop at once); surprises after the job starts as the main variety (rejected: less to plan around).

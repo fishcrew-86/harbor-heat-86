@@ -74,7 +74,7 @@ export const bridgeLockdownScenarios: BridgeLockdownScenario[] = [
       expect(blocked(h).length === 0, 'bridges reopen once the guest cools off');
       peerState(h, GUEST, 4);
       h.wait(0.1);
-      h.sim.addHeat(3, 'test crime');
+      h.sim.addHeat(4, 'test crime');
       receive(h, { type: 'leave', peerId: GUEST });
       h.wait(0.1);
       expect(blocked(h).length === 2, 'the host is still wanted, so the bridges stay locked');

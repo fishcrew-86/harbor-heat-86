@@ -19,7 +19,7 @@ export function tickTownClock(clock: TownClock, dt: number): void {
   }
 }
 
-/** The Town Clock a save was left at; saves from before it was stored fall back to the rent clock */
+/** The Town Clock a save was left at; saves from before it was stored fall back to the player's own day clock */
 export function restoreTownClock(save: { dayLengthSec: number; dayTimeSec: number; day: number; townClock?: { timeSec: number; day: number } }): TownClock {
   const { timeSec, day } = save.townClock ?? {};
   const valid = Number.isFinite(timeSec) && Number.isFinite(day) && timeSec! >= 0 && timeSec! < save.dayLengthSec && day! >= 1;

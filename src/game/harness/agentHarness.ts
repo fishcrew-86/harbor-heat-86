@@ -1,3 +1,7 @@
+import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { trafficKind } from '../sim/traffic';
+import { canvasQuality, cutProgress } from '../sim/canvasCut';
+import { panelLayout, ROWS } from '../sim/wirePanel';
 import { AGENT_STANDING } from '../sim/botBodies';
 import { COMMUNITY_SERVICE } from '../data/cityHall';
 import type { FleetOrder } from '../sim/fleetApp';
@@ -6,11 +10,12 @@ import { maskPull } from '../sim/maskUp';
 import { formatGameClock } from '../modes/economy';
 import { newFrontRaid } from '../modes/frontRaid';
 import { putInFrontSafe } from '../modes/frontSafe';
-import { getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
+import { getHideoutFuseBoxWorldPos, getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, ItemKind, PlayerInput, UtilityToolId, Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createEmptyPlayerInput } from '../sim/botAI';
+import type { CriticalCause } from '../sim/critical';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { BAIT_SHOPS } from '../sim/baitShop';
 import { OPEN_GUARD_SEC } from '../sim/itemScreens';
@@ -36,9 +41,9 @@ export const TICK_DT = 1 / 60;
 export type ButtonAction =
   | 'interact' // E
   | 'hold_interact' // hold E
-  | 'enter_exit' // F
+  | 'enter_exit'
   | 'drop' // G
-  | 'hand_off' // T
+  | 'give' // F
   | 'toggle_mask' // X
   | 'fire' // Left-click on foot (aims along the agent's yaw/pitch; draws a gun if it is in another slot)
   | 'suppressor' // [Q] on foot: fit or remove the held gun's suppressor
@@ -74,10 +79,13 @@ export interface HoldInput {
   mask?: boolean;
   /** Turn on foot by this many degrees (positive = clockwise / to the right) */
   turnDeg?: number;
+  /** Raw mouse movement, in pixels a second: right and down. For what the mouse steers besides the view. */
+  mouseX?: number;
+  mouseY?: number;
 }
 
 /** Burner phone actions (the HUD buttons). Usable items and counters have screens: see use() and screen(). */
-export type MenuAction = `freight:${number}` | 'accept_freight' | 'text:accept' | 'text:decline' | `getaway:${string}`;
+export type MenuAction = `freight:${number}` | 'accept_freight' | 'text:accept' | 'text:decline' | `getaway:${string}` | `trial:${string}`;
 
 export interface PointOfInterest {
   id: string;
@@ -230,9 +238,15 @@ export class AgentHarness {
     const peerId = `cheat_${name.toLowerCase().replace(/\W+/g, '_')}`;
     this.sim.roomSync.peers.set(peerId, {
       peerId, name, archetype: 'sedan', bayIndex: 2, inVehicle: false, pos, yaw: me.yaw + Math.PI, pitch: 0, roll: 0, speed: 0,
-      heldItemLabel: null, heat: 0, fallen, ts: Number.MAX_SAFE_INTEGER,
+      heldItemLabel: null, heat: 0, fallen, critical: { left: 24 }, ts: Number.MAX_SAFE_INTEGER,
     });
     return peerId;
+  }
+
+  /** Critically injured where you stand (#47), as if by `cause` */
+  public cheatInjured(cause: CriticalCause): string {
+    this.sim.injure(this.sim.getLocalAgent(), cause);
+    return cause;
   }
 
   /**
@@ -281,7 +295,7 @@ export class AgentHarness {
       case 'interact': inp.interact = true; break;
       case 'enter_exit': inp.enterExitVehicle = true; break;
       case 'drop': inp.drop = true; break;
-      case 'hand_off': inp.trade = true; break;
+      case 'give': inp.give = true; break;
       case 'fire': inp.fireSidearm = true; break;
       case 'suppressor': inp.toggleSuppressor = true; break;
       case 'jump': inp.jump = true; break;
@@ -310,6 +324,22 @@ export class AgentHarness {
     }) };
   }
 
+  /** The alarm box you have open (#888): what the wire at each place along its foot runs up to, as you would see by tracing it */
+  private describeAlarmBox() {
+    const { box, place } = this.sim.wires;
+    if (!box) return null;
+    const p = panelLayout(box.seed), cut = box.alarm().snips ?? [];
+    return { handAt: place, wires: p.sockets.map((to, i) => ({ to, at: p.paths[i][ROWS] })).sort((a, b) => a.at - b.at).map((w) => ({ ...w, cut: cut.includes(w.at) })) };
+  }
+
+  /** The canvas being cut (#859): which side the blade is on, how far off its line in centimetres (+ is into the paint) */
+  private describeCutting() {
+    const a = this.sim.canvases.active;
+    if (!a) return null;
+    const { cut } = a;
+    return { side: (['top', 'right', 'bottom', 'left'] as const)[Math.min(3, Math.floor(cut.along))], offCm: round1(cut.off * 100), push: round1(cut.push), percent: Math.round(cutProgress(cut) * 100), scraping: cut.scraping, taut: a.taut, quality: canvasQuality(cut), done: cut.done };
+  }
+
   /** Hold continuous input (driving / walking) for a duration */
   public hold(input: HoldInput, seconds: number): void {
     const ticks = Math.max(1, Math.round(seconds / TICK_DT));
@@ -331,6 +361,8 @@ export class AgentHarness {
       if (input.pitch !== undefined) inp.flightPitch = input.pitch;
       // On foot, yaw -= lookDeltaX * 0.0026 (mouse look). Clockwise = yaw decreasing.
       if (turnPerTick) inp.lookDeltaX = turnPerTick / 0.0026;
+      inp.lookDeltaX += (input.mouseX ?? 0) * TICK_DT;
+      inp.lookDeltaY += (input.mouseY ?? 0) * TICK_DT;
       this.sim.step(inp, TICK_DT);
     }
   }
@@ -348,6 +380,10 @@ export class AgentHarness {
     else if (action.startsWith('getaway:')) {
       const id = action.slice(8);
       s.dispatchCommand(s.localPlayerId, { type: 'getaway', payload: id === 'cancel' ? { action: id } : { action: 'accept', id } });
+    }
+    else if (action.startsWith('trial:')) {
+      const id = action.slice(6);
+      s.dispatchCommand(s.localPlayerId, { type: 'trial', payload: id === 'cancel' ? { action: id } : { action: 'pin', id } });
     }
     else throw new Error(`Unknown menu action: ${action}`);
     this.wait(0.1);
@@ -417,6 +453,8 @@ export class AgentHarness {
     for (const gb of city.garageBays) pois.push({ id: `bay_${gb.bayIndex}`, name: `Garage Bay ${gb.bayIndex} apron`, kind: 'garage_bay', x: gb.x, y: 0, z: gb.z });
 
     if (city.placements.loan_shark) pois.push({ id: 'loan_shark', name: 'Loan Shark', kind: 'loan_shark', ...resolveCityPlacementVec3(city, 'loan_shark') });
+
+    if (city.placements.cracker_counter) pois.push({ id: 'cracker', name: 'The Cracker', kind: 'cracker', ...resolveCityPlacementVec3(city, 'cracker_counter') });
 
     // Spots that sit inside a walk-in interior (e.g. bank vault / lab heists) inherit its doorway
     const interiors = pois.filter((p) => p.kind.startsWith('interior:'));
@@ -818,8 +856,12 @@ export class AgentHarness {
         health: me.health,
         /** Thrown off your feet by a vehicle (#719) */
         knockedDown: this.sim.knockdown.down,
+        /** Bleeding out at 0 health (#47): seconds left, the officer's cuffs 0..1, and how it ends if nobody helps */
+        critical: this.sim.getSnapshot().critical,
         fish: this.sim.career.catches.map((f) => ({ ...f })),
         fishing: this.describeFishing(),
+        alarmBox: this.describeAlarmBox(),
+        cutting: this.describeCutting(),
         masked: me.masked,
         maskPull: maskPull(me.maskUp) ?? undefined,
         hands: me.slots.map((s, i) => (i === me.activeSlot ? `*${itemLabel(s) ?? 'empty'}` : itemLabel(s) ?? 'empty')),
@@ -835,7 +877,6 @@ export class AgentHarness {
         dirty: c.dirtyCash, // on you
         stash: c.hideoutDirtyCash, // at your hideout
         debt: c.loanSharkDebt,
-        rent: c.dailyRent,
         week: c.week,
         day: c.day,
         dayProgress: round1(c.dayTimeSec / c.dayLengthSec),
@@ -914,19 +955,22 @@ export class AgentHarness {
     };
     const placed = c.placedHideoutItems.find((p) => p.hideoutId === home.id && (kinds[id] ?? ((k) => k === id))(p.kind));
     const front = city.frontBusinesses.find((f) => f.id === (id === 'front' ? 'front_laundromat' : id === 'auto_bay' ? 'front_respray' : id));
-    const counter = { bank: 'bank_counter', precinct: 'impound_counter', loan_shark: 'loan_shark' }[id];
+    const counter = { bank: 'bank_counter', precinct: 'impound_counter', loan_shark: 'loan_shark', cracker: 'cracker_counter' }[id];
     const sale = city.buildings.find((b) => b.id !== home.id && sim.whyNotForSale(b.id) === null && getHideoutListing(b));
     const till = city.sites.find((s) => s.id === (id === 'bait_shop' ? BAIT_SHOPS[0] : BAIT_SHOPS.find((b) => b === id)))?.nodes;
     const at = till ? { x: (till.till.x * 2 + till.customer.x) / 3, y: till.till.baseY, z: (till.till.z * 2 + till.customer.z) / 3 }
       : placed ? { x: placed.x, y: placed.y, z: placed.z }
       : id === 'hidden_safe' ? getHideoutStorageWorldPos(home)
+      : id === 'fuse_box' ? getHideoutFuseBoxWorldPos(home)
       : id === 'keypad' && sale ? getHideoutKeypadWorldPos(sale)
       : id === 'fence' ? resolveCityPlacementVec3(city, 'fence')
       : counter ? resolveCityPlacementVec3(city, counter)
       : front ? { x: front.x, y: front.baseY, z: front.z } : null;
     if (!at) throw new Error(`Nothing to use: ${id}. Place it in your hideout first.`);
     if (id !== 'auto_bay' && me.vehicleId) this.press('enter_exit');
-    this.cheatTeleport(at.x, at.z, at.y);
+    // a metre in front of the fuse box, which hangs on the wall itself
+    const back = id === 'fuse_box' ? 1 / Math.hypot(home.x - at.x, home.z - at.z) : 0;
+    this.cheatTeleport(at.x + (home.x - at.x) * back, at.z + (home.z - at.z) * back, at.y);
     // the Item Bench and the safe are solid, so you end up in front of them: face what you came for
     if (till) me.yaw = Math.atan2(till.till.x - me.pos.x, till.till.z - me.pos.z);
     else if (Math.hypot(at.x - me.pos.x, at.z - me.pos.z) > 0.1) me.yaw = Math.atan2(at.x - me.pos.x, at.z - me.pos.z);
@@ -1013,6 +1057,7 @@ export class AgentHarness {
   }
 
   public cheatGiveItem(kind: ItemKind): string | null {
+    if (!ITEM_TEMPLATES[kind]) throw new Error(`Unknown item: ${kind}${kind in UTILITY_TOOL_SHOP ? ' (it is a tool: use giveTool)' : ''}`);
     const me: AgentState = this.sim.getLocalAgent();
     const it = createItem(kind, me.pos);
     this.sim.items.push(it);
@@ -1033,8 +1078,13 @@ export class AgentHarness {
     return car.id;
   }
 
-  /** Test setup: a car's health as a share of its most, 0 to 1; at 0 it is a wreck. Returns the car's id */
+  /** Test setup: a car's health as a share of its most, 0 to 1; at 0 it is a wreck. Returns the car's id, and for one in traffic (traffic_3) where it is */
   public cheatCarHealth(share: number, id?: string): string | null {
+    const t = this.sim.traffic?.cars.find((c) => `traffic_${c.id}` === id);
+    if (t) {
+      t.health = VEHICLE_ARCHETYPES[trafficKind(t.id)].maxHealth * Math.max(0, Math.min(1, share));
+      return `${id}@${[t.pos.x, t.pos.z, t.yaw].map((n) => n.toFixed(2)).join()}`;
+    }
     const v = id ? this.sim.vehicles.find((c) => c.id === id) : this.sim.getLocalVehicle();
     if (!v) return null;
     v.health = v.maxHealth * Math.max(0, Math.min(1, share));

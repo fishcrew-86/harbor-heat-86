@@ -1,3 +1,4 @@
+import { FLAT_DROP, isFlat } from './flatTyres';
 import type { CityConfig, VehicleArchetypeSpec, VehicleState } from '../data/types';
 import { clamp, querySupportSurface } from './math';
 
@@ -89,7 +90,7 @@ export function stepSprungBody(v: VehicleState, spec: VehicleArchetypeSpec, city
     const tyre = v.pos.y + planeY(v, w.x, w.z);
     const hit = querySupportSurface(city, v.pos.x + lx * cosYaw + lz * sinYaw, v.pos.z - lx * sinYaw + lz * cosYaw, Math.max(tyre, v.pos.y) + WHEEL_STEP - 1.25);
     const flat = hit.isWater || hit.normal.y < 0.2;
-    w.y = hit.isWater ? -Infinity : hit.y;
+    w.y = hit.isWater ? -Infinity : hit.y - (isFlat(v, i) ? FLAT_DROP : 0); // down on its rim
     w.sx = flat ? 0 : -hit.normal.x / hit.normal.y;
     w.sz = flat ? 0 : -hit.normal.z / hit.normal.y;
   });

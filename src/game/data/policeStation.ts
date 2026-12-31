@@ -38,6 +38,14 @@ const WALL = 0xcfd6de;
 const DESK = 0x3b4858;
 const STEEL = 0x5c6670;
 
+/** The three cells: their middles, the line of bars, and the door in each */
+const CELLS = [-11.0, -6.0, -1.0];
+const CELL_FRONT = 5.5;
+const CELL_DOOR = { width: 1.4, height: 3.6 };
+/** How far a cell reaches from its `cell_n` node */
+export const CELL_HALF = { x: 2.35, z: 2.95 };
+export const cellDoorId = (n: number): string => `hq_cell_door_${n}`;
+
 const props: PropDef[] = [
   // Public lobby (east) | Booking & Dispatch counter + waiting benches
   solid('booking_counter', 'counter', 4.5, 1.5, 1.0, 7.4, 1.15, DESK),
@@ -45,11 +53,11 @@ const props: PropDef[] = [
   solid('lobby_bench_s', 'counter', 10.6, 7.8, 1.0, 3.2, 0.55, 0x463a30),
 
   // Three Holding Cells along the south-west wing (lz 5.5..11.64)
-  solid('cell_bars', 'railing', -6.0, 5.5, 15.0, 0.16, 3.6, STEEL),
+  ...[[-13.5, -11.7], [-10.3, -6.7], [-5.3, -1.7], [-0.3, 1.5]].map(([a, b], i) => solid(`cell_bars_${i + 1}`, 'railing', (a + b) / 2, CELL_FRONT, b - a, 0.16, 3.6, STEEL)),
   solid('cell_div_w', 'partition', -8.5, 8.57, 0.25, 6.14, 3.6, WALL),
   solid('cell_div_e', 'partition', -3.5, 8.57, 0.25, 6.14, 3.6, WALL),
   solid('cell_div_end', 'partition', 1.5, 8.57, 0.25, 6.14, 3.6, WALL),
-  ...[-11.0, -6.0, -1.0].map((lx, i) => solid(`cell_bunk_${i + 1}`, 'table', lx, 10.6, 2.2, 0.75, 0.52, STEEL)),
+  ...CELLS.map((lx, i) => solid(`cell_bunk_${i + 1}`, 'table', lx, 10.6, 2.2, 0.75, 0.52, STEEL)),
 
   // Metro Dispatch & Detective Room (north-west wing)
   solid('dispatch_console', 'counter', -10.2, -4.5, 1.4, 6.4, 1.05, DESK),
@@ -116,6 +124,10 @@ export function addPoliceStation(city: CityConfig): CityConfig {
               roadNodeId: ROAD,
               via: [...eastApproach, p3(12, 0), p3(7.5, -4.0), p3(0, -4.0), p3(0, 3.6)],
             }),
+            ...Object.fromEntries(CELLS.map((lx, i) => [`cell_${i + 1}`, node(lx, 8.55, Math.PI, 0, {
+              roadNodeId: ROAD,
+              via: [...eastApproach, p3(12, 0), p3(7.5, -4.0), p3(0, -4.0), p3(0, 3.6), p3(lx, 3.6)],
+            })])),
             dispatch: node(-7.5, -4.5, -Math.PI / 2, 0, {
               roadNodeId: ROAD,
               via: [...eastApproach, p3(12, 0), p3(7.5, -4.5)],
@@ -129,12 +141,16 @@ export function addPoliceStation(city: CityConfig): CityConfig {
     buildings,
     props: [...city.props, ...props],
     decks: [...city.decks, ...decks],
+    securityDoors: [...(city.securityDoors ?? []), ...CELLS.map((lx, i) => ({
+      id: cellDoorId(i + 1), buildingId: ID, label: 'cell door', ...at(lx, CELL_FRONT), baseY: 0, nx: 0, nz: -1, ...CELL_DOOR, vault: false, cell: true,
+    }))],
     sites,
     placements: {
       ...city.placements,
       police_hq_front: { siteId: ID, nodeId: 'front' },
       police_hq_booking: { siteId: ID, nodeId: 'booking_desk' },
       police_hq_cells: { siteId: ID, nodeId: 'holding_cells' },
+      ...Object.fromEntries(CELLS.map((_, i) => [`police_cell_${i + 1}`, { siteId: ID, nodeId: `cell_${i + 1}` }])),
       police_hq_dispatch: { siteId: ID, nodeId: 'dispatch' },
     },
   };

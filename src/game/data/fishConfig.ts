@@ -53,10 +53,18 @@ export const fishPrice = (c: CaughtFish) => Math.round((FISH[c.fish].price * siz
 export const fishLength = (c: CaughtFish) => FISH[c.fish].length * Math.cbrt(sizeOf(c));
 export const lbText = (lb: number) => `${lb.toFixed(1)} lb`;
 
+/**
+ * The free rod on the rack outside every bait shop (#811), so nobody has to buy one to start fishing. It reels slower than
+ * the Harbor Rod, and its light line only tempts smaller fish. Placeholders until the balance pass.
+ */
+export const LOANER_ROD = { label: 'Loaner Rod', reel: 0.65, maxLb: 8 };
+
 /** Most are near the usual weight; about one in twenty is a giant. */
-export function rollWeight(fish: FishId, roll: () => number): number {
+export function rollWeight(fish: FishId, roll: () => number, maxLb = Infinity): number {
   const [lo, mid, hi] = FISH[fish].lb;
   const r = roll();
+  // a light rod: the same spread, squeezed under what it can take
+  if (hi > maxLb) return Math.round((lo + (maxLb - lo) * r) * 10) / 10;
   const lb = r < 0.55 ? lo + (mid - lo) * (r / 0.55) : mid + (hi - mid) * ((r - 0.55) / 0.45) ** 3;
   return Math.round(lb * 10) / 10;
 }
