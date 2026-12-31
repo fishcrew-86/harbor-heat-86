@@ -39,7 +39,9 @@ jobs:
         run: npm run build:bundle
 
   # The whole suite, shared out over six machines. An organization on the free plan gets 20 jobs at once.
+  # Not again on main: the merge queue has just passed the same commit, and the machines are wanted by PRs.
   scenarios:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false # show every failure, not only the first
@@ -70,4 +72,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Everything passed
-        run: test "${{ needs.checks.result }}" = success && test "${{ needs.scenarios.result }}" = success
+        env:
+          SCENARIOS_WANTED: ${{ github.event_name == 'push' && 'skipped' || 'success' }}
+        run: test "${{ needs.checks.result }}" = success && test "${{ needs.scenarios.result }}" = "$SCENARIOS_WANTED"
