@@ -134,6 +134,13 @@ export class Fishing {
     return { ...quiet, throttle: 0, steer: 0, strafe, sprint: false, lookDeltaX: 0, lookDeltaY: 0 };
   }
 
+  /** Walked off, took something in hand or got knocked down */
+  letGo(report: Report): void {
+    const phase = this.line?.phase;
+    if (phase && phase !== 'show') report(phase === 'fight' ? 'You let go of the rod · the fish is gone' : 'Line reeled in', phase === 'fight' ? 'alert' : 'info');
+    this.line = null;
+  }
+
   /** True while fishing has a use for [E] and [G]. */
   step(a: AgentState, c: CareerEconomyState, hour: number, dt: number, input: PlayerInput, report: Report, buddyCount = 0): boolean {
     const l = this.line;
@@ -143,8 +150,7 @@ export class Fishing {
     if (l) {
       const reach = l.phase === 'fight' ? SPOT_M + ROAM_M + 1 : SPOT_M + 2;
       if (a.slots[a.activeSlot] || !this.holding(a, l.spot, reach)) {
-        if (l.phase !== 'show') report(l.phase === 'fight' ? 'You let go of the rod · the fish is gone' : 'Line reeled in', l.phase === 'fight' ? 'alert' : 'info');
-        this.line = null;
+        this.letGo(report);
         return false;
       }
       l.age += dt;

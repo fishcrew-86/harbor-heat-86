@@ -213,6 +213,12 @@ export class CanvasCutting {
     return { ...input, throttle: 0, steer: 0, strafe: 0, sprint: false, jump: false, lookDeltaX: 0, lookDeltaY: 0, interact: false, drop: false, trade: false, fireSidearm: false, fireHeld: false, aim: false };
   }
 
+  /** Off the painting. The cut so far stays in it. */
+  stepAway(): void {
+    if (this.active) Object.assign(this.active.cut, { cutting: false, scraping: false, rip: 0 });
+    this.active = null;
+  }
+
   /** True while cutting has a use for the player's input */
   step(a: AgentState, input: PlayerInput, dt: number, report: Report, friends: Iterable<Friend> = []): boolean {
     const now = this.active;
@@ -232,9 +238,7 @@ export class CanvasCutting {
       return true;
     }
     if (gone || input.interact) {
-      cut.cutting = cut.scraping = false;
-      cut.rip = 0;
-      this.active = null;
+      this.stepAway();
       return !gone;
     }
     now.taut = this.held(frame, friends);

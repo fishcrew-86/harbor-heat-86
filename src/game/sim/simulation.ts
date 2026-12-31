@@ -3565,6 +3565,8 @@ export class GameSimulation {
     if (this.knockdown.down) {
       input = onTheGround(input);
       this.carLockpick = this.tower.pose = null; // picking a lock ends the step early, so you would never get up
+      this.canvases.stepAway();
+      if (this.fishing.line) this.fishing.letGo(this.sandbox.pushEvent);
       if (this.policeStop) this.policeStop.pushed = true; // thrown out of a stop isn't running from it
     }
     // before anything below lists the cars: a Key Rack adds and removes them
