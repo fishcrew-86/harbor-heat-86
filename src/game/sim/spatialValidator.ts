@@ -90,9 +90,12 @@ export function validateCitySpatialInvariants(city: CityConfig): SpatialValidati
   for (let i = 0; i < city.buildings.length; i++) {
     const b = city.buildings[i];
     const groundY = terrain ? sampleHeightfield(terrain, b.x, b.z)?.y : 0;
-    // or it stands on a raised deck (a podium) that carries its whole footprint at its base (#196)
-    const onDeck = b.baseY > TOLERANCE && city.decks.some((d) => Math.abs(d.topY - b.baseY) <= TOLERANCE &&
-      Math.abs(b.x - d.x) <= (d.width - b.width) / 2 + TOLERANCE && Math.abs(b.z - d.z) <= (d.depth - b.depth) / 2 + TOLERANCE);
+    // or it stands on raised decks (a podium, or the storey below) that carry its walls all the way round at its base (#196, #858)
+    const level = b.baseY > TOLERANCE ? city.decks.filter((d) => Math.abs(d.topY - b.baseY) <= TOLERANCE) : [];
+    const carried = (x: number, z: number) => level.some((d) => Math.abs(x - d.x) <= d.width / 2 + TOLERANCE && Math.abs(z - d.z) <= d.depth / 2 + TOLERANCE);
+    const steps = Math.ceil(Math.max(b.width, b.depth) / 0.5);
+    const onDeck = level.length > 0 && Array.from({ length: steps + 1 }, (_, k) => k / steps - 0.5).every((t) => [-0.5, 0.5].every((side) =>
+      carried(b.x + t * b.width, b.z + side * b.depth) && carried(b.x + side * b.width, b.z + t * b.depth)));
     if (!onDeck && (groundY === undefined || (terrain && groundY < city.waterY) || Math.abs(b.baseY - groundY) > TOLERANCE)) {
       issues.push({ severity: 'error', code: 'BUILDING_NOT_GROUNDED', entityId: b.id, message: `Building ${b.id} baseY=${b.baseY} does not meet dry ground at ${groundY}` });
     }

@@ -134,6 +134,19 @@ export function getHideoutStorageWorldPos(b: BuildingDef): Vec3 {
   return hideoutLocalToWorld(b, -hw + 3.4, 0, rearOpen ? 0.2 : hd - 2.2);
 }
 
+/** The fuse box on the front wall, on the other side of the door from the keypad (#806): in hideout space, and in the world */
+export function hideoutFuseBoxLocal(b: BuildingDef): { lx: number; lz: number } {
+  const { doorSide = 'north', doorWidth = 7, wallThickness = 0.6 } = b.interior ?? {};
+  const alongZ = doorSide === 'north' || doorSide === 'south';
+  const ix = (alongZ ? b.width : b.depth) / 2 - wallThickness, iz = (alongZ ? b.depth : b.width) / 2 - wallThickness;
+  return { lx: Math.min(ix - 0.45, doorWidth / 2 + 2), lz: -iz + 0.045 };
+}
+
+export function getHideoutFuseBoxWorldPos(b: BuildingDef): Vec3 {
+  const { lx, lz } = hideoutFuseBoxLocal(b);
+  return hideoutLocalToWorld(b, lx, 0, lz);
+}
+
 export interface HideoutPlacementSlot {
   id: string;
   label: string;

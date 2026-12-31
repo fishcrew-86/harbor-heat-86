@@ -8,7 +8,7 @@ const usd = (n: number) => '$' + Math.round(n).toLocaleString('en-US');
 
 /** Human-readable ETA / state line for the 1986 Money Printer LCD (#648). */
 export function printerEtaText(printedToday: number, stored: number, dailyMax: number, status: PrinterStatus): string {
-  if (status === 'no_power') return 'Needs power — remove a printer or upgrade hideout';
+  if (status === 'no_power') return 'Needs power: check your fuse box';
   if (status === 'daily_max') return 'Daily cap reached — resets tomorrow';
   if (status === 'full') return 'Tray full — collect cash to resume';
   const remaining = Math.max(0, dailyMax - Math.max(printedToday, stored));
