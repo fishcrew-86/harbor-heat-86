@@ -1,4 +1,5 @@
 import { CCTV, CCTV_SITES } from '../data/securityCameras';
+import { VAULT_IDS, VAULTS } from '../data/vaultHeist';
 import type { Site } from '../data/sites';
 import type { AgentState, CityConfig, Vec3 } from '../data/types';
 import { castRay, type RayWorld } from './ballistics';
@@ -128,7 +129,9 @@ export class SecurityCameras {
       // a map may say where the relay hangs; otherwise it is on the outside wall, beside the back door
       const relay = nodes.cctv_relay ? place(nodes.cctv_relay) : place(nodes.back_entry, -0.35, 2.2);
       for (const c of cameras) c.angles = turns(c, walls, w.city.heistNodes.map((h) => ({ x: h.x, y: h.baseY + 1, z: h.z })));
-      const posts = Object.entries(nodes).filter(([id, n]) => id.startsWith('guard_') && Math.abs(n.baseY - centre.y) < 1).map(([, n]) => ({ x: n.x, y: n.baseY, z: n.z }));
+      // The Casino and Lockup already have their own patrols and key holders (#836).
+      const vault = VAULT_IDS.some(id => VAULTS[id].buildingId === siteId);
+      const posts = vault ? [] : Object.entries(nodes).filter(([id, n]) => id.startsWith('guard_') && Math.abs(n.baseY - centre.y) < 1).map(([, n]) => ({ x: n.x, y: n.baseY, z: n.z }));
       const near = (s: SolidBox) => s.maxX > centre.x - radius && s.minX < centre.x + radius && s.maxZ > centre.z - radius && s.minZ < centre.z + radius;
       const stops = [
         ...posts.map((at) => ({ at, look: centre })),

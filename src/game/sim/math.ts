@@ -1,6 +1,8 @@
 import type { BuildingDef, CityConfig, DoorSide, RampDef, Vec3 } from '../data/types';
 import { sampleHeightfield } from '../data/terrain';
 import { tunnelSolids, tunnelSupport } from './belowGround';
+import { BoxIndex, fixedNear, structuresNear } from './nearby';
+import { START_TOWER, trialStarts } from '../data/timeTrials';
 
 export interface SurfaceHit {
   y: number;
@@ -166,8 +168,9 @@ export function sampleRampSurface(ramp: RampDef, x: number, z: number): { y: num
 /**
  * Queries highest valid support surface at (x, z) reachable from currentY.
  * Properly returns harbor water elevation when over the canal off-bridge.
+ * `among`: the structures to look through, the ones near the point unless told otherwise.
  */
-export function querySupportSurface(city: CityConfig, x: number, z: number, currentY: number): SurfaceHit {
+export function querySupportSurface(city: CityConfig, x: number, z: number, currentY: number, among = structuresNear(city, x, z)): SurfaceHit {
   const ground = city.terrain && sampleHeightfield(city.terrain, x, z);
   const overWater = city.terrain ? !ground || ground.y < city.waterY : isOverCanalWater(city, x, z);
   let best: SurfaceHit = {
@@ -183,7 +186,7 @@ export function querySupportSurface(city: CityConfig, x: number, z: number, curr
   const maxStepUp = 1.25;
 
   // Driveable building roofs
-  for (const b of city.buildings) {
+  for (const b of among.buildings) {
     if (!b.roofDriveable) continue;
     const hw = b.width * 0.5;
     const hd = b.depth * 0.5;
@@ -196,7 +199,7 @@ export function querySupportSurface(city: CityConfig, x: number, z: number, curr
   }
 
   // Garage decks
-  for (const d of city.decks) {
+  for (const d of among.decks) {
     const hw = d.width * 0.5;
     const hd = d.depth * 0.5;
     if (x >= d.x - hw && x <= d.x + hw && z >= d.z - hd && z <= d.z + hd) {
@@ -207,7 +210,7 @@ export function querySupportSurface(city: CityConfig, x: number, z: number, curr
   }
 
   // Service & City Exit bridges
-  for (const br of city.bridges) {
+  for (const br of among.bridges) {
     const hw = br.lengthX * 0.5;
     const hd = br.widthZ * 0.5;
     if (x >= br.x - hw && x <= br.x + hw && z >= br.z - hd && z <= br.z + hd) {
@@ -218,7 +221,7 @@ export function querySupportSurface(city: CityConfig, x: number, z: number, curr
   }
 
   // Ramps
-  for (const r of city.ramps) {
+  for (const r of among.ramps) {
     const hit = sampleRampSurface(r, x, z);
     if (!hit) continue;
     if (hit.y <= currentY + maxStepUp && hit.y >= best.y - 0.12) {
@@ -234,28 +237,6 @@ export function querySupportSurface(city: CityConfig, x: number, z: number, curr
   }
 
   return best;
-}
-
-const AREA = 16; // metres
-
-/** The city with only the structures that `querySupportSurface` could find near a point: for callers that ask many times a step */
-export function structuresNear(city: CityConfig, x: number, z: number, cache: Map<string, CityConfig>): CityConfig {
-  const cx = Math.floor(x / AREA), cz = Math.floor(z / AREA), key = `${cx},${cz}`;
-  let near = cache.get(key);
-  if (!near) {
-    const mx = (cx + 0.5) * AREA, mz = (cz + 0.5) * AREA;
-    const within = (o: { x: number; z: number }, w: number, d: number) =>
-      Math.abs(o.x - mx) <= (w + AREA) / 2 + 1 && Math.abs(o.z - mz) <= (d + AREA) / 2 + 1;
-    near = {
-      ...city,
-      buildings: city.buildings.filter((b) => b.roofDriveable && within(b, b.width, b.depth)),
-      decks: city.decks.filter((d) => within(d, d.width, d.depth)),
-      bridges: city.bridges.filter((b) => within(b, b.lengthX, b.widthZ)),
-      ramps: city.ramps.filter((r) => within(r, r.length + r.width, r.length + r.width)),
-    };
-    cache.set(key, near);
-  }
-  return near;
 }
 
 /**
@@ -351,6 +332,14 @@ export function buildSolidColliders(city: CityConfig): SolidBox[] {
       const x = g.x + Math.cos(g.yaw) * side * g.spanWidth * 0.5;
       const z = g.z - Math.sin(g.yaw) * side * g.spanWidth * 0.5;
       boxes.push({ id: `${g.id}${SIGN_LEG}${side}`, minX: x - 0.4, maxX: x + 0.4, minZ: z - 0.4, maxZ: z + 0.4, minY: g.baseY, maxY: g.baseY + g.height });
+    }
+  }
+
+  // the towers that hold up the start banners of the time trials (#810)
+  for (const { id, x, z, y, yaw, width } of trialStarts(city)) {
+    for (const side of [-1, 1]) {
+      const [tx, tz] = [x + Math.cos(yaw) * side * (width / 2 + START_TOWER), z - Math.sin(yaw) * side * (width / 2 + START_TOWER)];
+      boxes.push({ id: `${id}${SIGN_LEG}${side}`, minX: tx - 0.4, maxX: tx + 0.4, minZ: tz - 0.4, maxZ: tz + 0.4, minY: y, maxY: y + 6.1 });
     }
   }
 
@@ -519,8 +508,11 @@ export function resolveHorizontalCollisions(
   const minEntityY = pos.y + 0.42;
   const maxEntityY = pos.y + entityHeight;
 
-  for (const box of colliders) {
-    // most of the city is nowhere near: drop those first, this runs for every mover every step
+  // most of the city is nowhere near, and this runs for every mover every step
+  const startX = pos.x, startZ = pos.z, fixed = fixedNear(colliders, startX, startZ, radius);
+  let near = fixed?.near, n = 0;
+  for (let i = near ? (near.length ? near[0] : fixed!.count) : 0; i < colliders.length; i = near ? (++n < near.length ? near[n] : Math.max(i + 1, fixed!.count)) : i + 1) {
+    const box = colliders[i];
     if (pos.x + radius <= box.minX || pos.x - radius >= box.maxX || pos.z + radius <= box.minZ || pos.z - radius >= box.maxZ) continue;
     if (maxEntityY <= box.minY + 0.05 || minEntityY >= box.maxY - 0.08) {
       continue;
@@ -565,6 +557,7 @@ export function resolveHorizontalCollisions(
 
       pos.x += nx * pen;
       pos.z += nz * pen;
+      if (near && !BoxIndex.covers(startX, startZ, pos.x, pos.z, radius)) near = undefined; // pushed far: the full list from here on
       normalX = nx;
       normalZ = nz;
       hit = true;

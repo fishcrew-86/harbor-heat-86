@@ -128,6 +128,12 @@ export interface PeerStateWire {
   heldSuppressed?: boolean;
   keycard?: boolean;
   labBadge?: boolean;
+  /** On community service, and whether their litter bag is full */
+  serviceVest?: boolean;
+  serviceFull?: boolean;
+  /** Locked in a police cell, and asking to be broken out */
+  jailed?: boolean;
+  wantsOut?: boolean;
   /** Whose vehicle they ride in, and which passenger seat they have */
   riding?: { driverId: string; seat: number };
   /** The radio in the vehicle they drive: its setting and their broadcast clock */
@@ -142,12 +148,15 @@ export interface PeerStateWire {
   pin?: { x: number; z: number };
   /** The vehicle they got out of, and where it stands */
   parked?: ParkedWire;
+  /** The crate the Cracker is opening for them: its kind, its roll and the seconds since he began (#15) */
+  crack?: { kind: string; seed: number; sec: number };
   /** The hurt ones among the cars that belong to nobody */
   townCars?: TownCarWire[];
   /** Putting the Mask on or taking it off, and the seconds since they started */
   maskUp?: { to: boolean; sec: number };
   /** Holding [E] on something with both hands, so their gun is away */
   holdingUse?: boolean;
+  atWires?: boolean;
   /** The place they are robbing, and those they finished with the seconds each stays shut */
   heist?: string;
   heistHits?: Record<string, number>;
@@ -327,6 +336,8 @@ export interface CrewRoomSave {
   players: Record<string, PersistedPlayerRecord>;
   /** Missing in towns saved before loot was shared */
   loot?: LootSave;
+  /** Missing in towns saved before friends could give each other cash */
+  cash?: CashGiftSave;
 }
 
 /** The first message of every connection. `key` is the browser's own secret: it is how a returning player gets their bay back. */
@@ -354,6 +365,18 @@ export interface LootWire {
   spareAmmo?: number;
   suppressor?: 'fitted' | 'off';
   trashCount?: number;
+  /** A duffel with what the police took off `by` (#804). It is gone when `leftSec` runs out. */
+  bag?: SeizedBagWire;
+}
+
+/** Which vault robbery and shelf a bag is from */
+export interface HeistLootWire { heist: string; epoch: number; visit: number; loot: number; rang?: boolean }
+
+export interface SeizedBagWire {
+  leftSec: number;
+  by: string;
+  byName: string;
+  goods: { kind: string; label: string; value: number; ammo?: number; spareAmmo?: number; suppressor?: 'fitted' | 'off'; heistLoot?: HeistLootWire }[];
 }
 
 /** See TownLoot */
@@ -361,6 +384,34 @@ export interface LootSave {
   ground: LootWire[];
   hands: { to: string; item: LootWire }[];
   seen: string[];
+  /** When a seized duffel is gone (server time, ms), by loot id. Missing in older towns. */
+  until?: Record<string, number>;
+}
+
+/** No limit on a gift of cash (#778) but what a wallet can hold: a save keeps no more than this */
+export const MAX_CASH_GIFT = 1e9;
+/** Why the server didn't pass a gift of cash on: the friend is too far away, not in town, or is the giver */
+export type CashRefusal = 'far' | 'gone' | 'self';
+/** Cash one player gives another (#778). `id` is the giver's, so a gift sent twice is still one gift. */
+export interface CashGiftWire {
+  id: string;
+  to: string;
+  amount: number;
+  dirty: boolean;
+}
+/** A gift as it reaches the friend */
+export interface CashArrivalWire {
+  id: string;
+  from: string;
+  fromName: string;
+  amount: number;
+  dirty: boolean;
+}
+/** See CashGifts */
+export interface CashGiftSave {
+  hands: { to: string; gift: CashArrivalWire }[];
+  /** Every gift decided lately, and how: a gift asked about again gets the same answer */
+  decided: [string, 'ok' | CashRefusal][];
 }
 
 /** Quick Stop tills by shop: seconds until each fills up again, how often it was robbed, and by whom last */
@@ -368,6 +419,8 @@ export type TillsWire = Record<string, { readyIn: number; visit: number; by?: st
 /** The Gem Exchange robbery (#558). The game's host decides it (sim/storeHeist.ts); the server checks its shape, keeps the
  *  newest one for whoever joins, and passes it on. */
 export type StoreWire = Record<string, unknown> & { epoch: number; visit: number; rev: number };
+/** The casino and precinct robberies (sim/vaultHeist.ts), handled the same way: one state for each `id` */
+export type VaultWire = StoreWire & { id: string };
 export type StoreActWire = { do: string; i?: number; npc?: string; value?: number; pos?: { x: number; y: number; z: number } };
 
 export type ClientMessage =
@@ -399,6 +452,9 @@ export type ClientMessage =
   | { type: 'coop_payout'; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   /** Helped the friend `to` up off the ground: their game decides whether it counts */
   | { type: 'help_up'; to: string }
+  | { type: 'litter_help'; to: string; litter: string }
+  /** Opened the cell of the friend `to`: their game decides whether it counts */
+  | { type: 'break_out'; to: string }
   | { type: 'glass'; ids: string[] }
   /** Street props this player knocked, kicked or saw settle, and ones the host stood back up (#141) */
   | { type: 'props'; props: PropWire[] }
@@ -415,8 +471,13 @@ export type ClientMessage =
   | { type: 'loot_take'; id: string; keep: boolean }
   /** It arrived in the game */
   | { type: 'loot_got'; id: string }
+  | { type: 'cash_give'; gift: CashGiftWire }
+  /** The friend has the cash safe in their save */
+  | { type: 'cash_got'; id: string }
   | { type: 'store_act'; act: StoreActWire }
   | { type: 'store'; state: StoreWire; forPeer?: string }
+  | { type: 'vault_act'; heist: string; act: StoreActWire }
+  | { type: 'vault'; state: VaultWire; forPeer?: string }
   | { type: 'save_career'; careerJson: string }
   | { type: 'set_blocked_bridges'; blockedBridgeIds: string[] };
 
@@ -433,6 +494,7 @@ export type ServerMessage =
       /** Street props lying about, where they were last told of (#141). An older server leaves it out. */
       knockedProps?: PropWire[];
       store: StoreWire | null;
+      vaults?: VaultWire[];
       bayOwners: Record<number, string>;
       hideoutReservations: Record<string, string>;
       /** Names of the players in `hideoutReservations`, who may be away */
@@ -464,6 +526,8 @@ export type ServerMessage =
   | { type: 'coop_drop'; peerId: string; driverId: string }
   | { type: 'coop_payout'; peerId: string; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   | { type: 'help_up'; peerId: string; to: string }
+  | { type: 'litter_help'; peerId: string; to: string; litter: string }
+  | { type: 'break_out'; peerId: string; to: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'props'; peerId: string; props: PropWire[] }
   | { type: 'props_up'; peerId: string; ids: string[] }
@@ -477,8 +541,15 @@ export type ServerMessage =
   | { type: 'loot_taken'; id: string; by: string; item?: LootWire }
   /** The ground is full: it stays with whoever dropped it */
   | { type: 'loot_refused'; id: string }
+  /** To the giver: it is on its way to the friend, or it went back */
+  | { type: 'cash_sent'; id: string }
+  | { type: 'cash_refused'; id: string; reason: CashRefusal }
+  /** To the friend */
+  | { type: 'cash_gift'; gift: CashArrivalWire }
   | { type: 'store_act'; peerId: string; act: StoreActWire }
   | { type: 'store'; peerId: string; state: StoreWire; forPeer?: string }
+  | { type: 'vault_act'; peerId: string; heist: string; act: StoreActWire }
+  | { type: 'vault'; peerId: string; state: VaultWire; forPeer?: string }
   /** Still here: a page can't see the server's pings, and a dead line looks just like a quiet town (#715) */
   | { type: 'beat' }
   | { type: 'error'; code: string; message: string };

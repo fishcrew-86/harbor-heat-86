@@ -1,5 +1,7 @@
+import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { trafficKind } from '../sim/traffic';
 import { canvasQuality, cutProgress } from '../sim/canvasCut';
+import { panelLayout, ROWS } from '../sim/wirePanel';
 import { AGENT_STANDING } from '../sim/botBodies';
 import { COMMUNITY_SERVICE } from '../data/cityHall';
 import type { FleetOrder } from '../sim/fleetApp';
@@ -39,9 +41,9 @@ export const TICK_DT = 1 / 60;
 export type ButtonAction =
   | 'interact' // E
   | 'hold_interact' // hold E
-  | 'enter_exit' // F
+  | 'enter_exit'
   | 'drop' // G
-  | 'hand_off' // T
+  | 'give' // F
   | 'toggle_mask' // X
   | 'fire' // Left-click on foot (aims along the agent's yaw/pitch; draws a gun if it is in another slot)
   | 'suppressor' // [Q] on foot: fit or remove the held gun's suppressor
@@ -83,7 +85,7 @@ export interface HoldInput {
 }
 
 /** Burner phone actions (the HUD buttons). Usable items and counters have screens: see use() and screen(). */
-export type MenuAction = `freight:${number}` | 'accept_freight' | 'text:accept' | 'text:decline' | `getaway:${string}`;
+export type MenuAction = `freight:${number}` | 'accept_freight' | 'text:accept' | 'text:decline' | `getaway:${string}` | `trial:${string}`;
 
 export interface PointOfInterest {
   id: string;
@@ -293,7 +295,7 @@ export class AgentHarness {
       case 'interact': inp.interact = true; break;
       case 'enter_exit': inp.enterExitVehicle = true; break;
       case 'drop': inp.drop = true; break;
-      case 'hand_off': inp.trade = true; break;
+      case 'give': inp.give = true; break;
       case 'fire': inp.fireSidearm = true; break;
       case 'suppressor': inp.toggleSuppressor = true; break;
       case 'jump': inp.jump = true; break;
@@ -320,6 +322,14 @@ export class AgentHarness {
     return { phase: l.phase, biting: this.sim.fishing.biting, ...(f && {
       move: f.move?.kind ?? null, side: f.move?.side ?? 0, tension: round1(f.tension), drag: round1(f.drag), lineOut: round1(f.lineOut), slipping: f.slipping,
     }) };
+  }
+
+  /** The alarm box you have open (#888): what the wire at each place along its foot runs up to, as you would see by tracing it */
+  private describeAlarmBox() {
+    const { box, place } = this.sim.wires;
+    if (!box) return null;
+    const p = panelLayout(box.seed), cut = box.alarm().snips ?? [];
+    return { handAt: place, wires: p.sockets.map((to, i) => ({ to, at: p.paths[i][ROWS] })).sort((a, b) => a.at - b.at).map((w) => ({ ...w, cut: cut.includes(w.at) })) };
   }
 
   /** The canvas being cut (#859): which side the blade is on, how far off its line in centimetres (+ is into the paint) */
@@ -370,6 +380,10 @@ export class AgentHarness {
     else if (action.startsWith('getaway:')) {
       const id = action.slice(8);
       s.dispatchCommand(s.localPlayerId, { type: 'getaway', payload: id === 'cancel' ? { action: id } : { action: 'accept', id } });
+    }
+    else if (action.startsWith('trial:')) {
+      const id = action.slice(6);
+      s.dispatchCommand(s.localPlayerId, { type: 'trial', payload: id === 'cancel' ? { action: id } : { action: 'pin', id } });
     }
     else throw new Error(`Unknown menu action: ${action}`);
     this.wait(0.1);
@@ -439,6 +453,8 @@ export class AgentHarness {
     for (const gb of city.garageBays) pois.push({ id: `bay_${gb.bayIndex}`, name: `Garage Bay ${gb.bayIndex} apron`, kind: 'garage_bay', x: gb.x, y: 0, z: gb.z });
 
     if (city.placements.loan_shark) pois.push({ id: 'loan_shark', name: 'Loan Shark', kind: 'loan_shark', ...resolveCityPlacementVec3(city, 'loan_shark') });
+
+    if (city.placements.cracker_counter) pois.push({ id: 'cracker', name: 'The Cracker', kind: 'cracker', ...resolveCityPlacementVec3(city, 'cracker_counter') });
 
     // Spots that sit inside a walk-in interior (e.g. bank vault / lab heists) inherit its doorway
     const interiors = pois.filter((p) => p.kind.startsWith('interior:'));
@@ -844,6 +860,7 @@ export class AgentHarness {
         critical: this.sim.getSnapshot().critical,
         fish: this.sim.career.catches.map((f) => ({ ...f })),
         fishing: this.describeFishing(),
+        alarmBox: this.describeAlarmBox(),
         cutting: this.describeCutting(),
         masked: me.masked,
         maskPull: maskPull(me.maskUp) ?? undefined,
@@ -938,7 +955,7 @@ export class AgentHarness {
     };
     const placed = c.placedHideoutItems.find((p) => p.hideoutId === home.id && (kinds[id] ?? ((k) => k === id))(p.kind));
     const front = city.frontBusinesses.find((f) => f.id === (id === 'front' ? 'front_laundromat' : id === 'auto_bay' ? 'front_respray' : id));
-    const counter = { bank: 'bank_counter', precinct: 'impound_counter', loan_shark: 'loan_shark' }[id];
+    const counter = { bank: 'bank_counter', precinct: 'impound_counter', loan_shark: 'loan_shark', cracker: 'cracker_counter' }[id];
     const sale = city.buildings.find((b) => b.id !== home.id && sim.whyNotForSale(b.id) === null && getHideoutListing(b));
     const till = city.sites.find((s) => s.id === (id === 'bait_shop' ? BAIT_SHOPS[0] : BAIT_SHOPS.find((b) => b === id)))?.nodes;
     const at = till ? { x: (till.till.x * 2 + till.customer.x) / 3, y: till.till.baseY, z: (till.till.z * 2 + till.customer.z) / 3 }
@@ -1040,6 +1057,7 @@ export class AgentHarness {
   }
 
   public cheatGiveItem(kind: ItemKind): string | null {
+    if (!ITEM_TEMPLATES[kind]) throw new Error(`Unknown item: ${kind}${kind in UTILITY_TOOL_SHOP ? ' (it is a tool: use giveTool)' : ''}`);
     const me: AgentState = this.sim.getLocalAgent();
     const it = createItem(kind, me.pos);
     this.sim.items.push(it);

@@ -117,6 +117,21 @@ export const securityCameraScenarios: { name: string; run: (h: AgentHarness) => 
     },
   },
   {
+    name: 'cameras (#801): a vault drill is visible only while running at its actual lock',
+    run: (h) => {
+      const { sim } = h;
+      for (const vault of sim.vaults.all) {
+        const lock = vault.store.places!.locks.gate;
+        const visible = () => sim['heistEvidence'](lock, 1).some(p => p.x === lock.x && p.z === lock.z && p.y === lock.y + 1);
+        vault.state.drill = { by: sim.roomSync.peerId, on: 'gate', jammed: false };
+        expect(visible(), 'running drill at ' + vault.id);
+        vault.state.drill.jammed = true;
+        expect(!visible(), 'jammed drill at ' + vault.id);
+        vault.state.drill = null;
+      }
+    },
+  },
+  {
     name: 'cameras (#801): a drill at work or a guard on the floor is called in as well',
     run: (h) => {
       const v = visitor(h), c = v.before(DOCK, 25);
@@ -253,12 +268,17 @@ export const securityCameraScenarios: { name: string; run: (h: AgentHarness) => 
     }),
   },
   {
-    name: 'cameras (#801): a guard walks a round in every building, past cameras, and never through a wall',
+    name: 'cameras (#801): the Gallery and Depot guards walk past cameras without walking through walls',
     run: (h) => {
       const v = visitor(h, false, true);
       for (const net of v.cams.networks) for (let day = 0; day < 6; day++) {
         v.sim.townClock.day++;
         v.cams.reset();
+        if (net.siteId === CASINO || net.siteId === LOCKUP) {
+          const vault = v.sim.vaults.all.find(j => j.store.def.buildingId === net.siteId);
+          expect(!v.cams.beat(net) && vault?.state.crew.some(c => c.role === 'guard'), 'one patrol, supplied by the vault');
+          continue;
+        }
         const beat = v.cams.beat(net)!, looks = beat.steps.filter((s) => s.look && s.look.y > net.centre.y + 1).length;
         expect(looks >= 1 && beat.sec > 15 && beat.sec < 400, `${net.siteId}: ${looks} cameras in ${beat.sec.toFixed(0)} s`);
         for (let t = 0; t < beat.sec; t += 0.25) {
@@ -274,6 +294,7 @@ export const securityCameraScenarios: { name: string; run: (h: AgentHarness) => 
       const v = visitor(h, false, true);
       let trips = 0, close = 0;
       for (const net of v.cams.networks) {
+        if (net.siteId === CASINO || net.siteId === LOCKUP) continue;
         const beat = v.cams.beat(net)!;
         for (let s = 0; s < beat.sec; s += 7) {
           const from = onBeat(beat, s);

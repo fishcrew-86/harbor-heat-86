@@ -1,6 +1,7 @@
 import './gpsMinimap.css';
 import { getawayCard } from './getawayCard';
 import type { GetawayAction } from '../sim/getaway';
+import type { TrialAction } from '../sim/timeTrials';
 import { CONTROL_GROUPS, type ControlRow } from '../data/controls';
 import { ControlTooltipTracker, type ControlTipId } from './controlTooltips';
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
@@ -38,7 +39,7 @@ import { computeCargoLoadRatio, computePlaneCargoFactors } from '../sim/cargoWei
 import { cardShowsSmuggleRun } from '../sim/jobCard';
 import { STALL_SPEED } from '../sim/planePhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, hideoutRaidChance, stashInTheOpen } from '../modes/economy';
+import { EXPOSURE_MAX, bankFrozen, hiddenCashCap, equippedTools, hiddenCount, hideoutRaidChance, stashInTheOpen } from '../modes/economy';
 import { raidStatus } from '../modes/frontRaid';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
@@ -62,6 +63,7 @@ export interface HudCallbacks {
   onFleet: (order: FleetOrder) => void;
   onStreetOrder: (action: StreetOrderAction, id: string) => void;
   onGetaway: (action: GetawayAction, id?: string) => void;
+  onTrial: (action: TrialAction, id?: string) => void;
   /** False when the contract wasn't taken yet */
   onAcceptFreight: (index?: number) => boolean;
   onCancelJob: (kind: 'freight' | 'smuggle') => void;
@@ -633,6 +635,7 @@ export class GameHUD {
       objMain = 'Pick up your phone'; // the text itself says to press P
       objTone = 'job';
     }
+    const heistStep = snap.heistStep;
     const run = snap.career.activeSmuggleRun;
     const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
     const street = snap.streetOrder;
@@ -641,6 +644,11 @@ export class GameHUD {
     if (getaway) {
       ({ kicker: objKicker, main: objMain, sub: objSub, alert: getawayAlert } = getawayCard(getaway));
       objTone = getawayAlert ? 'alert' : 'job';
+    } else if (heistStep) {
+      objKicker = esc(heistStep.title);
+      objMain = esc(heistStep.main);
+      objSub = esc(heistStep.sub);
+      objTone = heistStep.alert ? 'alert' : 'job';
     } else if (street) {
       objKicker = streetOrderJobKicker(street);
       objMain = !street.pickedUp ? `Collect at the <b>${esc(street.supplierLabel)} dead-drop</b>`
@@ -724,8 +732,8 @@ export class GameHUD {
     this.lastHudMs = now;
     const showBrief = objTone !== 'idle' || Boolean(raid) || (!modalOpen && shouldShowIdleObjective(this.idleVisibleSec, this.sessionCount));
     briefEl.style.display = showBrief ? '' : 'none';
-    const navHtml = relBearing !== null && objTone !== 'idle' ? `<span class="sr-obj-nav">${distStr}</span>` : '';
-    briefEl.className = `sr-brief sr-obj-${objTone}`;
+    const navHtml = relBearing !== null && !heistStep && objTone !== 'idle' ? `<span class="sr-obj-nav">${distStr}</span>` : '';
+    briefEl.className = `sr-brief sr-obj-${objTone}${heistStep ? ' sr-obj-wrap' : ''}`;
     if (objTone === 'idle' && !raid) {
       setHtml(briefEl, `<div class="sr-obj-idle-line"><kbd>P</kbd> Find work</div>`);
     } else {
@@ -767,7 +775,7 @@ export class GameHUD {
     const logEl = this.topLeft.querySelector('#sr-log') as HTMLDivElement;
     const feed: { text: string; tone: string; age: number; count: number }[] = [];
     for (const e of snap.hud.eventLog) {
-      if (e.age >= EVENT_SHOW_SEC || (fj && e.text.startsWith('ACCEPTED CONTRACT')) || e.text.startsWith('Welcome to') || isBannerEvent(e.text)) continue;
+      if (e.age >= EVENT_SHOW_SEC || (fj && e.text.startsWith('ACCEPTED CONTRACT')) || e.text.startsWith('Welcome to') || (snap.bust && e.text.startsWith('BUSTED ·')) || isBannerEvent(e.text)) continue;
       if (snap.screen && /^Placed\s/.test(e.text)) continue;
       const text = feedText(e.text);
       if (!text) continue;
@@ -796,7 +804,7 @@ export class GameHUD {
     const compact = (value: number) => value < 1e6 ? '$' + value.toLocaleString() : '$' + (value / 1e6).toFixed(1) + 'M';
     const clean = compact(cleanCash);
     const dirty = compact(dirtyCash);
-    const safe = [`<span class="sr-safe-clean">BANK $${snap.career.bankCash.toLocaleString()}</span>`];
+    const safe = [`<span class="${bankFrozen(snap.career) ? 'sr-debt' : 'sr-safe-clean'}">BANK $${snap.career.bankCash.toLocaleString()}${bankFrozen(snap.career) ? ' FROZEN' : ''}</span>`];
     const openStash = stashInTheOpen(snap.career, this.city);
     const hiddenStash = snap.career.safeDirtyCash;
     if (hiddenStash > 0) safe.push(`<span class="sr-safe-dirty">HIDDEN $${hiddenStash.toLocaleString()}</span>`);
@@ -804,7 +812,7 @@ export class GameHUD {
     const walletKey = `${snap.career.cleanCash}|${snap.career.dirtyCash}|${snap.career.bankCash}|${hiddenStash}|${openStash}|${debt}`;
     if (this.walletKey && (this.walletKey !== walletKey || this.cashDisplayHold.clean || this.cashDisplayHold.dirty)) this.walletOpenUntil = now + 4000;
     this.walletKey = walletKey;
-    const expanded = now < this.walletOpenUntil;
+    const expanded = now < this.walletOpenUntil || Boolean(snap.career.custody); // the bond and the freeze are about the Bank
     const foot: string[] = [];
     if (debt > 0) foot.push(`<span class="sr-debt">OWED $${debt.toLocaleString()}</span>`);
     if (snap.peerCount > 1) foot.push(`<span>${snap.peerCount} CREW</span>`);
@@ -860,9 +868,9 @@ export class GameHUD {
       this.promptEl.style.opacity = '0';
     }
 
-    const alarmSec = snap.storeAlarmSec;
-    this.storeAlarmEl.style.display = alarmSec === null ? 'none' : 'flex';
-    if (alarmSec !== null) setHtml(this.storeAlarmEl, `<span>ALARM IN</span><b>${Math.ceil(alarmSec)}</b>`);
+    const timer = snap.storeAlarmSec !== null ? { label: 'ALARM IN', sec: snap.storeAlarmSec } : snap.heistTimer;
+    this.storeAlarmEl.style.display = timer ? 'flex' : 'none';
+    if (timer) setHtml(this.storeAlarmEl, `<span>${esc(timer.label)}</span><b>${Math.ceil(timer.sec)}</b>`);
     const { hurts = 0, hurtFrom, pos, yaw } = snap.localAgent;
     if (this.hurts !== undefined && hurts > this.hurts && hurtFrom) {
       const turn = yaw - Math.atan2(hurtFrom.x - pos.x, hurtFrom.z - pos.z); // clockwise on screen from straight ahead
@@ -1197,6 +1205,7 @@ export class GameHUD {
       .sr-obj-main { font: 600 12.5px/1.25 var(--hh-ui); color: var(--hh-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .sr-obj-main b { color: #fff; font-weight: 700; }
       .sr-obj-sub { margin-top: 2px; font: 500 11px/1.2 var(--hh-ui); color: var(--hh-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .sr-obj-wrap .sr-obj-main, .sr-obj-wrap .sr-obj-sub { white-space: normal; }
       .sr-obj-pay { color: var(--hh-mint); font-weight: 700; margin-left: 4px; }
       .sr-obj-raid { margin-top: 4px; padding: 2px 5px; border-radius: 2px; font: 700 10px/1.2 var(--hh-ui); letter-spacing: 0.06em; color: #fff; background: rgba(255, 90, 110, 0.85); }
       .sr-log { margin-top: 5px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }

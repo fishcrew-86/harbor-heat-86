@@ -1,14 +1,17 @@
 import { SMOKES_BELOW } from '../sim/vehiclePhysics';
 import { HELM_SEAT } from '../data/roadLayout';
 import { movingRig } from './movingMesh';
+import { createLockedCrateRig, isLockedCrateMesh } from './lockedCrateMesh';
 import { createCooler } from './coolerMesh';
 import { createBatteryBank, createVentFilter } from './powerGearMesh';
 import { createJewelryBag } from './storeHeistFx';
+import { createSeizedDuffel } from './bustMeshes';
 import { createArtItem, type FreightCargo } from './itemMeshes';
 import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
 import * as THREE from 'three';
+import { wearServiceVest } from './serviceVest';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { batchStaticMeshes } from './staticBatcher';
 import { isGun } from '../data/gunConfig';
@@ -106,6 +109,8 @@ export interface ItemRig {
   /** Local-space bounds of the model at rest (for seating it in a trunk or on a floor). */
   bounds: THREE.Box3;
   lidPivot?: THREE.Group;
+  /** a ground glow shown only while the item lies loose (locked crates, #15) */
+  halo?: THREE.Object3D;
   innerContentsGroup?: THREE.Group;
   lastContentsSig?: string;
   syncDispatch?: (routes: readonly string[]) => void;
@@ -528,6 +533,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   rig.root.scale.setScalar(1); // and full height again after a low car
   rig.head.rotation.x = 0;
   setMasked(rig, a.masked);
+  wearServiceVest(rig, Boolean(a.serviceVest));
   if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = true;
   if (rig.stance) rememberArms(rig);
 
@@ -609,6 +615,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.leftArm.rotation.z = 0.06;
   }
   if (rig.stance) standEasy(rig, rig.stance, hands, speed < 0.2 && !a.maskUp, a.yaw, time, pose.breath);
+  if (a.atWires && !bulkCarry) poseAtWires(rig, time);
   if (a.maskUp && !bulkCarry) poseMaskUp(rig, a.maskUp);
   if (a.swingSec) {
     // an elbow-high blow down onto a display case (#558)
@@ -621,6 +628,14 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   poseCalling(rig, a.pose === 'calling', time);
   showZipTie(rig, a.pose === 'tied');
   showCuffs(rig, a.pose === 'cuffing');
+}
+
+/** At an alarm box on a wall: one hand on its edge, the other working the cutters inside, face close to the wires */
+function poseAtWires(rig: AgentRig, time: number): void {
+  const work = Math.sin(time * 2.3) * 0.5 + Math.sin(time * 5.1) * 0.5;
+  rig.rightArm.rotation.set(-1.42 + work * 0.07, 0, -0.16 + work * 0.05);
+  rig.leftArm.rotation.set(-1.28, 0, -0.34);
+  rig.body.rotation.x += 0.1;
 }
 
 const ZIP_TIE = new THREE.BoxGeometry(0.27, 0.032, 0.14);
@@ -921,7 +936,9 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
   if (item.kind === 'battery_bank') return createBatteryBank();
   if (item.kind === 'vent_filter') return createVentFilter();
   if (item.kind === 'jewelry_bag') return createJewelryBag();
+  if (item.kind === 'seized_duffel') return createSeizedDuffel();
   if (item.kind === 'tool_locker') return createLocker();
+  if (isLockedCrateMesh(item.kind)) return createLockedCrateRig(item.kind);
   if (item.kind === 'rat_pen') return createRatPen();
   // the shapes below stand in when the Blender models aren't loaded
   const art = createArtItem(item.kind, item.freightCargo);
@@ -1126,6 +1143,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
 }
 
 export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEntity[]): void {
+  if (rig.halo) rig.halo.visible = !item.holderId && !item.inVehicleTrunkId;
   if (rig.gun) {
     // Dropped, it lies on its side on the ground instead of standing on its grip.
     const dropped = item.holderId === null && item.inVehicleTrunkId === null;
