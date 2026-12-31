@@ -118,8 +118,8 @@ export class BreakOut {
     const { name } = this.jailedIn(n)[0];
     if (this.hold) return 'Keep holding [E]';
     const { lockpick, crowbar } = local.utilityBelt;
-    if (lockpick) return `[E] Hold to pick ${name}'s cell door (quiet)`;
-    return crowbar ? `[E] Hold to pry ${name}'s cell door open (fast, LOUD)` : `${name} is locked in · bring a Lockpick or a Crowbar`;
+    if (lockpick) return `[E] Hold to pick ${name}'s cell door · quiet until it opens, then you're both wanted`;
+    return crowbar ? `[E] Hold to pry ${name}'s cell door open · fast, LOUD, and you're both wanted` : `${name} is locked in · bring a Lockpick or a Crowbar`;
   }
 
   /** While holding, for the ring every press-and-hold shows (render/holdRing.ts) */
