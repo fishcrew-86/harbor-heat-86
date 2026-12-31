@@ -240,6 +240,18 @@ _Avoid_: Spawn point (for anything that isn't a spawn), tag
 A **Site** with a full walkable interior in three zones (public, staff and secure), front, side, rear and roof access, and a secure room such as a vault or strongroom. See ADR-020.
 _Avoid_: Heist building, big job
 
+**Vault Door**:
+The thick outer door of a vault. It stands open in business hours until an alarm or a call to the police slams it shut.
+_Avoid_: Blast door, time lock
+
+**Bar Door**:
+The barred gate in front of the loot in a vault or evidence cage. It is always locked.
+_Avoid_: Day gate, cage door
+
+**Key Guard**:
+The one guard who carries the key to a **Bar Door**. They are on duty only on some days.
+_Avoid_: Keycard guard, manager
+
 **Quiet Run**:
 A **Big Score** robbed from entry to getaway without its alarm ringing.
 _Avoid_: Ghost run, pure stealth
@@ -311,3 +323,11 @@ _Avoid_: Sky hideout, tower base
 **Skybridge**:
 An elevated enclosed or open walkway connecting upper floors (`F2–F4`) or rooftops between neighbouring buildings.
 _Avoid_: Catwalk bridge, air tunnel
+
+**Time Trial**:
+A run against the clock, or for drift points, through the gates of a marked circuit, started by stopping at its start line.
+_Avoid_: Street race, race mission
+
+**Medal**:
+Gold, silver or bronze for a finished Time Trial. It pays Clean Cash once a day on each circuit.
+_Avoid_: Trophy, star rating

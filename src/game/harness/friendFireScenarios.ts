@@ -1,7 +1,7 @@
 import type { GunItemKind } from '../data/types';
 import { GUNS } from '../data/gunConfig';
 import { carLock } from '../sim/lockPick';
-import { KNOCKDOWN } from '../sim/playerKnockdown';
+import { CRITICAL } from '../sim/critical';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { validateClientMessage } from '../../../server/validators';
 import { createRemotePeerMotion, stepRemotePeerMotion, type RemotePeerMotion } from '../net/remotePeerState';
@@ -81,7 +81,7 @@ export const friendFireScenarios: { name: string; run: (h: AgentHarness) => void
     }),
   },
   {
-    name: 'friend fire (#720): at 0 HP you are knocked down, lose nothing, and get up on low health',
+    name: 'friend fire (#720): at 0 HP you are critically injured (#47), and wake at the hospital with no bill and nothing lost',
     run: coop('server', (room) => {
       const a = room.join('a'), b = room.join('b');
       room.tick(0.5);
@@ -91,7 +91,7 @@ export const friendFireScenarios: { name: string; run: (h: AgentHarness) => void
       a.press('fire');
       room.tick(0.5);
       expect(you.health === 0 && b.sim.knockdown.down, `b should be down (${you.health} HP)`);
-      expect(b.sim.sandbox.eventLog.some((e) => e.text.startsWith('Knocked down by')), 'b is told');
+      expect(b.sim.sandbox.eventLog.some((e) => e.text.includes('put you down')), 'b is told');
       const seen = a.sim.getSnapshot().peers.find((p) => p.name === you.name);
       expect(seen?.fallen?.length, 'a sees them lying there');
       const shots = a.sim.shotEvents.length;
@@ -99,14 +99,14 @@ export const friendFireScenarios: { name: string; run: (h: AgentHarness) => void
       a.press('fire');
       room.tick(0.3);
       expect(a.sim.shotEvents.length > shots && you.health === 0, 'someone lying there is not shot again');
-      for (let t = 0; t < KNOCKDOWN.maxSec + 2 && b.sim.knockdown.down; t += 0.25) room.tick(0.25);
+      room.tick(CRITICAL.bleedSec);
       const hp: number = you.health;
-      expect(!b.sim.knockdown.down && hp === KNOCKDOWN.wakeHealth, `b gets up on ${KNOCKDOWN.wakeHealth} HP, not ${hp}`);
+      expect(!b.sim.knockdown.down && hp === 100, `b wakes at the hospital (${hp} HP)`);
       expect(b.sim.career.cleanCash === cash && b.sim.career.dirtyCash === dirty && you.slots.join() === slots, 'nothing is lost');
     }),
   },
   {
-    name: 'friend fire (#720): shot down while picking a car lock or sitting, you let go of both and get back up',
+    name: 'friend fire (#720): shot down while picking a car lock or sitting, you let go of both',
     run: coop('server', (room) => {
       const a = room.join('a'), b = room.join('b');
       room.tick(0.5);
@@ -123,9 +123,6 @@ export const friendFireScenarios: { name: string; run: (h: AgentHarness) => void
       room.tick(0.5);
       expect(b.sim.knockdown.down, `b should be down (${you.health} HP)`);
       expect(!b.sim.locks.active && !b.sim.tower.pose, 'lying there, b holds no pick and sits on nothing');
-      for (let t = 0; t < KNOCKDOWN.maxSec + 2 && b.sim.knockdown.down; t += 0.25) room.tick(0.25);
-      const hp: number = you.health;
-      expect(!b.sim.knockdown.down && hp === KNOCKDOWN.wakeHealth, `b gets back up (${hp} HP)`);
     }),
   },
   {

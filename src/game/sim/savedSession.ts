@@ -1,3 +1,5 @@
+import { CRACKER_FEE } from '../data/cracker';
+import { ALL_FLAT } from './flatTyres';
 import { FISH } from '../data/fishConfig';
 import { GARBAGE_TRUCK_CAPACITY } from '../data/garbageRoute';
 import type { FishingLine } from './fishing';
@@ -34,7 +36,7 @@ const VERSION = 1;
 const NOTICE_EXTRA_SEC = 14;
 
 interface SavedCar extends Pick<VehicleState, 'id' | 'archetype' | 'label' | 'ownerId' | 'isPersonalOwned' | 'isStolen' | 'hasRamBumper' | 'locked'
-  | 'trunkOpen' | 'trunkSlots' | 'color' | 'accentColor' | 'health' | 'disabled' | 'pos' | 'yaw' | 'grounded' | 'lastSafePos' | 'lastSafeYaw'> {
+  | 'trunkOpen' | 'trunkSlots' | 'color' | 'accentColor' | 'health' | 'disabled' | 'pos' | 'yaw' | 'grounded' | 'lastSafePos' | 'lastSafeYaw' | 'flats'> {
   /** The hire slot of an AI van: its id changes from one login to the next */
   hire?: string;
   garbageLoad?: number;
@@ -88,9 +90,9 @@ function saveCars(sim: GameSimulation, bots: AgentState[]): SavedCar[] {
       || (!hire && (moved || car.isPersonalOwned || bots.some((b) => b.vehicleId === car.id)));
     if (!wanted) return [];
     const { id, archetype, label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, trunkSlots, color, accentColor,
-      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw } = car;
+      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw, flats } = car;
     return [{ id, archetype, label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, trunkSlots, color, accentColor,
-      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw, garbageLoad: car.garbageLoad, hire, parked: !car.impounded && (!hire || mine) }];
+      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw, flats, garbageLoad: car.garbageLoad, hire, parked: !car.impounded && (!hire || mine) }];
   });
 }
 
@@ -211,6 +213,7 @@ function restoreCars(sim: GameSimulation, session: Session): Map<string, Vehicle
     if (!s.parked || car.impounded) continue;
     Object.assign(car, { label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, color, accentColor, disabled });
     car.health = clamp(num(s.health), 0, car.maxHealth);
+    car.flats = num(s.flats ?? 0) & ALL_FLAT;
     const spot = parkingSpot(sim, car, s, sim.vehicles.filter((v) => v !== car && !waiting.has(v)));
     if (!spot) continue;
     Object.assign(car, { pos: spot.pos, yaw: spot.yaw, lastSafePos: { ...spot.pos }, lastSafeYaw: spot.yaw, grounded: true,
@@ -348,6 +351,7 @@ function restore(sim: GameSimulation, saved: NonNullable<ReturnType<typeof readS
     if (item) item.pos = { ...me.pos };
   }
   recoverLostCargo(sim);
+  sim.lockedCrates.relink();
   sim.storeParcel.recover(true); // saved before parcels were things you carry
 
   sim['airDroppedCrates'] = new Set(session.airDropped.flatMap((id) => items.get(id)?.id ?? []));
@@ -399,6 +403,31 @@ function reopenLabVault(sim: GameSimulation, session: Session, away: number): vo
   if (vault && left > 0) pressDoor(vault, left);
 }
 
+/**
+ * Decrypter Keys opened locked crates before the Cracker did (#15). The save guard set them aside as goods this version
+ * doesn't know, wherever they were: each comes back as the $1,000 Clean one opening costs, and an order as what was paid.
+ */
+function refundDecrypterKeys(sim: GameSimulation): void {
+  const { career } = sim, KEY = 'decrypter_key';
+  let clean = 0, dirty = 0;
+  for (const [place, things] of Object.entries(career.kept ?? {})) {
+    const left = (things as { kind?: unknown; product?: unknown; price?: unknown; dirty?: unknown }[]).filter((x) => {
+      if (x.kind !== KEY && x.product !== KEY) return true;
+      const paid = typeof x.price === 'number' && x.price > 0 && x.price <= 1200 ? x.price : CRACKER_FEE;
+      if (x.product === KEY && x.dirty === true) dirty += paid;
+      else clean += x.product === KEY ? paid : CRACKER_FEE;
+      return false;
+    });
+    if (left.length) career.kept![place] = left;
+    else delete career.kept![place];
+  }
+  if (!clean && !dirty) return;
+  career.cleanCash += clean;
+  career.dirtyCash += dirty;
+  const back = [clean && `$${clean.toLocaleString()} Clean`, dirty && `$${dirty.toLocaleString()} Dirty`].filter(Boolean).join(' and ');
+  sim.sandbox.pushEvent(`Decrypter Keys are gone: you got ${back} back. Somebody in town opens crates now.`, 'gold');
+}
+
 export class SavedSession {
   private readonly tab = `${Date.now()}-${Math.random()}`;
   private inStep = false;
@@ -418,9 +447,11 @@ export class SavedSession {
     const away = this.awaySec(); // asked first: a session that can't be resumed is gone after trying
     const resumed = this.resume();
     if (!resumed) this.sim.wakeAtBed();
+    this.sim.resumeCritical(resumed);
     // resumed or not, leaving the game doesn't stop a Front Raid (#517)
     this.sim.frontRaid.catchUp(this.sim.city, this.sim.career, away, (text, tone) => this.sim.sandbox.pushEvent(text, tone));
     this.returnGoods();
+    refundDecrypterKeys(this.sim);
     this.attach();
     this.write();
     return resumed;

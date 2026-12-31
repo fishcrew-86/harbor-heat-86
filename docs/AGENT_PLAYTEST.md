@@ -33,10 +33,10 @@ Raw HTTP works too: `curl -s 127.0.0.1:4180 -d '{"cmd":"goto","target":"hideout"
 
 | Command | CLI form | Notes |
 |---|---|---|
-| `observe` | `observe [radius=45]` | Player, vehicle, wallet, heat, blocked bridges, job, heist, raid, `prompt` (what E/F/T does now), **new** events since last observe, nearby vehicles/items/agents/places with distance, compass bearing, and ahead/left/right/behind |
+| `observe` | `observe [radius=45]` | Player, vehicle, wallet, heat, blocked bridges, job, heist, raid, `prompt` (what E/F does now), **new** events since last observe, nearby vehicles/items/agents/places with distance, compass bearing, and ahead/left/right/behind |
 | `pois` | `pois` | All named destinations |
 | `goto` | `goto <target> [--fast] [timeout=90] [radius=] [--stay-in-car]` | Road-graph autopilot (walks or drives). Targets: POI id, alias (`hideout`, `fence`, `bank`, `lab`, `laundromat`, `chop_shop`, `recycling`), `job`, `waypoint`, a vehicle/item id, or `x,z`. Driving to a narrow-door interior parks at the door, hops out, and walks in. Returns `arrived`/`timeout`/`stuck`/`busted` |
-| `press` | `press <button>` | `interact` (E), `enter_exit` (F), `drop` (G), `hand_off` (T), `toggle_mask` (holds X until the mask is on or off, about 3 s), `fire`, `suppressor` (Q), `recover` (R, heat 0 only; on foot it reloads), `lock` (K), `shift_up`, `shift_down`, `slot_1..3` |
+| `press` | `press <button>` | `interact` (E), `enter_exit`, `drop` (G), `give` (F: what you hold, or cash with an empty hand), `toggle_mask` (holds X until the mask is on or off, about 3 s), `fire`, `suppressor` (Q), `recover` (R, heat 0 only; on foot it reloads), `lock` (K), `shift_up`, `shift_down`, `slot_1..3` |
 | `hold` | `hold throttle=1 steer=0.3 for=2 [--handbrake] [--sprint] [--fire] [turn=90]` | Raw driving/walking. `steer>0` = right; `turn>0` = turn right on foot |
 | `wait` | `wait <seconds>` | Heists progress while you stay close; heat cools in the Outskirts |
 | `menu` | `menu <action>` | Phone buttons: `accept_freight`, `freight:<0-5>`, `text:accept`, `text:decline` |
@@ -146,6 +146,17 @@ Open Jobly on the burner phone [P]. Use **Pin free truck** to locate the player'
 The automated driver used the starter box truck for a continuous Pier → Yard → East → Pier circuit. It completed 17 jobs before the first rollover, earning $12,348 gross ($9,348 after starter rent). That is $348 above the target for a near-perfect circuit with no return trips empty. The first 12 deliveries earned $8,693 after tuning, down from $19,762 during development. This measures the three starter offers, not a guarantee for every route mix.
 
 The short Yard → East run pays the same as one full $600 litter bag. A 100m standard daytime taxi fare pays $1,550. The chop shop pays Clean Cash by class and condition (about $480 for a clean Sedan, $760 for a Coupe) with a 90s cooldown. Even the riskiest freight load pays less than the $9,500 face value of one illicit tech crate. Longer routes, a second loading cycle, strict deadlines and police attention justify the higher quotes. Run `npm run test:scenarios -- freight` to check the economy and drive the free truck through a full two-pallet delivery.
+
+### Casino vault and precinct evidence cage
+
+Both are one robbery system: `sim/vaultHeist.ts` (rules and shared state), `sim/vaultRobbery.ts` (the local player, items, doors, saves), `render/vaultHeistFx.ts` (what is drawn and heard) and `data/vaultHeist.ts` (each building's guards' rounds, loot and hiding places; positions are Site nodes in `data/casino.ts` and `data/evidenceLockup.ts`).
+
+- Who has the key, the alarm box, the chained way in, the guards' rounds and the bags' shelves change on every visit, and overnight if nobody touched the place. In the browser `__sim.vaults.all[0].state.plan` (0 casino, 1 precinct) shows the current ones; `keeper: null` means the key guard is off duty.
+- The bar door is always locked. Quiet: lift its key off the key guard's belt (no mask needed), cut the alarm, unlock it. Without the key, fix a Thermal Vault Drill to it (75 s) and restart it when it jams.
+- The casino also has an outer vault door, `state.outer`: open from 8 AM to 10 PM (`?hour=12`), shut at night. An alarm, or a call to the police from within 45 m, slams it. Then it has to be drilled (50 s), and a drilled lock never shuts again. The precinct's cage has no outer door.
+- Caught behind it: hold [E] at the red emergency release, and 20 s later the door opens a gap. Officers who reach the door open it 45 s after the slam, throw in a flashbang and arrest whoever is inside. A friend can drill it from outside.
+- Bags are paid at your Hideout as Dirty Cash. Each pays 20% more if it is cashed in before any alarm has rung on that visit.
+- Scenarios: `npm run test:scenarios -- "vault heist"`.
 
 ### Street orders (#3)
 

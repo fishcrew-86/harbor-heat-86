@@ -13,6 +13,8 @@ import { isRaidCrew } from '../sim/frontRaidTeam';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { distXZ, querySupportSurface } from '../sim/math';
 import { createPopulation } from '../sim/pedestrians';
+import { TYRE_COST } from '../sim/flatTyres';
+import { repairCost } from '../sim/simulation';
 import { RESUME_WITHIN_MS, SavedSession } from '../sim/savedSession';
 import { AgentHarness } from './agentHarness';
 import { giveParcel } from './storeFixture';
@@ -314,6 +316,28 @@ export const savedSessionScenarios = [
     p.reload();
     expect(p.resumed && p.car?.garbageLoad === bin.fillValue, 'the load should survive a reload');
     expect(p.sim.getSnapshot().collectedBinIds.includes(bin.id), 'the bin should stay empty until tomorrow');
+  }),
+  scenario('burst tyres (#47) survive a reload, even the next day, until the garage fits new ones', (p) => {
+    const car = p.sim.vehicles.find((v) => v.ownerId === p.me.id && !VEHICLE_ARCHETYPES[v.archetype].air && !VEHICLE_ARCHETYPES[v.archetype].water)!;
+    const again = () => p.sim.vehicles.find((v) => v.id === car.id)!;
+    car.flats = 0b0011;
+    expect(repairCost(car) === 2 * TYRE_COST, `two tyres on an undamaged car cost ${repairCost(car)}`);
+    p.h.wait(0.2);
+    p.reload();
+    expect(p.resumed && again().flats === 0b0011, `back within two hours (${again().flats})`);
+    p.reload({ awayMs: RESUME_WITHIN_MS * 12 });
+    expect(!p.resumed && again().flats === 0b0011, `and the next day (${again().flats})`);
+    p.drive(car.id);
+    const bay = p.sim.city.frontBusinesses.find((f) => f.kind === 'auto_respray')!;
+    p.h.cheatTeleport(bay.x, bay.z, 0);
+    p.career.cleanCash = 1000;
+    p.sim.hideoutRepairAndRespray();
+    expect(!again().flats && p.career.cleanCash === 1000 - 2 * TYRE_COST, `Quick-Spray fits new ones (${again().flats}, $${p.career.cleanCash})`);
+    p.reload();
+    expect(!again().flats, 'and they stay fitted');
+    edit((save) => { for (const c of Object.values<any>(save.vehicleCondition)) c.flats = 'x'; });
+    p.reload({ awayMs: RESUME_WITHIN_MS * 12, killed: true });
+    expect(!again().flats, 'a damaged save has whole tyres');
   }),
   scenario('on foot with goods in hand: same spot, same hands, nothing twice', (p) => {
     expect(!p.resumed && atBed(p), 'a new player wakes up in bed');

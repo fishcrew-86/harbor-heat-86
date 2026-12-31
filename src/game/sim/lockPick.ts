@@ -171,7 +171,7 @@ export class LockPicking {
   steer(input: PlayerInput): PlayerInput {
     const look = input.aim;
     return {
-      ...input, throttle: 0, steer: 0, strafe: 0, sprint: false, jump: false, interact: false, interactHeld: false, drop: false, trade: false,
+      ...input, throttle: 0, steer: 0, strafe: 0, sprint: false, jump: false, interact: false, interactHeld: false, drop: false, give: false,
       fireSidearm: false, fireHeld: false, aim: false, lookDeltaX: look ? input.lookDeltaX : 0, lookDeltaY: look ? input.lookDeltaY : 0,
     };
   }
