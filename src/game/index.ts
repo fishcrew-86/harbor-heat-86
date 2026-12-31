@@ -134,6 +134,8 @@ import { uploadPictures } from './render/pictureSheets';
 import { batchStaticMeshes, collectAtlasTextures, freezeStaticSubtree } from './render/staticBatcher';
 import { crewMarkers } from './render/crewMarkers';
 import { ownMarkers } from './render/ownMarkers';
+import { BustHud } from './render/bustHud';
+import { QuickCabMesh } from './render/bustMeshes';
 import { GpsMinimap } from './render/gpsMinimap';
 import { createCrackerBoard } from './render/crackerBoard';
 import { CashGiftPromptUI } from './render/cashGiftPrompt';
@@ -539,6 +541,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   // Corner GPS minimap with the road route to the pinned waypoint; [M] expands it to the full city (ADR-011)
   const gps = new GpsMinimap(container, sim.city, (point) => sim.pinOnMap(point), hud.gpsCorner);
   // Crew chat [Enter] and quick calls [Y] (#760): the box has the keyboard while it is open
+  const bustHud = new BustHud(container);
+  const cabMesh = new QuickCabMesh(scene);
   const crewHud = new CrewChatHud(container, (text) => sim.crewChat.say(text), () => {
     if (!menuOpen() && !gps.open) grabMouse();
   });
@@ -1460,6 +1464,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     // behind a menu or the map its keys would still give
     if ((menuOpen() || gps.open) && !sim.cashGifts.prompt?.staged) sim.cashGifts.close();
     cashPrompt.update(sim.cashGifts.view());
+    bustHud.update(snap, overlaysVisible && !gps.open);
+    cabMesh.update(snap.quickCab);
     crewHud.update(dt, sim.crewChat.lines, sim.crewChat.pings, cameraRig.camera, snap.localVehicle?.pos ?? snap.localAgent.pos, overlaysVisible && !gps.open);
     textToast.update(snap, sim.elapsedSec, hud.phoneOpen);
     pauseMenu.update();

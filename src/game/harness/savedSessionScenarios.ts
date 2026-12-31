@@ -505,11 +505,12 @@ export const savedSessionScenarios = [
     expect(p.sim.perception.tracked && p.sim.perception.zones.length === 1, 'they still know where to look');
     const again = p.sim.vehicles.find((v) => v.id === cruiser.id)!;
     expect(Math.abs(distXZ(again.pos, p.me.pos) - distance) < 1.5 && again.driverId === cop.id, 'the cruiser is still beside you');
+    const dirty = p.career.dirtyCash;
     for (let i = 0; i < 6 && p.heat; i++) {
       p.h.wait(1);
       p.reload();
     }
-    expect(p.heat === 0 && p.events().length > 0 && p.career.dirtyCash === 0, 'reloading over and over does not stop the arrest');
+    expect(dirty > 0 && p.heat === 0 && p.events().length > 0 && p.career.dirtyCash === 0, 'reloading over and over does not stop the arrest');
   }),
 
   scenario('a witness on the phone still gets through, and nobody can be robbed again', (p) => {
@@ -541,9 +542,10 @@ export const savedSessionScenarios = [
     expect(p.resumed && p.career.heat === 3, `Heat ${p.career.heat} after a kill`);
     p.hold('cyber_stash');
     p.h.wait(1 / 60);
+    const dirty = p.career.dirtyCash;
     p.sim['triggerBusted'](p.me);
     p.reload({ killed: true });
-    expect(p.career.dirtyCash === 0 && !p.inHands().includes('cyber_stash') && !p.inHands().includes('sidearm'), `still in hand: ${p.inHands()}`);
+    expect(dirty > 0 && p.career.dirtyCash === 0 && p.career.custody?.cell && !p.inHands().includes('cyber_stash') && !p.inHands().includes('sidearm'), `$${p.career.dirtyCash} of $${dirty} left, still in hand: ${p.inHands()}`);
   }),
 
   scenario('a police stop, a front raid and an impounded car wait for you', (p) => {

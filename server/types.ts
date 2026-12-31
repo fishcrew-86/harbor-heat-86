@@ -128,6 +128,12 @@ export interface PeerStateWire {
   heldSuppressed?: boolean;
   keycard?: boolean;
   labBadge?: boolean;
+  /** On community service, and whether their litter bag is full */
+  serviceVest?: boolean;
+  serviceFull?: boolean;
+  /** Locked in a police cell, and asking to be broken out */
+  jailed?: boolean;
+  wantsOut?: boolean;
   /** Whose vehicle they ride in, and which passenger seat they have */
   riding?: { driverId: string; seat: number };
   /** The radio in the vehicle they drive: its setting and their broadcast clock */
@@ -372,6 +378,15 @@ export interface LootWire {
   spareAmmo?: number;
   suppressor?: 'fitted' | 'off';
   trashCount?: number;
+  /** A duffel with what the police took off `by` (#804). It is gone when `leftSec` runs out. */
+  bag?: SeizedBagWire;
+}
+
+export interface SeizedBagWire {
+  leftSec: number;
+  by: string;
+  byName: string;
+  goods: { kind: string; label: string; value: number; ammo?: number; spareAmmo?: number; suppressor?: 'fitted' | 'off' }[];
 }
 
 /** See TownLoot */
@@ -379,6 +394,8 @@ export interface LootSave {
   ground: LootWire[];
   hands: { to: string; item: LootWire }[];
   seen: string[];
+  /** When a seized duffel is gone (server time, ms), by loot id. Missing in older towns. */
+  until?: Record<string, number>;
 }
 
 /** No limit on a gift of cash (#778) but what a wallet can hold: a save keeps no more than this */
@@ -445,6 +462,9 @@ export type ClientMessage =
   | { type: 'coop_payout'; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   /** Helped the friend `to` up off the ground: their game decides whether it counts */
   | { type: 'help_up'; to: string }
+  | { type: 'litter_help'; to: string; litter: string }
+  /** Opened the cell of the friend `to`: their game decides whether it counts */
+  | { type: 'break_out'; to: string }
   | { type: 'glass'; ids: string[] }
   /** Street props this player knocked, kicked or saw settle, and ones the host stood back up (#141) */
   | { type: 'props'; props: PropWire[] }
@@ -516,6 +536,8 @@ export type ServerMessage =
   | { type: 'coop_drop'; peerId: string; driverId: string }
   | { type: 'coop_payout'; peerId: string; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   | { type: 'help_up'; peerId: string; to: string }
+  | { type: 'litter_help'; peerId: string; to: string; litter: string }
+  | { type: 'break_out'; peerId: string; to: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'props'; peerId: string; props: PropWire[] }
   | { type: 'props_up'; peerId: string; ids: string[] }
