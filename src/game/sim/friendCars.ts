@@ -1,3 +1,4 @@
+import { tyreBits } from './flatTyres';
 import type { AgentState, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createRemotePeerMotion } from '../net/remotePeerState';
@@ -41,9 +42,9 @@ export class FriendCars {
     this.mine ??= vehicles.filter((v) => v.ownerId === local.id).sort((a, b) => distXZ(local.pos, a.pos) - distXZ(local.pos, b.pos))[0]?.id ?? null;
     const car = vehicles.find((v) => v.id === this.mine);
     if (!car || car.driverId || car.impounded) return undefined;
-    const { archetype, pos, yaw, pitch, roll, color, accentColor, hasRamBumper } = car;
+    const { archetype, pos, yaw, pitch, roll, color, accentColor, hasRamBumper, flats } = car;
     const radio = radioOf?.(car);
-    return { archetype, pos: { ...pos }, yaw, pitch, roll, color, accent: accentColor, ram: hasRamBumper, ...(radio && { radio }) };
+    return { archetype, pos: { ...pos }, yaw, pitch, roll, color, accent: accentColor, ram: hasRamBumper, ...(flats && { flats }), ...(radio && { radio }) };
   }
 
   step(peers: Iterable<PeerStatePacket>, own: readonly VehicleState[]): void {
@@ -55,12 +56,12 @@ export class FriendCars {
       const { parked } = peer;
       if (!parked || peer.inVehicle || !Object.hasOwn(VEHICLE_ARCHETYPES, parked.archetype)) continue;
       if (own.some((v) => !v.driverId && distXZ(v.pos, parked.pos) < SAME_SPOT && Math.abs(v.pos.y - parked.pos.y) < SAME_SPOT)) continue;
-      const { archetype, pos, yaw, pitch, roll, color, accent, ram } = parked;
+      const { archetype, pos, yaw, pitch, roll, color, accent, ram, flats } = parked;
       const there = { ...peer, archetype, pos, yaw, pitch, roll, speed: 0, inVehicle: true };
       this.cars.push({
         ...standIn(there, createRemotePeerMotion(there)),
         id: `parked_${peer.peerId}_${archetype}_${color}_${accent}_${ram}`, driverId: null, locked: true,
-        label: archetype, color, accentColor: accent, hasRamBumper: ram,
+        label: archetype, color, accentColor: accent, hasRamBumper: ram, flats: tyreBits(flats),
       });
     }
     if (waiting.length) this.standing = [...this.cars, ...waiting];

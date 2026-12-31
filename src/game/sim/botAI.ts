@@ -162,6 +162,9 @@ export function driveToLane(city: CityConfig, vehicle: VehicleState, lane: Point
   return steerToward(vehicle, aimAlong(route, vehicle.pos), 10);
 }
 
+/** Where to drive, and how fast, to get round a police blockade on the way there; null when there is none (policeResponse.ts) */
+export type WayRound = (way: readonly Point[]) => { aim: Point; speed: number; back?: boolean; wide?: boolean } | null;
+
 function followRoadGraphToward(
   city: CityConfig,
   vehicle: VehicleState,
@@ -169,13 +172,22 @@ function followRoadGraphToward(
   desiredSpeed: number,
   aggressive: boolean,
   avoidBridgeIds: string[],
-  traffic: readonly TrafficBody[]
+  traffic: readonly TrafficBody[],
+  wayRound?: WayRound
 ): BotDriveCommand {
   const dx = Math.abs(goalPos.x - vehicle.pos.x), dz = Math.abs(goalPos.z - vehicle.pos.z);
-  if (Math.hypot(dx, dz) < 24 && sameLevel(city, vehicle.pos, goalPos)) {
+  const direct = Math.hypot(dx, dz) < 24 && sameLevel(city, vehicle.pos, goalPos);
+  const route = direct ? [goalPos] : roadRoute(city, vehicle.pos, goalPos, avoidBridgeIds);
+  const round = wayRound?.(route);
+  if (round) {
+    if (round.back) return { ...IDLE_CMD, throttle: vehicle.speed < -5 ? 0 : -1, handbrake: false };
+    const aim = round.wide ? aimPast(vehicle, round.aim, traffic) : round.aim;
+    const cmd = backOff(vehicle, steerToward(vehicle, aim, round.speed), traffic);
+    return vehicle.speed > round.speed + 1 ? { ...cmd, throttle: -1 } : cmd;
+  }
+  if (direct) {
     return backOff(vehicle, steerToward(vehicle, aimPast(vehicle, goalPos, traffic), desiredSpeed, aggressive), traffic);
   }
-  const route = roadRoute(city, vehicle.pos, goalPos, avoidBridgeIds);
   return backOff(vehicle, steerToward(vehicle, aimPast(vehicle, aimAlong(route, vehicle.pos), traffic), desiredSpeed, aggressive), traffic);
 }
 
@@ -209,7 +221,8 @@ export function computeBotVehicleInput(
   lastSeen?: Vec3,
   suspectSpeed = Infinity,
   /** Where this car goes while the one they chase is in the tunnels (tunnelHunt.ts) */
-  hunt?: HuntGoal
+  hunt?: HuntGoal,
+  wayRound?: WayRound
 ): BotDriveCommand {
   if (!bot.alive || vehicle.disabled) return IDLE_CMD;
 
@@ -234,7 +247,7 @@ export function computeBotVehicleInput(
       const chaseSpeed = 20 + heat * 2.8;
       if (hunt?.wait && distXZ(vehicle.pos, hunt.pos) < 7) return IDLE_CMD;
       const goal = hunt?.pos ?? onStreet(city, lastSeen ?? localAgent.pos);
-      const cmd = followRoadGraphToward(city, vehicle, goal, chaseSpeed, heat >= HEAT.aggressive, [], traffic);
+      const cmd = followRoadGraphToward(city, vehicle, goal, chaseSpeed, heat >= HEAT.aggressive, [], traffic, wayRound);
       return suspectSpeed < ARREST.suspectSpeed && Math.abs(localAgent.pos.y - vehicle.pos.y) < 2.5 && distXZ(goal, localAgent.pos) < 3
         ? pullUp(vehicle, cmd, distXZ(vehicle.pos, goal)) : cmd;
     }

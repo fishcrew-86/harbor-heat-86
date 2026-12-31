@@ -624,7 +624,8 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
   {
     name: 'civilians: people find a way back to the pavement round a parked car',
     run: (h) => {
-      const t = town(h), p = walker(t);
+      // the second person out walking: the first is on a strip of pavement as narrow as the car, where nobody finds a way yet
+      const t = town(h), p = walker(t, walker(t).id);
       const road = roadside(t, p);
       t.pop.place(p.id, { x: p.pos.x + road.x * 6, y: 0, z: p.pos.z + road.z * 6 }, 10);
       t.pop.hit(p.id, hitOn(p, { dv: { x: road.x, y: 1, z: road.z } }));

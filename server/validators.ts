@@ -1,7 +1,7 @@
 import { MAX_CASH_GIFT } from './types';
 import type { OfficerHitWire, OfficerWire } from './types';
 import { CREW_CALLS, CREW_SAY_MAX, PROPS_A_MESSAGE } from './types';
-import type { ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, LootWire, PeerStateWire, PlacedWire, PropWire, ShotWire, StoreActWire, StoreWire, TillsWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
+import type { ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, HelicopterWire, LootWire, PeerStateWire, PlacedWire, PropWire, RoadblockWire, ShotWire, StoreActWire, StoreWire, TillsWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -49,6 +49,8 @@ const MAX_PLACED = 80;
 const FALLEN_JOINTS = 15;
 /** A joint of someone lying down is never this far from the ground under their hips */
 const MAX_FALLEN_CM = 400;
+/** Nobody bleeds out for longer (s) */
+const MAX_BLEED_SEC = 30;
 function validateCruiser(raw: unknown): CruiserWire | null {
   const c = raw as Record<string, unknown> | null | undefined;
   if (!c || !isMapId(c.id) || !isVec(c.pos, 10_000)) return null;
@@ -56,6 +58,9 @@ function validateCruiser(raw: unknown): CruiserWire | null {
   const { x, y, z } = c.pos;
   return { id: c.id, pos: { x, y, z }, yaw: c.yaw, pitch: c.pitch, roll: c.roll, speed: c.speed, siren: c.siren === true, ...(c.damaged === true ? { damaged: true } : {}) };
 }
+
+/** Burst tyres: one bit for each of the four wheels, left out when they are all good */
+const tyres = (n: unknown) => (Number.isInteger(n) && (n as number) > 0 && (n as number) < 16 ? { flats: n as number } : {});
 
 /** More than the hardest ram (38) or a full shotgun blast at the wheel does */
 export const MAX_COP_HIT_DAMAGE = 200;
@@ -104,13 +109,31 @@ function validateOfficerHit(raw: unknown): OfficerHitWire | null {
   return { owner: h.owner, officer: h.officer, damage: h.damage, at: { x, y, z } };
 }
 
+/** Three blockades and two spike strips, on streets no wider than this from the middle (m) */
+export const MAX_ROADBLOCKS = 5;
+const MAX_ROADBLOCK_HALF = 20;
+function validateRoadblock(raw: unknown): RoadblockWire | null {
+  const r = raw as Record<string, unknown> | null | undefined;
+  if (!r || !isMapId(r.id) || (r.kind !== 'blockade' && r.kind !== 'spikes') || (r.axis !== 'x' && r.axis !== 'z')) return null;
+  if (!isFiniteNum(r.x) || !isFiniteNum(r.z) || Math.abs(r.x) > 10_000 || Math.abs(r.z) > 10_000) return null;
+  if (!isFiniteNum(r.half) || r.half <= 0 || r.half > MAX_ROADBLOCK_HALF) return null;
+  return { id: r.id, kind: r.kind, x: r.x, z: r.z, axis: r.axis, half: r.half };
+}
+
+function validateHelicopter(raw: unknown): HelicopterWire | null {
+  const h = raw as Record<string, unknown> | null | undefined;
+  if (!h || !isVec(h.pos, 10_000) || !isFiniteNum(h.yaw)) return null;
+  const vec = ({ x, y, z }: Vec3Wire) => ({ x, y, z });
+  return { pos: vec(h.pos), yaw: h.yaw, ...(isVec(h.light, 10_000) ? { light: vec(h.light) } : {}) };
+}
+
 function validateParked(raw: unknown): PeerStateWire['parked'] | null {
   const v = raw as Record<string, unknown> | null | undefined;
   if (!v || !isValidId(v.archetype) || !isVec(v.pos, 10_000) || !isColor(v.color) || !isColor(v.accent)) return null;
   if (!isFiniteNum(v.yaw) || !isFiniteNum(v.pitch) || !isFiniteNum(v.roll)) return null;
   const { x, y, z } = v.pos;
   const radio = validateRadio(v.radio);
-  return { archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ram: v.ram === true, ...(radio && { radio }) };
+  return { archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ram: v.ram === true, ...tyres(v.flats), ...(radio && { radio }) };
 }
 
 function validateRadio(raw: unknown): { setting: string; sec: number } | null {
@@ -151,7 +174,7 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
     out.car = {
       color: car.color,
       accent: car.accent,
-      ram: car.ram === true,
+      ram: car.ram === true, ...tyres(car.flats),
       steer: car.steer,
       damaged: car.damaged === true,
       ...(car.hasCrate === true ? { hasCrate: true } : {}),
@@ -172,6 +195,11 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   }
   if (Array.isArray(p.fallen) && p.fallen.length === FALLEN_JOINTS * 3 && p.fallen.every((v) => Number.isInteger(v) && Math.abs(v) <= MAX_FALLEN_CM)) {
     out.fallen = [...p.fallen];
+    const critical = p.critical as Record<string, unknown> | null | undefined;
+    if (critical && Number.isInteger(critical.left) && (critical.left as number) >= 0 && (critical.left as number) <= MAX_BLEED_SEC) {
+      const { cuffs } = critical;
+      out.critical = { left: critical.left as number, ...(isFiniteNum(cuffs) && cuffs >= 0 && cuffs <= 1 ? { cuffs } : {}) };
+    }
   }
   if (isClock(p.sent)) out.sent = p.sent;
   const echo = validateEcho(p.echo);
@@ -186,6 +214,16 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
     return [ok];
   }) : [];
   if (officers.length) out.officers = officers;
+  const laid = new Set<string>();
+  const roadblocks = Array.isArray(p.roadblocks) ? p.roadblocks.slice(0, MAX_ROADBLOCKS).flatMap((r) => {
+    const ok = validateRoadblock(r);
+    if (!ok || laid.has(ok.id)) return [];
+    laid.add(ok.id);
+    return [ok];
+  }) : [];
+  if (roadblocks.length) out.roadblocks = roadblocks;
+  const heli = validateHelicopter(p.heli);
+  if (heli) out.heli = heli;
   return out;
 }
 

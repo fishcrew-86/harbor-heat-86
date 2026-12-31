@@ -25,9 +25,10 @@ const rampStyle = {
 const ramps: RampDef[] = [
   { ...rampStyle, id: 'tideline_garage_ramp', name: 'Boardwalk Parking Ramp', category: 'garage',
     x: -276, z: 17, length: 26, dirX: -1, dirZ: 0, landingTargetId: garage.id },
-  { ...rampStyle, id: 'tideline_roof_return', name: 'Hotel Back Lane Descent', category: 'return',
-    x: -338, z: -9, length: 26, dirX: 0, dirZ: 1, landingTargetId: hotel.id },
-  { ...rampStyle, id: 'tideline_lower_yard_jump', name: 'Garage Service Yard Drop', category: 'stunt',
+  // short of the hotel, so you have to jump the gap to its roof
+  { ...rampStyle, id: 'tideline_roof_jump', build: 'planks', name: 'Hotel Roof Jump', category: 'stunt',
+    x: -331, z: -11, length: 12, width: 6.5, topY: 3.1, dirX: 0, dirZ: 1, landingTargetId: hotel.id },
+  { ...rampStyle, id: 'tideline_lower_yard_jump', build: 'planks', name: 'Garage Service Yard Drop', category: 'stunt',
     x: -303, z: 10, length: 10, dirX: 0, dirZ: -1, baseY: roofY, topY: 7.4 },
 ];
 const buildings: BuildingDef[] = [
@@ -50,8 +51,8 @@ export function addTidelineBoardwalk(city: CityConfig): CityConfig {
     },
   };
   const roadReturn = 'tideline_hotel_exit';
-  const descent = { x: -338, y: roofY, z: 4 };
-  const terrace = { x: -338, y: roofY, z: bridge.z };
+  // off the roof the way you came: over the bridge and down the parking ramp
+  const down = [{ x: -338, y: roofY, z: bridge.z }, { x: garage.x, y: roofY, z: bridge.z }, { x: -289, y: roofY, z: bridge.z }, { x: -263, y: 0, z: bridge.z }];
   return {
     ...city,
     districts: [...city.districts, {
@@ -100,15 +101,12 @@ export function addTidelineBoardwalk(city: CityConfig): CityConfig {
     ],
     gpsExits: {
       ...city.gpsExits,
-      [garage.id]: { roadNodeId: roadReturn, via: [{ x: -306, y: roofY, z: bridge.z }, terrace, descent] },
-      [bridge.id]: { roadNodeId: roadReturn, via: [terrace, descent] },
-      [hotel.id]: { roadNodeId: roadReturn, via: [descent] },
-      tideline_roof_return: { roadNodeId: roadReturn, via: [] },
+      ...Object.fromEntries([garage.id, bridge.id, hotel.id].map((id) => [id, { roadNodeId: 'tideline_east', via: down }])),
+      tideline_garage_ramp: { roadNodeId: 'tideline_east', via: down.slice(-1) },
     },
     wayfindingSigns: [...(city.wayfindingSigns ?? []),
       { label: 'PARKING', sublabel: 'HOTEL ROOF VIA BRIDGE', pos: { x: -263, y: 2.6, z: 23.6 }, baseY: 0, yaw: Math.PI / 2, width: 3.8, color: '#245353' },
       { label: 'HOTEL ROOF', sublabel: 'SERVICE BRIDGE AHEAD', pos: { x: -308, y: 7.8, z: 22.8 }, baseY: roofY, yaw: Math.PI / 2, width: 3.7, color: '#245353' },
-      { label: 'BACK LANE', sublabel: 'ROOF EXIT', pos: { x: -333, y: 7.7, z: 5.2 }, baseY: roofY, yaw: 0, width: 3.5, color: '#245353' },
       { label: 'TIDELINE TERRACE', sublabel: 'HARBOR OVERLOOK', pos: { x: -344, y: 7.7, z: 27.6 }, baseY: roofY, yaw: Math.PI, width: 5, color: '#624735' },
       { label: 'SERVICE LANE', sublabel: 'EXIT AHEAD', pos: { x: -297.5, y: 2.55, z: -19.8 }, baseY: 0.025, yaw: 0, width: 3.8, color: '#5c492b' },
     ],

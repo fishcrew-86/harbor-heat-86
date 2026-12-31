@@ -1,3 +1,4 @@
+import { friendCritical } from './critical';
 import { GEM, GEM_ID } from '../data/jewelryHeist';
 import type { AgentState, CareerEconomyState, CityConfig, ItemEntity, ShotEvent, Vec3 } from '../data/types';
 import { saveCareerToStorage } from '../modes/economy';
@@ -28,7 +29,7 @@ export interface RobberyWorld {
   armed: (a: AgentState) => boolean;
   bell: (at: Vec3) => void;
   seen: () => void;
-  shotDown: (a: AgentState) => void;
+  shotDown: (a: AgentState, from: Vec3) => void;
   shot: (e: Omit<ShotEvent, 'seq'>) => void;
 }
 
@@ -255,8 +256,8 @@ export class StoreRobbery {
   private crewWorld(me: AgentState) {
     const net = this.w.net();
     const players: StorePlayer[] = [
-      { id: net.peerId, pos: me.pos, masked: me.masked, heat: this.w.career().heat, onFoot: me.alive && !me.vehicleId },
-      ...[...net.peers.values()].map((p) => ({ id: p.peerId, pos: p.pos, masked: Boolean(p.masked), heat: p.heat, onFoot: !p.inVehicle && !p.riding })),
+      { id: net.peerId, pos: me.pos, masked: me.masked, heat: this.w.career().heat, onFoot: me.alive && !me.vehicleId && me.health > 0 },
+      ...[...net.peers.values()].map((p) => ({ id: p.peerId, pos: p.pos, masked: Boolean(p.masked), heat: p.heat, onFoot: !p.inVehicle && !p.riding && !friendCritical(p) })),
     ];
     const doors = this.w.doorBoxes();
     const rays: RayWorld = { colliders: [...this.shotBoxes, ...doors], ramps: this.ramps, vehicles: [], agents: [], ignoreAgentId: null };
@@ -299,15 +300,14 @@ export class StoreRobbery {
         this.w.say(`${bag.label}: load it in a vehicle and take it to your Hideout`, 'gold');
       } else if (g.kind === 'seen') {
         if (c.heat < 1) this.w.seen();
-      } else if (me.alive && !me.vehicleId) {
+      } else if (me.alive && !me.vehicleId && me.health > 0) {
         me.health = Math.max(0, me.health - g.value);
         this.sinceHurt = 0;
         me.hurtFrom = { ...g.from };
         me.hurts = (me.hurts ?? 0) + 1;
         if (me.health <= 0) {
-          me.health = 100;
           this.hold = null;
-          this.w.shotDown(me);
+          this.w.shotDown(me, g.from);
         }
       }
     }
@@ -315,7 +315,7 @@ export class StoreRobbery {
 
   private recover(me: AgentState, dt: number): void {
     this.sinceHurt += dt;
-    if (this.sinceHurt > RECOVER_AFTER_SEC && this.sinceHurt < 1e6 && me.health < 100) me.health = Math.min(100, me.health + RECOVER_PER_SEC * dt);
+    if (this.sinceHurt > RECOVER_AFTER_SEC && this.sinceHurt < 1e6 && me.health > 0 && me.health < 100) me.health = Math.min(100, me.health + RECOVER_PER_SEC * dt);
   }
 
   /** The crew stand in the world as ordinary agents, so bullets, police sight and drawing need nothing new */
