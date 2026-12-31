@@ -128,7 +128,11 @@ export class PropField {
       });
       return b.asset === 'bench' ? 0 : Math.min(...across);
     };
-    return { ...point, under: Math.min(w, h, d) / 2, side, top: b.asset === 'dumpster' ? h / 2 - 0.3 : 0, tug: (dx, dz) => {
+    return { ...point, under: Math.min(w, h, d) / 2, side, top: b.asset === 'dumpster' ? h / 2 - 0.3 : 0, shove: (dx, dz) => {
+      const { pos } = this.loosen(b, kg ?? 40);
+      pos.x += dx;
+      pos.z += dz;
+    }, tug: (dx, dz) => {
       // it breaks loose the moment the cable pulls
       const r = this.loosen(b, kg ?? 40);
       r.vel.x += dx;

@@ -1,4 +1,5 @@
 import type { PropAssetId } from '../data/propLibrary';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { querySupportSurface } from '../sim/math';
 import { hookOn, newWinch, pulleyOf, vehicleHook } from '../sim/winch';
 import { besideTraffic } from './carTheftScenarios';
@@ -41,6 +42,8 @@ export const scenarios: { name: string; run: () => void }[] = [
       expect(gap(at(), from) > 5 && mode() === 'hooked', `it should be dragged along: ${gap(at(), from).toFixed(1)} m, ${mode()}`);
       expect(Math.abs(at().y - truck.pos.y) < 2.5, `it should stay on the road: ${JSON.stringify(at())}`);
       h.wait(4, { handbrake: true });
+      const clear = -((at().x - truck.pos.x) * Math.sin(truck.yaw) + (at().z - truck.pos.z) * Math.cos(truck.yaw)) - VEHICLE_ARCHETYPES.tow_truck.length / 2;
+      expect(clear > 0.2, `braking shouldn't put it inside the truck: ${clear.toFixed(2)} m behind its tail`);
       h.press('drop');
       h.wait(3, { handbrake: true });
       const left = { ...at() };

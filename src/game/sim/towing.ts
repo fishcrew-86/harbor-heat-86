@@ -2,7 +2,7 @@ import type { AgentState, CityConfig, PlayerInput, Vec3, VehicleState } from '..
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { distXZ, type SolidBox } from './math';
 import { PROP_HOOK, type PropField } from './propCollision';
-import { CABLE_M, hookOn, hookTaken, letGo, newWinch, pulleyOf, stepLifted, stepWinch, takeHook, vehicleHook, walkHook, type HookPoint, type WinchState } from './winch';
+import { CABLE_M, hookOn, hookTaken, keepOffTail, letGo, newWinch, pulleyOf, stepLifted, stepWinch, takeHook, vehicleHook, walkHook, type HookPoint, type WinchState } from './winch';
 
 /**
  * The tow truck at work (#865): someone takes the hook off the back, walks it to a vehicle and reels that in, from the
@@ -237,6 +237,7 @@ export class Towing {
       const point = this.held(truck, vehicles), on = w.on;
       const event = stepWinch(w, truck, point, braced, dt);
       if (event === 'let_go') this.unhook(on);
+      else if (point && w.on) keepOffTail(truck, point);
       if (load && w.mode === 'lifted') stepLifted(w, truck, this.was.get(truck.id) ?? truck.vel, load, city, walls, dt, resists(load.car) ? 1 : 0);
       // if you leave mid-tow, it is waiting where you had got to
       if (load && w.mode === 'lifted' && truck.grounded) { load.car.lastSafePos = { ...load.car.pos }; load.car.lastSafeYaw = load.car.yaw; }

@@ -51,6 +51,8 @@ export interface HookPoint {
   under?: number;
   /** How far the thing's side is from it, going this way (a flat unit vector): the hook shows there (m) */
   side?(x: number, z: number): number;
+  /** Something without wheels can be pushed along by the truck's tail (m) */
+  shove?(x: number, z: number): void;
   /** With the pulley right over it, the hook hangs over its edge, this much higher */
   top?: number;
 }
@@ -142,6 +144,18 @@ export function hookOn(w: WinchState, truck: VehicleState, point: HookPoint): bo
   if (w.mode !== 'held' || d > CABLE_M) return false;
   Object.assign(w, newWinch(), { mode: 'hooked', on: point.id, lifts: !!point.lift || undefined, out: Math.min(CABLE_M, d + 0.3) });
   return true;
+}
+
+/** A crate or a dumpster sliding on when the truck brakes stops at its tail, not inside it */
+export function keepOffTail(truck: VehicleState, point: HookPoint): void {
+  if (!point.shove) return;
+  const { length, width } = spec(truck), sin = Math.sin(truck.yaw), cos = Math.cos(truck.yaw), at = point.at();
+  const dx = at.x - truck.pos.x, dz = at.z - truck.pos.z, ahead = dx * sin + dz * cos, across = dx * cos - dz * sin;
+  const into = ahead + length / 2 + Math.max(0.3, point.side?.(sin, cos) ?? 0);
+  if (into <= 0 || ahead > 0 || Math.abs(across) > width / 2 + 0.3) return;
+  point.shove(-sin * into, -cos * into);
+  const v = point.moving(), closing = (v.x - truck.vel.x) * sin + (v.z - truck.vel.z) * cos;
+  if (closing > 0) point.tug(-sin * closing, -cos * closing);
 }
 
 /** Drops the hook, or takes it off what it holds. It winds itself home. */
