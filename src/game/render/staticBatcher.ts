@@ -120,6 +120,9 @@ export function collectKept(values: unknown[], objects: Set<THREE.Object3D>, mat
   for (const v of values) visit(v, 0);
 }
 
+/** Neon pushed past full brightness stays on its material: in a corner, a red above 1 is a finish (artModels.ts finishMark) */
+const overbright = (c: THREE.Color): boolean => Math.max(c.r, c.g, c.b) > 1;
+
 /** Look of a material: two materials with the same key render identically, so their meshes can share one. */
 function materialKey(
   m: THREE.Material,
@@ -133,7 +136,7 @@ function materialKey(
   const mapKey = m.map ? (atlasPageUuid ?? m.map.uuid) : '-';
   const glowKey = emRatio !== null ? scaledNightGlowSignature(m, emRatio) : nightGlowSignature(m);
   const parts: (string | number | boolean)[] = [
-    m.type, bakeColor ? 'baked' : m.color.getHexString(), m.side, m.transparent, m.opacity, m.depthWrite, m.depthTest, m.toneMapped, m.fog,
+    m.type, bakeColor ? 'baked' : overbright(m.color) ? m.color.toArray().join() : m.color.getHexString(), m.side, m.transparent, m.opacity, m.depthWrite, m.depthTest, m.toneMapped, m.fog,
     m.vertexColors, m.blending, m.alphaTest, mapKey, m.visible,
     m.polygonOffset, m.polygonOffsetFactor, m.polygonOffsetUnits,
     // the scene is batched at its daytime values: materials that only differ after dark must stay apart
@@ -264,7 +267,7 @@ export function batchStaticMeshes(
 
     // A white material times the original linear RGB gives the same diffuse colour.
     // Untextured opaque emissive boxes with emissive ≈ k * color share a vertex-emissive material.
-    const isBasicTint = m instanceof THREE.MeshBasicMaterial && !m.vertexColors && !m.map && !nightGlowSignature(m);
+    const isBasicTint = m instanceof THREE.MeshBasicMaterial && !m.vertexColors && !m.map && !nightGlowSignature(m) && !overbright(m.color);
     const untexturedOpaqueStd =
       m instanceof THREE.MeshStandardMaterial &&
       !m.vertexColors &&

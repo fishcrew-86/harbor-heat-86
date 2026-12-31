@@ -184,6 +184,10 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (pin && isFiniteNum(pin.x) && isFiniteNum(pin.z) && Math.abs(pin.x) <= 10_000 && Math.abs(pin.z) <= 10_000) out.pin = { x: pin.x, z: pin.z };
   const parked = validateParked(p.parked);
   if (parked) out.parked = parked;
+  const crack = p.crack as Record<string, unknown> | null | undefined;
+  if (crack && isValidId(crack.kind) && Number.isInteger(crack.seed) && (crack.seed as number) >= 0 && (crack.seed as number) < 2 ** 32 && isFiniteNum(crack.sec) && crack.sec >= 0 && crack.sec < 60) {
+    out.crack = { kind: crack.kind, seed: crack.seed as number, sec: crack.sec };
+  }
   const maskUp = p.maskUp as Record<string, unknown> | null | undefined;
   if (maskUp && typeof maskUp.to === 'boolean' && isFiniteNum(maskUp.sec) && maskUp.sec >= 0 && maskUp.sec <= MAX_MASK_UP_SEC) out.maskUp = { to: maskUp.to, sec: maskUp.sec };
   if (p.holdingUse === true) out.holdingUse = true;

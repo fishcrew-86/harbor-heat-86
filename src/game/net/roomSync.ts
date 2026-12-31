@@ -1,4 +1,5 @@
 import type { ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, PlacedWire, ServerMessage, ShotWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
+import type { CrackNews } from '../sim/lockedCratesModule';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
@@ -54,6 +55,8 @@ export interface PeerStatePacket extends HeistNews {
   /** A spot they marked on the map for the crew (#398) */
   pin?: { x: number; z: number };
   parked?: ParkedCar;
+  /** The crate the Cracker is opening for them, so the reel over his bench plays for everyone (#15) */
+  crack?: CrackNews;
   /** The player whose vehicle they ride in, and their passenger seat (#238). `pos` is then that vehicle's. */
   riding?: { driverId: string; seat: number };
   /** How the vehicle they drive looks (#238). Older clients omit it and show a plain grey one. */

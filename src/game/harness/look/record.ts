@@ -956,6 +956,28 @@ async function nightCheckpoint(d: Driver): Promise<string[]> {
   return log;
 }
 
+/** Locked Smuggled Crates (#15): the Cracker opens a Dockside Crate, then a Vault Crate (staged rolls), in the tunnels */
+async function crates(d: Driver): Promise<string[]> {
+  if ((await d.run({ cmd: 'observe' })).obs!.vehicle) await d.run({ cmd: 'press', button: 'enter_exit' });
+  const log: string[] = [];
+  for (const [crate, seed, label] of [['crate_dockside', 4, 'Dockside Crate'], ['crate_vault', 43, 'Black-Market Vault Crate']] as const) {
+    d.rec(false);
+    await d.run({ cmd: 'cheat', station: 'cracker', crateSeed: seed, clean: 5000 });
+    await d.run({ cmd: 'cheat', giveItem: crate });
+    await d.caption(`The Cracker opens a ${label} for $1,000`);
+    await d.wait(0.5);
+    d.rec(true);
+    await d.wait(1);
+    await d.still(`cracker_${crate}`);
+    await d.run({ cmd: 'press', button: 'interact' });
+    await d.wait(5.8);
+    await d.still(`prize_${crate}`);
+    await d.wait(2.4); // the rest of the reel
+    log.push((await d.run({ cmd: 'observe' })).obs!.events.at(-1) ?? '');
+  }
+  return log;
+}
+
 /**
  * The police heat ladder (#47), one take per Heat level: Heat 1 a cop walks up to detain you; Heat 2 a blockade
  * goes up across the boulevard ahead; Heat 3 a spike strip; Heat 4 the helicopter flies in and holds you in its
@@ -1555,7 +1577,7 @@ async function smoke(d: Driver): Promise<string[]> {
   return log;
 }
 
-const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { critical, heat, raid, friendcops, camera, curfew, smoke, freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews, night_checkpoint: nightCheckpoint,
+const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { crates, critical, heat, raid, friendcops, camera, curfew, smoke, freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews, night_checkpoint: nightCheckpoint,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
   ...Object.fromEntries((['chase', 'side', 'low', 'close', 'overview'] as const).map((v) => [`knockdown-${v}`, (d: Driver) => knockdown(d, v)])),
   fishing: (d) => fishing(d, 'behind', ['bass:20', 'catfish:24', 'butterfly:0.8']), 'fishing-side': (d) => fishing(d, 'side', ['bass:14']), 'fishing-low': (d) => fishing(d, 'low', ['catfish:16']),

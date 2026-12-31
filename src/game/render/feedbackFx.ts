@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { OPENING_LABEL } from '../sim/lockedCratesModule';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { playGameSfx } from '../audio/sfxPlayer';
 import { isGun } from '../data/gunConfig';
@@ -642,8 +643,8 @@ export class FeedbackFx {
         }
       } else if (item.holderId) {
         const isSelected = holder?.slots[holder.activeSlot] === item.id;
-        if (!holder || holder.vehicleId || !isSelected) {
-          visible = false; // riding along in the cab or stowed in a non-active hand slot
+        if (!holder || holder.vehicleId || !isSelected || item.label === OPENING_LABEL) {
+          visible = false; // a prize the Cracker's reel hasn't shown yet, riding along in the cab or stowed in a non-active hand slot
         } else if (inHand) {
           // GunFx already supplied the live hand pose for the end of the pickup animation.
           placed = true;
