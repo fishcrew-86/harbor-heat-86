@@ -63,7 +63,7 @@ import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
 import { revsAtSpeed, type RunningEngine } from './audio/engineSound';
 import { RadioDisplay } from './render/radioDisplay';
 import { ABOARD, radioFrom } from './audio/radioNearby';
-import { bindAudioUnlock, createEngineAudio, createRadioPlayer, createTrafficAudio, playGameSfx, setMasterVolume } from './audio/sfxPlayer';
+import { bindAudioUnlock, createEngineAudio, createRadioPlayer, createRainAudio, createTrafficAudio, playGameSfx, setMasterVolume } from './audio/sfxPlayer';
 import { CivilianSounds } from './audio/civilianSounds';
 import { setHeadlights } from './render/tunnelLight';
 import { cullTunnels } from './render/tunnelMeshes';
@@ -96,6 +96,8 @@ import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
 import { settleBody } from './sim/sprungBody';
 import { sameLevel, tunnelCover } from './sim/belowGround';
+import { lastStrike, THUNDER } from './sim/weather';
+import { lookOf, Rain } from './render/weatherLook';
 import { FREIGHT_JOBS } from './data/economyConfig';
 import { HARBOR_CITY } from './data/harborCity';
 import { careerProfileForBay, handOverCareer, hasSavedCareer, markEphemeralCareer } from './modes/economy';
@@ -346,13 +348,20 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     sim.career.dayTimeSec = frac * sim.career.dayLengthSec;
   };
   if (params.get('hour') !== null) setClockHour(Number(params.get('hour')));
+  // ?weather=fog|storm|clear likewise
+  const weatherPick = params.get('weather');
+  if (weatherPick === 'fog' || weatherPick === 'storm' || weatherPick === 'clear') sim.weatherPick = weatherPick;
+  const rain = new Rain(scene, sim.city.buildings);
   const updateLighting = () => {
     const focus = sim.getLocalAgent().pos;
     if (sim.city.tunnels && cityScene.tunnels) {
       setHeadlights(sim.vehicles, cameraRig.camera.position);
       cullTunnels(cityScene.tunnels, sim.city.tunnels, cameraRig.camera.position);
     }
-    lighting.update(townHours(sim.townClock), new THREE.Vector3(focus.x, 0, focus.z), sim.city.tunnels && tunnelCover(sim.city.tunnels, cameraRig.camera.position));
+    const look = lookOf(sim.townClock, sim.weatherPick);
+    const cover = sim.city.tunnels ? tunnelCover(sim.city.tunnels, cameraRig.camera.position) : 0;
+    lighting.update(townHours(sim.townClock), new THREE.Vector3(focus.x, 0, focus.z), cover, look);
+    rain.update(sim.elapsedSec, look, cameraRig.camera.position, scene.background as THREE.Color, cover > 0.5, cameraRig.insideVehicleId !== null);
     environment.follow();
   };
 
@@ -1003,6 +1012,23 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const SIREN_NEAR = 70;
   // inside the HUD, whose fonts and colours it uses
   const radioDisplay = new RadioDisplay(container.querySelector<HTMLElement>('.sr-hud') ?? container);
+  let rainAudio: ReturnType<typeof createRainAudio>;
+  let thunderHeard = -1;
+  const updateWeatherAudio = () => {
+    const quiet = held() || document.hidden;
+    const { storm } = lookOf(sim.townClock, sim.weatherPick);
+    const { position } = cameraRig.camera;
+    const under = sim.city.tunnels ? tunnelCover(sim.city.tunnels, position) : 0;
+    const roof = Math.max(under, sim.getLocalAgent().insideBuildingId ? 0.8 : cameraRig.insideVehicleId !== null ? 0.45 : 0);
+    if (storm > 0) rainAudio ??= createRainAudio();
+    rainAudio?.update(quiet ? 0 : storm, roof);
+    const strike = storm > 0 ? lastStrike(sim.townClock, sim.weatherPick) : null;
+    if (!strike) thunderHeard = -1;
+    else if (strike.index !== thunderHeard && strike.age >= THUNDER.delaySec) {
+      thunderHeard = strike.index;
+      if (!quiet && strike.age < THUNDER.delaySec + 0.5) playGameSfx('thunder', 1 - 0.5 * roof);
+    }
+  };
   /** The ears are the camera, and the walls those of the building you are in, unless the car is in there too */
   const radioEar = (car: Vec3) => {
     const axes = cameraRig.camera.matrixWorld.elements;
@@ -1703,6 +1729,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       trafficAudio ??= createTrafficAudio();
       trafficAudio?.update(sim.traffic.cars, { position: camera.position, rightX: axes[0], rightZ: axes[2], through: throughEarth });
     } else silenceTraffic();
+    updateWeatherAudio();
     updateRadio();
     const tAudio = prof ? performance.now() : 0;
     skyDome.position.copy(cameraRig.camera.position);

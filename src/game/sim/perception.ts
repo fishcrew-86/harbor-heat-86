@@ -28,7 +28,8 @@ export function canSee(observer: Witness, target: Vec3, hour: number, world: Ray
   const lookout = 'lookout' in observer && observer.lookout;
   if (!lookout && dx*Math.sin(yaw) + dz*Math.cos(yaw) <= 0) return false;
   const dayRange = 'isPolice' in observer && observer.isPolice ? SIGHT.police : SIGHT.civilian;
-  const range = dayRange * (hour < 6 || hour >= 18 ? NIGHT_FACTOR : 1);
+  const dark = (hour < 6 || hour >= 18) && !world.air?.lit;
+  const range = dayRange * (dark ? NIGHT_FACTOR : 1) * (world.air?.sight(target) ?? 1);
   const eye = pos.y + ('vehicleId' in observer && observer.vehicleId ? 1.2 : 1.6);
   const dy = target.y-eye;
   const distance = Math.hypot(dx, dy, dz);
@@ -51,6 +52,8 @@ export class Perception {
   private readonly deeds = new WeakMap<Vec3, string>();
   /** What the witness who just identified you saw, for the player */
   seenDoing = '';
+  /** Thunder drowned out a noise someone would have heard this step (#864) */
+  covered = false;
   tracked?: SearchZone;
   private alarmZone?: SearchZone;
   private unseen = 0;
@@ -122,6 +125,7 @@ export class Perception {
 
   step(dt: number, agents: readonly AgentState[], people: readonly Pedestrian[], hour: number, world: RayWorld) {
     this.identified = undefined;
+    this.covered = false;
     for (let i = this.zones.length-1; i >= 0; i--) {
       const zone = this.zones[i];
       if (zone === this.tracked && zone.level === 1) continue;
@@ -255,7 +259,10 @@ export class Perception {
       if (body && !('isPolice' in w) && w.call) continue;
       if (kind === 'shot' || kind === 'glass' || kind === 'suppressed') {
         if (kind !== 'glass' && canSee(w, pos, hour, world)) identifies = true;
-        else if (canHear(w.pos, kind, pos)) identifies = false;
+        else if (canHear(w.pos, kind, pos)) {
+          if (world.air?.thunder) { this.covered = true; continue; }
+          identifies = false;
+        }
         else continue;
       } else {
         if (!canSee(w, pos, hour, world)) continue;
