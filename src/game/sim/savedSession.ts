@@ -65,6 +65,8 @@ interface Session {
   policeRespawn: [string, number][];
   heist: ActiveHeistProgress | null;
   heistCooldowns: ReturnType<GameSimulation['sharedHeists']['saved']>;
+  /** Seconds left on what was done to cameras (#801) */
+  cctv?: [string, number][];
   lootGot?: string[];
   chopCooldown: number;
   /** Civilians who already gave up their wallet */
@@ -122,6 +124,7 @@ function save(sim: GameSimulation, at: number, tab: string, robbedBefore: number
     policeRespawn: [...sim['policeRespawnTimers']],
     heist: sim.activeHeist,
     heistCooldowns: sim.sharedHeists.saved(),
+    cctv: sim.cameras.saved(),
     lootGot: sim.sharedLoot.saved(),
     chopCooldown: sim['chopShopCooldownSec'],
     robbed: [...robbedBefore, ...(sim.population?.people.filter((w) => w.robbed).map((w) => w.id) ?? [])],
@@ -356,6 +359,7 @@ function restore(sim: GameSimulation, saved: NonNullable<ReturnType<typeof readS
 
   sim['airDroppedCrates'] = new Set(session.airDropped.flatMap((id) => items.get(id)?.id ?? []));
   sim.sharedHeists.restore(session.heistCooldowns.map(([id, sec, own]) => [id, num(sec), own]), away);
+  sim.cameras.restore(session.cctv, away);
   sim.sharedLoot.restore(session.lootGot);
   sim['policeRespawnTimers'] = new Map(session.policeRespawn.map(([id, sec]) => [id, num(sec)]));
   sim['chopShopCooldownSec'] = num(session.chopCooldown);
