@@ -49,6 +49,9 @@ export class Perception {
   private readonly reported = new WeakMap<Vec3, SearchZone>();
   private identified?: SearchZone;
   private readonly deeds = new WeakMap<Vec3, string>();
+  /** Crimes seen that a friend did, not this game's player (#885), and those to tell them about */
+  private readonly culprits = new WeakMap<Vec3, string>();
+  private readonly spotted: { who: string; level: number }[] = [];
   /** What the witness who just identified you saw, for the player */
   seenDoing = '';
   tracked?: SearchZone;
@@ -72,9 +75,10 @@ export class Perception {
     for (const { call } of people) {
       if (!call) continue;
       const remaining = call.run + call.remaining;
+      const identifies = call.identifies && !this.culprits.has(call.source); // after a reload nobody can say it was a friend
       const same = calls.find((c) => c.source === call.source);
-      if (same) Object.assign(same, { identifies: same.identifies || call.identifies, remaining: Math.min(same.remaining, remaining) });
-      else calls.push({ source: call.source, identifies: call.identifies, remaining });
+      if (same) Object.assign(same, { identifies: same.identifies || identifies, remaining: Math.min(same.remaining, remaining) });
+      else calls.push({ source: call.source, identifies, remaining });
     }
     const index = (zone?: SearchZone) => zone ? this.zones.indexOf(zone) : -1;
     return { calls, zones: this.zones, tracked: index(this.tracked), alarm: index(this.alarmZone), unseen: this.unseen, lastCar: this.lastCar, usedCars: [...this.usedCars] };
@@ -208,6 +212,19 @@ export class Perception {
     return heat;
   }
 
+  /** A witness is sure of what they saw someone do: police act on it, anyone else phones it in. `who`: a friend's id, or null for this player */
+  sighted(w: Witness, source: Vec3, who: string | null, doing: string): void {
+    if (who) this.culprits.set(source, who);
+    this.deeds.set(source, doing);
+    if ('isPolice' in w) this.report(source, true);
+    else w.call ??= { source, identifies: true, run: 1.5, remaining: 10 };
+  }
+
+  /** Friends the police now know, for the host to tell them */
+  takeSpotted(): { who: string; level: number }[] {
+    return this.spotted.splice(0);
+  }
+
   /** Told where every crime was that somebody reported */
   onReport?: (source: Vec3) => void;
 
@@ -216,6 +233,11 @@ export class Perception {
     // All witnesses of a single event share the same snapshot of its position.
     const zone = this.reported.get(source) ?? this.findZone(source);
     this.reported.set(source, zone);
+    const friend = this.culprits.get(source);
+    if (friend) {
+      if (identifies) this.spotted.push({ who: friend, level: zone.level });
+      return;
+    }
     if (identifies && zone.level >= (this.identified?.level ?? 0)) {
       this.identified = zone;
       this.seenDoing = this.deeds.get(source) ?? 'The police have your description'; // a call from before a reload

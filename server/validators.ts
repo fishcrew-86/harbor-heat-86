@@ -700,6 +700,12 @@ export function validateClientMessage(
       if (!isValidId(m.to)) return { ok: false, error: 'invalid_help_up' };
       return { ok: true, msg: { type: 'help_up', to: m.to } };
     }
+    case 'lock_noise':
+      return m.kind === 'scrape' || m.kind === 'clatter' ? { ok: true, msg: { type: 'lock_noise', kind: m.kind } } : { ok: false, error: 'invalid_lock_noise' };
+    case 'spotted': {
+      if (!isValidId(m.to) || typeof m.level !== 'number' || !Number.isInteger(m.level) || m.level < 1 || m.level > 5) return { ok: false, error: 'invalid_spotted' };
+      return { ok: true, msg: { type: 'spotted', to: m.to, level: m.level } };
+    }
     case 'break_out': {
       if (!isValidId(m.to)) return { ok: false, error: 'invalid_break_out' };
       return { ok: true, msg: { type: 'break_out', to: m.to } };

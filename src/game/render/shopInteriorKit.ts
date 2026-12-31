@@ -1,3 +1,4 @@
+import { registerIn } from '../data/shopRegisters';
 import * as THREE from 'three';
 import { SHOP_FIXTURES } from '../data/exchangeShops';
 import { shopWindows } from '../sim/shopGlass';
@@ -211,8 +212,9 @@ export function shopKit(group: THREE.Group, b: BuildingDef, stockZ: number, coun
   const frontWall = (xs: number[], color: number) => {
     for (const x of xs) light(color, 1.6, 2.3, x, 2.1, hd - 2);
   };
-  /** A cash register on a counter; the clerk stands on +x */
-  const register = (x: number, y: number, z: number) => {
+  /** The shop's cash register, on its counter; the clerk stands on +x */
+  const register = (shopId: string) => {
+    const [x, y, z] = registerIn(shopId);
     if (kit.put('counter_till', x, y - 1.135, z, -Math.PI / 2)) return;
     const cream = std(0xcfc6ae, 0.7);
     const dark = std(0x35322e, 0.6);
