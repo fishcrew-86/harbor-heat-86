@@ -63,7 +63,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       expect(printerEtaText(900, 900, 1000, 'printing') === '~36s to cap', `short eta: ${printerEtaText(900, 900, 1000, 'printing')}`);
       expect(printerEtaText(1000, 1000, 1000, 'daily_max') === 'Daily cap reached — resets tomorrow', 'daily_max copy');
       expect(printerEtaText(500, 1000, 1000, 'full') === 'Tray full — collect cash to resume', 'full copy');
-      expect(printerEtaText(0, 0, 1000, 'no_power') === 'Needs power — remove a printer or upgrade hideout', 'no_power copy');
+      expect(printerEtaText(0, 0, 1000, 'no_power') === 'Needs power: check your fuse box', 'no_power copy');
 
       const s = printerOfferSpecs('printer_small');
       const m = printerOfferSpecs('printer_medium');

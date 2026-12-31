@@ -320,7 +320,7 @@ export const custodyScenarios: { name: string; run: (h: AgentHarness) => void }[
     },
   },
   {
-    name: 'custody (#804): a new day keeps the keys held, and unpaid rent leaves a frozen Bank alone',
+    name: 'custody (#804): a new day keeps the keys held and leaves a frozen Bank alone',
     run: savedGame((g) => {
       arrest(g.h);
       broke(g.h, 0, 9000);
@@ -331,7 +331,7 @@ export const custodyScenarios: { name: string; run: (h: AgentHarness) => void }[
       expect(c.custody?.service, 'still on service');
       expect(!me(g.h).vehicleId, 'not at the wheel of your own car');
       for (let i = 0; i < 3; i++) advanceWorkDay(c, g.h.sim.city, () => {}, () => 1);
-      expect(c.bankCash === 9000 && c.loanSharkDebt > 0, `Bank ${c.bankCash}, debt ${c.loanSharkDebt}`);
+      expect(c.bankCash === 9000, `Bank ${c.bankCash}`);
     }),
   },
   {

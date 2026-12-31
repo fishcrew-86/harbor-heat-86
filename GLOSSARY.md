@@ -251,6 +251,38 @@ _Avoid_: Spawn point (for anything that isn't a spawn), tag
 A **Site** with a full walkable interior in three zones (public, staff and secure), front, side, rear and roof access, and a secure room such as a vault or strongroom. See ADR-020.
 _Avoid_: Heist building, big job
 
+**Quiet Run**:
+A **Big Score** robbed from entry to getaway without its alarm ringing.
+_Avoid_: Ghost run, pure stealth
+
+**Security Shutter**:
+A door that drops inside a **Big Score** when its alarm rings, and can be pried or drilled open.
+_Avoid_: Lockdown door, blast door
+
+**Thermite**:
+A one-use charge that burns through a vault's inner bar door quickly and loudly.
+_Avoid_: Bomb, C4
+
+**Emergency Release**:
+The slow handle inside a vault that opens its slammed outer door just enough to slip out.
+_Avoid_: Panic button, escape hatch
+
+**Canvas**:
+A painting cut from its frame. Its condition is pristine, scuffed or slashed, which sets what it pays.
+_Avoid_: Art bag, painting loot
+
+**Art Guide**:
+A handbook the player carries and reads to tell a genuine painting from a **Forgery**. It shows what faults look like, never which painting is fake.
+_Avoid_: Forgery manual, catalogue
+
+**Forgery**:
+A fake painting that can be told from a real one before it is cut, and pays almost nothing.
+_Avoid_: Decoy, dud
+
+**Event Night**:
+A special night at one **Big Score**, such as an opening or payroll night, that helps a robbery one way and hurts it another.
+_Avoid_: Modifier, mutator
+
 **Quick Stop**:
 A small **Site** that can be robbed quickly: a counter, a back room, and a front and back door.
 _Avoid_: Small job, minor heist

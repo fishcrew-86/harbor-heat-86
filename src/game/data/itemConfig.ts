@@ -291,6 +291,14 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     shortLabel: 'Power Cooler',
     weightKg: 55,
   },
+  battery_bank: {
+    kind: 'battery_bank', category: 'bulk', label: 'Battery Bank', shortLabel: 'Battery Bank',
+    value: 6000, colorHex: 0xd9a441, weightKg: 90,
+  },
+  vent_filter: {
+    kind: 'vent_filter', category: 'bulk', label: 'Vent Filter', shortLabel: 'Vent Filter',
+    value: 1800, colorHex: 0x8d979c, weightKg: 40,
+  },
   rat_pen: {
     kind: 'rat_pen', category: 'bulk', label: 'Rat Pen', shortLabel: 'Rat Pen',
     value: RAT_PEN.costClean, colorHex: 0xa8753f, illicit: false,

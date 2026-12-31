@@ -222,5 +222,6 @@ export function buildSyntheticPeerAgent(motion: RemotePeerMotion, peer: PeerStat
     masked: Boolean(peer.masked),
     serviceVest: Boolean(peer.serviceVest),
     maskUp: motion.maskUp,
+    holdingUse: peer.holdingUse,
   };
 }

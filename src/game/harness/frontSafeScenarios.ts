@@ -37,7 +37,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     },
   },
   {
-    name: 'front safe (#535): it stops with the rent clock in the Outskirts, and each front launders its own cash',
+    name: 'front safe (#535): it stops with your day clock in the Outskirts, and each front launders its own cash',
     run: (h) => {
       const { c, city, pass } = owner(h, 2000);
       launderAtFront(c, city, ID, never);
