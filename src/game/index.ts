@@ -6,6 +6,8 @@ import { coolerPowered, powerLimit, ventBusy } from './modes/coolerPower';
 import { createDockDressing } from './render/dockDressing';
 import { createDeadDrop } from './render/deadDrop';
 import { StreetOrderMeshes } from './render/streetOrders';
+import { createTrialGates } from './render/trialGates';
+import { createTrialHud } from './render/trialHud';
 import { createCanvasHud, createCanvasPractice, createCanvasRig } from './render/canvasRig';
 import { createFishingHud, createFishingRig } from './render/fishingRig';
 import { createRouletteRig } from './render/rouletteRig';
@@ -318,6 +320,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const fishingRig = createFishingRig(scene, sim.city.waterY);
   const fishingHud = createFishingHud(container);
   const rouletteRig = createRouletteRig(scene, sim.roulette);
+  const trialGates = createTrialGates(scene, sim.city);
+  const trialHud = createTrialHud(container);
   const canvasRig = createCanvasRig(scene, sim.canvases);
   const canvasHud = createCanvasHud(container, sim.canvases);
   const canvasPractice = params.has('canvas') ? createCanvasPractice(canvasRig, sim.canvases, scene) : null;
@@ -506,6 +510,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       onProvokeChase: () => sim.provokeBotChase(),
       onSetDebugCamera: (target, angle) => cameraRig.setVerificationView(target, angle),
       onTaxi: action => sim.taxiAction(action),
+      onTrial: (action, id) => { sim.dispatchCommand(sim.localPlayerId, { type: 'trial', payload: { action, id } }); },
       onGetaway: (action, id) => { sim.dispatchCommand(sim.localPlayerId, { type: 'getaway', payload: { action, id } }); },
       onFleet: order => { sim.dispatchCommand(sim.localPlayerId, { type: 'fleet', payload: order }); },
       onStreetOrder: (action, id) => { sim.dispatchCommand(sim.localPlayerId, { type: 'street_order', payload: { action, id } }); },
@@ -1414,6 +1419,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     });
 
     criticalHud.update(overlaysVisible && !gps.open ? snap.critical : null, snap.peers.length > 0);
+    trialGates.sync(snap.trial, cameraRig.camera.position, dt);
+    trialHud.sync(snap.trial, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
     canvasHud.sync(overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
     fishingHud.sync(sim.fishing, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
     const insideBuilding = snap.localAgent.insideBuildingId
@@ -1907,6 +1914,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     fishingRig.dispose();
     fishingHud.dispose();
     rouletteRig.dispose();
+    trialGates.dispose();
+    trialHud.dispose();
     canvasRig.dispose();
     canvasHud.dispose();
     taxiMeshes.dispose();

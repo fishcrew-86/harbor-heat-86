@@ -339,3 +339,11 @@ _Avoid_: Dead zone, safe zone
 **Looped Camera**:
 A security camera that shows its operator an old picture of an empty room for a short while.
 _Avoid_: Hacked camera, frozen camera
+
+**Time Trial**:
+A run against the clock, or for drift points, through the gates of a marked circuit, started by stopping at its start line.
+_Avoid_: Street race, race mission
+
+**Medal**:
+Gold, silver or bronze for a finished Time Trial. It pays Clean Cash once a day on each circuit.
+_Avoid_: Trophy, star rating

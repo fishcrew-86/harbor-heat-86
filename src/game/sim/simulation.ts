@@ -29,9 +29,11 @@ import { StreetOrderRuns } from './streetOrderRuns';
 import type { StreetOrder } from './streetOrders';
 import { LockedCratesModule, OPENING_LABEL } from './lockedCratesModule';
 import { GetawayRuns, isGetawayCar, type GetawayView } from './getaway';
+import { TimeTrials, type TrialView } from './timeTrials';
 import { CabBoard, type CabCall } from './cabBoard';
 import { cabStandPrompt, createTaxiModule, pressCabStand, type TaxiAction, type TaxiShift } from './taxi';
 import { createWelcomeModule } from './welcomeTexts';
+import { createRacerTexts } from './racerTexts';
 import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
 import { HEAT, POLICE_TACTICS } from '../data/heatRules';
 import { HOST_GRACE_SEC, PropField, VEHICLE_KG } from './propCollision';
@@ -316,6 +318,8 @@ export interface SimSnapshot {
   taxi: TaxiShift | null;
   /** The getaway job you are on (#810) */
   getaway: GetawayView | null;
+  /** The time trial you are in, or how the last one just went (#810) */
+  trial: TrialView | null;
   /** People waiting for a cab */
   cabCalls: readonly CabCall[];
   /** The street order the job card shows (#3) */
@@ -736,6 +740,7 @@ export class GameSimulation {
   public readonly streetOrders = new StreetOrderRuns(this);
   /** Marked cars to move at night (#810) */
   public readonly getaway = new GetawayRuns(this);
+  public readonly trials = new TimeTrials(this);
   /** The parcel of the laptop order, from the Dead-Drop to your home (#672) */
   public readonly storeParcel = new StoreParcel(this);
 
@@ -917,7 +922,9 @@ export class GameSimulation {
     this.registerModule(createFleetAppModule(this));
     this.registerModule(this.streetOrders);
     this.registerModule(this.getaway);
+    this.registerModule(this.trials);
     this.registerModule(createWelcomeModule(this));
+    this.registerModule(createRacerTexts(this));
     this.registerModule(this.crewChat = new CrewChat(() => this.roomSync, () => this.career.bayIndex, (text, tone) => this.sandbox.pushEvent(text, tone)));
     this.resetWorld();
     this.roomSync.open();
@@ -4211,10 +4218,11 @@ export class GameSimulation {
         this.nextStopCheck = this.elapsedSec + 0.25;
         const car = this.getLocalVehicle();
         const held = getActiveItem(local, this.items);
-        const offence = car && !VEHICLE_ARCHETYPES[car.archetype].air && (car.isStolen || this.getaway.spotted || Math.abs(car.speed) > 22 || this.ramUntil > this.elapsedSec);
+        const racing = this.trials.active; // on a marked circuit they let your speed be (#810)
+        const offence = car && !VEHICLE_ARCHETYPES[car.archetype].air && (car.isStolen || this.getaway.spotted || (!racing && Math.abs(car.speed) > 22) || this.ramUntil > this.elapsedSec);
         const loot = !car && held && isIllicit(held.kind) && !isParcel(held) && // a taped box: only a search finds what's in it
           !isGun(held.kind) && held.kind !== 'cash_dirty';
-        const chance = this.elapsedSec >= this.zoneRollAt && (!car || !VEHICLE_ARCHETYPES[car.archetype].air)
+        const chance = !racing && this.elapsedSec >= this.zoneRollAt && (!car || !VEHICLE_ARCHETYPES[car.archetype].air)
           ? inspectionChance(this.city, local.pos, hour, this.perception.zones.some(z => distXZ(local.pos, z.pos) <= z.radius))
           : 0;
         const target = { ...local.pos, y: local.pos.y + 1.2 };
@@ -6702,6 +6710,7 @@ export class GameSimulation {
       cabCalls: this.cabBoard.list(),
       streetOrder: this.streetOrders.current(),
       getaway: this.getaway.view(),
+      trial: this.trials.view(),
       nextContract: dispatchJobs[0],
       returnLoadIndex: this.returnLoadHere(local)?.offerIndex ?? null,
       nextContractPay: deliveryPay(dispatchJobs[0].payoutClean, townHours(this.townClock)),

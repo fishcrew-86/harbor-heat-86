@@ -1,6 +1,8 @@
 import './gpsMinimap.css';
 import { getawayCard } from './getawayCard';
 import type { GetawayAction } from '../sim/getaway';
+import type { TrialAction } from '../sim/timeTrials';
+import { CONTROL_GROUPS, type ControlRow } from '../data/controls';
 import { ControlTooltipTracker, type ControlTipId } from './controlTooltips';
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { formatSupplyHud, freightRate, suppliedOrderPay } from '../sim/townSupply';
@@ -64,6 +66,7 @@ export interface HudCallbacks {
   onFleet: (order: FleetOrder) => void;
   onStreetOrder: (action: StreetOrderAction, id: string) => void;
   onGetaway: (action: GetawayAction, id?: string) => void;
+  onTrial: (action: TrialAction, id?: string) => void;
   /** False when the contract wasn't taken yet */
   onAcceptFreight: (index?: number) => boolean;
   onCancelJob: (kind: 'freight' | 'smuggle') => void;

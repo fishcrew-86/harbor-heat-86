@@ -85,7 +85,7 @@ export interface HoldInput {
 }
 
 /** Burner phone actions (the HUD buttons). Usable items and counters have screens: see use() and screen(). */
-export type MenuAction = `freight:${number}` | 'accept_freight' | 'text:accept' | 'text:decline' | `getaway:${string}`;
+export type MenuAction = `freight:${number}` | 'accept_freight' | 'text:accept' | 'text:decline' | `getaway:${string}` | `trial:${string}`;
 
 export interface PointOfInterest {
   id: string;
@@ -380,6 +380,10 @@ export class AgentHarness {
     else if (action.startsWith('getaway:')) {
       const id = action.slice(8);
       s.dispatchCommand(s.localPlayerId, { type: 'getaway', payload: id === 'cancel' ? { action: id } : { action: 'accept', id } });
+    }
+    else if (action.startsWith('trial:')) {
+      const id = action.slice(6);
+      s.dispatchCommand(s.localPlayerId, { type: 'trial', payload: id === 'cancel' ? { action: id } : { action: 'pin', id } });
     }
     else throw new Error(`Unknown menu action: ${action}`);
     this.wait(0.1);

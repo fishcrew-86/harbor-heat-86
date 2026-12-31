@@ -135,6 +135,9 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     activeSmuggleRun: maybe(shape({ dropSiteId: text, dropName: text, crates: amount, delivered: amount, payPerCrate: amount })),
     getaway: shape({ night: amount, taken: list(text),
       run: maybe(shape({ id: text, carId: text, stage: oneOf({ pickup: 1, drive: 1 }), leftSec: between(-1, 1e4), seen: amount, damage: between(0, 1e3) })) }),
+    trials: table(shape({ best: (v) => (v === undefined ? null : between(0, 1e6)(v, '') ?? null), splits: list(between(0, 1e6)),
+      medal: (v) => oneOf({ gold: 1, silver: 1, bronze: 1 })(v, '') ?? null, day: amount, paid: amount })),
+    racerText: oneOf({ new: 1, read: 1, gone: 1 }),
     activeRaid: maybe(shape({ frontId: text, frontName: text, x: place, z: place, timeRemainingSec: between(0, 1e4), active: flag,
       toSafeSec: (v) => between(0, 1e4)(v, '') ?? null, officersLeft: (v) => whole(1, 2)(v, '') ?? null })),
     streetOrders: (v) => {
