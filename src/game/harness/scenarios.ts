@@ -73,13 +73,16 @@ import { KOI_COUNT, KOI_POND_WIDTH, KOI_SCALE, KoiPond, koiEventsBetween } from 
 import { batchStaticMeshes } from '../render/staticBatcher';
 import { SAVE_SCHEMA_VERSION, createInitialCareerState, markEphemeralCareer, migrateCareerSave, cleanFunds, BUST_FINE_PER_HEAT, buyFrontBusiness, raiseExposure, EXPOSURE_MAX, IMPOUND_FEE, FRONT_DAILY_LAUNDER_CAP, launderAtFront, loadCareerFromStorage, payClean, saveCareerToStorage } from '../modes/economy';
 import { HEAT } from '../data/heatRules';
+import { assignShards, parseShard, type Weights } from './scenarioShards';
 
 /**
  * Playable scenario tests: each one plays a real gameplay loop through the agent harness
  * (autopilot + button presses, same inputs as a human) and asserts the outcome.
  * Cheats are only used for setup that would otherwise take minutes of grinding.
  *
- *   npm run test:scenarios            # all scenarios
+ *   npm run test:scenarios            # all scenarios (GitHub runs these on every push to a PR: seldom needed here)
+ *   npm run test:scenarios -- --shard=2/6   # GitHub's second machine of six
+ *   SCENARIO_WORKERS=10 npm run test:scenarios   # more than the usual 4 at once
  *   npm run test:scenarios -- fence   # only scenarios whose name contains "fence"
  */
 
@@ -6909,6 +6912,8 @@ async function runSingleScenario(sc: Scenario): Promise<ScenarioResult> {
   }
 }
 
+/** Several agents test on one PC at a time: each leaves room for the others */
+const LOCAL_WORKERS = 4;
 const TIMINGS_FILE = path.join(os.tmpdir(), 'harbor-heat-scenario-timings.json');
 const HEAVY_HINTS = ['printers:', 'hideout', 'starter garages', 'prop physics', 'prison', 'shakedown', 'big score', 'freight', 'night-cab', 'plane', 'npc'];
 
@@ -6960,10 +6965,14 @@ if (!isMainThread && parentPort) {
 } else {
   const rawArgs = process.argv.slice(2);
   const serial = rawArgs.includes('--serial');
-  const filter = rawArgs.filter((a) => a !== '--serial').join(' ').toLowerCase();
+  const shardArg = rawArgs.find((a) => a.startsWith('--shard'));
+  const filter = rawArgs.filter((a) => a !== '--serial' && a !== shardArg).join(' ').toLowerCase();
+  const shard = shardArg ? parseShard(shardArg) : null;
+  const weights: Weights = JSON.parse(readFileSync(new URL('./scenarioWeights.json', import.meta.url), 'utf8'));
+  const shardOf = shard && assignShards(scenarios.map((sc) => sc.name), weights, shard.count);
   const selected = scenarios
     .map((sc, index) => ({ sc, index }))
-    .filter(({ sc }) => !filter || sc.name.toLowerCase().includes(filter));
+    .filter(({ sc, index }) => (!filter || sc.name.toLowerCase().includes(filter)) && (!shard || shardOf![index] === shard.index));
 
   if (serial || selected.length <= 2) {
     let failed = 0;
@@ -6975,16 +6984,17 @@ if (!isMainThread && parentPort) {
     console.log(failed ? `\n${failed} scenario(s) failed.` : '\nAll scenarios passed.');
     process.exit(failed ? 1 : 0);
   } else {
-    let cachedTimings: Record<string, number> = {};
+    const listed = Object.fromEntries(Object.entries(weights).map(([name, sec]) => [name, sec * 1000]));
+    let cachedTimings: Record<string, number> = listed;
     try {
-      if (existsSync(TIMINGS_FILE)) cachedTimings = JSON.parse(readFileSync(TIMINGS_FILE, 'utf8'));
+      if (existsSync(TIMINGS_FILE)) cachedTimings = { ...listed, ...JSON.parse(readFileSync(TIMINGS_FILE, 'utf8')) };
     } catch {
-      cachedTimings = {};
+      cachedTimings = listed;
     }
 
     // LPT (Longest-Processing-Time-first) so heavy sim scenarios start immediately on separate workers
     const queue = [...selected].sort((a, b) => estimateWeight(b.sc.name, cachedTimings) - estimateWeight(a.sc.name, cachedTimings));
-    const maxWorkers = Number(process.env.SCENARIO_WORKERS) || Math.max(2, (os.availableParallelism?.() ?? os.cpus().length) - 1);
+    const maxWorkers = Number(process.env.SCENARIO_WORKERS) || Math.min(LOCAL_WORKERS, Math.max(2, (os.availableParallelism?.() ?? os.cpus().length) - 1));
     const workerCount = Math.min(queue.length, Math.max(1, Math.min(maxWorkers, 12)));
     const entryFile = fileURLToPath(import.meta.url);
 
