@@ -29,10 +29,10 @@ function cues(sec: number, mySpeed: number, friendZ0: number, friendV: number): 
     if (Math.floor(t * 15) !== Math.floor((t - dt) * 15)) sent = packet(friendZ0 + friendV * t, Math.abs(friendV));
     stepRemotePeerMotion(motion, sent, dt);
     if (mySpeed > 0.3) myPhase += mySpeed * dt * 2.2;
-    for (const e of mine.update({ walkPhase: myPhase, speed: mySpeed, onFoot: true, grounded: true })) if (e.kind === 'step') out.push([t, stepSfx('pavement', e.gait), 1]);
+    for (const e of mine.update({ walkPhase: myPhase, speed: mySpeed, onFoot: true, grounded: true })) if (e.kind === 'step') out.push([t, stepSfx('pavement', e.gait, e.foot), 1]);
     const d = Math.hypot(motion.pos.x, motion.pos.z - mySpeed * t);
     for (const e of theirs.update({ walkPhase: motion.walkPhase, speed: motion.smoothedSpeed, onFoot: true })) {
-      if (e.kind === 'step' && heardAt(d) > 0.01) out.push([t, stepSfx('pavement', e.gait), heardAt(d)]);
+      if (e.kind === 'step' && heardAt(d) > 0.01) out.push([t, stepSfx('pavement', e.gait, e.foot), heardAt(d)]);
     }
   }
   return out;

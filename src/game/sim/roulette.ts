@@ -219,7 +219,7 @@ export class Roulette {
 
   /** What the rest of the game may still do with the player's input while they lean over the table */
   steer(input: PlayerInput): PlayerInput {
-    return { ...input, throttle: 0, steer: 0, strafe: 0, sprint: false, jump: false, lookDeltaX: 0, lookDeltaY: 0, wheel: 0, interact: false, drop: false, trade: false,
+    return { ...input, throttle: 0, steer: 0, strafe: 0, sprint: false, jump: false, lookDeltaX: 0, lookDeltaY: 0, wheel: 0, interact: false, drop: false, give: false,
       fireSidearm: false, fireHeld: false, aim: false, selectSlot: null, toggleMask: false, maskHeld: false, toggleSuppressor: false, recover: false };
   }
 
