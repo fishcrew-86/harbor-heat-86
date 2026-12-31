@@ -25,7 +25,7 @@ export const drawCallPerfScenarios = [
         const fixed = new THREE.Mesh();
         door.position.set(1, 0, 0);
         handle.position.set(0, 1, 0);
-        fixed.position.set(0, 0, 2);
+        fixed.position.set(0, 0, 2); // synthetic fixture
         fixed.updateMatrix();
         fixed.matrixAutoUpdate = false;
         door.add(handle, fixed);
@@ -42,7 +42,7 @@ export const drawCallPerfScenarios = [
       const both = (change: (w: ReturnType<typeof build>) => void) => { for (const w of [ours, theirs]) { change(w); w.scene.updateMatrixWorld(); } };
       both(() => {});
       same('at first', 'car', 'door', 'handle', 'camera', 'fixed');
-      both((w) => { w.door.visible = false; w.car.position.x = 50; });
+      both((w) => { w.door.visible = false; w.car.position.x = 50; }); // synthetic fixture
       same('driven off with the door hidden', 'car', 'camera');
       expect(ours.handle.matrixWorld.elements[12] === 1, 'nothing inside the hidden door was placed');
       both((w) => { w.handle.position.y = 3; });

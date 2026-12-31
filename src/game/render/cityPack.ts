@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { sheetFor, type PictureSheet } from './pictureSheets';
+import { sheetFor, type PicturePlace, type PictureSheet } from './pictureSheets';
 import { nightGlowOf } from './atmosphere';
 import { surfaceHints } from './surfaceHints';
 import { LAMP_FRAGMENT, LAMP_UNIFORMS } from './lampLight';
@@ -31,6 +31,8 @@ const CELL = { cast: 320, plain: 800, near: 120 };
 const ROOM_RANGE = 100;
 /** Below this many corners in all cells together, a surface is drawn in one piece */
 const ONE_PIECE = 60_000;
+/** A cell with fewer corners than this costs more to draw apart than it saves by being skipped, so a surface's small cells go together (#922) */
+const SCRAP = 6_000;
 /** An instanced model with more corners than this in all its copies is cheaper left instanced */
 const UNROLL = 12_000;
 /** In a room, which is only drawn from nearby, memory counts for more */
@@ -53,6 +55,8 @@ interface Look {
   unlit: boolean;
   /** Layer of its picture in a sheet, and whether that colours the surface (1), its glow (2) or both (3) */
   layer: number; shows: number;
+  /** The part of that layer's height the picture takes up, from the top */
+  from: number; tall: number;
 }
 
 /** What a material looks like in numbers, or null if it does something this file doesn't know about */
@@ -60,7 +64,7 @@ export function readLook(m: THREE.Material): Look | null {
   if (m instanceof THREE.MeshBasicMaterial) {
     if ((m.transparent && !m.userData.paintedOn) || m.wireframe || !m.visible || m.alphaMap || m.aoMap || m.lightMap || m.specularMap || m.envMap) return null;
     if (m.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile || nightGlowOf(m).length || Math.max(m.color.r, m.color.g, m.color.b) > 1) return null;
-    return { color: m.color, rough: 1, metal: 0, glow: BLACK, day: 0, night: 0, corners: m.vertexColors, marks: false, glowsOwn: false, soft: false, lamps: 0, dimLamps: false, unlit: true, layer: 0, shows: 0 };
+    return { color: m.color, rough: 1, metal: 0, glow: BLACK, day: 0, night: 0, corners: m.vertexColors, marks: false, glowsOwn: false, soft: false, lamps: 0, dimLamps: false, unlit: true, layer: 0, shows: 0, from: 0, tall: 1 };
   }
   if (!(m instanceof THREE.MeshStandardMaterial) || m instanceof THREE.MeshPhysicalMaterial) return null;
   // see-through things sort by where they are, which plain faint glass can do without
@@ -76,7 +80,7 @@ export function readLook(m: THREE.Material): Look | null {
   return {
     color: m.color, rough: m.roughness, metal: m.metalness,
     glow: hint.fill !== undefined ? m.color : m.emissive, day: hint.fill ?? day, night: hint.fill ?? night,
-    corners: m.vertexColors, marks: !!hint.marks, glowsOwn: !!hint.glowsOwn || hint.fill !== undefined, soft: !!hint.soft, lamps: hint.lamps ?? 0, dimLamps: !!hint.dimLamps, unlit: false, layer: 0, shows: 0,
+    corners: m.vertexColors, marks: !!hint.marks, glowsOwn: !!hint.glowsOwn || hint.fill !== undefined, soft: !!hint.soft, lamps: hint.lamps ?? 0, dimLamps: !!hint.dimLamps, unlit: false, layer: 0, shows: 0, from: 0, tall: 1,
   };
 }
 
@@ -106,28 +110,43 @@ const mapsOf = (m: THREE.MeshStandardMaterial) => [m.map, m.emissiveMap, m.rough
 const BLACK = new THREE.Color(0, 0, 0);
 const WHITE = new THREE.Color(1, 1, 1);
 
+/** Plain glass, joined whatever its opacity: that goes in its corners, where a picture's place would be */
+const seeThrough = (m: THREE.MeshStandardMaterial) => m.transparent && !mapsOf(m).some(Boolean);
+
 function materialKey(m: THREE.MeshStandardMaterial, sheet?: PictureSheet): string | null {
   const maps = mapsOf(m).filter((t): t is THREE.Texture => !!t);
   // one set of picture coordinates a corner
   if (maps.some((t) => t.channel !== 0 || !tiling(t).equals(tiling(maps[0])))) return null;
-  return [m.transparent && m.opacity, m.side, m.shadowSide, m.alphaTest, m.depthWrite, m.depthTest, m.toneMapped, m.fog, m.blending, m.envMapIntensity ?? 1, m.bumpMap ? m.bumpScale : 0,
+  return [seeThrough(m) ? 'glass' : m.transparent && m.opacity, m.side, m.shadowSide, m.alphaTest, m.depthWrite, m.depthTest, m.toneMapped, m.fog, m.blending, m.envMapIntensity ?? 1, m.bumpMap ? m.bumpScale : 0,
     m.polygonOffset && [m.polygonOffsetFactor, m.polygonOffsetUnits], ...(sheet ? ['sheet', sheet.key] : mapsOf(m).map((t) => (t ? untiled(t).uuid : '-')))].join('|');
 }
 
 /** The sheet a material's picture can share. Only for one picture that colours the surface, its glow or both. */
-function pictureOf(m: THREE.MeshStandardMaterial): { sheet: PictureSheet; layer: number; shows: number } | null {
+function pictureOf(m: THREE.MeshStandardMaterial, whole: boolean): (PicturePlace & { shows: number }) | null {
   const [map, glow, rough, bump] = mapsOf(m);
   const t = map ?? glow;
   if (!t || rough || bump || m.alphaTest || (m.transparent && !m.userData.paintedOn) || (map && glow && (map.source !== glow.source || map.colorSpace !== glow.colorSpace))) return null;
-  const at = sheetFor(t);
+  const at = sheetFor(t, whole);
   return at && { ...at, shows: (map ? 1 : 0) + (glow ? 2 : 0) };
+}
+
+/** Whether a mesh stays inside its picture's edges */
+function staysInside(g: THREE.BufferGeometry, m: THREE.MeshStandardMaterial): boolean {
+  const t = m.map ?? m.emissiveMap, uv = numbers(g.attributes.uv);
+  if (!t || !uv) return false;
+  const U = tiling(t).elements, off = (v: number) => v < -1e-4 || v > 1.0001;
+  for (let i = 0; i < uv.of.length; i += uv.wide) {
+    const x = uv.of[i] * uv.scale, y = uv.of[i + 1] * uv.scale;
+    if (off(U[0] * x + U[3] * y + U[6]) || off(U[1] * x + U[4] * y + U[7])) return false;
+  }
+  return true;
 }
 
 function packMaterial(key: string, m: THREE.MeshStandardMaterial, sheet: PictureSheet | null): THREE.MeshStandardMaterial {
   let own = materials.get(key);
   if (own) return own;
   own = new THREE.MeshStandardMaterial({
-    transparent: m.transparent, opacity: m.transparent ? m.opacity : 1, side: m.side, alphaTest: m.alphaTest, depthWrite: m.depthWrite, depthTest: m.depthTest, toneMapped: m.toneMapped, fog: m.fog, blending: m.blending,
+    transparent: m.transparent, opacity: m.transparent && !seeThrough(m) ? m.opacity : 1, side: m.side, alphaTest: m.alphaTest, depthWrite: m.depthWrite, depthTest: m.depthTest, toneMapped: m.toneMapped, fog: m.fog, blending: m.blending,
     envMapIntensity: m.envMapIntensity ?? 1, polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor, polygonOffsetUnits: m.polygonOffsetUnits,
     roughness: 1, metalness: 1, bumpScale: m.bumpScale ?? 1,
     // three.js only reads an emissive picture when the material has an emissive colour
@@ -136,7 +155,8 @@ function packMaterial(key: string, m: THREE.MeshStandardMaterial, sheet: Picture
   own.shadowSide = m.shadowSide;
   if (!sheet) for (const k of ['map', 'emissiveMap', 'roughnessMap', 'bumpMap'] as const) if (m[k]) own[k] = untiled(m[k]!);
   own.name = sheet ? 'city-pictures' : m.map || m.emissiveMap ? 'city-painted' : m.transparent ? 'city-glass' : 'city-solid';
-  own.customProgramCacheKey = () => (sheet ? 'city-pack|sheet' : 'city-pack');
+  const glass = seeThrough(m);
+  own.customProgramCacheKey = () => (sheet ? 'city-pack|sheet' : glass ? 'city-pack|glass' : 'city-pack');
   const made = own;
   made.clone = () => { const copy = new THREE.MeshStandardMaterial().copy(made); return Object.assign(copy, { onBeforeCompile: made.onBeforeCompile, customProgramCacheKey: made.customProgramCacheKey, clone: made.clone }) as typeof made; };
   own.onBeforeCompile = (shader) => {
@@ -172,6 +192,14 @@ varying float vUnlit;${TRIM_VERTEX}`)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n\tmetalnessFactor *= vShine.y;')
       .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance = vGlow;\n\t#include <emissivemap_fragment>\n\tif (vLamp > 0.0) {\n\t\tvec3 unlamped = totalEmissiveRadiance;\n${LAMP_FRAGMENT('vLamp')}\n\t\tif (vUnlit > 0.25) totalEmissiveRadiance = unlamped + (totalEmissiveRadiance - unlamped) * vPaint / (1.0 + 6.0 * dot(vPaint, vec3(0.2126, 0.7152, 0.0722)));\n\t}`);
   };
+  if (glass) {
+    const solid = own.onBeforeCompile;
+    own.onBeforeCompile = (shader, renderer) => {
+      solid(shader, renderer);
+      shader.vertexShader = shader.vertexShader.replace('attribute vec4 paint;', 'varying float vFade;\nattribute vec4 paint;').replace('vPaint = paint', 'vFade = uv.x;\n\tvPaint = paint');
+      shader.fragmentShader = shader.fragmentShader.replace('varying vec3 vPaint;', 'varying vec3 vPaint;\nvarying float vFade;').replace('diffuseColor.rgb *= vPaint;', 'diffuseColor *= vec4(vPaint, vFade);');
+    };
+  }
   if (sheet) {
     const solid = own.onBeforeCompile;
     own.onBeforeCompile = (shader, renderer) => {
@@ -222,7 +250,7 @@ export function packCity(root: THREE.Object3D, keep: unknown[], { skip = [], sin
   };
   visit(root);
 
-  const looks = new Map<THREE.Material, Read | null>();
+  const looks = new Map<THREE.Material, Read | null>(), looksInside = new Map<THREE.Material, Read | null>();
   const center = new THREE.Vector3();
   let meshes = 0;
   for (const mesh of found) {
@@ -236,13 +264,14 @@ export function packCity(root: THREE.Object3D, keep: unknown[], { skip = [], sin
     if (!isPlain(g) || (copies > 1 && copies * cornersOf(g) > (near && near < ROOM_RANGE ? UNROLL_ROOM : UNROLL)) || (uses.get(g)! > 2 && cornersOf(g) > UNROLL)) continue;
     const m = mesh.material;
     if (changing.has(m) && !m.userData.batchAsIs) continue; // the art library's paint is shared with things that move, but never changes
-    let read = looks.get(m);
+    const inside = !tag && staysInside(g, m as THREE.MeshStandardMaterial), known = inside ? looksInside : looks;
+    let read = known.get(m);
     if (read === undefined) {
       const look = tag && m.transparent ? null : readLook(m); // vehicles fade theirs
-      const picture = look && !tag ? pictureOf(m as THREE.MeshStandardMaterial) : null;
+      const picture = look && !tag ? pictureOf(m as THREE.MeshStandardMaterial, inside) : null;
       const key = look && materialKey(m as THREE.MeshStandardMaterial, picture?.sheet);
-      if (look && picture) Object.assign(look, { layer: picture.layer, shows: picture.shows });
-      looks.set(m, (read = look && key ? { look, key: tag + key, sheet: picture?.sheet ?? null } : null));
+      if (look && picture) Object.assign(look, { layer: picture.layer, shows: picture.shows, from: picture.from, tall: picture.tall });
+      known.set(m, (read = look && key ? { look, key: tag + key, sheet: picture?.sheet ?? null } : null));
     }
     if (!read || (read.look.corners && !g.attributes.color)) continue;
     const base = new THREE.Matrix4().multiplyMatrices(toRoot, mesh.matrixWorld);
@@ -263,12 +292,13 @@ export function packCity(root: THREE.Object3D, keep: unknown[], { skip = [], sin
   }
 
   const byLook = new Map<string, Pack[]>();
-  for (const p of packs.values()) if (!p.cast && !p.near) byLook.set(p.key, [...(byLook.get(p.key) ?? []), p]);
-  const whole = [...packs.values()].filter((p) => p.cast || p.near);
+  for (const p of packs.values()) if (!p.near) byLook.set(p.key, [...(byLook.get(p.key) ?? []), p]);
+  const whole = [...packs.values()].filter((p) => p.near);
   for (const list of byLook.values()) {
-    const corners = list.reduce((n, p) => n + p.corners, 0);
-    if (corners > ONE_PIECE) whole.push(...list);
-    else whole.push({ ...list[0], items: list.flatMap((p) => p.items), corners });
+    const most = !list[0].cast && list.reduce((n, p) => n + p.corners, 0) <= ONE_PIECE ? Infinity : SCRAP;
+    const small = list.filter((p) => p.corners < most);
+    whole.push(...list.filter((p) => p.corners >= most));
+    if (small.length) whole.push({ ...small[0], items: small.flatMap((p) => p.items), corners: small.reduce((n, p) => n + p.corners, 0) });
   }
 
   const stats: PackStats = { meshes, packs: whole.length, cornersBefore: 0, cornersAfter: 0 };
@@ -354,7 +384,8 @@ function letGo(this: THREE.BufferAttribute | THREE.InterleavedBuffer): void {
 /** Joins a pack's meshes into one geometry, each different corner once */
 function join({ items, corners, material }: Pack): THREE.BufferGeometry {
   const sheet = material.name === 'city-pictures';
-  const painted = sheet || mapsOf(material).some(Boolean);
+  const glass = seeThrough(material);
+  const painted = sheet || glass || mapsOf(material).some(Boolean);
   const words = sheet ? 10 : painted ? 9 : 7; // of 4 bytes: position 3, normal 1, paint 1, glow 1, light 1, place on the picture 2, which picture 1
   const data = new ArrayBuffer(Math.max(64, corners * words * 4));
   const f32 = new Float32Array(data), u32 = new Uint32Array(data), i8 = new Int8Array(data), u8 = new Uint8Array(data);
@@ -407,7 +438,8 @@ function join({ items, corners, material }: Pack): THREE.BufferGeometry {
           if (painted) {
             const x = uv ? uv.of[id * uv.wide] * uv.scale : 0, y = uv ? uv.of[id * uv.wide + 1] * uv.scale : 0;
             const t = U[1] * x + U[4] * y + U[7];
-            f32[w + 7] = U[0] * x + U[3] * y + U[6]; f32[w + 8] = sheet ? 1 - t : t; // a sheet's pictures are stored top row first
+            f32[w + 7] = U[0] * x + U[3] * y + U[6]; f32[w + 8] = sheet ? look.from + (1 - t) * look.tall : t; // a sheet's pictures are stored top row first
+            if (glass) { f32[w + 7] = src.opacity; f32[w + 8] = 0; }
             if (sheet) { u8[b + 36] = look.layer; u8[b + 37] = look.shows; u8[b + 38] = u8[b + 39] = 0; }
           }
           let h = 2166136261;
