@@ -122,6 +122,7 @@ export function stepRemotePeerMotion(
   dt: number,
   city?: CityConfig,
 ): void {
+  const swapped = peer.inVehicle !== motion.packet.inVehicle;
   if (peer !== motion.packet) hear(motion, peer);
   // drawn after this step, so as old as it was on arrival, plus the steps since the one it came in
   const step = Math.max(0, dt);
@@ -141,8 +142,9 @@ export function stepRemotePeerMotion(
   const dy = target.y - motion.pos.y;
   const dz = target.z - motion.pos.z;
 
-  // a floor's worth of height at once is an elevator ride, not a fall
-  if (dx * dx + dy * dy + dz * dz > SNAP_DISTANCE_SQ || Math.abs(dy) > 4.5 || dt <= 0) {
+  // a floor's worth of height at once is an elevator ride, not a fall; and a car stands the way it stood, not the way
+  // whoever just got in was facing
+  if (swapped || dx * dx + dy * dy + dz * dz > SNAP_DISTANCE_SQ || Math.abs(dy) > 4.5 || dt <= 0) {
     motion.pos = target;
     motion.yaw = targetYaw;
     motion.pitch = peer.pitch;
