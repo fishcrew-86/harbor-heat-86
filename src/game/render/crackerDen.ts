@@ -23,10 +23,13 @@ const WAITING: readonly (readonly [LockedCrateKind, number, number, number, numb
   ['crate_dockside', -1.75, 0, 0.75, 1.75], ['crate_syndicate', -1.75, 0.515, 0.75, 1.4], ['crate_dockside', -2.1, 0, -0.15, 1.5], ['crate_vault', 1.8, 0, 0.7, -1.7],
 ];
 
+/** What stands and hangs round him, each its own `ck_den_*` model */
+const THINGS = ['bench', 'benchtop', 'tools', 'locks', 'safe', 'chest', 'floor'] as const;
+
 export function dressCrackerDen(city: CityConfig): THREE.Group {
   const root = nearOnly(new THREE.Group(), 45);
   const spot = findPlacement(city.sites, city.placements.cracker)?.node;
-  if (!spot || !hasArt('ck_den')) return root;
+  if (!spot || !hasArt('ck_den_bench')) return root;
   root.position.set(spot.x, spot.baseY, spot.z);
   root.rotation.y = spot.yaw ?? 0;
   const solid: THREE.BufferGeometry[] = [], glow: THREE.BufferGeometry[] = [];
@@ -34,7 +37,7 @@ export function dressCrackerDen(city: CityConfig): THREE.Group {
     const at = new THREE.Matrix4().makeRotationY(turn).setPosition(x, y, z).multiply(new THREE.Matrix4().makeTranslation(0, up, back));
     for (const { geometry, finish } of artParts(model)) (finish === 'glow' ? glow : solid).push(geometry.clone().applyMatrix4(at));
   };
-  put('ck_den');
+  for (const thing of THINGS) put(`ck_den_${thing}`);
   put('ck_opened', -0.52, BENCH_TOP, 1.02, -0.12);
   for (const [kind, x, y, z, turn] of WAITING) {
     const { model, cut, size } = CRATE_MODELS[kind];

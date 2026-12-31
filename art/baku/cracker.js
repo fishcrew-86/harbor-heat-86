@@ -1,11 +1,11 @@
 // The Cracker, his den and the locked crates (#15). From the repo root:
 //   ba --session cracker script --params '{"out":"<abs path>/src/assets/models/art/cracker.glb"}' art/baku/cracker.js
 // Game coordinates: x to the left of whoever faces +z, y up, z forwards, in metres. `ck_him_*` are parts of one man, each on
-// its own joint (HIM in crackerDen.ts holds the same joints), so he can breathe, look up and work. `ck_den` is laid out
-// round him, his bench a metre in front. The crates stand on y = 0, their sizes the ones in lockedCrateMesh.ts.
+// its own joint (HIM in crackerDen.ts holds the same joints), so he can breathe, look up and work. `ck_den_*`, the things in his den, are
+// laid out round him, his bench a metre in front. The crates stand on y = 0, their sizes the ones in lockedCrateMesh.ts.
 import { kit } from './kit.js';
 await ba.session.reset({});
-const { mesh, box, turned, rod, path, loft, pivot, finish } = kit({
+const { mesh, sheet, box, turned, rod, path, loft, pivot, finish } = kit({
   skin: 0xd39b74, skin_dark: 0xa56f4e, skin_light: 0xe0ac86, lip: 0x9a5a48, grey: 0xe4e2dc, grey_dark: 0xb9b6af, white: 0xf5f0e4, iris: 0x3f6b63, eye: 0x1d1613,
   wool: 0x3d86a0, wool_dark: 0x2c6379, wool_hi: 0x55a2bb, shirt: 0xe4d9bf, shirt_dark: 0xbfb193, scarf: 0xc23b33, scarf_dark: 0x8f2925, jeans: 0x3c4f6b, jeans_dark: 0x2c3b52,
   leather: 0x7c4a2a, leather_dark: 0x54301b, leather_hi: 0x9a6239, stitch: 0xe0b878, glove: 0x2b2a2e, glove_hi: 0x3d3c42, boot: 0x33251c, sole: 0x17130f,
@@ -176,19 +176,19 @@ function crowbar(g, x, y, z, m, tilt = 0, k = 1) {
   limb(g, m, [P(0, -0.36, 0.012, 0.006), P(0, -0.33, 0.016), P(0, 0.3), P(0.012, 0.345), P(0.045, 0.365), P(0.075, 0.345), P(0.085, 0.315, 0, 0.007)], 6);
   limb(g, 'metal_steel', [P(0, -0.375, 0.012, 0.012), P(0, -0.355, 0.012, 0.0125)], 6);
 }
-function padlock(g, x, y, z, m, { open = false, k = 1, flat = false } = {}) {
+function padlock(g, x, y, z, m, { open = false, k = 1, flat = false, far = false } = {}) { // far: fewer sides, for one seen from across the room
   const w = 0.085 * k, h = 0.075 * k, d = 0.034 * k;
   if (flat) { box(g, m, w, d, h, x, y + d / 2, z, 0.006 * k); box(g, 'gloss_dark', 0.012 * k, 0.002, 0.026 * k, x, y + d + 0.001, z); hoop(g, 'metal_steel', [x + (open ? 0.014 * k : 0), y + d / 2, z - h / 2 - (open ? 0.012 : 0)], 0.026 * k, 0.006 * k, 'y', Math.PI, T, 8, 6); return; }
   box(g, m, w, h, d, x, y + h / 2, z, 0.006 * k); box(g, m === 'metal_steel' ? 'metal_iron' : 'metal_brass_dark', w * 1.03, 0.01 * k, d * 1.05, x, y + 0.014 * k, z);
-  turned(g, 'gloss_dark', 'z', [x, y + h * 0.56, z + d / 2 - 0.001], [[0, 0.009 * k], [0.003, 0.009 * k]], 8); box(g, 'gloss_dark', 0.007 * k, 0.022 * k, 0.003, x, y + h * 0.38, z + d / 2 + 0.001);
+  turned(g, 'gloss_dark', 'z', [x, y + h * 0.56, z + d / 2 - 0.001], [[0, 0.009 * k], [0.003, 0.009 * k]], far ? 5 : 8); box(g, 'gloss_dark', 0.007 * k, 0.022 * k, 0.003, x, y + h * 0.38, z + d / 2 + 0.001);
   for (const s of [-1, 1]) if (s < 0 || !open) rod(g, 'metal_steel', [x + s * 0.026 * k, y + h, z], [x + s * 0.026 * k, y + h + 0.018 * k, z], 0.012 * k, 0.012 * k);
-  hoop(g, 'metal_steel', [x + (open ? 0.004 : 0), y + h + (open ? 0.034 : 0.016) * k, z], 0.026 * k, 0.0062 * k, 'z', open ? 0.35 : 0, Math.PI + (open ? 0.35 : 0), 8, 6);
+  hoop(g, 'metal_steel', [x + (open ? 0.004 : 0), y + h + (open ? 0.034 : 0.016) * k, z], 0.026 * k, 0.0062 * k, 'z', open ? 0.35 : 0, Math.PI + (open ? 0.35 : 0), far ? 6 : 8, far ? 4 : 6);
 }
 /** Planks across x with a little of each showing its own shade */
 const planks = (g, n, w, h, d, x, y, z, up = true) => range(n).forEach((i) => { const k = (i + 0.5) / n - 0.5; box(g, ['plank', 'plank_hi', 'plank', 'plank_lo'][(i * 7 + n) % 4], up ? w : w / n - 0.006, up ? h / n - 0.006 : h, d + (i % 3) * 0.002, x + (up ? 0 : k * w), y + (up ? k * h : 0), z, 0.004); });
 
 /* ---------------- the den round him: he stands at (0.62, 0, 0.22) ---------------- */
-{ const g = 'ck_den', Y = 0.8;
+{ let g = 'ck_den_bench'; const Y = 0.8;
   // workbench, built over the folding table: thick top, plank front with drawers, steel corners
   range(5).forEach((i) => box(g, ['wood', 'wood_hi', 'wood', 'wood_lo', 'wood_hi'][i], 2.06, 0.08, 0.172, 0, Y - 0.04, 0.652 + i * 0.176, 0.006));
   for (const s of [-1, 1]) for (const z of [0.64, 1.37]) { box(g, 'batten', 0.1, 0.72, 0.1, s * 0.955, 0.36, z, 0.008); box(g, 'metal_iron', 0.112, 0.06, 0.112, s * 0.955, 0.69, z, 0.006); box(g, 'metal_iron', 0.112, 0.05, 0.112, s * 0.955, 0.025, z, 0.004); }
@@ -198,6 +198,7 @@ const planks = (g, n, w, h, d, x, y, z, up = true) => range(n).forEach((i) => { 
   for (const x of [-0.6, 0, 0.6]) { box(g, 'wood_hi', 0.54, 0.17, 0.035, x, 0.61, 1.405, 0.008); box(g, 'wood', 0.47, 0.11, 0.012, x, 0.61, 1.425, 0.004); limb(g, 'metal_brass', [[x - 0.06, 0.615, 1.43, 0.007], [x - 0.05, 0.605, 1.455, 0.008], [x + 0.05, 0.605, 1.455, 0.008], [x + 0.06, 0.615, 1.43, 0.007]], 6); }
   box(g, 'metal_iron', 2.08, 0.022, 0.02, 0, Y - 0.05, 1.446); // steel nosing
   range(9).forEach((i) => turned(g, 'metal_steel', 'z', [-0.96 + i * 0.24, Y - 0.05, 1.454], [[0, 0.007], [0.005, 0.004]], 6));
+  g = 'ck_den_benchtop';
   // leather mat he works on, with a roll of picks, open locks and springs
   box(g, 'leather_dark', 0.66, 0.012, 0.5, 0.56, Y + 0.006, 1.0, 0.004); box(g, 'leather', 0.62, 0.006, 0.46, 0.56, Y + 0.013, 1.0);
   box(g, 'leather_hi', 0.3, 0.01, 0.24, -0.015, Y + 0.006, 0.87, 0.003); box(g, 'stitch', 0.29, 0.003, 0.012, -0.015, Y + 0.012, 0.83);
@@ -218,9 +219,11 @@ const planks = (g, n, w, h, d, x, y, z, up = true) => range(n).forEach((i) => { 
   box(g, 'blue', 0.13, 0.05, 0.14, -0.9, Y + 0.025, 0.72, 0.01); box(g, 'blue', 0.1, 0.1, 0.07, -0.9, Y + 0.095, 0.69, 0.012); box(g, 'blue', 0.1, 0.09, 0.05, -0.9, Y + 0.095, 0.81, 0.012); for (const z of [0.729, 0.781]) box(g, 'metal_steel', 0.12, 0.035, 0.012, -0.9, Y + 0.13, z, 0.002); turned(g, 'metal_steel', 'z', [-0.9, Y + 0.075, 0.73], [[0, 0.014], [0.17, 0.014]], 8); rod(g, 'metal_steel', [-0.97, Y + 0.075, 0.89], [-0.83, Y + 0.075, 0.89], 0.011, 0.011);
 
   // pegboard in a frame behind him
+  g = 'ck_den_tools';
   const bz = -1.13, by = 1.62;
   box(g, 'peg', 2.9, 1.04, 0.025, 0, by, bz); for (const y of [-0.54, 0.54]) box(g, 'batten', 3.0, 0.06, 0.05, 0, by + y, bz + 0.012, 0.006); for (const x of [-1.47, 1.47]) box(g, 'batten', 0.06, 1.1, 0.05, x, by, bz + 0.012, 0.006);
-  range(23).forEach((i) => range(8).forEach((j) => box(g, 'hole', 0.014, 0.014, 0.004, -1.38 + i * 0.1254, by - 0.44 + j * 0.1254, bz + 0.0135)));
+  { const at = range(23 * 8).map((k) => [-1.38 + (k % 23) * 0.1254, by - 0.44 + Math.floor(k / 23) * 0.1254]);
+    sheet(g, 'hole', at.flatMap(([x, y]) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => [x + i * 0.007, y + j * 0.007, bz + 0.0155])), at.map((_, k) => range(4).map((i) => k * 4 + i)), () => [0, 0, 1]); }
   const z = bz + 0.035;
   crowbar(g, -1.3, by, z, 'red', 0.05, 1.15); crowbar(g, -1.14, by + 0.04, z, 'metal_dark', -0.04, 1); crowbar(g, -1.0, by + 0.1, z, 'blue', 0.03, 0.75);
   // bolt cutters
@@ -230,12 +233,14 @@ const planks = (g, n, w, h, d, x, y, z, up = true) => range(n).forEach((i) => { 
   // hacksaw, hammer, mallet
   path(g, 'metal_steel', [[-0.52, by + 0.3, z], [-0.52, by + 0.4, z], [-0.12, by + 0.4, z], [-0.12, by + 0.3, z]], 0.018, 0.014); rod(g, 'metal_iron', [-0.52, by + 0.305, z], [-0.12, by + 0.305, z], 0.004, 0.022); limb(g, 'red', [[-0.12, by + 0.3, z, 0.018], [-0.09, by + 0.34, z, 0.02], [-0.06, by + 0.41, z, 0.017]], 7);
   for (const [x, m, w] of [[-0.45, 'metal_iron', 0.15], [-0.22, 'wood_lo', 0.17]]) { limb(g, 'wood_hi', [[x, by - 0.36, z, 0.018], [x, by - 0.2, z, 0.014], [x, by + 0.1, z, 0.013]], 7); box(g, m, w, m === 'wood_lo' ? 0.1 : 0.055, 0.06, x, by + 0.12, z + 0.012, 0.01); if (m !== 'wood_lo') box(g, 'metal_steel', 0.02, 0.05, 0.05, x - 0.082, by + 0.12, z + 0.012, 0.006); }
+  g = 'ck_den_locks';
   // trophies: every lock that beat somebody else, and rings of keys
-  range(12).forEach((i) => padlock(g, 0.12 + (i % 6) * 0.17, by + 0.24 - Math.floor(i / 6) * 0.27, z + 0.005, i % 3 === 1 ? 'metal_steel' : 'metal_brass', { open: i % 4 !== 3, k: 1.15 + (i * 7 % 3) * 0.22 }));
-  [0.2, 0.52, 0.86].forEach((x, r) => { hoop(g, 'metal_brass', [x, by - 0.26, z], 0.045, 0.004, 'z', 0, T, 14, 5); range(5).forEach((i) => { const a = -Math.PI / 2 + (i - 2) * 0.36, c = Math.cos(a), s = Math.sin(a), at = (d) => [x + c * d, by - 0.26 + s * d, z + i * 0.003], m = ['metal_steel', 'metal_brass', 'metal_iron'][(i + r) % 3]; rod(g, m, at(0.04), at(0.075), 0.026, 0.004, [s, -c, 0]); rod(g, m, at(0.075), at(0.135), 0.01, 0.004, [s, -c, 0]); }); });
+  range(12).forEach((i) => padlock(g, 0.12 + (i % 6) * 0.17, by + 0.24 - Math.floor(i / 6) * 0.27, z + 0.005, i % 3 === 1 ? 'metal_steel' : 'metal_brass', { far: true, open: i % 4 !== 3, k: 1.15 + (i * 7 % 3) * 0.22 }));
+  [0.2, 0.52, 0.86].forEach((x, r) => { hoop(g, 'metal_brass', [x, by - 0.26, z], 0.045, 0.004, 'z', 0, T, 10, 4); range(5).forEach((i) => { const a = -Math.PI / 2 + (i - 2) * 0.36, c = Math.cos(a), s = Math.sin(a), at = (d) => [x + c * d, by - 0.26 + s * d, z + i * 0.003], m = ['metal_steel', 'metal_brass', 'metal_iron'][(i + r) % 3]; rod(g, m, at(0.04), at(0.075), 0.026, 0.004, [s, -c, 0]); rod(g, m, at(0.075), at(0.135), 0.01, 0.004, [s, -c, 0]); }); });
   // a coil of rope and his coat on a hook
-  range(4).forEach((i) => hoop(g, i % 2 ? 'straw' : 'straw_dark', [1.27, by + 0.12, z + i * 0.014], 0.105 - (i % 2) * 0.012, 0.012, 'z', 0, T, 16, 6)); box(g, 'straw_dark', 0.045, 0.05, 0.075, 1.27, by + 0.225, z + 0.02, 0.008);
+  range(4).forEach((i) => hoop(g, i % 2 ? 'straw' : 'straw_dark', [1.27, by + 0.12, z + i * 0.014], 0.105 - (i % 2) * 0.012, 0.012, 'z', 0, T, 12, 4)); box(g, 'straw_dark', 0.045, 0.05, 0.075, 1.27, by + 0.225, z + 0.02, 0.008);
 
+  g = 'ck_den_safe';
   // the big safe he has already been through, its door open, on the customer's left
   { const x = -1.28, z0 = -0.72, w = 0.86, h = 1.12, d = 0.72, t = 0.09, f = z0 + d / 2;
     box(g, 'safe_dark', w + 0.04, 0.08, d + 0.04, x, 0.04, z0, 0.01); for (const y of [0.08 + t / 2, h - t / 2]) box(g, 'safe', w, t, d, x, y, z0, 0.012); for (const s of [-1, 1]) box(g, 'safe', t, h - 0.08, d, x + s * (w - t) / 2, (h + 0.08) / 2, z0, 0.012);
@@ -249,6 +254,7 @@ const planks = (g, n, w, h, d, x, y, z, up = true) => range(n).forEach((i) => { 
     slab('safe_hi', 0.0, 0.84, 0.1, 1.1, 0, 0.07); slab('safe_dark', 0.08, 0.76, 0.2, 1.0, 0.07, 0.1); slab('metal_steel', 0.2, 0.66, 0.4, 0.8, 0.1, 0.115);
     for (const y of [0.32, 0.6, 0.88]) slab('metal_steel', 0.74, 0.9, y - 0.025, y + 0.025, 0.03, 0.075);
   }
+  g = 'ck_den_chest';
   // red rolling tool chest with a cassette radio on it, on the right
   { const x = 1.32, z0 = -0.78, f = z0 + 0.24;
     for (const s of [-1, 1]) for (const q of [-0.17, 0.17]) turned(g, 'rubber', 'x', [x + s * 0.3 - 0.02, 0.05, z0 + q], [[0, 0.05], [0.04, 0.05]], 10);
@@ -260,6 +266,7 @@ const planks = (g, n, w, h, d, x, y, z, up = true) => range(n).forEach((i) => { 
     box(g, 'gloss_dark', 0.13, 0.09, 0.012, x - 0.04, r + 0.1, rz + 0.066, 0.003); for (const s of [-1, 1]) turned(g, 'pale', 'z', [x - 0.04 + s * 0.028, r + 0.105, rz + 0.071], [[0, 0.013], [0.004, 0.013]], 10); path(g, 'metal_steel', [[x - 0.27, r + 0.2, rz], [x - 0.27, r + 0.29, rz], [x + 0.19, r + 0.29, rz], [x + 0.19, r + 0.2, rz]], 0.016, 0.016);
     limb(g, 'metal_steel', [[x + 0.16, r + 0.23, rz - 0.05, 0.004], [x + 0.3, r + 0.52, rz - 0.07, 0.003]], 5); box(g, 'glow_red', 0.01, 0.01, 0.006, x + 0.17, r + 0.2, rz + 0.074);
   }
+  g = 'ck_den_floor';
   // rubber mat he stands on, straw round the crates, a bucket of dead locks
   box(g, 'mat', 1.5, 0.018, 0.8, 0.3, 0.009, 0.05, 0.004); range(9).forEach((i) => box(g, 'mat_hi', 1.42, 0.006, 0.02, 0.3, 0.02, -0.27 + i * 0.08));
   range(46).forEach((i) => { const a = i * 2.4, r = 0.12 + (i * 0.37 % 1) * 0.55, cx = i % 2 ? -1.75 : 1.85, cz = i % 2 ? 1.05 : 0.9, x = cx + Math.cos(a) * r * 1.2, zz = cz + Math.sin(a) * r, b = i * 1.7, l = 0.05 + (i % 4) * 0.018; rod(g, i % 3 ? 'straw' : 'straw_dark', [x - Math.cos(b) * l, 0.007 + (i % 3) * 0.004, zz - Math.sin(b) * l], [x + Math.cos(b) * l, 0.01, zz + Math.sin(b) * l], 0.008, 0.005); });
