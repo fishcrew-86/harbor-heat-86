@@ -17,7 +17,7 @@ const frontOf = (h: AgentHarness) => h.sim.city.frontBusinesses.find((f) => f.id
 
 export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
   {
-    name: 'apex pawn (#661): walk in off the street, buy the shop at its till, then launder there',
+    name: 'apex pawn (#661): walk in off the street, buy the shop at its till, then launder at the back safe',
     run: (h) => {
       const { city, career: c } = h.sim, front = frontOf(h);
       Object.assign(c, { ownedFrontIds: [], cleanCash: 0, bankCash: front.costClean, dirtyCash: 0, heat: 0 });
@@ -37,9 +37,17 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       expect(c.ownedFrontIds.includes(ID) && money() === '0 2000', `bought from the Bank alone: ${c.ownedFrontIds} ${money()}`);
       h.wait(SETTLE_SEC + 0.1);
       h.press('interact');
-      expect(money() === '0 0' && c.frontSafes[ID]?.dirty === 2000, `the same till should launder: ${JSON.stringify(c.frontSafes)}`);
+      expect(money() === '0 2000', 'register cannot launder');
+      const def = h.sim.city.frontBusinesses.find(f => f.id === ID)!;
+      const safe = h.sim.city.sites.find(s => s.id === def.buildingId)!.nodes.raid_safe;
+      h.cheatTeleport(safe.x, safe.z);
+      h.press('interact');
+      h.wait(OPEN_GUARD_SEC);
+      h.press('interact');
+      h.wait(1.21);
+      expect(money() === '0 0' && c.frontSafes[ID]?.dirty > 1900, `the safe should launder: ${JSON.stringify(c.frontSafes)}`);
       h.screen('close');
-      expect(h.observe().prompt?.includes('launder'), `prompt once owned: ${h.observe().prompt}`);
+      expect(h.observe().prompt?.includes('safe'), `prompt once owned: ${h.observe().prompt}`);
     },
   },
   {
@@ -76,7 +84,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       expect(d.ownedFrontIds.includes(ID) && d.frontSafes[ID]?.dirty > 0, `front and safe after a reload: ${d.ownedFrontIds} ${JSON.stringify(d.frontSafes)}`);
       expect(d.pinnedWaypoint?.x === front.x && d.pinnedWaypoint.z === front.z, `the pin should move to the till: ${JSON.stringify(d.pinnedWaypoint)}`);
       again.cheatStation(ID);
-      expect(screen(again)?.front?.owned && screen(again)?.main?.action === 'launder', 'the till should be ready to launder');
+      expect(screen(again)?.front?.owned && screen(again)?.main?.action === 'done', 'the till directs owners to the safe');
       again.dispose();
     }),
   },

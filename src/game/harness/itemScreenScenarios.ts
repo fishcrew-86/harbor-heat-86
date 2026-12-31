@@ -58,7 +58,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       expect(screen(h)?.main?.action === 'buy' && owned() === 0, 'a double tap must not buy a Front');
       h.wait(OPEN_GUARD_SEC);
       h.press('interact');
-      expect(owned() === 1 && screen(h)?.main?.action === 'launder', '[E] buys it, and the screen moves on to laundering');
+      expect(owned() === 1 && screen(h)?.main?.action === 'done', '[E] buys it, then directs the owner to the safe');
     },
   },
   {

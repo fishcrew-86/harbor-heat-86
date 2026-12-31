@@ -121,11 +121,13 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     run: (h) => {
       const { c, front, officers, cruiser, said, until } = raided(h, 4500);
       h.press('enter_exit');
-      h.cheatTeleport(front.x, front.z + 1);
+      const safe = h.sim.city.sites.find(s => s.id === front.buildingId)!.nodes.raid_safe;
+      h.cheatTeleport(safe.x, safe.z);
       h.press('interact');
       const view = h.sim.getSnapshot().screen;
-      expect(view?.main?.action === 'empty' && view.front?.raid?.stage === 'coming', `the register offers to empty the safe: ${JSON.stringify(view?.main)}`);
+      expect(view?.main?.action === 'empty' && view.front?.raid?.stage === 'coming', `the safe offers to grab the bundles: ${JSON.stringify(view?.main)}`);
       h.use();
+      h.wait(1.25);
       expect(c.dirtyCash === 4500 && !c.frontSafes[ID] && c.activeRaid?.emptied, `the cash is on the player (${c.dirtyCash})`);
       expect(raidStatus(c.activeRaid!, c).includes('GET AWAY'), `the HUD says to get away: ${raidStatus(c.activeRaid!, c)}`);
       h.wait(2);

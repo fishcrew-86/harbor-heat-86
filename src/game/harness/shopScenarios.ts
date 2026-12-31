@@ -65,7 +65,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
         expect(c.dirtyCash === 8000, `the second press laundered $${8000 - c.dirtyCash}`);
         h.wait(SETTLE_SEC + 0.1);
         press();
-        expect(Number(c.dirtyCash) === 0, 'a press after that should launder');
+        expect(Number(c.dirtyCash) === 8000, 'the register never launders');
         c.launderedTodayByFront = {};
       }
     },

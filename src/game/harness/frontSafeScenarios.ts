@@ -22,6 +22,34 @@ function owner(h: AgentHarness, dirty: number) {
 
 export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
   {
+    name: 'front safe (#887): each back safe supports interrupted deposits, a full stack and taking it back',
+    run(h) {
+      const { c, city } = owner(h, 0);
+      if (h.sim.getLocalAgent().vehicleId) h.press('enter_exit');
+      for (const f of city.frontBusinesses) {
+        c.dirtyCash = 10000;
+        c.ownedFrontIds = [f.id];
+        const node = city.sites.find(s => s.id === f.buildingId)!.nodes.raid_safe;
+        h.cheatTeleport(node.x,node.z,node.baseY);
+        h.press('interact');
+        expect(h.sim.screens.open?.id === 'front_safe', f.id + ': open safe');
+        h.screen('launder');
+        h.wait(.4);
+        h.screen('close');
+        h.wait(1);
+        expect(c.dirtyCash === 10000 && !c.frontSafes[f.id], 'no cash moved after cancellation');
+        h.press('interact');
+        h.screen('launder');
+        h.wait(1.25);
+        expect(Number(c.dirtyCash) === 0 && c.launderedTodayByFront[f.id] === 10000, f.id + ': deposited once');
+        h.screen('empty');
+        h.wait(1.25);
+        expect(c.dirtyCash > 9500 && !c.frontSafes[f.id] && c.launderedTodayByFront[f.id] === 10000, 'taking cash preserves daily cap');
+        h.screen('close');
+      }
+    },
+  },
+  {
     name: 'front safe (#535): a drop launders bit by bit, pays the full rate and says when it is done',
     run: (h) => {
       const { c, city, said, pass } = owner(h, 7300); // the last load is a part load
@@ -76,8 +104,13 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       const { c, city } = owner(h, 6000);
       const f = city.frontBusinesses.find((b) => b.id === ID)!;
       h.press('enter_exit');
-      h.cheatTeleport(f.x, f.z + 1);
+      const safe = city.sites.find(s => s.id === f.buildingId)!.nodes.raid_safe;
+      h.cheatTeleport(safe.x, safe.z, safe.baseY);
       h.use();
+      h.wait(1.22);
+      h.screen('close');
+      h.cheatTeleport(f.x, f.z + 1);
+      h.press('interact');
       const shown = () => h.sim.getSnapshot().screen?.front;
       expect(shown()?.inSafe === 6000 && shown()!.secLeft > 205 && shown()!.secLeft < 220, `it should show the time left: ${JSON.stringify(shown())}`);
       c.activeRaid = { frontId: ID, frontName: f.name, x: f.x, z: f.z, timeRemainingSec: 50, active: true };
