@@ -367,6 +367,12 @@ export class CameraRig {
     this.shakeAmp = Math.max(this.shakeAmp, Math.min(0.06, radians * 1.1));
   }
 
+  /** A fine shiver through your hands (#885), 0 to 1. Call once the camera is placed. */
+  public shiver(amount: number, time: number): void {
+    const a = amount * 0.0022 * Math.max(0, Math.min(1, this.shakeIntensity));
+    if (a > 0) this.camera.rotateX(Math.sin(time * 71) * a).rotateY(Math.sin(time * 53 + 1) * a);
+  }
+
   public setAspect(aspect: number): void {
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
@@ -457,25 +463,10 @@ export class CameraRig {
   }
 
   /**
-   * Picks an open trunk within arm's reach, with a small exit margin to avoid flicker.
+   * Disabled per #709: standing near an open trunk should not hijack the camera or thin the player model.
    */
-  private findTrunkShotCar(agent: AgentState, world: CameraCollisionWorld): VehicleState | null {
-    let best: VehicleState | null = null;
-    let bestD = Infinity;
-    for (const v of world.getVehicles()) {
-      if (v.driverId || Math.abs(v.speed) > 1.5) continue;
-      if (!v.trunkOpen) continue;
-      const spec = VEHICLE_ARCHETYPES[v.archetype];
-      if (!spec) continue;
-      const back = spec.length * 0.5 + 0.55;
-      const d = Math.hypot(agent.pos.x - (v.pos.x - Math.sin(v.yaw) * back), agent.pos.z - (v.pos.z - Math.cos(v.yaw) * back));
-      const limit = v.id === this.trunkShotId ? 1.8 : 1.5;
-      if (d < limit && d < bestD && Math.abs(agent.pos.y - v.pos.y) < 1.8) {
-        bestD = d;
-        best = v;
-      }
-    }
-    return best;
+  private findTrunkShotCar(_agent: AgentState, _world: CameraCollisionWorld): VehicleState | null {
+    return null;
   }
 
   /**

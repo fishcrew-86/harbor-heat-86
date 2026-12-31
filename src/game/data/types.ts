@@ -666,6 +666,8 @@ export interface AgentState {
   maskUp?: MaskUpState;
   /** Holding [E] on something, which takes both hands (#869) */
   holdingUse?: boolean;
+  /** Bent over a lock with a pick in it (#885) */
+  pickingLock?: boolean;
   /** Both hands in an alarm box (#888) */
   atWires?: boolean;
   insideBuildingId: string | null;
@@ -955,7 +957,7 @@ export interface CareerEconomyState {
   /** Confiscation raised Exposure today, so it doesn't drop at the next day rollover (#45) */
   exposureRaisedToday: boolean;
   /** Illicit items in the hideout's Hidden Storage (#45, #217); saved, since world items aren't */
-  hiddenItems: { kind: ItemKind; value: number; hideoutId?: string; printer?: PrinterState }[];
+  hiddenItems: { kind: ItemKind; /** Only a crate prize's own name (#895) */ label?: string; value: number; hideoutId?: string; printer?: PrinterState }[];
   /** A tipped-off Hideout Raid lands when the day clock reaches this (#45); null when none is coming */
   hideoutRaidAtSec: number | null;
   heatClearTimer: number;

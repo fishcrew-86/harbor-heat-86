@@ -43,10 +43,11 @@ function crewMaterial(): THREE.MeshStandardMaterial {
 
 /** The crew's paint with the glow of the dashboard on it: seats catch it too, and people without it are black shapes at night */
 export function dashLit(day: number, night: number): THREE.MeshStandardMaterial {
-  const lit = crewMaterial().clone();
-  lit.emissive.set(0xffffff);
+  // Fresh material (not crewMaterial().clone()) so it gets its own shader program cache key and never turns plain white (#724)
+  const lit = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75, metalness: 0.03, emissive: 0xffffff });
+  lit.customProgramCacheKey = () => 'dashLit';
   lit.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= vColor.rgb;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= diffuseColor.rgb;');
   };
   return glowsAtNight(lit, 'emissiveIntensity', day, night);
 }
