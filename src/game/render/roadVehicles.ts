@@ -8,6 +8,7 @@ import { packCity } from './cityPack';
 import { createFarCar } from './farCar';
 import { createDamageSmoke, SMOKE_ENGINE } from './damageSmoke';
 import { batchStaticMeshes } from './staticBatcher';
+import { tyreSwapper } from './shreddedTyre';
 import { mountVehicleModel } from './vehicleModels';
 
 const flat = (color: number, roughness: number, metalness: number) => new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true });
@@ -117,7 +118,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       bodyGroup.add(door);
     }
 
-  const rig: Pick<VehicleRig, 'hatch' | 'far'> = {}; // filled in once the model has loaded
+  const rig: Pick<VehicleRig, 'hatch' | 'far' | 'tyres'> = {}; // filled in once the model has loaded
   let dials: Record<'steer' | 'needle_speed' | 'needle_rpm', THREE.Object3D> | undefined;
   mountVehicleModel(kind, root, bodyGroup, { ...roadPaint(), skin: chassisMat, accent: flat(v.accentColor, 0.4, 0.2), ...sirens }, [width, height * 0.6, length], (part) => {
     dials = { steer: part('steer'), needle_speed: part('needle_speed'), needle_rpm: part('needle_rpm') };
@@ -125,10 +126,12 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     const cabinPart = part('cabin');
     for (const o of [cabinPart, dials.steer]) o.traverse((m) => { if (m instanceof THREE.Mesh) m.material = cabinPaint(m.material, o !== cabinPart); });
     // each part is rigid in itself, so its own pieces can still be merged (after painting: merging bakes the colours in)
-    for (const name of ['wheel', 'trunk', 'door_l', 'door_r', 'cabin', 'steer', 'hatch']) {
-      batchStaticMeshes(part(name), [chassisMat], { singleCell: true });
-      packCity(part(name), [chassisMat], { singleCell: true, tag: 'car' }); // then into one mesh, whatever the finish
-    }
+    const merge = (o: THREE.Object3D) => {
+      batchStaticMeshes(o, [chassisMat], { singleCell: true });
+      packCity(o, [chassisMat], { singleCell: true, tag: 'car' }); // then into one mesh, whatever the finish
+    };
+    rig.tyres = tyreSwapper(part('wheel'), at.wheelR, [3, 2, 1, 0].map((i) => hubs[i]), merge);
+    for (const name of ['wheel', 'trunk', 'door_l', 'door_r', 'cabin', 'steer', 'hatch']) merge(part(name));
     const wheel = part('wheel');
     wheel.removeFromParent();
     for (const [i, hub] of hubs.entries()) {

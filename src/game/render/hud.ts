@@ -1,6 +1,7 @@
 import './gpsMinimap.css';
 import { getawayCard } from './getawayCard';
 import type { GetawayAction } from '../sim/getaway';
+import type { TrialAction } from '../sim/timeTrials';
 import { CONTROL_GROUPS, type ControlRow } from '../data/controls';
 import { ControlTooltipTracker, type ControlTipId } from './controlTooltips';
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
@@ -62,6 +63,7 @@ export interface HudCallbacks {
   onFleet: (order: FleetOrder) => void;
   onStreetOrder: (action: StreetOrderAction, id: string) => void;
   onGetaway: (action: GetawayAction, id?: string) => void;
+  onTrial: (action: TrialAction, id?: string) => void;
   /** False when the contract wasn't taken yet */
   onAcceptFreight: (index?: number) => boolean;
   onCancelJob: (kind: 'freight' | 'smuggle') => void;
@@ -629,6 +631,7 @@ export class GameHUD {
       objMain = 'Pick up your phone'; // the text itself says to press P
       objTone = 'job';
     }
+    const heistStep = snap.heistStep;
     const run = snap.career.activeSmuggleRun;
     const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
     const street = snap.streetOrder;
@@ -637,6 +640,11 @@ export class GameHUD {
     if (getaway) {
       ({ kicker: objKicker, main: objMain, sub: objSub, alert: getawayAlert } = getawayCard(getaway));
       objTone = getawayAlert ? 'alert' : 'job';
+    } else if (heistStep) {
+      objKicker = esc(heistStep.title);
+      objMain = esc(heistStep.main);
+      objSub = esc(heistStep.sub);
+      objTone = heistStep.alert ? 'alert' : 'job';
     } else if (street) {
       objKicker = streetOrderJobKicker(street);
       objMain = !street.pickedUp ? `Collect at the <b>${esc(street.supplierLabel)} dead-drop</b>`
@@ -720,8 +728,8 @@ export class GameHUD {
     this.lastHudMs = now;
     const showBrief = objTone !== 'idle' || Boolean(raid) || (!modalOpen && shouldShowIdleObjective(this.idleVisibleSec, this.sessionCount));
     briefEl.style.display = showBrief ? '' : 'none';
-    const navHtml = relBearing !== null && objTone !== 'idle' ? `<span class="sr-obj-nav">${distStr}</span>` : '';
-    briefEl.className = `sr-brief sr-obj-${objTone}`;
+    const navHtml = relBearing !== null && !heistStep && objTone !== 'idle' ? `<span class="sr-obj-nav">${distStr}</span>` : '';
+    briefEl.className = `sr-brief sr-obj-${objTone}${heistStep ? ' sr-obj-wrap' : ''}`;
     if (objTone === 'idle' && !raid) {
       setHtml(briefEl, `<div class="sr-obj-idle-line"><kbd>P</kbd> Find work</div>`);
     } else {
@@ -856,9 +864,9 @@ export class GameHUD {
       this.promptEl.style.opacity = '0';
     }
 
-    const alarmSec = snap.storeAlarmSec;
-    this.storeAlarmEl.style.display = alarmSec === null ? 'none' : 'flex';
-    if (alarmSec !== null) setHtml(this.storeAlarmEl, `<span>ALARM IN</span><b>${Math.ceil(alarmSec)}</b>`);
+    const timer = snap.storeAlarmSec !== null ? { label: 'ALARM IN', sec: snap.storeAlarmSec } : snap.heistTimer;
+    this.storeAlarmEl.style.display = timer ? 'flex' : 'none';
+    if (timer) setHtml(this.storeAlarmEl, `<span>${esc(timer.label)}</span><b>${Math.ceil(timer.sec)}</b>`);
     const { hurts = 0, hurtFrom, pos, yaw } = snap.localAgent;
     if (this.hurts !== undefined && hurts > this.hurts && hurtFrom) {
       const turn = yaw - Math.atan2(hurtFrom.x - pos.x, hurtFrom.z - pos.z); // clockwise on screen from straight ahead
@@ -935,7 +943,7 @@ export class GameHUD {
     this.screens.update(snap);
 
     // First-time contextual control tooltip (never overlaps modals/map/screens)
-    const tipBlocked = this.helpVisible || this.phoneOpen || this.mapOpen || Boolean(snap.screen) || !snap.localAgent.alive || Boolean(snap.contextPrompt?.startsWith('PLACEMENT MODE:'));
+    const tipBlocked = this.helpVisible || this.phoneOpen || this.mapOpen || Boolean(snap.screen) || !snap.localAgent.alive || Boolean(snap.critical) || Boolean(snap.contextPrompt?.startsWith('PLACEMENT MODE:'));
     const nowSec = Math.max(0, (now - this.hudStartMs) / 1000);
     const tip = this.tooltips.update(snap, nowSec, tipBlocked);
     const tipSig = tip ? tip.id : '';
@@ -1171,6 +1179,7 @@ export class GameHUD {
       .sr-obj-main { font: 600 12.5px/1.25 var(--hh-ui); color: var(--hh-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .sr-obj-main b { color: #fff; font-weight: 700; }
       .sr-obj-sub { margin-top: 2px; font: 500 11px/1.2 var(--hh-ui); color: var(--hh-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .sr-obj-wrap .sr-obj-main, .sr-obj-wrap .sr-obj-sub { white-space: normal; }
       .sr-obj-pay { color: var(--hh-mint); font-weight: 700; margin-left: 4px; }
       .sr-obj-raid { margin-top: 4px; padding: 2px 5px; border-radius: 2px; font: 700 10px/1.2 var(--hh-ui); letter-spacing: 0.06em; color: #fff; background: rgba(255, 90, 110, 0.85); }
       .sr-log { margin-top: 5px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }

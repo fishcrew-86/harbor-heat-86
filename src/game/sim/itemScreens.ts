@@ -1,9 +1,10 @@
+import { flatCount, needsRepair } from './flatTyres';
 import { ESSENTIALS, activeEssential, isEssential, stashRoom } from '../data/essentials';
 import { inFenceBackRoom } from '../data/fenceShop';
 import { getHideoutFuseBoxWorldPos, getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos, type HideoutListing } from '../data/hideoutCatalog';
 import { ITEM_TEMPLATES } from '../data/itemConfig';
 import { resolveCityPlacementVec3 } from '../data/sites';
-import type { AgentState, FrontBusinessDef, ItemEntity, ItemKind, PrinterKind } from '../data/types';
+import type { AgentState, FrontBusinessDef, ItemEntity, ItemKind, LockedCrateKind, PrinterKind } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import {
   BANK_WITHDRAWAL, FIRST_FRONT_DIRTY_MULTIPLIER, FRONT_REFUSES_AT_HEAT, IMPOUND_FEE, buyFrontBusiness, depositWallet, hiddenCashCap,
@@ -25,7 +26,7 @@ import { CASINO_BETS, gambleDirtyCash } from '../modes/casinoGamble';
  */
 export type StationId =
   | 'laptop' | 'tool_locker' | 'key_rack' | 'corkboard' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer' | 'rat_pen' | 'fuse_box'
-  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'casino' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk' | 'bait_shop';
+  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'casino' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk' | 'bait_shop' | 'cracker';
 
 export interface Station {
   id: StationId;
@@ -64,7 +65,7 @@ export interface ScreenView {
     /** What the police took from this safe in the last raid, until the next drop */
     seized?: number;
   };
-  vehicle?: { label: string; archetype: string; health: number; disabled: boolean; cost: number; bumper: 'fitted' | 'fits' | 'none'; driving: boolean } | null;
+  vehicle?: { label: string; archetype: string; health: number; disabled: boolean; flats: number; cost: number; bumper: 'fitted' | 'fits' | 'none'; driving: boolean } | null;
   goods?: { label: string; value: number }[];
   impounded?: { id: string; label: string; archetype: string }[];
   printer?: PrinterCard & { kind: PrinterKind };
@@ -91,7 +92,7 @@ const NAMES: Record<StationId, string> = {
   laptop: 'Laptop', tool_locker: 'Tool Locker', key_rack: 'Key Rack', corkboard: 'Corkboard', cash_stash: 'Cash Stash', hidden_safe: 'Hidden Safe', bed: 'Bed',
   fleet_screen: 'Fleet Screen', printer: 'Money Printer', rat_pen: 'Rat Pen', fuse_box: 'Fuse Box', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Harbor Credit Bank',
   fence: 'Fence', casino: 'Casino Table', precinct: 'Impound window', keypad: 'For Sale Keypad', loan_shark: 'Loan Shark', trunk: 'Vehicle Trunk',
-  bait_shop: 'Bait Shop',
+  bait_shop: 'Bait Shop', cracker: 'The Cracker',
 };
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
@@ -120,7 +121,7 @@ export class ItemScreens {
     const c = sim.career;
     if (car) {
       const bay = sim.city.frontBusinesses.find((f) => f.kind === 'auto_respray');
-      const work = car.health < car.maxHealth || car.disabled || (sim.takesBumper(car) && !car.hasRamBumper);
+      const work = needsRepair(car) || (sim.takesBumper(car) && !car.hasRamBumper);
       // once open it stays until you drive off or close it, so you see the job is done
       if (bay && (work || this.open?.id === 'auto_bay') && flat(car.pos, bay) < 7) add('auto_bay', bay.id, bay, false, bay.name);
       return found;
@@ -189,6 +190,7 @@ export class ItemScreens {
         add('fence', 'tunnel_truck', at, false, 'Tunnel Fence Truck');
       }
     }
+    if (sim.lockedCrates.atBench(me) && sim.lockedCrates.benchPrompt(me)) add('cracker', 'cracker', resolveCityPlacementVec3(sim.city, 'cracker'), false);
     if (sim.city.placements.casino_counter) {
       const at = resolveCityPlacementVec3(sim.city, 'casino_counter');
       if (me.insideBuildingId === sim.city.placements.casino_counter.siteId && flat(me.pos, at) < 4.5 && Math.abs(me.pos.y - at.y) < 2.5) {
@@ -200,6 +202,7 @@ export class ItemScreens {
   }
 
   public openStation(s: Station): void {
+    if (s.id === 'cracker') return this.sim.lockedCrates.use(this.sim.getLocalAgent()); // no screen: the reel floats over his bench (#15)
     this.open = { id: s.id, ref: s.ref, atSec: this.sim.elapsedSec };
     this.put = false;
     this.turned = null;
@@ -267,6 +270,7 @@ export class ItemScreens {
       }
       case 'loan_shark': return `[E] ${s.name}${c.loanSharkDebt > 0 ? ` · you owe ${usd(c.loanSharkDebt)}` : ''}`;
       case 'bait_shop': return `[E] Shop at ${s.name}${baitShopNote(sim, me)}`;
+      case 'cracker': return sim.lockedCrates.benchPrompt(me) ?? '';
       case 'fence': return this.goods(me).length ? '[E] Show the Fence your goods' : '[E] Talk to the Fence';
       default: return `[E] ${s.name}`;
     }
@@ -648,7 +652,7 @@ export class ItemScreens {
     const v = sim.shopCar();
     if (!v) return null;
     return {
-      label: v.label, archetype: v.archetype, health: Math.max(0, v.health / v.maxHealth), disabled: v.disabled, cost: repairCost(v),
+      label: v.label, archetype: v.archetype, health: Math.max(0, v.health / v.maxHealth), disabled: v.disabled, flats: flatCount(v), cost: repairCost(v),
       bumper: v.hasRamBumper ? 'fitted' : sim.takesBumper(v) ? 'fits' : 'none', driving: sim.getLocalVehicle() === v,
     };
   }

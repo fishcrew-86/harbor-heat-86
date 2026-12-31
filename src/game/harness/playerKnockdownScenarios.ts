@@ -85,17 +85,14 @@ export const playerKnockdownScenarios: { name: string; run: (h: AgentHarness) =>
     },
   },
   {
-    name: 'knockdown (#719): a hit that takes all your health keeps you down longer, and you get up on low health',
+    name: 'knockdown (#719): a hit that takes all your health leaves you critically injured: you do not get up by yourself (#47)',
     run: (h) => {
       const car = rollAt(h, 22, 14), me = h.sim.getLocalAgent();
       until(h, () => h.sim.knockdown.down, 3, 'the car should knock you down', car, 22);
-      const at = h.sim.elapsedSec;
       expect(me.health === 0 && h.sim.knockdown.state!.out, `22 m/s takes all your health (${me.health} HP)`);
-      until(h, () => !h.sim.knockdown.down, KNOCKDOWN.maxSec + 1, 'you should get back up');
-      expect(h.sim.elapsedSec - at > KNOCKDOWN.downSec + KNOCKDOWN.outSec, 'knocked out, you lie there longer');
-      const hp: number = me.health;
-      expect(me.alive && hp === KNOCKDOWN.wakeHealth, `you get up on ${KNOCKDOWN.wakeHealth} HP, not ${me.health}`);
-      expect(h.sim.career.cleanCash >= 0 && me.slots.length === 3, 'it costs nothing else');
+      h.wait(KNOCKDOWN.maxSec + 1);
+      expect(h.sim.knockdown.down && me.health === 0, 'you still lie there');
+      expect(h.sim.career.critical?.cause === 'accident', `a car did it: ${JSON.stringify(h.sim.career.critical)}`);
     },
   },
   {

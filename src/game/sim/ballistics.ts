@@ -1,7 +1,8 @@
-import type { AgentState, CityConfig, RampDef, Vec3, VehicleState } from '../data/types';
+import type { AgentState, CityConfig, RampDef, Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { TunnelDef } from '../data/tunnels';
 import { inOpening, tunnelFloorBoxes, tunnelRamps } from './belowGround';
+import { reachesDriver } from './driverHit';
 import { sampleRampSurface, type SolidBox } from './math';
 import type { Pedestrian } from './pedestrians';
 
@@ -22,7 +23,14 @@ export interface RayHit {
   civilian?: Pedestrian;
   /** The friend hit (#720): their peer id */
   friend?: string;
+  /** The traffic car hit (#750): its id in the fleet. `vehicle` is null then. */
+  traffic?: number;
+  /** How much of the bullet reaches whoever drives the vehicle hit (#750), 0..1: none past the engine. Not set when nobody does. */
+  driver?: number;
 }
+
+/** What it takes to hit a car */
+type CarBox = { archetype: VehicleArchetypeId; pos: Vec3; yaw: number };
 
 export interface RayWorld {
   /** Walls, props, barricades, and walkable floor slabs (see buildShotFloorBoxes) */
@@ -39,6 +47,8 @@ export interface RayWorld {
   ignoreAgentId: string | null;
   /** Friends on foot, where you see them (#720) */
   friends?: readonly { id: string; pos: Vec3 }[];
+  /** Civilian traffic (#750) */
+  traffic?: readonly ({ id: number } & CarBox)[];
 }
 
 /** Slab test: distance where the ray enters the box, or null. A ray starting inside a box ignores that box. */
@@ -107,16 +117,32 @@ function rayCylinder(o: Vec3, d: Vec3, cx: number, cz: number, y0: number, y1: n
   return best;
 }
 
+/** Where the ray enters a car's body, or null */
+function rayCar(o: Vec3, d: Vec3, v: CarBox, maxT: number): number | null {
+  const spec = VEHICLE_ARCHETYPES[v.archetype];
+  if (!spec) return null;
+  // Into the car's own frame (x = across, z = along), where its body is an axis-aligned box.
+  const c = Math.cos(v.yaw);
+  const s = Math.sin(v.yaw);
+  const rx = o.x - v.pos.x;
+  const rz = o.z - v.pos.z;
+  const lo = { x: rx * c - rz * s, y: o.y, z: rx * s + rz * c };
+  const ld = { x: d.x * c - d.z * s, y: d.y, z: d.x * s + d.z * c };
+  const hw = spec.width * 0.5;
+  const hl = spec.length * 0.5;
+  return rayAabb(lo, ld, -hw, hw, v.pos.y, v.pos.y + spec.height, -hl, hl, maxT);
+}
+
 /**
  * Casts a ray (unit `dir`) up to `maxDist` and returns the first thing it meets: a wall or prop (static
- * colliders and bridge barricades), a vehicle body (a shot into an occupied car hits its driver), a person
+ * colliders and bridge barricades), a vehicle body (and its driver, when the bullet reaches them), a person
  * on foot, or the ground plane. Hits closer than `minDist` are skipped (camera rays start behind the player).
  */
 export function castRay(world: RayWorld, origin: Vec3, dir: Vec3, maxDist: number, minDist = 0): RayHit {
   let best: RayHit = { t: maxDist, point: at(origin, dir, maxDist), kind: 'none', agent: null, vehicle: null };
-  const consider = (t: number | null, kind: RayHit['kind'], agent: AgentState | null, vehicle: VehicleState | null, civilian?: Pedestrian, friend?: string) => {
+  const consider = (t: number | null, kind: RayHit['kind'], agent: AgentState | null, vehicle: VehicleState | null, civilian?: Pedestrian, friend?: string, traffic?: number) => {
     if (t === null || t < minDist || t >= best.t || (t === best.t && best.kind !== 'none')) return;
-    best = { t, point: at(origin, dir, t), kind, agent, vehicle, civilian, friend };
+    best = { t, point: at(origin, dir, t), kind, agent, vehicle, civilian, friend, traffic };
   };
 
   for (const b of world.colliders) {
@@ -124,22 +150,15 @@ export function castRay(world: RayWorld, origin: Vec3, dir: Vec3, maxDist: numbe
   }
 
   for (const v of world.vehicles) {
-    const spec = VEHICLE_ARCHETYPES[v.archetype];
-    if (!spec) continue;
-    // Into the car's own frame (x = across, z = along), where its body is an axis-aligned box.
-    const c = Math.cos(v.yaw);
-    const s = Math.sin(v.yaw);
-    const rx = origin.x - v.pos.x;
-    const rz = origin.z - v.pos.z;
-    const lo = { x: rx * c - rz * s, y: origin.y, z: rx * s + rz * c };
-    const ld = { x: dir.x * c - dir.z * s, y: dir.y, z: dir.x * s + dir.z * c };
-    const hw = spec.width * 0.5;
-    const hl = spec.length * 0.5;
-    const t = rayAabb(lo, ld, -hw, hw, v.pos.y, v.pos.y + spec.height, -hl, hl, best.t);
+    const t = rayCar(origin, dir, v, best.t);
     if (t === null) continue;
     const driver = v.driverId ? world.agents.find((a) => a.id === v.driverId && a.alive && a.id !== world.ignoreAgentId) ?? null : null;
-    consider(t, driver ? 'agent' : 'vehicle', driver, v);
+    const reach = v.driverId ? reachesDriver(origin, dir, v) : undefined;
+    consider(t, driver && reach ? 'agent' : 'vehicle', reach ? driver : null, v);
+    if (best.vehicle === v) best.driver = reach;
   }
+
+  for (const c of world.traffic ?? []) consider(rayCar(origin, dir, c, best.t), 'vehicle', null, null, undefined, undefined, c.id);
 
   for (const a of world.agents) {
     if (!a.alive || a.vehicleId || a.id === world.ignoreAgentId) continue;
