@@ -33,10 +33,10 @@ Raw HTTP works too: `curl -s 127.0.0.1:4180 -d '{"cmd":"goto","target":"hideout"
 
 | Command | CLI form | Notes |
 |---|---|---|
-| `observe` | `observe [radius=45]` | Player, vehicle, wallet, heat, blocked bridges, job, heist, raid, `prompt` (what E/F/T does now), **new** events since last observe, nearby vehicles/items/agents/places with distance, compass bearing, and ahead/left/right/behind |
+| `observe` | `observe [radius=45]` | Player, vehicle, wallet, heat, blocked bridges, job, heist, raid, `prompt` (what E/F does now), **new** events since last observe, nearby vehicles/items/agents/places with distance, compass bearing, and ahead/left/right/behind |
 | `pois` | `pois` | All named destinations |
 | `goto` | `goto <target> [--fast] [timeout=90] [radius=] [--stay-in-car]` | Road-graph autopilot (walks or drives). Targets: POI id, alias (`hideout`, `fence`, `bank`, `lab`, `laundromat`, `chop_shop`, `recycling`), `job`, `waypoint`, a vehicle/item id, or `x,z`. Driving to a narrow-door interior parks at the door, hops out, and walks in. Returns `arrived`/`timeout`/`stuck`/`busted` |
-| `press` | `press <button>` | `interact` (E), `enter_exit` (F), `drop` (G), `hand_off` (T), `toggle_mask` (holds X until the mask is on or off, about 3 s), `fire`, `suppressor` (Q), `recover` (R, heat 0 only; on foot it reloads), `lock` (K), `shift_up`, `shift_down`, `slot_1..3` |
+| `press` | `press <button>` | `interact` (E), `enter_exit`, `drop` (G), `give` (F: what you hold, or cash with an empty hand), `toggle_mask` (holds X until the mask is on or off, about 3 s), `fire`, `suppressor` (Q), `recover` (R, heat 0 only; on foot it reloads), `lock` (K), `shift_up`, `shift_down`, `slot_1..3` |
 | `hold` | `hold throttle=1 steer=0.3 for=2 [--handbrake] [--sprint] [--fire] [turn=90]` | Raw driving/walking. `steer>0` = right; `turn>0` = turn right on foot |
 | `wait` | `wait <seconds>` | Heists progress while you stay close; heat cools in the Outskirts |
 | `menu` | `menu <action>` | Phone buttons: `accept_freight`, `freight:<0-5>`, `text:accept`, `text:decline` |
@@ -155,6 +155,7 @@ Both are one robbery system: `sim/vaultHeist.ts` (rules and shared state), `sim/
 - The bar door is always locked. Quiet: lift its key off the key guard's belt (no mask needed), cut the alarm, unlock it. Without the key, fix a Thermal Vault Drill to it (75 s) and restart it when it jams.
 - The casino also has an outer vault door, `state.outer`: open from 8 AM to 10 PM (`?hour=12`), shut at night. An alarm, or a call to the police from within 45 m, slams it. Then it has to be drilled (50 s), and a drilled lock never shuts again. The precinct's cage has no outer door.
 - Caught behind it: hold [E] at the red emergency release, and 20 s later the door opens a gap. Officers who reach the door open it 45 s after the slam, throw in a flashbang and arrest whoever is inside. A friend can drill it from outside.
+- The alarm box, here and at the Gem Exchange, is worked by hand (`sim/wirePanel.ts`): [E] opens it and starts 15 s, the mouse moves along the feet of the eight wires, a click cuts. Only the telephone's wire stops the alarm; each wrong one takes 6 s off. An agent's observation lists where each wire ends as `alarmBox`. Without cutters (vaults only) hold the click for 2.6 s.
 - Bags are paid at your Hideout as Dirty Cash. Each pays 20% more if it is cashed in before any alarm has rung on that visit.
 - Scenarios: `npm run test:scenarios -- "vault heist"`.
 

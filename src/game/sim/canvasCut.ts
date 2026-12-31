@@ -210,7 +210,13 @@ export class CanvasCutting {
 
   /** What the rest of the game may still do with the player's input while they cut */
   steer(input: PlayerInput): PlayerInput {
-    return { ...input, throttle: 0, steer: 0, strafe: 0, sprint: false, jump: false, lookDeltaX: 0, lookDeltaY: 0, interact: false, drop: false, trade: false, fireSidearm: false, fireHeld: false, aim: false };
+    return { ...input, throttle: 0, steer: 0, strafe: 0, sprint: false, jump: false, lookDeltaX: 0, lookDeltaY: 0, interact: false, drop: false, give: false, fireSidearm: false, fireHeld: false, aim: false };
+  }
+
+  /** Off the painting. The cut so far stays in it. */
+  stepAway(): void {
+    if (this.active) Object.assign(this.active.cut, { cutting: false, scraping: false, rip: 0 });
+    this.active = null;
   }
 
   /** True while cutting has a use for the player's input */
@@ -232,9 +238,7 @@ export class CanvasCutting {
       return true;
     }
     if (gone || input.interact) {
-      cut.cutting = cut.scraping = false;
-      cut.rip = 0;
-      this.active = null;
+      this.stepAway();
       return !gone;
     }
     now.taut = this.held(frame, friends);

@@ -22,6 +22,7 @@ import { FOOTSTEP_PREVIEWS, FOOTSTEP_SFX } from './footstepSounds';
 import { FRIEND_STEP_PREVIEWS } from './friendStepPreviews';
 import { GUN_SFX } from './gunSounds';
 import { HEIST_SFX } from './heistSounds';
+import { PANEL_SFX } from './panelSounds';
 import { MASK_SFX } from './maskSounds';
 import { horn, previewPass } from './trafficAudio';
 import { TYRE_SFX } from './tyreSounds';
@@ -329,6 +330,7 @@ export const SFX_BANK: Record<string, SfxDef> = {
   ...GUN_SFX,
   ...ENGINE_PREVIEWS,
   ...HEIST_SFX,
+  ...PANEL_SFX,
   ...MASK_SFX,
   ...FOOTSTEP_SFX,
   ...FOOTSTEP_PREVIEWS,
@@ -401,6 +403,44 @@ export const SFX_BANK: Record<string, SfxDef> = {
       noise(ctx, out, t0, 0.11, 'lowpass', 540, 0.28, 0.9);
       noise(ctx, out, t0 + 0.04, 0.08, 'bandpass', 1180, 0.14, 1.5);
     }, 0.85),
+  },
+  trial_light: {
+    description: 'A start light comes on: a heavy relay and a short low buzzer',
+    durationSec: 0.32,
+    render: (ctx, out, t0) => {
+      noise(ctx, out, t0, 0.02, 'bandpass', 1800, 0.4, 1.4);
+      tone(ctx, out, 'square', 220, t0, 0.004, 0.13, 0.22);
+      tone(ctx, out, 'triangle', 440, t0, 0.004, 0.2, 0.2);
+    },
+  },
+  trial_go: {
+    description: 'Lights out: the same buzzer an octave up, and longer',
+    durationSec: 0.75,
+    render: (ctx, out, t0) => {
+      noise(ctx, out, t0, 0.02, 'bandpass', 2400, 0.4, 1.4);
+      tone(ctx, out, 'square', 440, t0, 0.004, 0.15, 0.6);
+      tone(ctx, out, 'triangle', 880, t0, 0.004, 0.22, 0.55);
+    },
+  },
+  trial_gate: {
+    description: 'Through a gate: a flag snaps past and a small bright bell',
+    durationSec: 0.4,
+    render: (ctx, out, t0) => {
+      noise(ctx, out, t0, 0.07, 'bandpass', 900, 0.34, 0.7);
+      tone(ctx, out, 'sine', 1046.5, t0 + 0.02, 0.003, 0.22, 0.3);
+      tone(ctx, out, 'sine', 2093, t0 + 0.02, 0.003, 0.07, 0.16);
+    },
+  },
+  trial_medal: {
+    description: 'A medal: three rising brass notes, the last one held',
+    durationSec: 1.3,
+    render: (ctx, out, t0) => {
+      for (const [at, f, hold] of [[0, 392, 0.13], [0.13, 523.25, 0.13], [0.26, 784, 0.85]]) {
+        tone(ctx, out, 'sawtooth', f, t0 + at, 0.012, 0.09, hold);
+        tone(ctx, out, 'triangle', f, t0 + at, 0.01, 0.2, hold);
+        tone(ctx, out, 'triangle', f * 1.5, t0 + at, 0.014, 0.05, hold);
+      }
+    },
   },
   smooth_chime: {
     description: 'Warm two-note chime confirming a clean, undamaged, on-time delivery',

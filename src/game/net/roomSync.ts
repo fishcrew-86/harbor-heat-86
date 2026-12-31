@@ -39,6 +39,8 @@ export interface PeerStatePacket extends HeistNews {
   maskUp?: MaskUpState;
   /** Holding [E] on something, so what they carry is put away (#869) */
   holdingUse?: boolean;
+  /** Both hands in an alarm box (#888) */
+  atWires?: boolean;
   aiming?: boolean;
   carryingBulk?: boolean;
   /** What to draw in their hands (#581). Missing for empty hands, a gun under a coat and older games. */
@@ -47,6 +49,12 @@ export interface PeerStatePacket extends HeistNews {
   /** What opens security doors for them (#513): a Cloned Keycard, or today's SynChem staff badge. Missing means neither. */
   keycard?: boolean;
   labBadge?: boolean;
+  /** On community service (#804): in the orange vest, and whether their bag is full */
+  serviceVest?: boolean;
+  serviceFull?: boolean;
+  /** Locked in a police cell, and asking to be broken out (sim/breakOut.ts) */
+  jailed?: boolean;
+  wantsOut?: boolean;
   /** The police cars after them (sim/sharedPolice.ts) */
   police?: CruiserWire[];
   /** Their officers on foot (sim/friendOfficers.ts) */
@@ -87,6 +95,11 @@ export type LootMessage =
   | Extract<ServerMessage, { type: 'loot_added' | 'loot_taken' | 'loot_refused' }>
   | Extract<ClientMessage, { type: 'loot_drop' | 'loot_take' | 'loot_got' }>;
 
+/** Cash friends give each other, to and from the crew server (sim/cashGifts.ts, #778) */
+export type CashMessage =
+  | Extract<ServerMessage, { type: 'cash_sent' | 'cash_refused' | 'cash_gift' }>
+  | Extract<ClientMessage, { type: 'cash_give' | 'cash_got' }>;
+
 /** Who owns which home, to and from the crew server (sim/crewHomes.ts) */
 export type HomeMessage =
   | { type: 'homes'; owners: Record<string, string>; names: Record<string, string> }
@@ -118,6 +131,7 @@ export interface PeerCar {
 
 export type RoomSyncMessage =
   | LootMessage
+  | CashMessage
   | HomeMessage
   /** `town` travels beside what is said about the player: the crew server has its own clock and never gets it */
   | { type: 'state'; payload: Omit<PeerStatePacket, 'town'>; town?: TownTimeNews }
@@ -164,12 +178,16 @@ export type RoomSyncMessage =
   | { type: 'coop_payout'; peerId: string; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   /** Helped the friend `to` up off the ground (#753) */
   | { type: 'help_up'; peerId: string; to: string }
+  /** Picked up a piece of litter for the friend `to`, who is on community service (#804) */
+  | { type: 'litter_help'; peerId: string; to: string; litter: string }
+  | { type: 'break_out'; peerId: string; to: string }
   | { type: 'leave'; peerId: string };
 
 /** Carries messages to friends some other way than tabs or a relay: the crew server (net/crewLink.ts) */
 export interface RoomTransport {
   /** The server decides who you are */
   readonly peerId: string;
+  readonly crewCode: string;
   readonly connected: boolean;
   start(onMessage: (msg: RoomSyncMessage) => void): void;
   send(msg: RoomSyncMessage): void;
@@ -180,6 +198,7 @@ export interface RoomTransport {
 
 export interface RoomSyncCallbacks {
   onLoot?: (msg: LootMessage) => void;
+  onCash?: (msg: CashMessage) => void;
   onHome?: (msg: HomeMessage) => void;
   onRemoteEvent: (text: string) => void;
   /** A friend's chat line or quick call (sim/crewChat.ts) */
@@ -239,6 +258,8 @@ export interface RoomSyncCallbacks {
   onCoopPayout?: (peerId: string, amount: number, currency: 'clean' | 'dirty', label: string) => void;
   /** A friend held [E] over this player lying on the ground (#753) */
   onHelpUp?: (peerId: string) => void;
+  onLitterHelp?: (peerId: string, litter: string) => void;
+  onBreakOut?: (peerId: string) => void;
 }
 
 /** False for a packet this game can't show, such as a vehicle only a newer version has: using it would stop the game */
@@ -436,6 +457,8 @@ export class RoomSyncAdapter {
       this.callbacks.onDoorPressed?.(msg.doorId, msg.holdSec);
     } else if (msg.type === 'loot' || msg.type === 'loot_added' || msg.type === 'loot_taken' || msg.type === 'loot_refused') {
       this.callbacks.onLoot?.(msg);
+    } else if (msg.type === 'cash_sent' || msg.type === 'cash_refused' || msg.type === 'cash_gift') {
+      if (this.crew) this.callbacks.onCash?.(msg); // only the server says these, never a friend's tab or relay
     } else if (msg.type === 'homes' || msg.type === 'hideout_updated') {
       this.callbacks.onHome?.(msg);
     } else if (msg.type === 'till_claim') {
@@ -468,6 +491,10 @@ export class RoomSyncAdapter {
       }
     } else if (msg.type === 'help_up') {
       if (msg.peerId !== this.peerId && msg.to === this.peerId && this.peers.has(msg.peerId)) this.callbacks.onHelpUp?.(msg.peerId);
+    } else if (msg.type === 'litter_help') {
+      if (msg.peerId !== this.peerId && msg.to === this.peerId && typeof msg.litter === 'string') this.callbacks.onLitterHelp?.(msg.peerId, msg.litter);
+    } else if (msg.type === 'break_out') {
+      if (msg.peerId !== this.peerId && msg.to === this.peerId) this.callbacks.onBreakOut?.(msg.peerId);
     } else if (msg.type === 'leave') {
       this.peers.delete(msg.peerId);
       this.clock.forget(msg.peerId);
@@ -570,12 +597,30 @@ export class RoomSyncAdapter {
     this.transmit({ type: 'help_up', peerId: this.peerId, to });
   }
 
+  public sendBreakOut(to: string): void {
+    this.transmit({ type: 'break_out', peerId: this.peerId, to });
+  }
+
+  public sendLitterHelp(to: string, litter: string): void {
+    this.transmit({ type: 'litter_help', peerId: this.peerId, to, litter });
+  }
+
   /** Loot is shared through the crew server only: without one nobody could say who was first */
   public get lootLine(): 'open' | 'lost' | null {
     return this.crew ? (this.crew.connected ? 'open' : 'lost') : null;
   }
 
+  /** Which town this is, by its crew code; null without a crew server */
+  public get crewCode(): string | null {
+    return this.crew?.crewCode ?? null;
+  }
+
   public sendLoot(msg: LootMessage): void {
+    this.crew?.send(msg);
+  }
+
+  /** Like loot, cash goes through the crew server only: it is the one that decides */
+  public sendCash(msg: CashMessage): void {
     this.crew?.send(msg);
   }
 

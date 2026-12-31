@@ -1,7 +1,7 @@
-import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { getHideoutKeypadWorldPos } from '../data/hideoutCatalog';
 import type { VehicleState } from '../data/types';
 import type { AgentHarness } from './agentHarness';
+import { leaveCell } from './leaveCell';
 
 /** An arrest never strands you at a home that can only be reached by boat (#109). Discovered and run by scenarios.ts. */
 
@@ -19,12 +19,12 @@ function buyHome(h: AgentHarness, id: string): void {
   expect(h.sim.career.activeHideoutId === id, `should have bought ${id}`);
 }
 
-/** Sail this boat to a dock in town, step off, and get arrested on foot */
-function sailToTownAndGetBusted(h: AgentHarness, boat: VehicleState): void {
+/** Sail this boat to a dock in town (or come some other way), step off, and get arrested on foot */
+function sailToTownAndGetBusted(h: AgentHarness, boat: VehicleState, sail: boolean): { x: number; z: number } {
   const { city } = h.sim;
   const slip = city.sites.find((s) => s.id === 'marsh_boathouse')!.nodes.boat_berth_1;
   for (const v of h.sim.vehicles) if (v !== boat && Math.hypot(v.pos.x - slip.x, v.pos.z - slip.z) < 6) v.pos = { ...v.pos, x: slip.x + 40 };
-  boat.pos = { x: slip.x, y: boat.pos.y, z: slip.z };
+  if (sail) boat.pos = { x: slip.x, y: boat.pos.y, z: slip.z };
   h.wait(0.2);
   const me = h.sim.getLocalAgent();
   const bank = city.sites.find((s) => s.id === 'bldg_clearing_bank')!.nodes.front_entry;
@@ -32,6 +32,7 @@ function sailToTownAndGetBusted(h: AgentHarness, boat: VehicleState): void {
   h.sim.career.heat = 1;
   (h.sim as unknown as { triggerBusted(a: unknown): void }).triggerBusted(me);
   h.wait(0.2);
+  return slip;
 }
 
 const HOMES = [
@@ -41,40 +42,39 @@ const HOMES = [
 
 export const islandHomeScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
-    name: 'island home: an arrest in town brings the dock\'s boat home with you, so you can leave again',
+    name: 'island home: after an arrest your boat is in town and sails, wherever you left it, so you can get home again',
     run: (h) => {
       const me = h.sim.getLocalAgent();
-      for (const { home, dock } of HOMES) {
-        buyHome(h, home);
+      for (const { home, dock } of HOMES) for (const how of ['sailed over', 'wrecked', 'still at home']) {
+        if (h.sim.career.activeHideoutId !== home) buyHome(h, home);
         const boat = h.sim.vehicles.find((v) => v.id === `spawn_${dock}_boat`)!;
         const mooring = h.sim.city.sites.find((s) => s.id === dock)!.nodes.mooring;
-        // wrecked on the way over in one case: it has to sail again
-        if (dock === 'rocky_island_dock') Object.assign(boat, { health: 0, disabled: true });
-        sailToTownAndGetBusted(h, boat);
-        expect(me.insideBuildingId === home, `${home}: an arrest on foot should send you home, you are in ${me.insideBuildingId}`);
-        const waiting = h.sim.vehicles.filter((v) => VEHICLE_ARCHETYPES[v.archetype].water && !v.disabled && Math.hypot(v.pos.x - mooring.x, v.pos.z - mooring.z) < 3);
-        expect(waiting.length === 1, `${home}: no working boat at the dock, so there is no way off the island`);
-        expect(h.observe().events.some((e) => e.includes('boat')), `${home}: nothing says where the boat is`);
+        if (how === 'still at home') boat.pos = { x: mooring.x, y: boat.pos.y, z: mooring.z };
+        if (how === 'wrecked') Object.assign(boat, { health: 0, disabled: true });
+        const left = sailToTownAndGetBusted(h, boat, how !== 'still at home');
+        expect(me.insideBuildingId === 'bldg_police_hq', `${home}: you wake up in the precinct, not in ${me.insideBuildingId}`);
+        expect(!boat.disabled && !boat.impounded, `${home}, ${how}: it has to sail`);
+        if (how === 'sailed over') expect(Math.hypot(boat.pos.x - left.x, boat.pos.z - left.z) < 3, 'it stays where you left it');
+        else expect(h.sim.bust!.car?.includes('Marsh Point'), `${home}, ${how}: nothing says where the boat is: ${h.sim.bust!.car}`);
+        leaveCell(h);
 
-        h.cheatTeleport(mooring.x, mooring.z, me.pos.y);
+        const berth = { ...boat.pos };
+        h.cheatTeleport(boat.pos.x, boat.pos.z, boat.pos.y + 1);
         h.press('enter_exit');
-        expect(me.vehicleId === boat.id, `${home}: could not board the boat at the dock`);
-        const from = { ...boat.pos };
+        expect(me.vehicleId === boat.id, `${home}, ${how}: could not board the boat`);
         let best = 0;
         for (const throttle of [1, -1]) {
           h.hold({ throttle }, 3);
-          best = Math.max(best, Math.hypot(boat.pos.x - from.x, boat.pos.z - from.z));
+          best = Math.max(best, Math.hypot(boat.pos.x - berth.x, boat.pos.z - berth.z));
         }
-        expect(best > 5, `${home}: the boat is stuck at its mooring`);
-        boat.pos = from;
-        boat.vel = { x: 0, y: 0, z: 0 };
-        boat.speed = 0;
-        h.press('enter_exit');
+        expect(best > 5, `${home}, ${how}: the boat is stuck at its berth`);
+        Object.assign(boat, { pos: berth, vel: { x: 0, y: 0, z: 0 }, speed: 0, driverId: null });
+        me.vehicleId = null;
       }
     },
   },
   {
-    name: 'island home: a boat somebody is sailing, or one still at the dock, stays where it is',
+    name: 'island home: a boat somebody is sailing stays with them',
     run: (h) => {
       buyHome(h, HOMES[0].home);
       const boat = h.sim.vehicles.find((v) => v.id === `spawn_${HOMES[0].dock}_boat`)!;

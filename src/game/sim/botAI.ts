@@ -319,7 +319,7 @@ export function createEmptyPlayerInput(): PlayerInput {
     interact: false,
     interactHeld: false,
     drop: false,
-    trade: false,
+    give: false,
     toggleMask: false,
     maskHeld: false,
     fireSidearm: false,

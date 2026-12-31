@@ -1,11 +1,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import alarmUrl from '../../assets/models/alarmBox.glb?url';
 import drillUrl from '../../assets/models/drill.glb?url';
 import type { DoorState } from '../sim/doors';
 
-/** The pieces every heist's drawing shares (storeHeistFx.ts, vaultHeistFx.ts): models, boards, the drill, the alarm box, CLOSED signs */
+/** The pieces every heist's drawing shares (storeHeistFx.ts, vaultHeistFx.ts): models, boards, the drill, CLOSED signs */
 const models = new Map<string, Promise<THREE.Group>>();
 const load = (url: string) => {
   const found = models.get(url);
@@ -116,35 +115,6 @@ export class DrillRig {
       m.scale.setScalar(0.6 + t * 2.4);
       (m.material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - t);
     });
-  }
-}
-
-/** The alarm box on its wall: a lid that hangs open and wires that are cut, and a lamp that says how bad things are */
-export class AlarmRig {
-  readonly root: THREE.Group;
-  private lid?: THREE.Object3D;
-  private readonly wires: THREE.Mesh;
-  private readonly cutWires: THREE.Mesh;
-  private readonly lamp = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2a1a }));
-
-  constructor(paint: THREE.Material) {
-    const wire = (color: number, y: number, x0: number, x1: number, droop: number) => tinted(new THREE.TubeGeometry(
-      new THREE.QuadraticBezierCurve3(new THREE.Vector3(x0, y, 0.05), new THREE.Vector3((x0 + x1) / 2, y - droop, 0.11), new THREE.Vector3(x1, y - (Math.abs(x1 - x0) < 0.2 ? droop : 0), 0.06)), 8, 0.011, 5), color);
-    const colors = [0xd83a2e, 0x2f7fd0, 0xe8c53a, 0x3fae5a];
-    this.wires = new THREE.Mesh(join(colors.map((c, i) => wire(c, -0.07 - i * 0.045, -0.17, 0.17, 0.03))), paint);
-    this.cutWires = new THREE.Mesh(join(colors.flatMap((c, i) => [wire(c, -0.07 - i * 0.045, -0.17, -0.05, 0.05), wire(c, -0.07 - i * 0.045, 0.17, 0.06, 0.05)])), paint);
-    this.root = prop(alarmUrl, (m) => { this.lid = m.getObjectByName('lid'); });
-    this.root.add(this.wires, this.cutWires, this.lamp);
-    this.lamp.position.set(0.14, 0.24, 0.17);
-  }
-
-  update(time: number, ease: number, at: { x: number; y: number; z: number; yaw: number }, cut: boolean, alert: boolean): void {
-    this.root.position.set(at.x, at.y, at.z);
-    this.root.rotation.y = at.yaw;
-    if (this.lid) this.lid.rotation.y += ((cut ? -2.1 : 0) - this.lid.rotation.y) * ease;
-    this.wires.visible = !cut;
-    this.cutWires.visible = cut;
-    this.lamp.visible = !cut && (alert ? time % 0.4 < 0.2 : time % 2 < 1.7);
   }
 }
 

@@ -7,6 +7,9 @@ import { coolerPowered, powerLimit, ventBusy } from './modes/coolerPower';
 import { createDockDressing } from './render/dockDressing';
 import { createDeadDrop } from './render/deadDrop';
 import { StreetOrderMeshes } from './render/streetOrders';
+import { createWirePanelRig } from './render/wirePanelRig';
+import { createTrialGates } from './render/trialGates';
+import { createTrialHud } from './render/trialHud';
 import { createCanvasHud, createCanvasPractice, createCanvasRig } from './render/canvasRig';
 import { createFishingHud, createFishingRig } from './render/fishingRig';
 import { TaxiMeshes } from './render/taxi';
@@ -110,6 +113,8 @@ import { careerProfileForBay, handOverCareer, hasSavedCareer, markEphemeralCaree
 import { SavedSession } from './sim/savedSession';
 import { loadSettings, MOUSE_SPEED, saveSettings } from './modes/settings';
 import { readTexts, startWelcomeTexts, stopTexts } from './sim/welcomeTexts';
+import { LoadoutPictures } from './render/loadoutPictures';
+import { InventoryScreen } from './render/inventory';
 import { reloadAndTake, type BayTab } from './net/bayTabs';
 import type { CrewLink } from './net/crewLink';
 import { JoinScreen } from './render/joinScreen';
@@ -128,7 +133,10 @@ import { uploadPictures } from './render/pictureSheets';
 import { batchStaticMeshes, collectAtlasTextures, freezeStaticSubtree } from './render/staticBatcher';
 import { crewMarkers } from './render/crewMarkers';
 import { ownMarkers } from './render/ownMarkers';
+import { BustHud } from './render/bustHud';
+import { QuickCabMesh } from './render/bustMeshes';
 import { GpsMinimap } from './render/gpsMinimap';
+import { CashGiftPromptUI } from './render/cashGiftPrompt';
 import { createCrackerBoard } from './render/crackerBoard';
 import { shouldShowCornerMinimap } from './render/hudMinimal';
 import { createShaderWarmup, setAsyncShaderPrewarmer } from './render/shaderWarmup';
@@ -313,7 +321,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const streetOrderMeshes = new StreetOrderMeshes(scene, sim.city);
   const fishingRig = createFishingRig(scene, sim.city.waterY);
   const fishingHud = createFishingHud(container);
+  const trialGates = createTrialGates(scene, sim.city);
+  const trialHud = createTrialHud(container);
   const canvasRig = createCanvasRig(scene, sim.canvases);
+  const wireRig = createWirePanelRig(scene, sim.wires);
   const canvasHud = createCanvasHud(container, sim.canvases);
   const canvasPractice = params.has('canvas') ? createCanvasPractice(canvasRig, sim.canvases, scene) : null;
   let traffic: TrafficMeshes | undefined;
@@ -501,6 +512,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       onProvokeChase: () => sim.provokeBotChase(),
       onSetDebugCamera: (target, angle) => cameraRig.setVerificationView(target, angle),
       onTaxi: action => sim.taxiAction(action),
+      onTrial: (action, id) => { sim.dispatchCommand(sim.localPlayerId, { type: 'trial', payload: { action, id } }); },
       onGetaway: (action, id) => { sim.dispatchCommand(sim.localPlayerId, { type: 'getaway', payload: { action, id } }); },
       onFleet: order => { sim.dispatchCommand(sim.localPlayerId, { type: 'fleet', payload: order }); },
       onStreetOrder: (action, id) => { sim.dispatchCommand(sim.localPlayerId, { type: 'street_order', payload: { action, id } }); },
@@ -516,6 +528,14 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     },
     showDebug
   );
+  // [F] beside a friend with empty hands: give them cash (#778)
+  const cashPrompt = new CashGiftPromptUI(hud.root, (a) => {
+    if (a.kind === 'pick') sim.cashGifts.pick(a.step);
+    else if (a.kind === 'dirty') sim.cashGifts.setDirty(a.dirty);
+    else if (a.kind === 'give') sim.cashGifts.give();
+    else sim.cashGifts.close();
+    cashPrompt.update(sim.cashGifts.view());
+  });
   // Corner GPS minimap with the road route to the pinned waypoint; [M] expands it to the full city (ADR-011)
   const gps = new GpsMinimap(container, sim.city, (point) => sim.pinOnMap(point), hud.gpsCorner);
   // Crew chat [Enter] and quick calls [Y] (#760): the box has the keyboard while it is open
@@ -523,6 +543,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   hud.phone.onPreview = (label) => {
     if (hud.phoneOpen && sim.roomSync.peers.size) sim.roomSync.sendNews(sim.getLocalAgent().name + ' is looking at ' + label);
   };
+  const bustHud = new BustHud(container);
+  const cabMesh = new QuickCabMesh(scene);
   const crewHud = new CrewChatHud(container, (text) => sim.crewChat.say(text), () => {
     if (!menuOpen() && !gps.open) grabMouse();
   });
@@ -634,7 +656,14 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   });
   /** The game itself stands still: before Start, and in the menu when nobody else is in town */
   const held = () => paused || !started || (pauseMenu.isOpen && alone());
-  const menuOpen = () => !started || pauseMenu.isOpen || hud.isAnyModalBlockingPointer();
+  const agentRigs = new Map<string, AgentRig>();
+  const itemRigs = new Map<string, ItemRig>();
+  const pictures = new LoadoutPictures(() => agentRigs.get(sim.getLocalAgent().id), itemRigs);
+  const inventory = new InventoryScreen(container, sim, pictures, () => {
+    inventory.toggle();
+    if (!menuOpen() && !gps.open) grabMouse();
+  });
+  const menuOpen = () => inventory.open || !started || pauseMenu.isOpen || hud.isAnyModalBlockingPointer();
   const openPauseMenu = () => {
     keys.clear();
     edgePress.clear();
@@ -645,11 +674,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   };
 
   const vehicleRigs = new Map<string, VehicleRig>();
-  const agentRigs = new Map<string, AgentRig>();
   const friendItemRigs = new Map<string, { rig: ItemRig; item: Parameters<typeof createItemRig>[0] }>();
   const botBodyMeshes = new BotBodyMeshes(scene);
   const limpRigs = new LimpRigs();
-  const itemRigs = new Map<string, ItemRig>();
   const culledWorldItems = new Set<string>();
   const peerMeshes = new Map<string, RemotePeerVisual>();
 
@@ -723,6 +750,13 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     captureHint.style.display = show ? 'block' : 'none';
   };
 
+  // Tap Q for the suppressor, hold for the Quick Bar. Driving still shifts immediately.
+  let qTimer: number | undefined;
+  const cancelQuick = () => {
+    window.clearTimeout(qTimer);
+    qTimer = undefined;
+    if (inventory.wheeling) inventory.toggle();
+  };
   const onKeyDown = (e: KeyboardEvent) => {
     if (!started) return; // the join screen has the keyboard
     if (pauseMenu.isOpen) {
@@ -733,6 +767,36 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
     if (typingInto(e.target)) return;
     const code = e.code;
+    if (inventory.wheeling) {
+      e.preventDefault();
+      if (code === 'Escape' || code === 'Tab') cancelQuick();
+      return;
+    }
+    if (code === 'KeyQ' && !sim.getLocalAgent().vehicleId && !menuOpen() && !gps.open) {
+      e.preventDefault();
+      if (!e.repeat && qTimer === undefined) qTimer = window.setTimeout(() => {
+        qTimer = undefined;
+        if (menuOpen() || gps.open || sim.getLocalAgent().vehicleId) return;
+        fireRequested = fireHeld = aimHeld = false;
+        inventory.showWheel();
+      }, 200);
+      return;
+    }
+    if (code === 'Tab' && (e.altKey || e.metaKey || e.ctrlKey)) return;
+    if (inventory.open || (code === 'Tab' && !gps.open && !hud.isAnyModalBlockingPointer())) {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (code === 'Tab' || code === 'Escape') {
+        keys.clear();
+        edgePress.clear();
+        fireHeld = aimHeld = false;
+        if (inventory.open) inventory.toggle();
+        else { releaseMouse(); inventory.toggle(); return; }
+        grabMouse();
+      } else if (code === 'KeyR') inventory.rotate();
+      else if (code === 'KeyG') inventory.drop();
+      return;
+    }
     keepFromBrowser(e);
     if (code === 'F11') {
       if (!e.repeat) toggleFullscreen();
@@ -743,6 +807,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       return;
     }
     if (hud.screens.isOpen && hud.screens.key(code, e.repeat)) {
+      e.preventDefault();
+      return;
+    }
+    if (cashPrompt.isOpen && cashPrompt.key(code, e.repeat)) {
       e.preventDefault();
       return;
     }
@@ -816,15 +884,30 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     keys.add(code);
   };
   const onKeyUp = (e: KeyboardEvent) => {
+    if (e.code === 'KeyQ') {
+      if (inventory.wheeling) {
+        const choice = inventory.releaseWheel();
+        if (choice >= 0) edgePress.add('Digit' + (choice + 1));
+      } else if (qTimer !== undefined) {
+        cancelQuick();
+        if (!menuOpen() && !gps.open && !sim.getLocalAgent().vehicleId) edgePress.add('KeyQ');
+      }
+    }
     keys.delete(e.code);
     if (!typingInto(e.target)) keepFromBrowser(e); // e.g. a lone Alt release would focus the browser menu
   };
   // Alt-tab or a browser popup: drop held keys so nothing stays pressed (a stuck W drives off on its own).
   const onBlur = () => {
+    cancelQuick();
     keys.clear();
     aimHeld = fireHeld = false;
   };
   const onMouseMove = (e: MouseEvent) => {
+    if (inventory.wheeling) {
+      const locked = pointerLocked();
+      inventory.point(locked ? e.movementX : e.clientX, locked ? e.movementY : e.clientY, locked);
+      return;
+    }
     if (!started || pauseMenu.isOpen) return;
     if (pointerLocked() || (e.buttons & 2) !== 0) {
       const k = sim.tower.pose?.kind === 'scope' ? 0.22 : 1; // a telescope turns slowly
@@ -854,12 +937,16 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   // Right mouse is aim: never pop the browser's context menu over the game.
   const onContextMenu = (e: MouseEvent) => e.preventDefault();
   const onPointerLockChange = () => {
+    if (inventory.wheeling) { cancelQuick(); return; }
     if (!pointerLocked()) {
       aimHeld = fireHeld = false;
       // Esc with the mouse captured never reaches the game as a key: losing the mouse is the only sign of it
       if (performance.now() - releasedAt > 1000 && document.hasFocus() && !menuOpen() && !gps.open) {
         if (sim.placementPreview?.active) sim.hideoutCancelPlacement();
-        else openPauseMenu();
+        else if (cashPrompt.isOpen) {
+          sim.cashGifts.close();
+          cashPrompt.update(null);
+        } else openPauseMenu();
       }
     } else if (menuOpen() || gps.open) {
       releaseMouse(); // granted late, when something had already opened
@@ -931,7 +1018,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       inp.interact = edgePress.has('KeyE');
       inp.interactHeld = keys.has('KeyE');
       inp.drop = edgePress.has('KeyG');
-      inp.trade = edgePress.has('KeyT');
+      inp.give = !sim.getLocalAgent().vehicleId && edgePress.has('KeyF');
       inp.toggleMask = edgePress.has('KeyX');
       inp.maskHeld = keys.has('KeyX');
       const onFoot = !sim.getLocalAgent().vehicleId;
@@ -1385,7 +1472,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);
     });
 
+    trialGates.sync(snap.trial, cameraRig.camera.position, dt);
+    trialHud.sync(snap.trial, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
     criticalHud.update(overlaysVisible && !gps.open ? snap.critical : null, snap.peers.length > 0);
+    inventory.sync();
     canvasHud.sync(overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
     fishingHud.sync(sim.fishing, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
     const insideBuilding = snap.localAgent.insideBuildingId
@@ -1417,6 +1507,11 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     hud.cashDisplayHold = feedbackFx.pendingCash(sim.elapsedSec);
     hud.deliveryBeat = feedbackFx.deliveryBeat(sim.elapsedSec);
     hud.update(snap);
+    bustHud.update(snap, overlaysVisible && !gps.open);
+    cabMesh.update(snap.quickCab);
+    // behind a menu or the map its keys would still give
+    if ((menuOpen() || gps.open) && !sim.cashGifts.prompt?.staged) sim.cashGifts.close();
+    cashPrompt.update(sim.cashGifts.view());
     crackerBoard.update(sim.lockedCrates.showing(), sim.elapsedSec, snap.localAgent.pos, sim.lockedCrates.ready(snap.localAgent));
     passengerCargo.update(overlaysVisible && !gps.open && !menuOpen());
     crewHud.update(dt, sim.crewChat.lines, sim.crewChat.pings, cameraRig.camera, snap.localVehicle?.pos ?? snap.localAgent.pos, overlaysVisible && !gps.open);
@@ -1434,7 +1529,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     // so does the big map, also when it's closed with its own button
     if (gps.open !== mapHadCursor) {
       mapHadCursor = gps.open;
-      if (!gps.open && !hud.isAnyModalBlockingPointer() && !pointerLocked()) renderer.domElement.requestPointerLock?.();
+      if (!gps.open && !menuOpen() && !pointerLocked()) renderer.domElement.requestPointerLock?.();
     }
   };
 
@@ -1449,7 +1544,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     cameraRig.waterPoint = fishingRig.watch;
     cameraRig.showingCatch = fishingRig.showing;
     canvasPractice?.sync(sim.getLocalAgent(), dt);
-    cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt);
+    cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt) ?? wireRig.sync(cameraRig.camera, dt, sim.getLocalAgent().utilityBelt.cutters);
   };
   // Cull against the final camera for this frame, including debug camera jumps.
   const updateStreetLife = () => {
@@ -1750,7 +1845,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const simVeh = sim.getLocalVehicle();
     const localVeh = simVeh ? poses.vehicle(simVeh) : rideView();
     const viewAgent =
-      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && !sim.canvases.active && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
+      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && !sim.canvases.active && !sim.wires.box && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
         ? { ...me, yaw: me.yaw - mouseLookX * LOOK_SENS_X, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, me.pitch - mouseLookY * LOOK_SENS_Y)) }
         : me;
     cameraRig.knockedDown = sim.knockdown.down;
@@ -1873,12 +1968,17 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     document.removeEventListener('fullscreenchange', onFullscreenChange);
     window.removeEventListener('blur', onBlur);
     captureHint.remove();
+    cancelQuick();
+    inventory.dispose();
     pauseMenu.dispose();
     window.removeEventListener('resize', onResize);
     sim.dispose();
     fishingRig.dispose();
     fishingHud.dispose();
+    trialGates.dispose();
+    trialHud.dispose();
     canvasRig.dispose();
+    wireRig.dispose();
     canvasHud.dispose();
     taxiMeshes.dispose();
     crowd.dispose();
