@@ -218,7 +218,7 @@ export class TimeTrials implements SimFeatureModule {
     this.run = { circuit: line, carId: car.id, stage: 'count', countSec: TRIAL.countSec, sec: 0, passed: 0, points: 0, leg: 0, sliding: false, splits: [] };
     this.pinBefore = c.pinnedWaypoint?.label === pinLabel(line) ? null : c.pinnedWaypoint;
     this.pinNext(this.run);
-    sim.queueSfx('trial_light');
+    sim.cue('trial_light');
   }
 
   private countIn(run: Run, car: VehicleState, dt: number): void {
@@ -228,8 +228,8 @@ export class TimeTrials implements SimFeatureModule {
     if (run.countSec <= 0) {
       run.stage = 'run';
       this.last = { x: car.pos.x, z: car.pos.z };
-      this.sim.queueSfx('trial_go');
-    } else if (Math.ceil(run.countSec) < before) this.sim.queueSfx('trial_light');
+      this.sim.cue('trial_go');
+    } else if (Math.ceil(run.countSec) < before) this.sim.cue('trial_light');
   }
 
   private race(run: Run, car: VehicleState, dt: number): void {
@@ -270,7 +270,7 @@ export class TimeTrials implements SimFeatureModule {
     this.split = old === undefined ? null : value - old;
     this.splitShown = TRIAL.splitSec;
     if (run.passed >= totalGates(c)) return this.finish(run, value, at);
-    this.sim.queueSfx('trial_gate');
+    this.sim.cue('trial_gate');
     this.pinNext(run);
   }
 
@@ -287,7 +287,7 @@ export class TimeTrials implements SimFeatureModule {
     const kept = record || !old ? { best: value, splits: run.splits, ...(medal ? { medal } : {}) } : old;
     career.trials = { ...career.trials, [c.id]: { ...kept, day: townClock.day, paid: paidToday } };
     career.cleanCash += pay;
-    this.sim.queueSfx(medal ? 'trial_medal' : 'trial_gate');
+    this.sim.cue(medal ? 'trial_medal' : 'trial_gate');
     this.end({ value, medal, record, previous: old?.best, pay });
     this.sim.sandbox.pushEvent(`${c.name}: ${showValue(c, value)}${medal ? ` · ${medal} medal` : ''}${pay ? ` · +${money(pay)} Clean Cash` : ''}`, medal ? 'success' : 'info');
   }

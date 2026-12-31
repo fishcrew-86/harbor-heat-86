@@ -860,9 +860,8 @@ export class GameHUD {
     this.keyHints.classList.toggle('sr-hide-hints', isPlacement);
     this.promptEl.classList.toggle('sr-placement-bar', isPlacement);
     if (snap.contextPrompt && !modalBlocking) {
-      const bar = snap.robProgress === null ? '' : `<div class="sr-prn-hold"><div style="width:${Math.round(snap.robProgress * 100)}%"></div></div>`;
       const promptText = formatMinimalPrompt(snap.contextPrompt, Boolean(card));
-      setHtml(this.promptEl, promptHtml(promptText) + bar);
+      setHtml(this.promptEl, promptHtml(promptText));
       this.promptEl.style.opacity = '1';
     } else {
       this.promptEl.style.opacity = '0';
@@ -1303,8 +1302,6 @@ export class GameHUD {
       .sr-prompt-part { padding: 0 7px; border-left: 1px solid rgba(255,255,255,0.22); }
       .sr-prompt-part:first-child { border-left: none; padding-left: 0; }
       .sr-prompt-part:last-child { padding-right: 0; }
-      .sr-prn-hold { height: 3px; margin-top: 4px; flex: 0 0 100%; background: rgba(255,255,255,0.14); border-radius: 2px; overflow: hidden; }
-      .sr-prn-hold div { height: 100%; background: var(--hh-gold); }
 
       .sr-printer-card { position: absolute; top: 48%; left: calc(50% + 120px); width: 224px; background: var(--hh-panel); backdrop-filter: var(--hh-blur); border: 1px solid var(--hh-hairline); border-radius: 4px; padding: 6px 9px; transition: opacity 0.15s; box-shadow: 0 2px 10px rgba(0,0,0,0.28); pointer-events: none; }
       .sr-prn-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; font: 700 10.5px/1 var(--hh-ui); color: var(--hh-ink); text-transform: uppercase; letter-spacing: 0.05em; }

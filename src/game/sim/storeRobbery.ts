@@ -39,7 +39,7 @@ const STRIDE_PER_M = 2.2;
 /** Joins the Gem Exchange's robbery (storeHeist.ts) to the local player, their items and the other players (#558) */
 export class StoreRobbery {
   readonly store: StoreHeist;
-  private hold: { key: string; sec: number; need: number } | null = null;
+  private hold: { key: string; sec: number; need: number; label: string } | null = null;
   private lastGrant = 0;
   private told: { epoch: number; visit: number; stage: string; cut: boolean; jam: boolean; drillJam: boolean; safe: boolean; closed: boolean; officers: boolean; haul: number };
   /** You took something in this robbery */
@@ -149,7 +149,7 @@ export class StoreRobbery {
   press(me: AgentState): boolean {
     const job = this.job(me);
     if (!job?.act) return false;
-    if (job.sec) this.hold = { key: job.key, sec: 0, need: job.sec };
+    if (job.sec) this.hold = { key: job.key, sec: 0, need: job.sec, label: job.label.replace(/^Hold to /, '') };
     else {
       if (job.act.do === 'smash') me.swingSec = 0.4;
       this.ask(job.act);
@@ -164,8 +164,8 @@ export class StoreRobbery {
     return job.act ? `[E] ${job.label}` : job.label;
   }
 
-  /** 0..1 while [E] is held on a job */
-  get progress(): number | null { return this.hold && Math.min(1, this.hold.sec / this.hold.need); }
+  /** The job [E] is held on */
+  get holding(): { sec: number; need: number; label: string } | null { return this.hold; }
 
   /** The warning's countdown, for anyone close enough to care */
   countdown(me: AgentState): number | null {
