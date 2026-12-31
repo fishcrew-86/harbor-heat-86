@@ -8,7 +8,7 @@ import type { SolidBox } from './math';
 import { friendCritical } from './critical';
 import { crewBody, type CrewHome, type StoreCrew } from './storeCrew';
 import type { StoreGrant, StorePlayer } from './storeHeist';
-import type { AlarmWires, WirePanel } from './wirePanel';
+import type { AlarmWires, Site, WirePanel } from './wirePanel';
 
 /** What the robbery needs from the simulation around it */
 export interface RobberyWorld {
@@ -63,7 +63,7 @@ export interface HeistJob<A> {
   sec: number;
   act?: A;
   /** It opens this alarm box, to work on its wires by hand */
-  wires?: { at: Vec3 & { yaw: number }; byHand: boolean };
+  wires?: { at: Vec3 & { yaw: number }; site: Site; byHand: boolean };
 }
 
 /**

@@ -509,7 +509,7 @@ export class FpsGun {
 }
 
 /** A shoulder with an elbow and a wrist, as on the third-person body, holding plain sleeves and a hand until the crew's load */
-function makeArm(): THREE.Group {
+export function makeArm(): THREE.Group {
   const sleeve = new THREE.MeshStandardMaterial({ color: 0x3a4150, roughness: 0.8, flatShading: true });
   const skin = new THREE.MeshStandardMaterial({ color: 0xd9a27e, roughness: 0.8, flatShading: true });
   const shoulder = new THREE.Group();
