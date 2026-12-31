@@ -18,7 +18,7 @@ export class FriendPoses {
     }
   }
 
-  of(peer: PeerStatePacket): { pos: PeerStatePacket['pos']; yaw: number } {
-    return this.motions.get(peer.peerId) ?? peer;
+  of(peer: PeerStatePacket): RemotePeerMotion {
+    return this.motions.get(peer.peerId) ?? createRemotePeerMotion(peer);
   }
 }
