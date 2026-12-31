@@ -1,5 +1,6 @@
 import { trafficKind } from '../sim/traffic';
 import { canvasQuality, cutProgress } from '../sim/canvasCut';
+import { feel, pinSet } from '../sim/lockPick';
 import { AGENT_STANDING } from '../sim/botBodies';
 import { CASINO_BETS } from '../modes/casinoGamble';
 import { LAND_SEC, spotAt } from '../sim/roulette';
@@ -330,6 +331,14 @@ export class AgentHarness {
     if (!seat) return null;
     const { spin } = tables[seat.table];
     return { over: spotAt(seat.x, seat.z)?.id ?? null, seat: seat.seat, hand: seat.hand.map((c) => CASINO_BETS[c]), bets: bets?.chips.map(([spot, c]) => `${spot} $${CASINO_BETS[c]}`) ?? [], ballSec: spin && round1(spin.sec), landed: spin && spin.sec >= LAND_SEC ? spin.pocket : null };
+  }
+
+  /** The lock being picked (#885), as it feels: which pin the pick is under, and whether that one is loose, stiff or level */
+  private describeLock() {
+    const s = this.sim.locks.active;
+    if (!s) return null;
+    const { at, near } = feel(s);
+    return { kind: s.kind, label: s.label, pin: s.on + 1, pins: s.order.length, set: s.order.map((_, i) => pinSet(s, i)), feel: at, near: round1(near) };
   }
 
   /** The canvas being cut (#859): which side the blade is on, how far off its line in centimetres (+ is into the paint) */
@@ -862,6 +871,7 @@ export class AgentHarness {
         fishing: this.describeFishing(),
         roulette: this.describeRoulette(),
         cutting: this.describeCutting(),
+        lock: this.describeLock(),
         masked: me.masked,
         maskPull: maskPull(me.maskUp) ?? undefined,
         hands: me.slots.map((s, i) => (i === me.activeSlot ? `*${itemLabel(s) ?? 'empty'}` : itemLabel(s) ?? 'empty')),

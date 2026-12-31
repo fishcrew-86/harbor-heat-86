@@ -9,6 +9,7 @@ import { StreetOrderMeshes } from './render/streetOrders';
 import { createTrialGates } from './render/trialGates';
 import { createTrialHud } from './render/trialHud';
 import { createCanvasHud, createCanvasPractice, createCanvasRig } from './render/canvasRig';
+import { LockPickView } from './render/lockPickView';
 import { createFishingHud, createFishingRig } from './render/fishingRig';
 import { createRouletteRig } from './render/rouletteRig';
 import { TaxiMeshes } from './render/taxi';
@@ -328,6 +329,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const trialGates = createTrialGates(scene, sim.city);
   const trialHud = createTrialHud(container);
   const canvasRig = createCanvasRig(scene, sim.canvases);
+  const lockView = new LockPickView(scene, sim.locks);
   const canvasHud = createCanvasHud(container, sim.canvases);
   const canvasPractice = params.has('canvas') ? createCanvasPractice(canvasRig, sim.canvases, scene) : null;
   let traffic: TrafficMeshes | undefined;
@@ -608,6 +610,14 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     fpsGun.update({ camera: cameraRig.camera, show, agent: me, gun: held, shotEvents: sim.shotEvents, simSec: sim.elapsedSec, dt, bay: sim.career.bayIndex });
     gunFx.sightsUp = fpsGun.onIronSights;
     gunFx.scopedUp = fpsGun.scoped;
+  };
+  let lockClock = 0;
+  const updateLock = (dt: number) => {
+    if (sim.getLocalAgent().utilityBelt.lockpick) lockView.load();
+    lockClock += dt;
+    cameraRig.shiver(lockView.tremble, lockClock);
+    cameraRig.camera.updateMatrixWorld();
+    lockView.update(cameraRig.camera, overlaysVisible && !menuOpen(), dt);
   };
   const maskUpFx = new MaskUpFx(scene);
   const holdRing = new HoldRing(container);
@@ -1551,6 +1561,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     lightRooms();
     nearDetail(cameraRig.camera.position);
     updateFpsGun();
+    updateLock(0);
     if (shouldUpdateShadowMap(shadowSync, 1, lighting.sun.target.position.x, lighting.sun.target.position.z, true)) {
       renderer.shadowMap.needsUpdate = true;
     }
@@ -1821,7 +1832,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const simVeh = sim.getLocalVehicle();
     const localVeh = simVeh ? poses.vehicle(simVeh) : rideView();
     const viewAgent =
-      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && !sim.roulette.seat && !sim.canvases.active && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
+      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && !sim.roulette.seat && !sim.canvases.active && (!sim.locks.active || aimHeld) && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
         ? { ...me, yaw: me.yaw - mouseLookX * LOOK_SENS_X, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, me.pitch - mouseLookY * LOOK_SENS_Y)) }
         : me;
     cameraRig.knockedDown = sim.knockdown.down;
@@ -1852,6 +1863,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec, cameraRig.insideVehicleId !== null);
     updateMaskUp();
     updateFpsGun(frameDt);
+    updateLock(frameDt);
     const tHud = prof ? performance.now() : 0;
     updateLighting();
     cityScene.updateInteriors(cameraRig.camera.position, QUALITY_PRESETS[activeQuality].interiorCullDistance);
@@ -1954,6 +1966,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     trialGates.dispose();
     trialHud.dispose();
     canvasRig.dispose();
+    lockView.dispose();
     canvasHud.dispose();
     taxiMeshes.dispose();
     crowd.dispose();

@@ -364,6 +364,12 @@ export class CameraRig {
     this.shakeAmp = Math.max(this.shakeAmp, Math.min(0.06, radians * 1.1));
   }
 
+  /** A fine shiver through your hands (#885), 0 to 1. Call once the camera is placed. */
+  public shiver(amount: number, time: number): void {
+    const a = amount * 0.0022 * Math.max(0, Math.min(1, this.shakeIntensity));
+    if (a > 0) this.camera.rotateX(Math.sin(time * 71) * a).rotateY(Math.sin(time * 53 + 1) * a);
+  }
+
   public setAspect(aspect: number): void {
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
