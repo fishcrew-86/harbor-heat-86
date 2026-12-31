@@ -201,6 +201,13 @@ export class ItemScreenUI {
       case 'printer': return this.printer(v);
       case 'rat_pen': return this.ratPen(v);
       case 'fuse_box': return fuseBoxScreen(s.career, v);
+      case 'front_safe': {
+        const f = v.front!;
+        const status = v.transfer ? (v.transfer.taking ? 'Taking bundles...' : 'Stacking bundles...') : v.main?.blocked;
+        return '<div class="is-bundles">' + (status ? esc(status) : '') +
+          (v.main?.action === 'launder' && !status ? btn('launder', '<kbd>E</kbd> Stack cash') : '') +
+          (f.inSafe && !v.transfer ? btn('empty', (v.main?.action === 'empty' ? '<kbd>E</kbd> ' : '') + 'Grab bundles') : '') + '</div>';
+      }
       case 'front': return this.register(s, v);
       case 'auto_bay': return this.workOrder(s, v);
       case 'bank': return this.teller(s, v);

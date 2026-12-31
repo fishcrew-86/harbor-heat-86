@@ -4301,6 +4301,7 @@ export class GameSimulation {
         masked: local.masked,
         maskUp: local.maskUp && { ...local.maskUp },
         holdingUse: local.holdingUse,
+        safeWork: this.screens.safeWork(),
         aiming: Boolean(!lv && input?.aim && shown && isGun(shown.kind) && !handsBusy(local)),
         carryingBulk: Boolean(!lv && activeItem && activeItem.category === 'bulk'),
         heldKind: (!lv && shown?.kind) || undefined,
@@ -5113,6 +5114,19 @@ export class GameSimulation {
   }
 
   /** The usable item or counter [E] opens right now. Loot at your feet, a car you face and a heist spot come first. */
+  public nearFrontSafe(local: AgentState): Station | undefined {
+    if (local.vehicleId || !local.alive || this.placementPreview?.active) return;
+    for (const f of this.city.frontBusinesses) {
+      if (!this.career.ownedFrontIds.includes(f.id)) continue;
+      const node = this.city.sites.find(s => s.id === f.buildingId)?.nodes.raid_safe;
+      if (!node || Math.abs(local.pos.y - node.baseY) >= 1.5) continue;
+      const d = Math.hypot(local.pos.x - node.x, local.pos.z - node.z);
+      if (d < 1.85 && !walledOff(local.pos, node, this.solidColliders)) {
+        return { id: 'front_safe', ref: f.id, d, name: 'Back office safe', home: false, aim: 1 };
+      }
+    }
+  }
+
   private usableStation(local: AgentState): Station | null {
     const [station] = this.screens.stations(local);
     if (!station || this.lootAtFeet(local)) return null;
@@ -5216,6 +5230,8 @@ export class GameSimulation {
       this.roomSync.sendDoorPressed(door.def.id);
       return;
     }
+    const safe = this.nearFrontSafe(local);
+    if (safe) return this.screens.openStation(safe);
     if (this.useTower(local) || this.useLabStation(local)) return;
     // the bait shop's counter comes before litter lying within reach through its wall (#648)
     const counter = this.usableStation(local);
@@ -6434,6 +6450,8 @@ export class GameSimulation {
     if (store) return store;
     const door = doorInReach(this.doors, this.localDoorUser(local));
     if (door) return `[E] Open the ${door.def.label}`;
+    const safe = this.nearFrontSafe(local);
+    if (safe) return this.screens.prompt(safe);
     const tower = this.elevators.prompt(local, this.career.heat) ?? this.tower.prompt(local, this.elapsedSec);
     if (tower) return tower;
     const lab = this.lab.prompt(local, this.career, this.elapsedSec);

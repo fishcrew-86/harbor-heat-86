@@ -22,6 +22,34 @@ function owner(h: AgentHarness, dirty: number) {
 
 export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
   {
+    name: 'front safe (#887): each back safe supports interrupted deposits, a full stack and taking it back',
+    run(h) {
+      const { c, city } = owner(h, 0);
+      if (h.sim.getLocalAgent().vehicleId) h.press('enter_exit');
+      for (const f of city.frontBusinesses) {
+        c.dirtyCash = 10000;
+        c.ownedFrontIds = [f.id];
+        const node = city.sites.find(s => s.id === f.buildingId)!.nodes.raid_safe;
+        h.cheatTeleport(node.x,node.z,node.baseY);
+        h.press('interact');
+        expect(h.sim.screens.open?.id === 'front_safe', f.id + ': open safe');
+        h.screen('launder');
+        h.wait(.4);
+        h.screen('close');
+        h.wait(1);
+        expect(c.dirtyCash === 10000 && !c.frontSafes[f.id], 'no cash moved after cancellation');
+        h.press('interact');
+        h.screen('launder');
+        h.wait(1.25);
+        expect(Number(c.dirtyCash) === 0 && c.launderedTodayByFront[f.id] === 10000, f.id + ': deposited once');
+        h.screen('empty');
+        h.wait(1.25);
+        expect(c.dirtyCash > 9500 && !c.frontSafes[f.id] && c.launderedTodayByFront[f.id] === 10000, 'taking cash preserves daily cap');
+        h.screen('close');
+      }
+    },
+  },
+  {
     name: 'front safe (#535): a drop launders bit by bit, pays the full rate and says when it is done',
     run: (h) => {
       const { c, city, said, pass } = owner(h, 7300); // the last load is a part load

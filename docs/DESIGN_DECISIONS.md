@@ -361,7 +361,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Item Screens:** every usable item and counter opens its own screen, shaped like the object: a laptop, a steel locker, a key board, a cash register, a clipboard. The world stays in view and time keeps going.
   - **One key:** **[E]** opens the screen, **[E]** again does its main action, and **Esc** closes it. [E] never undoes what you just did, and a quick double tap only opens. Picking things up, doors and vehicles stay a single press. There is no menu that works away from its item.
   - **Laptop:** three apps. **Darkweb** sells, **Orders** tracks the parcel, **Hideout** shows power and items not placed yet.
-  - **Laundering** happens at a Front's cash register, and only at Fronts.
+  - **Laundering** at an owned Front uses its back-room safe. Stack or retrieve bundles there. The register handles buying the Front.
   - **Inventory:** items take squares by size and can be rotated; small goods and cash stack. Everyone has pockets, and a worn Backpack adds space. The game doesn't pause.
   - **Worn gear:** two weapons, armour, mask and Backpack, using no grid space.
   - **Quick Bar:** 3 slots shared by weapons and tools, shown in the HUD's Hands panel. Only what is on it can be used; the worn mask doesn't need a slot. Any number of tools can be carried if they fit.

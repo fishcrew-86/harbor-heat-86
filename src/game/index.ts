@@ -44,6 +44,7 @@ import { sitInCar } from './render/carCrew';
 import { CABIN_RANGE } from './render/roadVehicles';
 import { createRemotePeerVisual, updateRemotePeerVisual, type RemotePeerVisual } from './render/remotePeerRig';
 import { dressForRole } from './render/policeUniform';
+import { frontSafeRig } from './render/frontSafeRig';
 import { FRONT_SAFE_CASH } from './render/laundromatInterior';
 import { cashInFrontSafe } from './modes/frontSafe';
 import { getSeatSpecs } from './sim/passengerSeats';
@@ -379,6 +380,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     if (panel.userData.secretDoor) roomPanels.set(panel.userData.secretDoor, { panel, closed: panel.position.x });
   });
   /** The laundromat's takings on the desk and in the safe, hidden after a Front Raid seized them (#517) */
+  const frontSafes = frontSafeRig(scene, sim.city);
   const frontSafeCash: THREE.Object3D[] = [];
   cityScene.root.traverse((o) => { if (o.name === FRONT_SAFE_CASH) frontSafeCash.push(o); });
   const glassFx = new GlassFx(scene, cityScene.root, sim.city);
@@ -1191,6 +1193,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       if (a.isLocal) limpRigs.after(rig, limp, a.pos, poses.alpha, dt || Math.min(0.25, Math.max(0, sim.elapsedSec - lastRenderSimSec)));
       if (a.isLocal) fishingRig.sync(rig, sim.fishing, dt || Math.min(0.25, Math.max(0, sim.elapsedSec - lastRenderSimSec)));
       // In the loading shot, once the load is in, the player steps out of the picture so the hold reads clearly.
+      if (a.isLocal && snap.screen?.id === 'front_safe') rig.root.visible = false;
       if (a.isLocal && cameraRig.isTrunkShot && !held) rig.root.visible = false;
       // the driver shows at the wheel, or at an open boat's helm (#233)
       const ridden = a.vehicleId && a.alive && !(a.isLocal && cameraRig.hidesLocalBody) ? snap.vehicles.find((v) => v.id === a.vehicleId) : undefined;
@@ -1439,7 +1442,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     cameraRig.waterPoint = fishingRig.watch;
     cameraRig.showingCatch = fishingRig.showing;
     canvasPractice?.sync(sim.getLocalAgent(), dt);
-    cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt);
+    cameraRig.closeUp = frontSafes.sync(cachedSnap ?? sim.getSnapshot()) ?? canvasRig.sync(cameraRig.camera, dt);
   };
   // Cull against the final camera for this frame, including debug camera jumps.
   const updateStreetLife = () => {
@@ -1868,6 +1871,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     sim.dispose();
     fishingRig.dispose();
     fishingHud.dispose();
+    frontSafes.dispose();
     canvasRig.dispose();
     canvasHud.dispose();
     taxiMeshes.dispose();

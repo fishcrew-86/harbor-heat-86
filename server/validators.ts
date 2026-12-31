@@ -208,6 +208,7 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   }
   const townCars = validateTownCars(p.townCars);
   if (townCars.length) out.townCars = townCars;
+  if (p.safeWork === 'open' || p.safeWork === 'stack' || p.safeWork === 'take') out.safeWork = p.safeWork;
   const maskUp = p.maskUp as Record<string, unknown> | null | undefined;
   if (maskUp && typeof maskUp.to === 'boolean' && isFiniteNum(maskUp.sec) && maskUp.sec >= 0 && maskUp.sec <= MAX_MASK_UP_SEC) out.maskUp = { to: maskUp.to, sec: maskUp.sec };
   if (p.holdingUse === true) out.holdingUse = true;

@@ -11,7 +11,7 @@ import {
   launderAtFront, payImpoundFee, payLoanSharkDebt, saveCareerToStorage, withdrawFromBank,
 } from '../modes/economy';
 import { flipBreaker, powerLimit, powerNow, poweredItems, raiseBreaker } from '../modes/coolerPower';
-import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, launderSecLeft } from '../modes/frontSafe';
+import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, launderSecLeft, seizeFrontSafe } from '../modes/frontSafe';
 import { baitCounter, baitShopMain, baitShopNote, baitShopView, buyRod, sellCatch, type BaitShopView } from './baitShop';
 import { fleetDesk } from './fleetApp';
 import { emptyRaidedSafe } from '../modes/frontRaid';
@@ -26,7 +26,7 @@ import { CASINO_BETS, gambleDirtyCash } from '../modes/casinoGamble';
  */
 export type StationId =
   | 'laptop' | 'tool_locker' | 'key_rack' | 'corkboard' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer' | 'rat_pen' | 'fuse_box'
-  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'casino' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk' | 'bait_shop' | 'cracker';
+  | 'front_safe' | 'front' | 'auto_bay' | 'bank' | 'fence' | 'casino' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk' | 'bait_shop' | 'cracker';
 
 export interface Station {
   id: StationId;
@@ -58,6 +58,7 @@ export interface ScreenView {
   /** 0..1 while resting */
   rest: number | null;
   storageLabel?: string;
+  transfer?: { taking: boolean; progress: number };
   front?: {
     def: FrontBusinessDef; owned: boolean; left: number; inSafe: number; secLeft: number; refuses: boolean; raided: boolean; dirtyPrice: number | null;
     /** A Front Raid here (#517): how far the police have got and the time the officer still needs at the safe */
@@ -90,7 +91,7 @@ export const SETTLE_SEC = 0.5;
 const SELLABLE = ['cyber_stash', 'lab_sample'] as const;
 const NAMES: Record<StationId, string> = {
   laptop: 'Laptop', tool_locker: 'Tool Locker', key_rack: 'Key Rack', corkboard: 'Corkboard', cash_stash: 'Cash Stash', hidden_safe: 'Hidden Safe', bed: 'Bed',
-  fleet_screen: 'Fleet Screen', printer: 'Money Printer', rat_pen: 'Rat Pen', fuse_box: 'Fuse Box', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Harbor Credit Bank',
+  fleet_screen: 'Fleet Screen', printer: 'Money Printer', rat_pen: 'Rat Pen', fuse_box: 'Fuse Box', front_safe: 'Back office safe', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Harbor Credit Bank',
   fence: 'Fence', casino: 'Casino Table', precinct: 'Impound window', keypad: 'For Sale Keypad', loan_shark: 'Loan Shark', trunk: 'Vehicle Trunk',
   bait_shop: 'Bait Shop', cracker: 'The Cracker',
 };
@@ -106,6 +107,13 @@ export class ItemScreens {
   private turned: { from: string; to: string; untilSec: number } | null = null;
 
   constructor(private sim: GameSimulation) {}
+
+  private transfer?: { taking: boolean; start: number };
+
+  public safeWork() {
+    if (this.open?.id !== 'front_safe') return undefined;
+    return !this.transfer ? 'open' as const : this.transfer.taking ? 'take' as const : 'stack' as const;
+  }
 
   /** Everything usable from where you stand, best first */
   public stations(me: AgentState): Station[] {
@@ -156,6 +164,8 @@ export class ItemScreens {
       add('keypad', building.id, getHideoutKeypadWorldPos(building), false);
     }
 
+    const safe = sim.nearFrontSafe(me);
+    if (safe) found.push(safe);
     const front = sim.city.frontBusinesses.find((f) => flat(me.pos, f) < 4 && Math.abs(me.pos.y - f.baseY) < 3);
     if (front) add('front', front.id, front, false, front.name);
     const { impound_counter: impound, bank_counter: bank, loan_shark: shark } = sim.city.placements;
@@ -203,6 +213,7 @@ export class ItemScreens {
 
   public openStation(s: Station): void {
     if (s.id === 'cracker') return this.sim.lockedCrates.use(this.sim.getLocalAgent()); // no screen: the reel floats over his bench (#15)
+    this.transfer = undefined;
     this.open = { id: s.id, ref: s.ref, atSec: this.sim.elapsedSec };
     this.put = false;
     this.turned = null;
@@ -218,6 +229,7 @@ export class ItemScreens {
   }
 
   public close(): void {
+    this.transfer = undefined;
     this.open = null;
   }
 
@@ -229,7 +241,22 @@ export class ItemScreens {
       if (!me.alive || me.vehicleId || this.sim.placementPreview?.active || !this.sim.nearTrunkVehicle(me, open.ref)) this.close();
       return;
     }
-    if (!this.stations(me).some((s) => s.id === open.id && s.ref === open.ref)) this.close();
+    if (!this.stations(me).some((s) => s.id === open.id && s.ref === open.ref)) return this.close();
+    if (open.id === 'front_safe' && this.transfer && this.sim.elapsedSec - this.transfer.start >= 1.2) {
+      const { taking } = this.transfer;
+      this.transfer = undefined;
+      const sim = this.sim, c = sim.career;
+      // Commit only at the end. Officers may have seized it during the reach.
+      if (taking) {
+        if (c.activeRaid?.frontId === open.ref) emptyRaidedSafe(c, (text, tone) => sim.sandbox.pushEvent(text, tone));
+        else c.dirtyCash += seizeFrontSafe(c, open.ref);
+        saveCareerToStorage(c);
+      } else if (c.activeRaid?.frontId !== open.ref) {
+        const res = launderAtFront(c, sim.city, open.ref, () => sim.rng.next());
+        if (res.ok) sim.frontRaid.seized.delete(open.ref);
+        sim.sandbox.pushEvent(res.msg, res.raided ? 'alert' : res.ok ? 'success' : 'info');
+      }
+    }
   }
 
   /** [E] while a screen is open */
@@ -248,7 +275,8 @@ export class ItemScreens {
         const hide = sim.hideableInHands(me);
         return `[E] ${s.name}${hide ? ` · hide the ${ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label}` : ''}`;
       }
-      case 'front': return `[E] ${s.name}${c.activeRaid?.frontId === s.ref && cashInFrontSafe(c, s.ref) > 0 ? ' · empty the safe' : c.ownedFrontIds.includes(s.ref) ? ' · launder' : ' · for sale'}`;
+      case 'front_safe': return '[E] Open safe';
+      case 'front': return '[E] ' + s.name + (c.ownedFrontIds.includes(s.ref) ? ' - launder at the back safe' : ' - for sale');
       case 'auto_bay': return `[E] ${s.name} · repairs and bumpers`;
       case 'printer': {
         const card = this.printerView(s.ref);
@@ -336,6 +364,7 @@ export class ItemScreens {
         view.main = penMain(c, pen);
         break;
       }
+      case 'front_safe':
       case 'front': {
         const def = sim.city.frontBusinesses.find((f) => f.id === open.ref)!;
         const owned = c.ownedFrontIds.includes(def.id);
@@ -352,13 +381,12 @@ export class ItemScreens {
         const seized = sim.frontRaid.seized.get(def.id);
         if (seized && !view.front.inSafe) view.front.seized = seized;
         if (def.kind === 'auto_respray') view.vehicle = this.vehicleView();
-        if (owned && raid) {
-          // a raid on: the one thing to do at the counter is get the cash out before the police do
-          main('empty', view.front.inSafe ? `Empty the safe · ${usd(view.front.inSafe)}` : 'Empty the safe', !view.front.inSafe && 'The safe is empty');
-        } else if (owned) {
-          main('launder', amount ? `Launder ${usd(amount)}` : 'Launder',
-            refuses ? 'Too hot. Lose the cops first' : !left ? 'Full for today. Come back tomorrow' : !amount && 'No Dirty Cash on you');
-        } else {
+        if (open.id === 'front_safe') {
+          if (this.transfer) view.transfer = { taking: this.transfer.taking, progress: Math.min(1, (sim.elapsedSec - this.transfer.start) / 1.2) };
+          else if (view.front.inSafe && (raid || !amount || refuses)) main('empty', 'Grab bundles');
+          else main('launder', 'Stack bundles', raid ? 'Raid in progress' : refuses ? 'Too hot' : !left ? 'Full for today' : !amount && 'No Dirty Cash');
+        } else if (owned) main('done', 'Use the safe in back');
+        else {
           const clean = c.cleanCash + c.bankCash >= def.costClean;
           main('buy', `Buy · ${usd(def.costClean)} Clean`,
             !clean && 'Not enough Clean Cash — clean Dirty Cash at the Casino first', 'clean');
@@ -539,16 +567,15 @@ export class ItemScreens {
         if ((action === 'flip' ? flipBreaker : action === 'up' ? raiseBreaker : powerNow)(c, key)) saveCareerToStorage(c);
         return;
 
+      case 'front:done': return this.close();
       case 'front:buy': return say(buyFrontBusiness(c, sim.city, open.ref, key === 'dirty' ? 'dirty' : key === 'clean' ? 'clean' : undefined));
-      case 'front:empty': {
-        if (c.activeRaid?.frontId !== open.ref) return;
-        if (emptyRaidedSafe(c, (text, tone) => sim.sandbox.pushEvent(text, tone)) > 0) saveCareerToStorage(c);
-        return;
-      }
-      case 'front:launder': {
-        const res = launderAtFront(c, sim.city, open.ref, () => sim.rng.next());
-        if (res.ok) sim.frontRaid.seized.delete(open.ref);
-        sim.sandbox.pushEvent(res.msg, res.raided ? 'alert' : res.ok ? 'success' : 'info');
+      case 'front_safe:empty':
+      case 'front_safe:launder': {
+        if (this.transfer) return;
+        const taking = action === 'empty';
+        const v = this.view();
+        if (taking ? !v?.front?.inSafe : v?.main?.action !== 'launder' || v.main.blocked) return;
+        this.transfer = { taking, start: sim.elapsedSec };
         return;
       }
       case 'front:repair':
