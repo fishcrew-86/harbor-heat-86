@@ -22,8 +22,8 @@ Every enterable building in Harbor City belongs to one of **four Verticality Tie
 
 | Verticality Tier | Playable Levels | Typical Buildings | Vertical Connections |
 | :--- | :--- | :--- | :--- |
-| **Tier 1** | **F1 + Roof** | Quick Stops, small shops, starter hideout bays, diners, liquor stores | Street-level interior (`F1`) + walkable roof via exterior ladder, service stair, or adjacent ramp. |
-| **Tier 2** | **F1 → F2 + Roof** | Mid-size interiors, industrial warehouses, motel annexes, Precinct / City Hall | Interior staircase + `F2` mezzanine/catwalk/balcony + roof access hatch or stair. |
+| **Tier 1** | **F1 + Roof** | Quick Stops, small shops, garage Hideouts, diners, liquor stores | Street-level interior (`F1`) + walkable roof via exterior ladder, service stair, or adjacent ramp. |
+| **Tier 2** | **F1 → F2 + Roof** | Mid-size interiors, industrial warehouses, motel annexes, starter apartments, Precinct / City Hall | Interior staircase + `F2` mezzanine/catwalk/balcony + roof access hatch or stair. |
 | **Tier 3** | **F1 → F2 → F3 / Roof** | Large Big Scores (Harbor Credit Bank, Armored Depot, Evidence Lockup) | Interior stairs across `F1–F3` + **OTIS** passenger/service elevator + roof hatch/helipad + elevated skybridge or roof-jump links to neighbouring decks. |
 | **Tier 4** | **F1 → F2 → F3 → F4 / Roof** *(+ Skyscraper `F10` Express)* | Mega Big Scores (Pierlight Casino-Hotel, Art Gallery) & Downtown Skyscrapers | Grand staircases + **OTIS** elevators (including **F1 → F10 Express Shaft** on skyscrapers) + elevated skybridges between adjacent towers + rooftop helipads & sky-ramps. |
 
