@@ -67,7 +67,10 @@ function solidAround(city: CityConfig, x: number, z: number, y: number): boolean
 
 export function stepVehiclePhysics(
   v: VehicleState,
-  input: Pick<PlayerInput, 'throttle' | 'steer' | 'handbrake' | 'shiftUp' | 'shiftDown' | 'recover' | 'flightPitch'>,
+  input: Pick<PlayerInput, 'throttle' | 'steer' | 'handbrake' | 'shiftUp' | 'shiftDown' | 'recover' | 'flightPitch'> & {
+    /** on a winch's hook: a wreck's wheels roll instead of staying locked (#865) */
+    towed?: boolean;
+  },
   city: CityConfig,
   colliders: SolidBox[],
   dt: number,
@@ -110,7 +113,7 @@ export function stepVehiclePhysics(
 
   // Disabled vehicle coasts to a halt until repaired
   const effThrottle = v.disabled ? 0 : input.throttle;
-  const effHandbrake = v.disabled ? true : input.handbrake;
+  const effHandbrake = v.disabled ? !input.towed : input.handbrake;
 
   if (input.shiftUp && v.gear < 5) v.gear = v.gear === -1 ? 1 : v.gear + 1;
   else if (input.shiftDown && v.gear > -1) v.gear = v.gear === 1 ? -1 : v.gear - 1;
@@ -131,7 +134,7 @@ export function stepVehiclePhysics(
   const cargo = computeGroundCargoFactors(computeCargoLoadRatio(v));
   const healthFactor = v.disabled ? 0 : 0.72 + 0.28 * (v.health / v.maxHealth);
   const rims = flatHandling(v);
-  const maxSpeed = Math.min(rims.topSpeed, spec.maxSpeed * healthFactor * cargo.maxSpeedScale);
+  const maxSpeed = input.towed && v.disabled ? 11 : Math.min(rims.topSpeed, spec.maxSpeed * healthFactor * cargo.maxSpeedScale);
   const reverseMax = 11.0;
 
   const targetSteer = clamp(input.steer, -1, 1);
@@ -470,13 +473,26 @@ export function resolveVehicleToVehicleCollisions(vehicles: VehicleState[]): Veh
           // who rammed whom: the one driving into the other faster, going in (the hit itself passes that speed on)
           const intoB = a.vel.x * nx + a.vel.z * nz;
           const intoA = -(b.vel.x * nx + b.vel.z * nz);
-          const impulse = -relNormal * 1.1;
+          const impulse = -relNormal * 1.18;
           a.vel.x -= nx * impulse * ratioA;
           a.vel.z -= nz * impulse * ratioA;
           b.vel.x += nx * impulse * ratioB;
           b.vel.z += nz * impulse * ratioB;
 
           const impactSpeed = -relNormal;
+          // Off-center hits impart yaw torque/spin proportional to lever arm and mass ratio (#704)
+          if (impactSpeed > 2.5) {
+            const midX = (a.pos.x + b.pos.x) * 0.5;
+            const midZ = (a.pos.z + b.pos.z) * 0.5;
+            const rxA = midX - a.pos.x, rzA = midZ - a.pos.z;
+            const rxB = midX - b.pos.x, rzB = midZ - b.pos.z;
+            const crossA = rzA * (-nx) - rxA * (-nz);
+            const crossB = rzB * nx - rxB * nz;
+            a.yaw += clamp(crossA * impulse * 0.018 * ratioA, -0.32, 0.32);
+            b.yaw += clamp(crossB * impulse * 0.018 * ratioB, -0.32, 0.32);
+          }
+          a.speed = a.vel.x * Math.sin(a.yaw) + a.vel.z * Math.cos(a.yaw);
+          b.speed = b.vel.x * Math.sin(b.yaw) + b.vel.z * Math.cos(b.yaw);
           if (impactSpeed > RAM_SPEED) {
             const attacker = intoB >= intoA ? a : b;
             const victim = attacker === a ? b : a;

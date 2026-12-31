@@ -1,4 +1,5 @@
 import { flatCount, needsRepair, newTyres, TYRE_COST } from './flatTyres';
+import { fixSolids, joinSolids } from './nearby';
 import { createIdGen, createSimRng, createTownClock, restoreTownClock, townHours, type SimIdGen, type SimRng, type TownClock } from './simClock';
 import { BAT_COOLDOWN, BAT_DAMAGE, BAT_RANGE, inBatCone, isBat } from './meleeBat';
 import { VEHICLE_PASSENGER_SEATS } from './passengerSeats';
@@ -28,6 +29,7 @@ import { Fishing } from './fishing';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { StreetOrderRuns } from './streetOrderRuns';
 import type { StreetOrder } from './streetOrders';
+import { prizeOf, spokenName } from './lockedCrates';
 import { LockedCratesModule, OPENING_LABEL } from './lockedCratesModule';
 import { GetawayRuns, isGetawayCar, type GetawayView } from './getaway';
 import { TimeTrials, type TrialView } from './timeTrials';
@@ -245,7 +247,7 @@ import {
   getDistrictAt,
   isInOutskirts,
   type SolidBox,
-  querySupportSurface, structuresNear,
+  querySupportSurface,
 } from './math';
 import { isBelowGround, sameLevel } from './belowGround';
 import { CHOP_ID } from '../data/chopShop';
@@ -461,7 +463,7 @@ function getCityColliders(city: CityConfig): Pick<CachedCityColliders, 'staticCo
   ) {
     return hit;
   }
-  const staticColliders = buildSolidColliders(city);
+  const staticColliders = fixSolids(buildSolidColliders(city));
   const shotColliders = [...staticColliders, ...buildShotFloorBoxes(city)];
   const entry: CachedCityColliders = {
     pillars: city.pillars,
@@ -661,7 +663,6 @@ export class GameSimulation {
   /** Cars the local player is driving, or jumped out of and that haven't stopped since */
   private setRolling = new Set<string>();
   /** Structures by area, for the many ground lookups of falling people */
-  private areas = new Map<string, CityConfig>();
   public policeStop: PoliceStop | null = null;
   /** Injectable for repeatable discretionary Search Zone checks. */
   public stopRoll: () => number;
@@ -838,7 +839,7 @@ export class GameSimulation {
     this.beaconBoxes = beaconFootBoxes(this.city);
     this.doorColliders = buildDoorColliders(this.doors);
     this.elevators = new Elevators(this.city);
-    this.solidColliders = [...this.staticColliders, ...this.doorColliders, ...this.elevators.colliders()];
+    this.solidColliders = joinSolids(this.staticColliders, this.doorColliders, this.elevators.colliders());
 
     this.roomSync = new RoomSyncAdapter(
       roomId,
@@ -1783,7 +1784,7 @@ export class GameSimulation {
     this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => p.id !== item.placedHideoutItemId);
     item.placedHideoutItemId = undefined;
     this.savePrinters();
-    this.sandbox.pushEvent(`Picked up the ${ITEM_TEMPLATES[item.kind].shortLabel}`, 'gold');
+    this.sandbox.pushEvent(`Picked up the ${spokenName(item)}`, 'gold');
   }
 
   public printerInfo(item: ItemEntity): PrinterCard | null {
@@ -2453,7 +2454,7 @@ export class GameSimulation {
     const grilles = this.vaults.solidsMoved;
     if (!doorsMoved && !lifts.moved && !grilles) return;
     if (doorsMoved || grilles) this.doorColliders = [...buildDoorColliders(this.doors), ...this.vaults.solids()];
-    this.solidColliders = [...this.staticColliders, ...this.doorColliders, ...this.elevators.colliders()];
+    this.solidColliders = joinSolids(this.staticColliders, this.doorColliders, this.elevators.colliders());
   }
 
   public isOwnedHideout(buildingId: string | null): boolean {
@@ -2788,9 +2789,9 @@ export class GameSimulation {
     local.slots[local.slots.indexOf(hide.id)] = null;
     hide.holderId = null;
     hide.consumed = true;
-    c.hiddenItems.push({ kind: hide.kind, value: hide.value, hideoutId: home.id, printer: hide.printer });
+    c.hiddenItems.push({ kind: hide.kind, ...(prizeOf(hide) ? { label: hide.label } : {}), value: hide.value, hideoutId: home.id, printer: hide.printer });
     saveCareerToStorage(c);
-    this.sandbox.pushEvent(`Stored ${ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label} in ${storageLabel}. A raid won't find it.`, 'success');
+    this.sandbox.pushEvent(`Stored ${spokenName(hide)} in ${storageLabel}. A raid won't find it.`, 'success');
     return true;
   }
 
@@ -2825,6 +2826,7 @@ export class GameSimulation {
     }
     const item = createItem(last.kind as keyof typeof ITEM_TEMPLATES, { ...local.pos });
     item.value = last.value;
+    if (prizeOf(last)) item.label = last.label!;
     item.printer = last.printer ?? item.printer;
     if (!giveItemToAgent(local, item)) {
       this.sandbox.pushEvent('Your hands are full. Put something down first.', 'info');
@@ -2833,7 +2835,7 @@ export class GameSimulation {
     this.items.push(item);
     this.career.hiddenItems.splice(index, 1);
     this.savePrinters();
-    this.sandbox.pushEvent(`Took the ${ITEM_TEMPLATES[last.kind]?.shortLabel ?? item.label} out of ${storageLabel}.`, 'success');
+    this.sandbox.pushEvent(`Took the ${spokenName(item)} out of ${storageLabel}.`, 'success');
   }
 
   /** Only Hideout furniture & equipment (never illicit loot crates/duffels) may be stowed in Placeable Inventory (#220 review). */
@@ -3754,9 +3756,9 @@ export class GameSimulation {
     }
     // vehicles meet props through their footprint (blockVehicles below); people on foot hit every standing prop
     this.stepWorldDoors(local, dt);
-    const activeColliders = barricadeColliders.length > 0 ? [...this.solidColliders, ...barricadeColliders] : this.solidColliders;
+    const activeColliders = barricadeColliders.length > 0 ? joinSolids(this.solidColliders, barricadeColliders) : this.solidColliders;
     this.stepRoomDoor(dt);
-    const footColliders = [...activeColliders, ...this.props.solid(), ...this.beaconBoxes];
+    const footColliders = joinSolids(activeColliders, this.props.solid(), this.beaconBoxes);
     const interior = this.currentHideoutBuilding(local);
     const room = interior && hiddenRoom(interior);
     if (interior) footColliders.push(...hideoutFixtures(interior));
@@ -3811,9 +3813,15 @@ export class GameSimulation {
     if (input.lockCar) {
       const v = this.getLocalVehicle();
       if (v) {
-        v.locked = !v.locked;
-        v.ownerId = local.id;
-        this.sandbox.pushEvent(`${v.label} ${v.locked ? 'LOCKED' : 'UNLOCKED'}`, 'info');
+        if (v.isPersonalOwned && v.ownerId === local.id) {
+          v.locked = !v.locked;
+          this.sandbox.pushEvent(`${v.label} ${v.locked ? 'LOCKED' : 'UNLOCKED'}`, 'info');
+        } else if (v.locked) {
+          v.locked = false;
+          this.sandbox.pushEvent(`${v.label} UNLOCKED`, 'info');
+        } else {
+          this.sandbox.pushEvent(`Cannot lock ${v.label} — you do not hold the key`, 'info');
+        }
       }
     }
 
@@ -4036,7 +4044,7 @@ export class GameSimulation {
           if (cmd && this.apart(v.pos, local.pos) > 10) cmd = unwedge(v, cmd, dt);
           this.noCarBoxes ??= closedToCars(this.city);
             const extraWalls = bot.isFleetDriver ? [] : closedTo(v, this.noCarBoxes);
-            const walls = extraWalls.length > 0 ? [...activeColliders, ...extraWalls] : activeColliders;
+            const walls = extraWalls.length > 0 ? joinSolids(activeColliders, extraWalls) : activeColliders;
             if (cmd) stepVehiclePhysics(v, bot.botState === 'police_pursuit' ? cmd : this.policeResponse.holdShort(v, cmd), this.city, walls, dt, false);
         }
       } else if (!sleeping) {
@@ -4996,7 +5004,7 @@ export class GameSimulation {
     return {
       // the 0.9 keeps a body beside a deck from popping up onto it; the pavement stands a little above the street
       groundAt: (x, z, y) => {
-        const { y: base, isWater } = querySupportSurface(structuresNear(this.city, x, z, this.areas), x, z, y - 0.9);
+        const { y: base, isWater } = querySupportSurface(this.city, x, z, y - 0.9);
         const pavement = this.population?.pavementAt(x, z, y);
         return pavement !== undefined && pavement > base && pavement <= y + 0.35 ? { y: pavement, isWater: false } : { y: base, isWater };
       },
@@ -6720,7 +6728,7 @@ export class GameSimulation {
       if (heldPrinter?.printer) return `[B] Place the ${ITEM_TEMPLATES[heldPrinter.kind].shortLabel} · Take it to the ${storageLabel} to hide it`;
       if (delivery?.blocked) return delivery.blocked;
       const hide = this.hideableInHands(local);
-      if (hide) return `Take the ${ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label} to the ${storageLabel} to hide it · [G] Place on floor`;
+      if (hide) return `Take the ${spokenName(hide)} to the ${storageLabel} to hide it · [G] Place on floor`;
       if (!busy) return `${hideoutBldg.name.toUpperCase()} (${storageLabel}) · [B] Place items`;
     }
 

@@ -5,6 +5,8 @@ import { createLockedCrateRig, isLockedCrateMesh } from './lockedCrateMesh';
 import { createCooler } from './coolerMesh';
 import { createBatteryBank, createVentFilter } from './powerGearMesh';
 import { createJewelryBag } from './storeHeistFx';
+import type { PrizeId } from '../sim/lockedCrates';
+import { createPrizeRig, prizeShown } from './prizeModels';
 import { createSeizedDuffel } from './bustMeshes';
 import { createArtItem, type FreightCargo } from './itemMeshes';
 import { createLaptop } from './laptopMesh';
@@ -112,6 +114,10 @@ export interface ItemRig {
   lidPivot?: THREE.Group;
   /** a ground glow shown only while the item lies loose (locked crates, #15) */
   halo?: THREE.Object3D;
+  /** The crate prize it is drawn as (#895) */
+  prize?: PrizeId;
+  /** In a hand it is held one way, and lies another */
+  syncHeld?: (inHand: boolean) => void;
   innerContentsGroup?: THREE.Group;
   lastContentsSig?: string;
   syncDispatch?: (routes: readonly string[]) => void;
@@ -901,7 +907,7 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
   (arm.userData.elbow as THREE.Group).quaternion.setFromUnitVectors(down, fore.applyQuaternion(arm.quaternion.clone().invert()));
 }
 
-export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { category?: ItemEntity['category']; freightCargo?: FreightCargo }): ItemRig {
+export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { label?: string; category?: ItemEntity['category']; freightCargo?: FreightCargo }): ItemRig {
   if (item.kind === 'street_package' || isParcel(item)) return createParcel(item.category === 'bulk');
   if (item.kind === 'laptop') return createLaptop();
   if (isEssential(item.kind)) return createEssential(item.kind);
@@ -917,6 +923,8 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
   if (item.kind === 'tool_locker') return createLocker();
   if (isLockedCrateMesh(item.kind)) return createLockedCrateRig(item.kind);
   if (item.kind === 'rat_pen') return createRatPen();
+  const prize = prizeShown(item);
+  if (prize) return createPrizeRig(prize);
   // the shapes below stand in when the Blender models aren't loaded
   const art = createArtItem(item.kind, item.freightCargo);
   if (art) return art;
@@ -1127,6 +1135,7 @@ export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEnti
     rig.gun.root.rotation.z = dropped ? Math.PI / 2 : 0;
     rig.gun.root.position.y = dropped ? -0.115 : 0;
   }
+  rig.syncHeld?.(item.holderId !== null);
   const hidden = item.consumed || item.inVehicleTrunkId !== null;
   rig.root.visible = !hidden;
   if (hidden) return;

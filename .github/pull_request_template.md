@@ -12,7 +12,7 @@
 - [ ] `npm run typecheck` passes (0 errors)
 - [ ] `npm run verify:spatial` passes (0 errors)
 - [ ] `npm run build` succeeds
-- [ ] `npm run test:scenarios` passes (add or update a scenario when you change a gameplay loop)
+- [ ] Scenarios for this change pass locally, and all of them pass on GitHub (add or update a scenario when you change a gameplay loop)
 - [ ] Scoped to **one issue** (`Closes #N` above); follow-ups go in a new PR
 - [ ] The developer saw the result and approved it (or moved on without tweaks) before this was marked ready
 - [ ] Player-facing change (visuals, HUD, motion, sound, feel, map): **blind reviewer** picked it, ≥90% confidence, no regressions (table below), or N/A for pure logic
@@ -21,7 +21,7 @@
 - [ ] No secrets or local machine paths (`C:\Users\...`) committed
 
 ## Screenshots & Audio Previews
-<!-- Attach/link in-game screenshots (before/after for visual edits, key angles for new additions) and playable audio files (e.g. .wav from `npm run look -- sound ...`, before/after for sound edits) so approvers can see and listen directly. Upload videos with `node scripts/pr-media.mjs gist --dir <dir>` so they play on phones. Write "N/A: logic only" if neither applies. Never commit capture files or paste local paths. -->
+<!-- Attach/link in-game screenshots (before/after for visual edits, key angles for new additions) and playable audio files (e.g. .wav from `npm run look -- sound ...`, before/after for sound edits) so approvers can see and listen directly. Add clips and sounds with `node scripts/pr-media.mjs attach --pr <n> --dir <dir> --body-file <md>` so they play on this page. Write "N/A: logic only" if neither applies. Never commit capture files or paste local paths. -->
 
 ## Blind Review
 <!-- | Question | Picked ours? | Confidence | Rounds | — or "N/A: logic only, covered by scenario <name>" -->
