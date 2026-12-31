@@ -10,7 +10,7 @@ import { createDamageSmoke, SMOKE_ENGINE } from './damageSmoke';
 import { batchStaticMeshes } from './staticBatcher';
 import { tyreSwapper } from './shreddedTyre';
 import { mountVehicleModel } from './vehicleModels';
-import { createTowGear, TOW_PARTS, type TowGear } from './towGear';
+import { createTowGear, towBeacons, TOW_PARTS, type TowGear } from './towGear';
 
 const flat = (color: number, roughness: number, metalness: number) => new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true });
 const lit = (color: number, day: number, night: number) => glowsAtNight(new THREE.MeshStandardMaterial({ color, emissive: color, flatShading: true }), 'emissiveIntensity', day, night);
@@ -120,17 +120,19 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       bodyGroup.add(door);
     }
 
+  const beacons = kind === 'tow_truck' ? towBeacons() : undefined;
   const rig: Pick<VehicleRig, 'hatch' | 'far' | 'tyres'> = {}; // filled in once the model has loaded
   let dials: Record<'steer' | 'needle_speed' | 'needle_rpm', THREE.Object3D> | undefined;
-  mountVehicleModel(kind, root, bodyGroup, { ...roadPaint(), skin: chassisMat, accent: flat(v.accentColor, 0.4, 0.2), ...sirens }, [width, height * 0.6, length], (part) => {
+  mountVehicleModel(kind, root, bodyGroup, { ...roadPaint(), skin: chassisMat, accent: flat(v.accentColor, 0.4, 0.2), ...sirens, ...beacons }, [width, height * 0.6, length], (part) => {
     dials = { steer: part('steer'), needle_speed: part('needle_speed'), needle_rpm: part('needle_rpm') };
     glass = part('glass');
     const cabinPart = part('cabin');
     for (const o of [cabinPart, dials.steer]) o.traverse((m) => { if (m instanceof THREE.Mesh) m.material = cabinPaint(m.material, o !== cabinPart); });
     // each part is rigid in itself, so its own pieces can still be merged (after painting: merging bakes the colours in)
+    const own = [chassisMat, ...Object.values(beacons ?? {})];
     const merge = (o: THREE.Object3D) => {
-      batchStaticMeshes(o, [chassisMat], { singleCell: true });
-      packCity(o, [chassisMat], { singleCell: true, tag: 'car' }); // then into one mesh, whatever the finish
+      batchStaticMeshes(o, own, { singleCell: true });
+      packCity(o, own, { singleCell: true, tag: 'car' }); // then into one mesh, whatever the finish
     };
     rig.tyres = tyreSwapper(part('wheel'), at.wheelR, [3, 2, 1, 0].map((i) => hubs[i]), merge);
     for (const name of ['wheel', 'trunk', 'door_l', 'door_r', 'cabin', 'steer', 'hatch', ...(kind === 'tow_truck' ? TOW_PARTS : [])]) merge(part(name));
@@ -153,7 +155,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       hinge.add(o);
     };
     if (kind === 'offroad') rig.hatch = part('hatch');
-    if (kind === 'tow_truck') gear = createTowGear(part);
+    if (kind === 'tow_truck') gear = createTowGear(part, beacons!);
     if (at.opens) hang(trunkPivot, 'trunk');
     else rearDoors.forEach((d, i) => hang(d, i ? 'door_r' : 'door_l'));
     const cabin = new THREE.LOD();

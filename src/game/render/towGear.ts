@@ -11,10 +11,17 @@ const FOLDED = 1.45;
 /** With a car on it, its far end rides this much higher (radians) */
 const LADEN = 0.24;
 
+/** The two roof beacons' own paint: dull amber until the winch is at work */
+export function towBeacons() {
+  const lens = () => new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: DULL, roughness: 0.3 });
+  return { beaconL: lens(), beaconR: lens() };
+}
+const DULL = 0.15;
+
 export type TowGear = ReturnType<typeof createTowGear>;
 
 /** The winch, hook, wheel-lift and beacons follow the truck's `winch` */
-export function createTowGear(part: (name: string) => THREE.Object3D) {
+export function createTowGear(part: (name: string) => THREE.Object3D, lamps: ReturnType<typeof towBeacons>) {
   const [drum, pulley, hook, lift, beaconL, beaconR] = TOW_PARTS.map(part);
   drum.rotation.order = pulley.rotation.order = 'XYZ';
   lift.rotation.x = FOLDED;
@@ -37,6 +44,9 @@ export function createTowGear(part: (name: string) => THREE.Object3D) {
       if (working) lastTurn += dt * 6;
       beaconL.rotation.y = lastTurn;
       beaconR.rotation.y = Math.PI - lastTurn;
+      // each flares as its mirror swings past, one after the other
+      lamps.beaconL.emissiveIntensity = working ? 0.5 + 3 * Math.max(0, Math.cos(lastTurn)) : DULL;
+      lamps.beaconR.emissiveIntensity = working ? 0.5 + 3 * Math.max(0, -Math.cos(lastTurn)) : DULL;
     },
   };
 }
