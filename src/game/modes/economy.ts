@@ -378,6 +378,15 @@ export function bustFine(heat: number, seized: ItemKind[]): number {
   return heat * BUST_FINE_PER_HEAT + seized.reduce((sum, k) => sum + (ITEM_TEMPLATES[k]?.bustFine ?? 0), 0);
 }
 
+/** Pay a bill from clean cash (Bank first, then Wallet); whatever you can't cover becomes Loan Shark Debt */
+export function chargeFine(state: CareerEconomyState, amount: number): { paid: number; toDebt: number } {
+  const paid = Math.min(amount, cleanFunds(state));
+  if (paid > 0) payClean(state, paid);
+  const toDebt = amount - paid;
+  state.loanSharkDebt += toDebt;
+  return { paid, toDebt };
+}
+
 /** Impound fee (#44): pay it in clean cash at the precinct counter to get a busted car back */
 export const IMPOUND_FEE = 500;
 export const IMPOUND_WHERE = 'at the impound window, left of the precinct doors (or inside at the Booking Desk)';
@@ -531,6 +540,11 @@ export function updateBridgeRoadblocks(
     state.blockedBridgeIds = [];
     return;
   }
+  // Citywide lockdown (#47): every exit bridge closes
+  if (heat >= HEAT.citywide) {
+    state.blockedBridgeIds = exitBridges.map((b) => b.id);
+    return;
+  }
   if (state.blockedBridgeIds.length === 2) return;
   // Dynamically barricade 2 of the 3 Exit Bridges, leaving 1 shifting bridge open!
   const openIdx = Math.floor((clock.timeSec / 35 + clock.day) % exitBridges.length);
@@ -562,7 +576,7 @@ export function tickCareerEconomy(
 
   // City Front Raids (Raids ONLY hit City Fronts—never Outskirts Hideout!). The officers and the safe timer are
   // sim/frontRaidTeam.ts (#517); this only starts one.
-  if (!state.activeRaid && state.ownedFrontIds.length > 0 && state.heat >= HEAT.lockdown && !inOutskirts && roll() < dt * 0.012) {
+  if (!state.activeRaid && state.ownedFrontIds.length > 0 && state.heat >= HEAT.frontRaid && !inOutskirts && roll() < dt * 0.012) {
     const frontId = state.ownedFrontIds[Math.floor(roll() * state.ownedFrontIds.length)];
     const front = city.frontBusinesses.find((f) => f.id === frontId);
     if (front) {

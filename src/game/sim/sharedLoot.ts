@@ -14,7 +14,7 @@ const SAVED_PICKUPS = 50;
 const isLoot = (kind: ItemKind): boolean => isGun(kind) || LOOT_KINDS.includes(kind);
 /** Cargo of a job, furniture and crates of a run belong to one player and stay in their game */
 const canShare = (i: ItemEntity): boolean =>
-  isLoot(i.kind) && !i.chute && !i.freightJobId && !i.movingOwner && !i.placedHideoutItemId && !i.secretStashId;
+  isLoot(i.kind) && !i.chute && !i.freightJobId && !i.movingOwner && !i.placedHideoutItemId && !i.secretStashId && !i.heistLoot;
 
 interface Room {
   readonly peerId: string;

@@ -417,8 +417,7 @@ export const storeParcelScenarios: { name: string; run: (h: AgentHarness) => voi
   scenario('going down leaves your order with you', (h) => {
     const { sim } = h, me = emptyHands(h);
     const parcel = giveParcel(sim, DRILL);
-    const gang = sim.agents.find((a) => a.gang)!;
-    sim['gangKnockdown'](me, gang);
+    sim.wakeAtHospital(me, 'Pier Rats'); // nobody helped after a gang shot you (#47)
     h.wait(0.2);
     expect(parcel.holderId === me.id && sim.career.order?.carrier === me.id && live(h).length === 1, 'you paid for it and still have it');
   }),

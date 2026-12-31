@@ -1,6 +1,7 @@
 import { pretendFriend } from './pretendFriend';
 import { ITEM_TEMPLATES } from '../data/itemConfig';
 import type { ItemKind, UtilityToolId, VehicleArchetypeId } from '../data/types';
+import type { CriticalCause } from '../sim/critical';
 import { AgentHarness, type ButtonAction, type GotoOptions, type HoldInput, type MenuAction } from './agentHarness';
 
 /**
@@ -20,7 +21,7 @@ export type HarnessCommand =
   | { cmd: 'screen'; action: string; key?: string }
   | { cmd: 'reset'; seed?: number }
   | { cmd: 'friend'; say?: string; ping?: string; bay?: number; ahead?: number; pingAhead?: number; side?: number }
-  | { cmd: 'cheat'; teleport?: { x: number; z: number; y?: number; yaw?: number }; clean?: number; dirty?: number; debt?: number; heat?: number; exposure?: number; raidAtSec?: number; frontRaid?: { front: string; safe?: number }; giveItem?: ItemKind; giveTool?: UtilityToolId; giveVehicle?: VehicleArchetypeId; placePreview?: ItemKind; placeCivilian?: { x: number; z: number }; rollCar?: number; downedFriend?: string; station?: string; summon?: 'police' | 'gang' | 'friend_police'; fish?: string; carHealth?: number; car?: string };
+  | { cmd: 'cheat'; teleport?: { x: number; z: number; y?: number; yaw?: number }; clean?: number; dirty?: number; debt?: number; heat?: number; exposure?: number; raidAtSec?: number; crateSeed?: number; frontRaid?: { front: string; safe?: number }; giveItem?: ItemKind; giveTool?: UtilityToolId; giveVehicle?: VehicleArchetypeId; placePreview?: ItemKind; placeCivilian?: { x: number; z: number }; rollCar?: number; downedFriend?: string; injured?: CriticalCause; station?: string; cashPrompt?: string; summon?: 'police' | 'gang' | 'friend_police'; fish?: string; carHealth?: number; car?: string };
 
 export interface CommandResponse {
   ok: boolean;
@@ -36,18 +37,18 @@ export const HELP = {
     observe: '{cmd:"observe", radius?:45} — what you see: player, vehicle, wallet, heat, job, prompt, new events, nearby vehicles/items/agents/places',
     pois: '{cmd:"pois"} — every named place you can goto (interiors, heists, freight/chop/recycling/taxi, fronts, secret stashes, bridges, bays)',
     goto: '{cmd:"goto", target, timeoutSec?:90, radius?, fast?:false, walkInside?:true} — autopilot along roads. target = POI id | alias (hideout, fence, bank, lab, laundromat, chop_shop, recycling) | job | waypoint | vehicle/item id | "x,z"',
-    press: '{cmd:"press", button} — one-tick button: interact(E) hold_interact(hold E) enter_exit(F) drop(G) hand_off(T) toggle_mask(X) fire suppressor(Q) jump(Space) recover(R; on foot: reload) lock(K) radio_prev(,) radio_next(.) shift_up shift_down slot_1..3',
+    press: '{cmd:"press", button} — one-tick button: interact(E) hold_interact(hold E) enter_exit drop(G) give(F: what you hold, or cash with an empty hand) toggle_mask(X) fire suppressor(Q) jump(Space) recover(R; on foot: reload) lock(K) radio_prev(,) radio_next(.) shift_up shift_down slot_1..3',
     hold: '{cmd:"hold", input:{throttle?,steer?,strafe?,handbrake?,sprint?,aim?,fire?,interact?,turnDeg?,mouseX?,mouseY?}, seconds} — raw driving/walking. steer>0 turns RIGHT in a vehicle; turnDeg>0 turns right on foot',
     wait: '{cmd:"wait", seconds} — let time pass (heists progress while you stay close, heat cools in Outskirts)',
-    menu: '{cmd:"menu", action} — phone buttons: accept_freight freight:<0-5> getaway:<job id> getaway:cancel text:accept text:decline (the street order waiting under Texts; then goto waypoint)',
-    screen: '{cmd:"screen", action, key?} — a button on the open item screen (press interact at a usable item or counter opens it; interact again presses obs.screen.main; close shuts it). laptop: order <product> | route | place <id|keys> | sell <id> | stow | pack | fleet_hire <vans you have> | fleet_route <van>:<east|pier|rats|fronts|park> | fleet_find <van> | fleet_dismiss <van>. tool_locker: store/take/protect <key> | pack. key_rack: key <vehicle id> | pack. cash_stash: put | take | pack. hidden_safe: hide_item | hide_cash | take_cash | take_item <n>. bed: rest | pack. fleet_screen: job | pack. printer: collect | pick_up. front: buy | launder | repair | bumper. auto_bay: repair | bumper | exit. bank: deposit | withdraw <amount>. fence: sell. bait_shop: buy | sell [mullet|catfish|bass|butterfly] (no kind = all). precinct: pay <vehicle id>. loan_shark: pay [amount]. keypad: buy',
+    menu: '{cmd:"menu", action} — phone buttons: accept_freight freight:<0-5> getaway:<job id> getaway:cancel trial:<downtown|exchange|marsh|slide> (pins the start line) trial:cancel text:accept text:decline (the street order waiting under Texts; then goto waypoint)',
+    screen: '{cmd:"screen", action, key?} — a button on the open item screen (press interact at a usable item or counter opens it; interact again presses obs.screen.main; close shuts it). laptop: order <product> | route | place <id|keys> | sell <id> | stow | pack | fleet_hire <vans you have> | fleet_route <van>:<east|pier|rats|fronts|park> | fleet_find <van> | fleet_dismiss <van>. tool_locker: store/take/protect <key> | pack. key_rack: key <vehicle id> | pack. cash_stash: put | take | pack. hidden_safe: hide_item | hide_cash | take_cash | take_item <n>. bed: rest | pack. fleet_screen: job | pack. printer: collect | pick_up. front: buy | launder | repair | bumper. auto_bay: repair | bumper | exit. bank: deposit | withdraw <amount>. fence: sell. bait_shop: buy | sell [mullet|catfish|bass|butterfly] (no kind = all). precinct: pay <vehicle id>. loan_shark: pay [amount]. cracker: open [crate id]. keypad: buy',
     reset: '{cmd:"reset", seed?} — fresh career & world',
     friend: '{cmd:"friend", say?, ping?:here|danger|ride, bay?, ahead?, pingAhead?, side?} — a pretend friend in front of you says a line or pings a spot (crew chat #760); for captures',
-    cheat: '{cmd:"cheat", teleport?:{x,z}, clean?, dirty?, debt?, heat?, exposure?, raidAtSec? (schedule a hideout raid at this day-clock second; 0 = now), frontRaid?:{front,safe?} (own that Front, put safe$ Dirty in its safe, police raid it now), giveItem?, giveTool?, giveVehicle?:coupe|sedan|van|truck|pickup|muscle|offroad|exotic, placeCivilian?:{x,z}, rollCar?:<m/s> (out of your car, which rolls at you from 12 m behind), station?:<screen id or front id> (go there and open its screen), summon?:police|gang|friend_police (park a police or gang car 10 m ahead; a gang turns hostile; friend_police: the chasing cruiser of a pretend friend), fish?:<id>:<lb> (what takes the line already in the water), carHealth?:0..1 (health of car?:<vehicle id>, or the car you are in; 0 wrecks it)} — test setup only; do not use when judging normal play',
+    cheat: '{cmd:"cheat", teleport?:{x,z}, clean?, dirty?, debt?, heat?, exposure?, raidAtSec? (schedule a hideout raid at this day-clock second; 0 = now), crateSeed? (the next locked crate opened rolls this seed), frontRaid?:{front,safe?} (own that Front, put safe$ Dirty in its safe, police raid it now), giveItem?, giveTool?, giveVehicle?:coupe|sedan|van|truck|pickup|muscle|offroad|exotic, placeCivilian?:{x,z}, rollCar?:<m/s> (out of your car, which rolls at you from 12 m behind), station?:<screen id or front id> (go there and open its screen), cashPrompt?:<name>[:<step 0-4>][:dirty] (show the give-cash prompt for a pretend friend, for captures), summon?:police|gang|friend_police (park a police or gang car 10 m ahead; a gang turns hostile; friend_police: the chasing cruiser of a pretend friend), fish?:<id>:<lb> (what takes the line already in the water), carHealth?:0..1 (health of car?:<vehicle id>, or the car you are in; 0 wrecks it)} — test setup only; do not use when judging normal play',
   },
   tips: [
     'Bearings are compass degrees: 0 = North (toward the city core, -Z), 90 = East. dir = ahead/left/right/behind relative to you.',
-    'The prompt field shows what [E]/[F]/[T] would do right now.',
+    'The prompt field shows what [E]/[F] would do right now.',
     'Outskirts (south of the canal) is safe: heat cools there and police cannot bust you.',
     'Heat >= 3 barricades 2 of 3 exit bridges; goto routes around blockedBridges automatically.',
   ],
@@ -123,8 +124,13 @@ export function runCommand(h: AgentHarness, c: HarnessCommand): CommandResponse 
           h.cheatGiveTool(c.giveTool);
           done.push(`tool:${c.giveTool}`);
         }
+        if (c.crateSeed !== undefined) {
+          h.sim.lockedCrates.forcedSeed = Number(c.crateSeed);
+          done.push(`crateSeed:${c.crateSeed}`);
+        }
         if (c.summon) done.push(`summon:${(c.summon === 'friend_police' ? h.cheatFriendPolice() : h.cheatSummonCrew(c.summon)) ?? 'none'}`);
         if (c.downedFriend) done.push(`downedFriend:${h.cheatDownedFriend(c.downedFriend)}`);
+        if (c.injured) done.push(`injured:${h.cheatInjured(c.injured)}`);
         if (c.rollCar !== undefined) done.push(`rollCar:${h.cheatRollCarAt(Number(c.rollCar)) ?? 'no car'}`);
         if (c.placeCivilian) done.push(`civilian:${h.cheatPlaceCivilian(Number(c.placeCivilian.x), Number(c.placeCivilian.z))}`);
         if (c.placePreview) {
@@ -136,6 +142,11 @@ export function runCommand(h: AgentHarness, c: HarnessCommand): CommandResponse 
         if (c.station) {
           h.cheatStation(c.station);
           done.push(`station:${c.station}`);
+        }
+        if (c.cashPrompt) {
+          const [name, step, kind] = c.cashPrompt.split(':');
+          h.sim.cashGifts.stage(name, Number(step) || 0, kind === 'dirty');
+          done.push(`cashPrompt:${name}`);
         }
         if (c.fish) done.push(`fish:${h.cheatFish(c.fish)}`);
         if (c.carHealth !== undefined) done.push(`carHealth:${h.cheatCarHealth(Number(c.carHealth), c.car) ?? 'no car'}`);
@@ -244,11 +255,14 @@ export function parseWords(words: string[]): HarnessCommand {
         placeCivilian: civ ? { x: civ[0], z: civ[1] } : undefined,
         rollCar: num(flags.roll_car),
         downedFriend: typeof flags.downed_friend === 'string' ? flags.downed_friend : undefined,
+        injured: typeof flags.injured === 'string' ? flags.injured as CriticalCause : undefined,
         fish: typeof flags.fish === 'string' ? flags.fish : undefined,
         carHealth: num(flags.car_health),
         car: typeof flags.car === 'string' ? flags.car : undefined,
         station: typeof flags.station === 'string' ? flags.station : undefined,
+        cashPrompt: typeof flags.cash_prompt === 'string' ? flags.cash_prompt : undefined,
         placePreview: typeof flags.place_preview === 'string' ? (flags.place_preview as ItemKind) : undefined,
+        crateSeed: num(flags.crateseed),
         summon: flags.summon === 'police' || flags.summon === 'gang' || flags.summon === 'friend_police' ? flags.summon : undefined,
       };
     }

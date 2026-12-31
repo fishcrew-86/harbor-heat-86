@@ -80,7 +80,7 @@ export function packDuffel(items: readonly ItemEntity[], pos: Vec3, by: { id: st
   bag.bag = {
     leftSec: DUFFEL_SEC, by: by.id, byName: by.name.slice(0, 32),
     // a printer's own cash is not in here: the duffel never holds money
-    goods: items.map(({ kind, label, value, ammo, spareAmmo, suppressor }) => ({ kind, label, value, ammo, spareAmmo, suppressor })),
+    goods: items.map(({ kind, label, value, ammo, spareAmmo, suppressor, heistLoot }) => ({ kind, label, value, ammo, spareAmmo, suppressor, heistLoot: heistLoot && { ...heistLoot } })),
   };
   return bag;
 }
@@ -100,8 +100,8 @@ export function unpackDuffel(bag: ItemEntity, me: AgentState, items: ItemEntity[
   bag.consumed = true;
   bag.holderId = null;
   const goods: SeizedGood[] = bag.bag?.goods ?? [];
-  goods.forEach(({ kind, label, value, ammo, spareAmmo, suppressor }, n) => {
-    const item = Object.assign(createItem(kind, me.pos), { label, value, ammo, spareAmmo, suppressor });
+  goods.forEach(({ kind, label, value, ammo, spareAmmo, suppressor, heistLoot }, n) => {
+    const item = Object.assign(createItem(kind, me.pos), { label, value, ammo, spareAmmo, suppressor, heistLoot });
     items.push(item);
     claim(item);
     if (me.alive && !(me.vehicleId && item.category === 'bulk') && giveItemToAgent(me, item)) {

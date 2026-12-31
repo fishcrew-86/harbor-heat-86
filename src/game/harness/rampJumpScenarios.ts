@@ -65,6 +65,37 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     },
   },
   {
+    name: 'ramps: the four roof jumps need speed: 60 km/h lands a sedan, a coupe and a van on the roof, 35 km/h does not (#642)',
+    run: (h) => {
+      const { city } = h.sim;
+      for (const id of ['tideline_roof_jump', 'old_town_foundry_jump', 'exchange_terrace_jump', 'ramp_terrace_jump']) {
+        const roof = city.buildings.find((b) => b.id === ramp(h, id).landingTargetId)!, top = roof.baseY + roof.height;
+        expect(!city.ramps.some((r) => r.category === 'return' && !r.stairs && r.landingTargetId === roof.id), `${roof.name} should have no ramp straight up onto it`);
+        for (const archetype of ['sedan', 'coupe', 'van'] as const) for (const kmh of [35, 60]) {
+          const { r, car } = lineUp(h, archetype, id, -34);
+          let flew = false, down = false;
+          for (let i = 0; i < 600; i++) {
+            const past = (car.pos.x - r.x) * r.dirX + (car.pos.z - r.z) * r.dirZ > r.length / 2;
+            flew ||= past && !car.grounded;
+            down ||= flew && car.grounded && car.vel.y > -0.6;
+            h.hold({ throttle: down ? (car.speed > 0.5 ? -1 : 0) : car.speed < kmh / 3.6 ? 1 : 0 }, 1 / 60);
+          }
+          const where = `${id}, ${archetype} at ${kmh} km/h: ended at ${JSON.stringify(car.pos)}`;
+          if (kmh === 35) {
+            expect(car.pos.y < 0.5, `too slow should fall short (${where})`);
+            // and it isn't stuck in the gap: it can turn out sideways
+            const from = car.pos.x;
+            for (let i = 0; i < 1500 && Math.abs(car.pos.x - from) < 9; i++) {
+              const turned = Math.abs(Math.sin(car.yaw)) > 0.93, back = i % 150 >= 75;
+              h.hold(turned ? { throttle: 0.6 } : { throttle: back ? -0.6 : 0.6, steer: back ? -1 : 1 }, 1 / 60);
+            }
+            expect(Math.abs(car.pos.x - from) >= 9, `and should be able to drive out of the gap (${where}, then ${JSON.stringify(car.pos)})`);
+          } else expect(Math.abs(car.pos.y - top) < 0.4 && car.health > car.maxHealth * 0.9, `should land on the roof (${where}, health ${car.health})`);
+        }
+      }
+    },
+  },
+  {
     name: 'ramps: a jumping car leaves nose up, comes down nose first, squats on its springs and settles (#515)',
     run: (h) => {
       const { car, r } = lineUp(h, 'sedan', 'ramp_canal_stunt', -46);

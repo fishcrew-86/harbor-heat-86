@@ -333,7 +333,7 @@ export const custodyScenarios: { name: string; run: (h: AgentHarness) => void }[
         const view = () => a.sim.getSnapshot().custody;
         let v = view();
         expect(v?.stage === 'cell' && !v.waiting && v.crew.join() === me(b).name, `${tag}: b could come: ${JSON.stringify(v)}`);
-        room.click(a, () => a.press('hand_off'));
+        room.click(a, () => a.press('give'));
         room.tick(0.5);
         v = view();
         expect(v?.stage === 'cell' && v.waiting, `${tag}: a waits`);
@@ -381,7 +381,7 @@ export const custodyScenarios: { name: string; run: (h: AgentHarness) => void }[
         broke(alone);
         arrest(alone);
         alone.wait(1);
-        alone.press('hand_off');
+        alone.press('give');
         const v = alone.sim.getSnapshot().custody;
         expect(v?.stage === 'cell' && !v.waiting && !v.crew.length && last(alone).startsWith('Nobody'), `alone: ${last(alone)}`);
         alone.press('drop');

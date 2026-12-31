@@ -115,9 +115,9 @@ export class CustodyDesk {
       this.think = Math.max(0, this.think - dt);
       if (this.think) { /* not yet */ } else if (input.interact) this.pay(local);
       else if (input.drop) this.serve(local);
-      else if (input.trade) this.callCrew();
+      else if (input.give) this.callCrew();
       return {
-        ...input, interact: false, interactHeld: false, drop: false, trade: false, enterExitVehicle: false, toggleMask: false, maskHeld: false,
+        ...input, interact: false, interactHeld: false, drop: false, give: false, enterExitVehicle: false, toggleMask: false, maskHeld: false,
         fireSidearm: false, fireHeld: false, aim: false, recover: false,
       };
     }

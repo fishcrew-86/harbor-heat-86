@@ -451,6 +451,28 @@ export const bustPenaltyScenarios: { name: string; run: (h: AgentHarness) => voi
     }) as () => void,
   },
   {
+    name: 'bust penalty (#804): a vault bag a friend saves is still that bag, with its quiet-run bonus, paid once',
+    run: coop('server', (room: CoopRoom) => {
+      const [a, b] = ['a', 'b'].map((n) => room.join(n, { delayMs: 60 }));
+      room.tick(0.3);
+      [a, b].forEach((h) => stand(h));
+      const heistLoot = { heist: 'casino' as const, epoch: 7, visit: 3, loot: 2 };
+      give(a, 'vault_duffel', { value: 10_000, heistLoot });
+      room.click(a, () => bust(a));
+      room.tick(1);
+      room.recount(a); // their Dirty Cash is gone
+      goTo(b, duffels(b)[0].pos);
+      room.tick(0.2);
+      room.together([[b, { interact: true }]]);
+      room.tick(1);
+      const bag = have(b, 'vault_duffel').find((i) => i.value === 10_000);
+      expect(JSON.stringify(bag?.heistLoot) === JSON.stringify(heistLoot), `the same bag: ${JSON.stringify(bag?.heistLoot)}`);
+      const paid = [0, 1].map(() => room.click(b, () => b.sim.vaults.cashIn(bag!)!.value));
+      expect(paid.join() === '12000,0', `paid ${paid}`);
+      room.recount(b);
+    }) as () => void,
+  },
+  {
     name: 'bust penalty (#804): the town keeps the time, so reloading or dropping out gives nobody a longer or a second duffel',
     run: coop('server', (room: CoopRoom) => {
       let a = room.join('a', { delayMs: 40 });
