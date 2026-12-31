@@ -454,25 +454,10 @@ export class CameraRig {
   }
 
   /**
-   * Picks an open trunk within arm's reach, with a small exit margin to avoid flicker.
+   * Disabled per #709: standing near an open trunk should not hijack the camera or thin the player model.
    */
-  private findTrunkShotCar(agent: AgentState, world: CameraCollisionWorld): VehicleState | null {
-    let best: VehicleState | null = null;
-    let bestD = Infinity;
-    for (const v of world.getVehicles()) {
-      if (v.driverId || Math.abs(v.speed) > 1.5) continue;
-      if (!v.trunkOpen) continue;
-      const spec = VEHICLE_ARCHETYPES[v.archetype];
-      if (!spec) continue;
-      const back = spec.length * 0.5 + 0.55;
-      const d = Math.hypot(agent.pos.x - (v.pos.x - Math.sin(v.yaw) * back), agent.pos.z - (v.pos.z - Math.cos(v.yaw) * back));
-      const limit = v.id === this.trunkShotId ? 1.8 : 1.5;
-      if (d < limit && d < bestD && Math.abs(agent.pos.y - v.pos.y) < 1.8) {
-        bestD = d;
-        best = v;
-      }
-    }
-    return best;
+  private findTrunkShotCar(_agent: AgentState, _world: CameraCollisionWorld): VehicleState | null {
+    return null;
   }
 
   /**

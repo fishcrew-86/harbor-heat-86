@@ -92,8 +92,16 @@ export class FriendCars {
       if (into <= 0) continue;
       v.pos.x -= nx * overlap;
       v.pos.z -= nz * overlap;
-      v.vel.x -= nx * into;
-      v.vel.z -= nz * into;
+      const bounce = into > 2.5 ? 1.12 : 1.0;
+      const j = into * bounce;
+      v.vel.x -= nx * j;
+      v.vel.z -= nz * j;
+      if (into > 2.5) {
+        const hitX = (v.pos.x + other.pos.x) * 0.5 - v.pos.x;
+        const hitZ = (v.pos.z + other.pos.z) * 0.5 - v.pos.z;
+        const cross = hitZ * (-nx * j) - hitX * (-nz * j);
+        v.yaw += Math.max(-0.22, Math.min(0.22, cross * 0.012));
+      }
       v.speed = v.vel.x * Math.sin(v.yaw) + v.vel.z * Math.cos(v.yaw);
       if (into > 4.5) v.impactFlash = 0.6;
       pushing ||= Math.abs(throttle) > 0.1;
