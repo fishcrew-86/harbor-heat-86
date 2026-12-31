@@ -4,8 +4,10 @@ import type { AgentState } from '../data/types';
 import type { PeerStatePacket } from '../net/roomSync';
 import { handsBusy } from '../sim/maskUp';
 import { lightItemPos, stridePhase, walkBob } from './crewPose';
+import { prizeShown } from './prizeModels';
 import { createItemRig, itemHold, syncAgentRig, type AgentRig, type ItemRig } from './entityMeshes';
 import { gunModelKind } from './gunMeshes';
+import { dropGuidebook, holdGuidebook } from './guidebookHold';
 import { clearLongGunPose, cycleSlide, foldBipod, holdPistol, poseLongGun, RAISED_AFTER_SHOT_SEC } from './gunPoses';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -40,10 +42,11 @@ export class FriendHands {
   public pose(rig: AgentRig, agent: AgentState, peer: PeerStatePacket, time: number): void {
     this.hide();
     const kind = peer.heldKind, gun = !!kind && isGun(kind), bulk = Boolean(peer.carryingBulk);
-    const item = kind && (bulk || !handsBusy(agent)) ? this.rigFor(kind, Boolean(peer.heldSuppressed)) : null;
+    const item = kind && (bulk || !handsBusy(agent)) ? this.rigFor(kind, Boolean(peer.heldSuppressed), peer.heldItemLabel ?? undefined) : null;
     const age = time - this.firedSec;
     const stance = peer.aiming || (gun && item && age >= 0 && age < RAISED_AFTER_SHOT_SEC) ? 'aim' : gun && item ? 'low' : 'none';
     clearLongGunPose(rig);
+    dropGuidebook(rig);
     syncAgentRig(rig, agent, false, bulk && (item ? itemHold(item) : true), stance, time);
     rig.root.position.set(0, 0, 0);
     rig.root.rotation.set(0, 0, 0);
@@ -63,7 +66,8 @@ export class FriendHands {
       const up = hold.up + walkBob(stridePhase(agent.walkPhase)) * moving;
       at.position.set(agent.pos.x + Math.sin(agent.yaw) * hold.forward, agent.pos.y + up, agent.pos.z + Math.cos(agent.yaw) * hold.forward);
       at.quaternion.setFromAxisAngle(UP, agent.yaw);
-    } else {
+    } else if (kind === 'security_manual') holdGuidebook(rig, at, agent, time);
+    else {
       at.position.copy(lightItemPos(agent));
       at.quaternion.setFromAxisAngle(UP, agent.yaw);
     }
@@ -73,11 +77,12 @@ export class FriendHands {
   }
 
   /** Null for something only a newer game knows */
-  private rigFor(kind: NonNullable<PeerStatePacket['heldKind']>, suppressed: boolean): ItemRig | null {
-    const key = `${kind}${suppressed ? ' suppressed' : ''}`;
+  private rigFor(kind: NonNullable<PeerStatePacket['heldKind']>, suppressed: boolean, label?: string): ItemRig | null {
+    const key = `${prizeShown({ kind, label }) ?? kind}${suppressed ? ' suppressed' : ''}`;
     let rig = this.rigs.get(key);
     if (!rig) {
-      rig = createItemRig({ kind, suppressor: suppressed ? 'fitted' : undefined });
+      rig = createItemRig({ kind, label, suppressor: suppressed ? 'fitted' : undefined });
+      rig.syncHeld?.(true);
       if (kind === 'machine_gun' && rig.gun) foldBipod(rig.gun);
       rig.root.visible = false;
       this.rigs.set(key, rig);

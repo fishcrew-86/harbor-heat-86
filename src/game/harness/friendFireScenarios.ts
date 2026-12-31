@@ -1,6 +1,6 @@
 import type { GunItemKind } from '../data/types';
 import { GUNS } from '../data/gunConfig';
-import { startCarLockpick } from '../sim/carLockpick';
+import { carLock, carLockSpot } from '../sim/lockPick';
 import { CRITICAL } from '../sim/critical';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { validateClientMessage } from '../../../server/validators';
@@ -113,15 +113,16 @@ export const friendFireScenarios: { name: string; run: (h: AgentHarness) => void
       faceOff(room, a, b, 'sidearm');
       const you = b.sim.getLocalAgent(), car = b.sim.vehicles.find((v) => v.ownerId === you.id)!;
       car.pos = { ...you.pos, x: you.pos.x + 3 };
-      b.sim.carLockpick = startCarLockpick(car); // synthetic fixture
+      car.locked = true;
+      b.sim.locks.start(car.id, 'car', car.label, carLock(car.archetype), you.pos, car.pos, carLockSpot(you.pos, car, 1.8, { y: 0.5, z: 0 })); // synthetic fixture
       b.sim.tower.pose = { kind: 'sit', id: 'chair' }; // synthetic fixture
       room.tick(0.1);
-      expect(b.sim.carLockpick, 'b is still at the lock');
+      expect(b.sim.locks.active, 'b is still at the lock');
       you.health = 10;
       a.press('fire');
       room.tick(0.5);
       expect(b.sim.knockdown.down, `b should be down (${you.health} HP)`);
-      expect(!b.sim.carLockpick && !b.sim.tower.pose, 'lying there, b holds no pick and sits on nothing');
+      expect(!b.sim.locks.active && !b.sim.tower.pose, 'lying there, b holds no pick and sits on nothing');
     }),
   },
   {

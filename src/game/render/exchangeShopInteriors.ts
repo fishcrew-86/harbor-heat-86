@@ -84,7 +84,7 @@ export function dressRecords(group: THREE.Group, b: BuildingDef): void {
   // the counter: a glass front of singles, a turntable for customers' requests, the register
   k.counter(1, 3.2, walnut, wood, orange);
   mural(covers(41, 8, 2, 'lp', '#2a1c14', 0.08), 1024, 2.9, 0.72, 3.53, 0.52, 1, -Math.PI / 2);
-  k.register(4.4, 1.11, 0.1);
+  k.register(b.id);
   const deck = (x: number, y: number, z: number, label: THREE.Material) => {
     box(walnut, 0.52, 0.1, 0.44, x, y + 0.05, z);
     cyl(steel, 0.18, 0.03, x - 0.05, y + 0.115, z, 'y', 24);
@@ -219,7 +219,7 @@ export function dressVideo(group: THREE.Group, b: BuildingDef): void {
   k.counter(1, 3.2, navy, white, yellow);
   sign('RETURNS', 'BE KIND, REWIND', 1.3, 0.42, 3.54, 0.62, 1.6, -Math.PI / 2, { bg: '#f0be2e', fg: '#23305c', trim: '#c93a34' }, black);
   box(black, 0.02, 0.07, 0.6, 3.52, 0.32, 1.6);
-  k.register(4.4, 1.11, 0.1);
+  k.register(b.id);
   for (let i = 0; i < 6; i++) box(i % 3 ? black : red, 0.2, 0.03, 0.12, 4.1 + (i % 2) * 0.01, 1.125 + i * 0.031, 2.2);
   for (let i = 0; i < 4; i++) box(i % 2 ? black : grey, 0.2, 0.03, 0.12, 4.45, 1.125 + i * 0.031, 2.1);
   const back = fixture('back_shelf');
@@ -388,7 +388,7 @@ export function dressDiner(group: THREE.Group, b: BuildingDef): void {
   }
   condiments(3.85, 1.11, 1.45);
   condiments(3.85, 1.11, 4.1);
-  k.register(4.5, 1.11, 0.4);
+  k.register(b.id);
   // a pie case at the end of the counter
   for (const y of [1.13, 1.37]) box(chrome, 0.62, 0.03, 0.9, 4.45, y, 4.0);
   box(chrome, 0.64, 0.05, 0.92, 4.45, 1.63, 4.0);
@@ -642,7 +642,7 @@ export function dressMart(group: THREE.Group, b: BuildingDef): void {
   // the counter: chocolate under the till, matches and lighters on top, cigarettes behind
   k.counter(1, 3.2, navy, white, orange);
   if (!k.counterRack(1, 2.4, 0.72, ['box', 'box'], navy, white)) mural(goods(9, 26, 3, ['box', 'box', 'box']), 1024, 2.3, 0.66, 3.52, 0.52, 1, -Math.PI / 2);
-  k.register(4.35, 1.11, 0);
+  k.register(b.id);
   box(black, 0.3, 0.3, 0.3, 4.05, 1.26, 1);
   for (let j = 0; j < 3; j++) for (let i = 0; i < 4; i++) box([red, yellow, green, orange][(i + j) % 4], 0.02, 0.06, 0.045, 3.89, 1.18 + j * 0.085, 0.9 + i * 0.066);
   cyl(clear, 0.11, 0.3, 3.95, 1.26, 1.6, 'y', 14);

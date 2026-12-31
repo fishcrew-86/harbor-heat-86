@@ -1,6 +1,7 @@
 import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { trafficKind } from '../sim/traffic';
 import { canvasQuality, cutProgress } from '../sim/canvasCut';
+import { feel, pinSet } from '../sim/lockPick';
 import { panelLayout, ROWS } from '../sim/wirePanel';
 import { AGENT_STANDING } from '../sim/botBodies';
 import { COMMUNITY_SERVICE } from '../data/cityHall';
@@ -324,11 +325,19 @@ export class AgentHarness {
     }) };
   }
 
+  /** The lock being picked (#885), as it feels: which pin the pick is under, and whether that one is loose, stiff or level */
+  private describeLock() {
+    const s = this.sim.locks.active;
+    if (!s) return null;
+    const { at, near } = feel(s);
+    return { kind: s.kind, label: s.label, pin: s.on + 1, pins: s.order.length, set: s.order.map((_, i) => pinSet(s, i)), feel: at, near: round1(near) };
+  }
+
   /** The alarm box you have open (#888): what the wire at each place along its foot runs up to, as you would see by tracing it */
   private describeAlarmBox() {
     const { box, place } = this.sim.wires;
     if (!box) return null;
-    const p = panelLayout(box.seed), cut = box.alarm().snips ?? [];
+    const p = panelLayout(box.seed, box.site), cut = box.alarm().snips ?? [];
     return { handAt: place, wires: p.sockets.map((to, i) => ({ to, at: p.paths[i][ROWS] })).sort((a, b) => a.at - b.at).map((w) => ({ ...w, cut: cut.includes(w.at) })) };
   }
 
@@ -862,6 +871,7 @@ export class AgentHarness {
         fishing: this.describeFishing(),
         alarmBox: this.describeAlarmBox(),
         cutting: this.describeCutting(),
+        lock: this.describeLock(),
         masked: me.masked,
         maskPull: maskPull(me.maskUp) ?? undefined,
         hands: me.slots.map((s, i) => (i === me.activeSlot ? `*${itemLabel(s) ?? 'empty'}` : itemLabel(s) ?? 'empty')),
