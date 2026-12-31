@@ -76,6 +76,9 @@ export const QUICK_STOP_LOTS: QuickStopLot[] = [
   },
 ];
 
+/** Shops with a rack of free loaner rods out front (#811) */
+const ROD_RACK_SHOPS = ['docks_bait', 'marsh_bait'];
+
 const NORMAL: Record<DoorSide, [number, number]> = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] };
 const OPPOSITE: Record<DoorSide, DoorSide> = { north: 'south', south: 'north', west: 'east', east: 'west' };
 
@@ -125,6 +128,8 @@ function build(lot: QuickStopLot) {
       back_entry: { ...back, baseY: 0, yaw: yawOf(fx, fz), approach: { roadNodeId: lot.road, via: via(lot.backVia) } },
       counter: { ...counter, baseY: 0, yaw: yawOf(rx, rz) },
       back_room: { ...at(0, -D * 0.35), baseY: 0, yaw: yawOf(-fx, -fz) },
+      // between the door and the bin, facing the street
+      ...(ROD_RACK_SHOPS.includes(lot.id) && { rod_rack: { ...at(3.6, D / 2 + 0.6), baseY: 0, yaw: yawOf(fx, fz) } }),
     },
   };
   return { building, site, props };

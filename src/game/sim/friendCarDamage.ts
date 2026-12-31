@@ -2,7 +2,7 @@ import type { CarRamWire, ShotWire } from '../../../server/types';
 import type { VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { PeerStatePacket } from '../net/roomSync';
-import { CAR_BULLETS, friendBullets } from './carBullets';
+import { CAR_BULLETS, friendBullets, friendBulletsOnDriver } from './carBullets';
 import type { FriendPoses } from './friendPoses';
 import { distXZ } from './math';
 import { standIn } from './rideAlong';
@@ -10,8 +10,6 @@ import { damageRammed, damageRammer, RAM_SPEED, ramDamage, vehicleContact } from
 
 /** Friends' cars shot and rammed (#750). What a bullet costs the car itself is the rule for every car (carBullets.ts). Placeholders until the balance pass. */
 export const FRIEND_CAR_HIT = {
-  /** A bullet on the car costs its driver this share of what it costs a person on foot */
-  driverShare: 0.12,
   /** A ram costs the driver this share of what it costs the car */
   ramDriverShare: 0.25,
   /** Shots and rams on your car never take the driver below this (HP): you can't be knocked out in a seat */
@@ -77,8 +75,9 @@ export class FriendCarDamage {
   /** A friend's shot on your car. Counts only bullets fired from where they stand, within the gun's reach, landing on it. */
   shot(shooter: PeerStatePacket | undefined, shot: ShotWire, me: string, car: VehicleState | null, driven: boolean): CarHurt | null {
     if (!car || car.disabled) return null;
-    const damage = friendBullets(shooter, shot, car, (h) => h.peer === me && h.car === true);
-    return damage ? this.hurt(car, damage * CAR_BULLETS.share, driven ? damage * FRIEND_CAR_HIT.driverShare : 0) : null;
+    const onIt = (h: ShotWire['hits'][number]) => h.peer === me && h.car === true;
+    const damage = friendBullets(shooter, shot, car, onIt);
+    return damage ? this.hurt(car, damage * CAR_BULLETS.share, driven ? friendBulletsOnDriver(shooter, shot, car, onIt) : 0) : null;
   }
 
   /** A friend says they rammed your car, the one you drive or the one you left. Counts only if they are at it in your game, no faster than the two of you were going. */

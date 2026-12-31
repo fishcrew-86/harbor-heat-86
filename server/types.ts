@@ -33,7 +33,8 @@ export interface CruiserWire {
 
 /**
  * A friend rammed or shot a cruiser that is chasing `owner` (#763), as it happened in the friend's game. Only the owner's
- * game applies it. `damage`: what the ram took off the car, or what the bullets did to the officer at the wheel;
+ * game applies it. `damage`: what the ram took off the car, or what the bullets would cost a person;
+ * `driver`: how much of that reached the officer at the wheel (#750);
  * `dv`: the ram's shove on the car (m/s); `at`: where it struck.
  */
 export interface CopHitWire {
@@ -41,6 +42,7 @@ export interface CopHitWire {
   car: string;
   kind: 'ram' | 'shot';
   damage: number;
+  driver?: number;
   at: Vec3Wire;
   dv: Vec3Wire;
 }
@@ -112,7 +114,11 @@ export interface PeerStateWire {
   /** The radio in the vehicle they drive: its setting and their broadcast clock */
   radio?: { setting: string; sec: number };
   /** How the vehicle they drive looks */
-  car?: { color: number; accent: number; ram: boolean; steer: number; damaged: boolean; health?: number; hasCrate?: boolean };
+  car?: {
+    color: number; accent: number; ram: boolean; steer: number; damaged: boolean; health?: number; hasCrate?: boolean;
+    /** How it sounds: revs 0..1, throttle -1..1, skid 0..1, the horn held, and a count of crashes with the last one's strength */
+    revs?: number; throttle?: number; skid?: number; horn?: boolean; bump?: { n: number; power: number };
+  };
   /** A spot they marked on the map for the crew */
   pin?: { x: number; z: number };
   /** The vehicle they got out of, and where it stands */
@@ -121,6 +127,8 @@ export interface PeerStateWire {
   townCars?: TownCarWire[];
   /** Putting the Mask on or taking it off, and the seconds since they started */
   maskUp?: { to: boolean; sec: number };
+  /** Holding [E] on something with both hands, so their gun is away */
+  holdingUse?: boolean;
   /** The place they are robbing, and those they finished with the seconds each stays shut */
   heist?: string;
   heistHits?: Record<string, number>;
@@ -178,9 +186,9 @@ export interface ShotWire {
   from: Vec3Wire;
   /**
    * The bullet, or every pellet. `peer`: the friend hit (#720); `car`: in their car, or the one they left (#750). `traffic`: the traffic car hit, and
-   * `town`: the car hit that belongs to nobody. A bullet hits one of these at most.
+   * `town`: the car hit that belongs to nobody. A bullet hits one of these at most. `driver`: how much of it reaches the friend at the wheel, 0..1.
    */
-  hits: { to: Vec3Wire; solid: boolean; peer?: string; car?: boolean; traffic?: number; town?: string }[];
+  hits: { to: Vec3Wire; solid: boolean; peer?: string; car?: boolean; driver?: number; traffic?: number; town?: string }[];
 }
 
 /**
@@ -193,6 +201,8 @@ export interface BotBulletWire {
   peer?: string;
   cop?: string;
   traffic?: number;
+  /** What it costs the friend at the wheel (HP); not set when it misses them */
+  driver?: number;
 }
 
 /** A friend's car rammed (#750): whose, how fast the two closed (m/s), and where they met */

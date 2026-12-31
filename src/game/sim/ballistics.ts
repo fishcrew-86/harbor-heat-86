@@ -2,6 +2,7 @@ import type { AgentState, CityConfig, RampDef, Vec3, VehicleArchetypeId, Vehicle
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { TunnelDef } from '../data/tunnels';
 import { inOpening, tunnelFloorBoxes, tunnelRamps } from './belowGround';
+import { reachesDriver } from './driverHit';
 import { sampleRampSurface, type SolidBox } from './math';
 import type { Pedestrian } from './pedestrians';
 
@@ -24,6 +25,8 @@ export interface RayHit {
   friend?: string;
   /** The traffic car hit (#750): its id in the fleet. `vehicle` is null then. */
   traffic?: number;
+  /** How much of the bullet reaches whoever drives the vehicle hit (#750), 0..1: none past the engine. Not set when nobody does. */
+  driver?: number;
 }
 
 /** What it takes to hit a car */
@@ -132,7 +135,7 @@ function rayCar(o: Vec3, d: Vec3, v: CarBox, maxT: number): number | null {
 
 /**
  * Casts a ray (unit `dir`) up to `maxDist` and returns the first thing it meets: a wall or prop (static
- * colliders and bridge barricades), a vehicle body (a shot into an occupied car hits its driver), a person
+ * colliders and bridge barricades), a vehicle body (and its driver, when the bullet reaches them), a person
  * on foot, or the ground plane. Hits closer than `minDist` are skipped (camera rays start behind the player).
  */
 export function castRay(world: RayWorld, origin: Vec3, dir: Vec3, maxDist: number, minDist = 0): RayHit {
@@ -150,7 +153,9 @@ export function castRay(world: RayWorld, origin: Vec3, dir: Vec3, maxDist: numbe
     const t = rayCar(origin, dir, v, best.t);
     if (t === null) continue;
     const driver = v.driverId ? world.agents.find((a) => a.id === v.driverId && a.alive && a.id !== world.ignoreAgentId) ?? null : null;
-    consider(t, driver ? 'agent' : 'vehicle', driver, v);
+    const reach = v.driverId ? reachesDriver(origin, dir, v) : undefined;
+    consider(t, driver && reach ? 'agent' : 'vehicle', reach ? driver : null, v);
+    if (best.vehicle === v) best.driver = reach;
   }
 
   for (const c of world.traffic ?? []) consider(rayCar(origin, dir, c, best.t), 'vehicle', null, null, undefined, undefined, c.id);

@@ -1,3 +1,4 @@
+import { driverAt, THROUGH_METAL } from '../sim/driverHit';
 import type { CopHitWire } from '../../../server/types';
 import { validateClientMessage } from '../../../server/validators';
 import { GUNS } from '../data/gunConfig';
@@ -60,7 +61,7 @@ function aimCar(h: AgentHarness, target: VehicleState, back: number, speed: numb
 }
 
 /** On foot, masked, with a loaded pistol, looking at `target`'s middle */
-function aimGun(room: CoopRoom, h: AgentHarness, target: () => VehicleState | undefined, side: number): void {
+function aimGun(room: CoopRoom, h: AgentHarness, target: () => VehicleState | undefined, side: number, atDriver = false): void {
   outOfCar(h);
   const t = target()!;
   h.cheatTeleport(t.pos.x + side, t.pos.z, t.pos.y);
@@ -77,9 +78,10 @@ function aimGun(room: CoopRoom, h: AgentHarness, target: () => VehicleState | un
   gun.ammo = GUNS.sidearm.magazine;
   room.tick(0.3);
   const now = target()!;
-  const dx = now.pos.x - agent.pos.x, dz = now.pos.z - agent.pos.z;
+  const at = atDriver ? driverAt(now) : { ...now.pos, y: now.pos.y + 0.8 };
+  const dx = at.x - agent.pos.x, dz = at.z - agent.pos.z;
   agent.yaw = Math.atan2(dx, dz);
-  agent.pitch = Math.atan2(now.pos.y + 0.8 - (agent.pos.y + 1.55), Math.hypot(dx, dz));
+  agent.pitch = Math.atan2(at.y - (agent.pos.y + 1.55), Math.hypot(dx, dz));
 }
 
 export const friendCruiserScenarios: { name: string; run: () => void }[] = [
@@ -237,12 +239,12 @@ export const friendCruiserScenarios: { name: string; run: () => void }[] = [
       const shot = b.sim.shotEvents.at(-1)!;
       expect(shot.kind === 'shot' && shot.hit === 'vehicle' && shot.targetId === standIn(b, real.id)?.id, `b's bullet should stop at the cruiser, hit ${shot.hit} ${shot.targetId}`);
       const told = hits(room).slice(sent);
-      expect(told.length === 1 && told[0].kind === 'shot' && told[0].damage === GUNS.sidearm.damage && told[0].owner === 'a', JSON.stringify(told));
-      expect(officer.health === health - GUNS.sidearm.damage, `the officer in a's game should lose ${GUNS.sidearm.damage}, has ${officer.health} of ${health}`);
+      expect(told.length === 1 && told[0].kind === 'shot' && told[0].damage === GUNS.sidearm.damage && told[0].driver === GUNS.sidearm.damage * THROUGH_METAL && told[0].owner === 'a', JSON.stringify(told));
+      expect(officer.health === health - GUNS.sidearm.damage * THROUGH_METAL, `through the door the officer in a's game should lose ${GUNS.sidearm.damage * THROUGH_METAL}, has ${officer.health} of ${health}`);
       expect(me(b).health === 100 || me(b).health > 0, 'b is fine');
       // until the officer is down
-      for (let i = 0; i < 4 && officer.alive; i++) {
-        aimGun(room, b, () => standIn(b, real!.id), 8);
+      for (let i = 0; i < 6 && officer.alive; i++) {
+        aimGun(room, b, () => standIn(b, real!.id), 8, true);
         still();
         b.press('fire');
         room.tick(0.4);

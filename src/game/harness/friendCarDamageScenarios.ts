@@ -4,6 +4,7 @@ import { GUNS } from '../data/gunConfig';
 import type { GunItemKind, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { CAR_BULLETS } from '../sim/carBullets';
+import { driverAt } from '../sim/driverHit';
 import { FRIEND_CAR_HIT } from '../sim/friendCarDamage';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { SMOKES_BELOW } from '../sim/vehiclePhysics';
@@ -32,18 +33,19 @@ function bInCar(b: AgentHarness): VehicleState {
   return car;
 }
 
-/** `a` on foot `gap` m to the side of `b`'s car, a loaded gun in hand, aimed at the car's middle */
-function aimAt(room: CoopRoom, a: AgentHarness, car: VehicleState, kind: GunItemKind = 'sidearm', gap = 6): void {
+/** `a` on foot `gap` m to the side of `b`'s car, a loaded gun in hand, aimed at the car's middle, or at the driver's window */
+function aimAt(room: CoopRoom, a: AgentHarness, car: VehicleState, kind: GunItemKind = 'sidearm', gap = 6, window = false): void {
   const mine = a.sim.getLocalVehicle();
   if (mine) mine.driverId = null;
   me(a).vehicleId = null;
   for (const v of a.sim.vehicles) if (v.ownerId === me(a).id) v.pos = { ...v.pos, z: v.pos.z + 60 };
-  a.cheatTeleport(car.pos.x + gap, car.pos.z, 0, -Math.PI / 2);
+  const seat = driverAt(car);
+  a.cheatTeleport(car.pos.x + gap, window ? seat.z : car.pos.z, 0, -Math.PI / 2);
   const you = me(a);
   you.masked = true;
   you.slots = [null, null, null];
   you.activeSlot = 0;
-  you.pitch = Math.atan2(car.pos.y + VEHICLE_ARCHETYPES[car.archetype].height / 2 - (you.pos.y + 1.55), gap);
+  you.pitch = Math.atan2((window ? seat.y : car.pos.y + VEHICLE_ARCHETYPES[car.archetype].height / 2) - (you.pos.y + 1.55), window ? gap - (seat.x - car.pos.x) : gap);
   const gun = createItem(kind, you.pos);
   gun.ammo = GUNS[kind].magazine;
   a.sim.items.push(gun);
@@ -79,25 +81,26 @@ type Hear = { hearFriendShot(id: string, s: object): void };
 
 export const friendCarDamageScenarios: { name: string; run: () => void }[] = [
   {
-    name: "friend's car damage (#750): a bullet on a friend's car hurts it in their game, once per bullet, and its driver a little",
+    name: "friend's car damage (#750): a bullet on a friend's car hurts it in their game, once per bullet, and its driver when it reaches them",
     run: coop('server', (room) => {
       const a = room.join('a'), b = room.join('b');
       room.tick(0.5);
       const car = bInCar(b);
       room.tick(0.5);
-      aimAt(room, a, car);
+      aimAt(room, a, car, 'sidearm', 6, true);
       const was = car.health;
       fire(room, a);
       expect(a.sim.shotEvents.at(-1)?.hit === 'vehicle', `a should see the bullet hit the car, not ${a.sim.shotEvents.at(-1)?.hit}`);
       const per = GUNS.sidearm.damage * CAR_BULLETS.share;
       expect(near(car.health, was - per), `b's car should lose ${per}, lost ${was - car.health}`);
-      expect(near(me(b).health, 100 - GUNS.sidearm.damage * FRIEND_CAR_HIT.driverShare), `b loses a little, has ${me(b).health} HP`);
+      expect(near(me(b).health, 100 - GUNS.sidearm.damage), `through the window b loses a full bullet, has ${me(b).health} HP`);
       expect(said(b, `${me(a).name} shot your ${car.label}!`), 'b is told who shot their car');
       // the same shot claiming every pellet of a shotgun still counts the pistol's one bullet
       const from = { ...me(a).pos, y: me(a).pos.y + 1.4 };
       const hit = { to: { ...car.pos, y: car.pos.y + 0.7 }, solid: false, peer: b.sim.roomSync.peerId, car: true };
       (b.sim as unknown as Hear).hearFriendShot(a.sim.roomSync.peerId, { gun: 'sidearm', suppressed: false, from, hits: Array.from({ length: 8 }, () => hit) });
       expect(near(car.health, was - 2 * per), `one bullet a pistol shot, however many hits it claims (${was - car.health} lost)`);
+      expect(near(me(b).health, 100 - GUNS.sidearm.damage), `those do not say they reached b, who has ${me(b).health}`);
       expect(me(a).health === 100, 'the shooter is not hurt');
     }),
   },

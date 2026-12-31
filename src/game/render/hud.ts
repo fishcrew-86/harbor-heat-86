@@ -48,7 +48,6 @@ import type { QualityPresetId } from './graphicsQuality';
 import {
   formatBannerHeadline,
   formatMinimalPrompt,
-  formatRentFooter,
   formatSlotLabel,
   shouldShowIdleObjective,
   shouldShowOnFootHealth,
@@ -101,7 +100,6 @@ const prettyRoute = (s: string): string => s.replace(/\s*->\s*/g, ' → ');
 
 /** Heat pips ramp from amber to hot magenta-red so the level reads at a glance even when empty. */
 const HEAT_RAMP = ['#ffd23f', '#ffa53a', '#ff7a3d', '#ff4a4a', '#ff1f6b'];
-/** The work week is five rent days; naming them explains the old bare "1/5". */
 
 /**
  * Sets an element's HTML only when it differs from what this helper last wrote there. The HUD rebuilds its
@@ -314,7 +312,7 @@ export class GameHUD {
     this.topLeft.appendChild(logBox);
     this.root.appendChild(this.topLeft);
 
-    // Top-Right: Clean/Dirty Cash Ledger, Day/Rent, Room Sync Pill, Clean Diegetic Shortcuts
+    // Top-Right: Clean/Dirty Cash Ledger, Day, Room Sync Pill, Clean Diegetic Shortcuts
     this.topRight = document.createElement('div');
     this.topRight.className = 'sr-panel sr-top-right';
     this.topRight.innerHTML = `
@@ -787,7 +785,6 @@ export class GameHUD {
 
     // Top-Right wallet: crisp tabular sans, bright readable clock, spelled-out CLEAN / DIRTY (no C/D or 7-seg SVGs).
     const metaEl = this.topRight.querySelector('#sr-top-meta') as HTMLDivElement;
-    const paused = snap.career.clockPausedInOutskirts;
     const clock = formatTownClock(snap.townClock);
     const { weekday } = townWeekday(snap.townClock);
     setHtml(metaEl, `<div class="sr-top-clock"><span>${weekday}</span><span class="sr-clock" id="sr-clock">${clock}</span></div>`);
@@ -808,9 +805,7 @@ export class GameHUD {
     if (this.walletKey && (this.walletKey !== walletKey || this.cashDisplayHold.clean || this.cashDisplayHold.dirty)) this.walletOpenUntil = now + 4000;
     this.walletKey = walletKey;
     const expanded = now < this.walletOpenUntil;
-    const rentText = formatRentFooter(snap.career.dailyRent, paused, expanded);
     const foot: string[] = [];
-    if (rentText) foot.push(`<span class="${paused ? 'sr-clk-stop' : ''}">${rentText}</span>`);
     if (debt > 0) foot.push(`<span class="sr-debt">OWED $${debt.toLocaleString()}</span>`);
     if (snap.peerCount > 1) foot.push(`<span>${snap.peerCount} CREW</span>`);
 
@@ -858,9 +853,8 @@ export class GameHUD {
     this.keyHints.classList.toggle('sr-hide-hints', isPlacement);
     this.promptEl.classList.toggle('sr-placement-bar', isPlacement);
     if (snap.contextPrompt && !modalBlocking) {
-      const bar = snap.robProgress === null ? '' : `<div class="sr-prn-hold"><div style="width:${Math.round(snap.robProgress * 100)}%"></div></div>`;
       const promptText = formatMinimalPrompt(snap.contextPrompt, Boolean(card));
-      setHtml(this.promptEl, promptHtml(promptText) + bar);
+      setHtml(this.promptEl, promptHtml(promptText));
       this.promptEl.style.opacity = '1';
     } else {
       this.promptEl.style.opacity = '0';
@@ -1226,7 +1220,6 @@ export class GameHUD {
       .sr-fund-safe { margin-top: 3px; padding-top: 3px; border-top: 1px solid rgba(255,255,255,0.09); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; font: 700 10px/1.2 var(--hh-ui); letter-spacing: 0.04em; }
       .sr-safe-clean { color: var(--hh-mint); } .sr-safe-dirty { color: var(--hh-gold); }
       .sr-fund-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; margin-top: 3px; font: 600 10px/1.2 var(--hh-ui); letter-spacing: 0.04em; color: var(--hh-dim); white-space: nowrap; }
-      .sr-clk-stop { color: var(--hh-mint); font-weight: 700; }
       .sr-debt { color: var(--hh-red); font-weight: 700; }
       .sr-meta-row { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; margin-top: 3px; padding-top: 3px; border-top: 1px solid rgba(255,255,255,0.09); font: 700 10px/1.15 var(--hh-ui); letter-spacing: 0.05em; color: #ffca80; }
       .sr-meta-row span { white-space: nowrap; }
@@ -1301,8 +1294,6 @@ export class GameHUD {
       .sr-prompt-part { padding: 0 7px; border-left: 1px solid rgba(255,255,255,0.22); }
       .sr-prompt-part:first-child { border-left: none; padding-left: 0; }
       .sr-prompt-part:last-child { padding-right: 0; }
-      .sr-prn-hold { height: 3px; margin-top: 4px; flex: 0 0 100%; background: rgba(255,255,255,0.14); border-radius: 2px; overflow: hidden; }
-      .sr-prn-hold div { height: 100%; background: var(--hh-gold); }
 
       .sr-printer-card { position: absolute; top: 48%; left: calc(50% + 120px); width: 224px; background: var(--hh-panel); backdrop-filter: var(--hh-blur); border: 1px solid var(--hh-hairline); border-radius: 4px; padding: 6px 9px; transition: opacity 0.15s; box-shadow: 0 2px 10px rgba(0,0,0,0.28); pointer-events: none; }
       .sr-prn-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; font: 700 10.5px/1 var(--hh-ui); color: var(--hh-ink); text-transform: uppercase; letter-spacing: 0.05em; }

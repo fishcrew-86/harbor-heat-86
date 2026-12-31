@@ -59,6 +59,14 @@ export function friendBullets(
   return bullets * bulletDamage(shot.gun as GunItemKind, shot.suppressed);
 }
 
+/** ...and what those that reached its driver would cost them */
+export function friendBulletsOnDriver(shooter: { pos: Vec3 } | undefined, shot: ShotWire, car: { archetype: VehicleArchetypeId; pos: Vec3 }, struck: (hit: ShotWire['hits'][number]) => boolean): number {
+  const spec = Object.hasOwn(GUNS, shot.gun) ? GUNS[shot.gun as GunItemKind] : null;
+  if (!spec || !friendBullets(shooter, shot, car, struck)) return 0;
+  const reached = shot.hits.slice(0, spec.pellets).filter((h) => struck(h) && landsOn(h.to, car, CAR_BULLETS.hitSlack));
+  return reached.reduce((n, h) => n + (Number.isFinite(h.driver) ? Math.max(0, Math.min(1, h.driver!)) : 0), 0) * bulletDamage(shot.gun as GunItemKind, shot.suppressed);
+}
+
 /** A car's health as friends are told it: rounded up, so only a wreck is at 0. Nothing for a car without a scratch. */
 export function tellHealth(car: Pick<VehicleState, 'health' | 'maxHealth' | 'disabled'>): { health?: number; damaged?: true } {
   if (!car.disabled && car.health >= car.maxHealth) return {};

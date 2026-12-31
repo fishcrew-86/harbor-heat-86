@@ -81,7 +81,21 @@ function validateCopHit(raw: unknown): CopHitWire | null {
   if (!h || !isValidId(h.owner) || !isMapId(h.car) || (h.kind !== 'ram' && h.kind !== 'shot')) return null;
   if (!isFiniteNum(h.damage) || h.damage < 0 || h.damage > MAX_COP_HIT_DAMAGE || !isVec(h.at, 10_000) || !isVec(h.dv, MAX_COP_SHOVE)) return null;
   const vec = ({ x, y, z }: Vec3Wire) => ({ x, y, z });
-  return { owner: h.owner, car: h.car, kind: h.kind, damage: h.damage, at: vec(h.at), dv: vec(h.dv) };
+  return { owner: h.owner, car: h.car, kind: h.kind, damage: h.damage, ...(h.kind === 'shot' && isFiniteNum(h.driver) && h.driver >= 0 && h.driver <= h.damage ? { driver: h.driver } : {}), at: vec(h.at), dv: vec(h.dv) };
+}
+
+const MAX_BUMPS = 1_000_000;
+const within = (v: unknown, lo: number, hi: number): v is number => isFiniteNum(v) && v >= lo && v <= hi;
+/** How a friend's car sounds (#782). Each bad field is dropped on its own; the car still shows. */
+function carNoise(car: Record<string, unknown>): Partial<NonNullable<PeerStateWire['car']>> {
+  const out: Partial<NonNullable<PeerStateWire['car']>> = {};
+  if (within(car.revs, 0, 1)) out.revs = car.revs;
+  if (within(car.throttle, -1, 1)) out.throttle = car.throttle;
+  if (within(car.skid, 0, 1)) out.skid = car.skid;
+  if (typeof car.horn === 'boolean') out.horn = car.horn;
+  const bump = car.bump as Record<string, unknown> | null | undefined;
+  if (bump && Number.isInteger(bump.n) && within(bump.n, 0, MAX_BUMPS - 1) && within(bump.power, 0, 1)) out.bump = { n: bump.n, power: bump.power };
+  return out;
 }
 
 export const MAX_OFFICERS = 4;
@@ -157,6 +171,7 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
       damaged: car.damaged === true,
       ...carHealth(car.health),
       ...(car.hasCrate === true ? { hasCrate: true } : {}),
+      ...carNoise(car),
     };
   }
   const pin = p.pin as Record<string, unknown> | null | undefined;
@@ -167,6 +182,7 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (townCars.length) out.townCars = townCars;
   const maskUp = p.maskUp as Record<string, unknown> | null | undefined;
   if (maskUp && typeof maskUp.to === 'boolean' && isFiniteNum(maskUp.sec) && maskUp.sec >= 0 && maskUp.sec <= MAX_MASK_UP_SEC) out.maskUp = { to: maskUp.to, sec: maskUp.sec };
+  if (p.holdingUse === true) out.holdingUse = true;
   if (isValidId(p.heist)) out.heist = p.heist;
   if (p.heistHits && typeof p.heistHits === 'object') {
     const hits = Object.entries(p.heistHits).slice(0, MAX_HEIST_HITS).filter(([id, sec]) => isValidId(id) && isFiniteNum(sec) && sec > 0 && sec <= MAX_LOCKDOWN_SEC);
@@ -272,7 +288,7 @@ function validateShot(raw: unknown): ShotWire | null {
   const hits: ShotWire['hits'] = [];
   for (const hit of s.hits) {
     if (!isVec(hit?.to, MAX_SHOT_REACH)) return null;
-    const peer = isValidId(hit.peer) ? { peer: hit.peer, ...(hit.car === true ? { car: true } : {}) } : {};
+    const peer = isValidId(hit.peer) ? { peer: hit.peer, ...(hit.car === true ? { car: true, ...(within(hit.driver, 0, 1) ? { driver: hit.driver } : {}) } : {}) } : {};
     const traffic = Number.isInteger(hit.traffic) && hit.traffic >= 0 && hit.traffic <= TRAFFIC_MOST[0] ? { traffic: hit.traffic as number } : {};
     const town = isMapId(hit.town) ? { town: hit.town } : {};
     // one bullet, one car
@@ -432,6 +448,8 @@ function validateCarRam(raw: unknown): CarRamWire | null {
   return { peer: r.peer, speed: r.speed, at: { x, y, z } };
 }
 
+/** What a gang member's bullet costs a person (HP) */
+const MAX_BOT_BULLET = 14;
 function validateBotBullet(raw: unknown): BotBulletWire | null {
   const b = raw as Record<string, unknown> | null | undefined;
   if (!b || !isVec(b.from, 10_000) || !isVec(b.to, 10_000)) return null;
@@ -439,7 +457,7 @@ function validateBotBullet(raw: unknown): BotBulletWire | null {
   const ends = { from: vec(b.from), to: vec(b.to) };
   if (b.peer === undefined) return isWhole(b.traffic, TRAFFIC_MOST[0]) && b.traffic >= 0 && b.cop === undefined ? { ...ends, traffic: b.traffic } : null;
   if (!isValidId(b.peer) || b.traffic !== undefined || (b.cop !== undefined && !isMapId(b.cop))) return null;
-  return { ...ends, peer: b.peer, ...(b.cop === undefined ? {} : { cop: b.cop }) };
+  return { ...ends, peer: b.peer, ...(b.cop === undefined ? (within(b.driver, 0, MAX_BOT_BULLET) ? { driver: b.driver } : {}) : { cop: b.cop }) };
 }
 
 const MAX_STORE_BYTES = 16_000;

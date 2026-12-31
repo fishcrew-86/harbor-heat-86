@@ -3,7 +3,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { VehicleState } from '../data/types';
 import { HEIST_LOCKDOWN_SEC } from '../sim/sharedHeists';
 import type { AgentHarness } from './agentHarness';
-import { coop, type CoopRoom, type Link } from './coopRoom';
+import { coop, lend, type CoopRoom, type Link } from './coopRoom';
 
 /** Three friends and more, coming and going (#25) */
 
@@ -23,6 +23,7 @@ function heistAt(h: AgentHarness, id: string) {
   me(h).vehicleId = null;
   h.cheatTeleport(node.x, node.z, node.baseY);
   me(h).masked = true;
+  if (node.requiredTool) lend(h, node.requiredTool);
   return node;
 }
 
@@ -55,7 +56,7 @@ export const coopLeftoversScenarios: { name: string; run: () => void }[] = [
       const names = [[a, 'Vinnie'], [b, 'Marisol'], [c, 'Dex']] as const;
       for (const [h, name] of names) h.sim.setPlayerName(name);
       room.tick(0.5);
-      const node = heistAt(a, 'heist_apt_breach');
+      const node = heistAt(a, 'heist_synchem_lab');
       heistAt(b, node.id);
       heistAt(c, node.id);
       room.together([[a, { interact: true }], [b, { interact: true }], [c, { interact: true }]]);
@@ -67,15 +68,15 @@ export const coopLeftoversScenarios: { name: string; run: () => void }[] = [
         expect(told.join() === 'Vinnie got here first.', `${me(h).name} is told "${told.join()}"`);
       }
       room.tick(node.durationSec);
-      earned(a, node.rewardValue);
+      earned(a, 0, ['cyber_stash']);
     })),
   ...(['relay', 'server'] as const).map((link) => scenario(`a robbed place stays shut for newcomers after the robber left for good, and then opens (${link})`, (room, earned) => {
     const a = room.join('a', { delayMs: 40 }), b = room.join('b', { delayMs: 40 });
     room.tick(0.5);
-    const node = heistAt(b, 'heist_shop_extort');
+    const node = heistAt(b, 'heist_synchem_lab');
     b.press('interact');
     room.tick(node.durationSec + 0.5);
-    earned(b, node.rewardValue);
+    earned(b, 0, ['cyber_stash']);
     me(a).pos.x += 30;
     room.tick(5);
     room.leave(b);

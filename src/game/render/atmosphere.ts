@@ -14,6 +14,7 @@ import { TRIM_UNIFORMS } from './farTrim';
 import type { QualityPreset } from './graphicsQuality';
 import type { CityConfig } from '../data/types';
 import { streetLayout } from '../data/streetLayout';
+import { goldenAmount, goldenSky, goldenU, SunShafts } from './goldenHour';
 
 /**
  * Harbor Heat lighting engine — 1980s harbor town with a full day/night cycle.
@@ -433,6 +434,7 @@ export interface SkyUniforms {
   night: { value: number };
   time: { value: number };
   cloudDetail: { value: number };
+  golden: { value: number };
 }
 
 /** Procedural sky: gradient, big soft 1980s sun with retro bands near the horizon, sunlit clouds, stars and moon at night. */
@@ -446,6 +448,7 @@ export function createSkyDome(): THREE.Mesh {
     night: { value: 0 },
     time: atmoTime,
     cloudDetail: { value: 1 },
+    golden: goldenU,
   };
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
@@ -454,7 +457,7 @@ export function createSkyDome(): THREE.Mesh {
     uniforms: uniforms as unknown as Record<string, THREE.IUniform>,
     vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: `
-      varying vec3 vDir; uniform vec3 zenith, horizon, fogCol, sunDir, sunCol; uniform float night, time, cloudDetail;
+      varying vec3 vDir; uniform vec3 zenith, horizon, fogCol, sunDir, sunCol; uniform float night, time, cloudDetail, golden;
       float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
       float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
         return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
@@ -468,6 +471,11 @@ export function createSkyDome(): THREE.Mesh {
         float sunUp = smoothstep(-0.12, 0.05, sunDir.y);
         // warm scatter around the sun, strongest near the horizon (golden hour / sunset)
         col += sunCol * (pow(sd, 6.0) * 0.35 + pow(sd, 48.0) * 0.6) * sunUp * (0.6 + 0.8 * exp(-t * 4.0));
+        // a low sun lights up the haze around it, and a gold band along the horizon
+        col += sunCol * golden * (1.0 - smoothstep(0.2, 0.5, night)) * (pow(sd, 14.0) * 0.25 + pow(sd, 220.0) * 1.4 + pow(sd, 3.0) * exp(-t * 9.0) * 0.45);
+        // Roll the glow off below the bloom threshold: a sky that crosses it blooms with a visible edge. Only the disc may.
+        float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        col *= mix(1.0, pow(1.0 + pow(lum / 0.84, 4.0), -0.25), golden);
         // sunlit clouds drifting slowly
         vec2 cuv = d.xz / (d.y + 0.25) + vec2(time * 0.004, 0.0);
         float c = cloudDetail > 0.5 ? (fbm3(cuv * 0.8 + 3.0) * 0.68 + fbm2(cuv * 2.4 - 4.0) * 0.34) : fbm2(cuv * 0.85 + 3.0);
@@ -476,21 +484,23 @@ export function createSkyDome(): THREE.Mesh {
         cloudCol = mix(cloudCol, vec3(0.06, 0.06, 0.12), night * 0.85);
         col = mix(col, cloudCol, cloud * 0.75);
         // the sun disc: big, soft, with retro horizontal cut-outs when it sits low
-        float disc = smoothstep(0.9975, 0.9988, sd);
+        float disc = smoothstep(mix(0.9975, 0.9971, golden), mix(0.9988, 0.9990, golden), sd); // hazier edge when low
         float low = smoothstep(0.25, 0.0, sunDir.y);
         float bands = step(0.45, fract((d.y - sunDir.y) * 140.0)) + step(0.0, d.y - sunDir.y + 0.004);
         disc *= mix(1.0, clamp(bands, 0.0, 1.0), low) * sunUp * (1.0 - cloud * 0.6);
-        col = mix(col, sunCol * 2.6 + vec3(0.3, 0.15, 0.1), disc);
+        // golden: past the bloom threshold, so it glows but keeps its yellow and its bands
+        col = mix(col, mix(sunCol * 2.6 + vec3(0.3, 0.15, 0.1), sunCol * 4.0 + vec3(0.6, 0.62, 0.1), golden * (1.0 - 0.7 * smoothstep(0.2, 0.5, night))), disc);
         // night: stars + moon
         vec2 sp = vec2(atan(d.z, d.x) * 140.0, d.y * 300.0);
         float star = step(0.994, h21(floor(sp))) * smoothstep(0.5, 0.0, length(fract(sp) - 0.5));
-        col += vec3(0.85, 0.9, 1.0) * star * 1.6 * smoothstep(0.1, 0.4, d.y) * night * (1.0 - cloud);
+        col += vec3(0.85, 0.9, 1.0) * star * 1.6 * smoothstep(0.1, 0.4, d.y) * night * (1.0 - cloud) * (1.0 - golden);
         vec3 moonDir = normalize(vec3(-0.45, 0.5, -0.74));
         float md = dot(d, moonDir);
         col += vec3(0.85, 0.9, 1.0) * smoothstep(0.9988, 0.9993, md) * 2.0 * night;
         col += vec3(0.25, 0.3, 0.55) * pow(max(md, 0.0), 60.0) * 0.6 * night;
         // melt into the fog at the horizon line
-        col = mix(fogCol, col, smoothstep(-0.02, 0.06, d.y));
+        vec3 rim = fogCol + sunCol * (pow(sd, 8.0) * sunUp * 0.55 + pow(sd, 2.0) * 0.12 * (1.0 - smoothstep(0.2, 0.5, night))) * golden; // the same glow the haze over the city gets
+        col = mix(rim, col, smoothstep(-0.02, 0.06, d.y));
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -790,40 +800,6 @@ function createLampCones(n: number): THREE.InstancedMesh {
 /** Shared animation clock for shader-driven atmosphere elements (seconds). */
 export const atmoTime = { value: 0 };
 
-/* ---------------- procedural sky IBL ---------------- */
-
-/** Bake a lightweight 1980s harbor sky/horizon/ground PMREM once at startup so cars, glass and metal reflect light. */
-export function createHarborEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
-  const envScene = new THREE.Scene();
-  const geo = new THREE.SphereGeometry(10, 24, 12);
-  const mat = new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `
-      varying vec3 vDir;
-      void main(){
-        vec3 d = normalize(vDir);
-        vec3 zenith = vec3(0.06, 0.22, 0.62);
-        vec3 horizon = vec3(0.42, 0.34, 0.26);
-        vec3 ground = vec3(0.035, 0.03, 0.028);
-        vec3 col = d.y >= 0.0
-          ? mix(horizon, zenith, pow(clamp(d.y, 0.0, 1.0), 0.55))
-          : mix(horizon * 0.45, ground, smoothstep(0.0, -0.35, d.y));
-        vec3 sunDir = normalize(vec3(0.45, 0.72, 0.52));
-        float sun = pow(max(dot(d, sunDir), 0.0), 32.0);
-        col += vec3(1.15, 1.0, 0.82) * sun;
-        gl_FragColor = vec4(col, 1.0);
-      }`,
-  });
-  envScene.add(new THREE.Mesh(geo, mat));
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const rt = pmrem.fromScene(envScene, 0.04);
-  pmrem.dispose();
-  geo.dispose();
-  mat.dispose();
-  return rt;
-}
-
 /* ---------------- post pipeline ---------------- */
 
 export interface PostFx {
@@ -853,6 +829,7 @@ class AtmospherePass extends Pass {
   readonly target: THREE.WebGLRenderTarget;
   private quad: FullScreenQuad;
   private mat: THREE.ShaderMaterial;
+  private shafts: SunShafts;
   constructor(private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, w: number, h: number) {
     super();
     // No MSAA here: a multisampled target with a depth texture fails to resolve on real D3D11/ANGLE GPUs
@@ -860,6 +837,8 @@ class AtmospherePass extends Pass {
     this.target = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 0 });
     this.target.depthTexture = new THREE.DepthTexture(w, h);
     this.target.depthTexture.type = THREE.UnsignedIntType;
+    this.shafts = new SunShafts(this.target.depthTexture);
+    this.shafts.setSize(w, h);
     this.mat = new THREE.ShaderMaterial({
       uniforms: {
         tColor: { value: this.target.texture },
@@ -872,15 +851,18 @@ class AtmospherePass extends Pass {
         sunCol: sunColU,
         night: nightU,
         density: fogDensityU,
+        golden: goldenU,
+        tShafts: { value: this.shafts.target.texture },
+        shafts: this.shafts.strength,
       },
       vertexShader: FS_VERT,
       defines: { HDR_MAX: '64.0' },
       fragmentShader: `
         varying vec2 vUv;
-        uniform sampler2D tColor, tDepth;
+        uniform sampler2D tColor, tDepth, tShafts;
         uniform mat4 invProj, camWorld;
         uniform vec3 camPos, fogCol, sunDir, sunCol;
-        uniform float night, density;
+        uniform float night, density, golden, shafts;
         vec3 worldAt(vec2 uv, float d){
           vec4 v = invProj * vec4(uv*2.-1., d*2.-1., 1.); v /= v.w;
           return (camWorld * v).xyz;
@@ -893,11 +875,24 @@ class AtmospherePass extends Pass {
           if (any(isnan(c)) || any(isinf(c))) return vec3(0.0);
           return clamp(c, vec3(0.0), vec3(HDR_MAX));
         }
+        // four taps, blur away the grain of the quarter-size buffer
+        vec2 shaftAt(vec2 uv){
+          vec2 o = 1.8 / vec2(textureSize(tShafts, 0));
+          return 0.25 * (texture2D(tShafts, uv + o).rg + texture2D(tShafts, uv - o).rg
+            + texture2D(tShafts, uv + vec2(o.x, -o.y)).rg + texture2D(tShafts, uv + vec2(-o.x, o.y)).rg);
+        }
         void main(){
           vec4 seen = texture2D(tColor, vUv);
           vec3 col = finite(seen.rgb);
           float d = texture2D(tDepth, vUv).x;
-          if (d >= 0.999999) { gl_FragColor = vec4(col, 1.0); return; }
+          vec2 beam = shafts > 0.0 ? shaftAt(vUv) * shafts : vec2(0.0);
+          vec3 shaft = sunCol * beam.x;
+          if (d >= 0.999999) {
+            // open sky brightens only as far as the bloom threshold; the shade between the beams does the rest
+            float room = clamp(1.0 - dot(col, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+            gl_FragColor = vec4(finite(col * (1.0 - 0.6 * beam.y) + shaft * 0.8 * room), 1.0);
+            return;
+          }
           vec3 P = worldAt(vUv, d);
           vec3 ray = P - camPos;
           float rawDist = length(ray);
@@ -908,17 +903,27 @@ class AtmospherePass extends Pass {
           float integ = abs(b * rd.y) < 1e-4 ? dist : (1. - exp(-k)) / (b * rd.y);
           float od = a * exp(-b * camPos.y) * integ + 0.00045 * density * dist;
           // alpha: how much of this distance shows past the smoke in front of it (damageSmoke.ts), 1 everywhere else
-          float f = (1. - exp(-od)) * clamp(seen.a, 0.0, 1.0);
+          // haze scatters blue out of the light first, so under a low sun the distance turns gold
+          vec3 f = (1. - exp(-od * mix(vec3(1.0), vec3(0.85, 0.97, 1.2), golden))) * clamp(seen.a, 0.0, 1.0);
           float sunUp = smoothstep(-0.1, 0.08, sunDir.y);
           float scatter = pow(max(dot(rd, normalize(sunDir)), 0.0), 8.0) * sunUp;
-          vec3 fogC = fogCol + sunCol * scatter * 0.55;
-          col = mix(col, fogC, f);
+          float broad = pow(max(dot(rd, normalize(sunDir)), 0.0), 2.0) * golden * (1.0 - smoothstep(0.2, 0.5, night));
+          vec3 fogC = fogCol + sunCol * (scatter * 0.55 + broad * 0.12);
+          col = mix(col, fogC, f) + shaft * (0.02 + 0.35 * f.r);
           gl_FragColor = vec4(finite(col), 1.0);
         }`,
     });
     this.quad = new FullScreenQuad(this.mat);
   }
-  setSize(w: number, h: number): void { this.target.setSize(w, h); }
+  setSize(w: number, h: number): void {
+    this.target.setSize(w, h);
+    this.shafts.setSize(w, h);
+  }
+  dispose(): void {
+    this.shafts.dispose();
+    this.mat.dispose();
+    this.quad.dispose();
+  }
   render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget): void {
     const cam = this.camera;
     renderer.setRenderTarget(this.target);
@@ -929,6 +934,7 @@ class AtmospherePass extends Pass {
     u.invProj.value.copy(cam.projectionMatrixInverse);
     u.camWorld.value.copy(cam.matrixWorld);
     u.camPos.value.setFromMatrixPosition(cam.matrixWorld);
+    this.shafts.render(renderer, cam);
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this.quad.render(renderer);
   }
@@ -1025,7 +1031,7 @@ export function createPostFx(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
         renderer.autoClear = autoClear;
         return;
       }
-      bloom.strength = 0.16 + 0.10 * nightU.value;
+      bloom.strength = 0.16 + 0.10 * nightU.value + 0.3 * goldenU.value;
       bloom.threshold = 1.05 + 0.10 * nightU.value;
       composer.render();
     },
@@ -1039,6 +1045,7 @@ export function createPostFx(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
     dispose: () => {
       atmo.target.depthTexture?.dispose();
       atmo.target.dispose();
+      atmo.dispose();
       bloom.dispose();
       composer.renderTarget1.dispose();
       composer.renderTarget2.dispose();
@@ -1071,8 +1078,8 @@ const KEYS: Key[] = [
   { h: 8,    zenith: 0x4f86d0, horizon: 0xffd2ae, fog: 0xdccbbb, sun: 0xffd6a8, sunI: 2.2,  hemiSky: 0xb0cdf2, hemiGround: 0x6b5a48, hemiI: 0.5,  exposure: 1.2,  night: 0,    fogDensity: 0.55 },
   { h: 12,   zenith: 0x3a7cd6, horizon: 0xc4e2ff, fog: 0xcbdcec, sun: 0xfff4e2, sunI: 3.2,  hemiSky: 0xbcd8ff, hemiGround: 0x7a6a58, hemiI: 0.5, exposure: 1.2,  night: 0,    fogDensity: 0.4 },
   { h: 16,   zenith: 0x4a80cc, horizon: 0xffdcb0, fog: 0xdccab4, sun: 0xffe0b4, sunI: 2.4,  hemiSky: 0xb6cbea, hemiGround: 0x75604a, hemiI: 0.5,  exposure: 1.2,  night: 0,    fogDensity: 0.45 },
-  { h: 18,   zenith: 0x3f509c, horizon: 0xff9958, fog: 0xe2967c, sun: 0xff8a40, sunI: 1.8,  hemiSky: 0x9c8cc8, hemiGround: 0x6a4848, hemiI: 0.55, exposure: 1.18, night: 0.12, fogDensity: 0.6 },
-  { h: 19.3, zenith: 0x2a2a6c, horizon: 0xff5f7a, fog: 0x9c5a8c, sun: 0xff5a3a, sunI: 0.8,  hemiSky: 0x7a6ab0, hemiGround: 0x4a3048, hemiI: 0.5,  exposure: 1.16, night: 0.55, fogDensity: 0.65 },
+  { h: 18,   zenith: 0x40489e, horizon: 0xff9244, fog: 0xde9650, sun: 0xff983c, sunI: 3.4,  hemiSky: 0xa99cc0, hemiGround: 0x7a5640, hemiI: 0.55, exposure: 1.18, night: 0.12, fogDensity: 0.5 },
+  { h: 19.3, zenith: 0x2a2a6c, horizon: 0xff5f7a, fog: 0x9c5a8c, sun: 0xff5a3a, sunI: 0.8,  hemiSky: 0x7a6ab0, hemiGround: 0x4a3048, hemiI: 0.64, exposure: 1.16, night: 0.55, fogDensity: 0.65 },
   { h: 20.6, zenith: 0x121845, horizon: 0x6c3a86, fog: 0x3a2a5c, sun: 0x8aa6ff, sunI: 0.35, hemiSky: 0x4a4a8a, hemiGround: 0x201838, hemiI: 0.5,  exposure: 1.4,  night: 0.92, fogDensity: 0.7 },
 ];
 
@@ -1193,6 +1200,11 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
     sunDirU.value.copy(skyU.sunDir.value);
     sunColU.value.copy(sun.color);
     nightU.value = k.night;
+    goldenU.value = goldenAmount(skyU.sunDir.value.y);
+    goldenSky.goldenZenith.value.copy(skyU.zenith.value);
+    goldenSky.goldenHorizon.value.copy(skyU.horizon.value);
+    goldenSky.goldenSunCol.value.copy(sun.color);
+    goldenSky.goldenSunDir.value.copy(skyU.sunDir.value);
     fogDensityU.value = k.fogDensity;
     // what comes in at the tunnel mouths
     TUNNEL_UNIFORMS.tunnelDay.value.copy(hemi.color).lerp(sun.color, 0.35).multiplyScalar(hemi.intensity * 0.55 + sun.intensity * 0.12);

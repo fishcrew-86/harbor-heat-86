@@ -3,8 +3,9 @@ import { glowsAtNight } from '../render/atmosphere';
 import { readsFinish } from '../render/artModels';
 import { packCity } from '../render/cityPack';
 import { DrawnTogether } from '../render/drawTogether';
-import { createFarCar } from '../render/farCar';
+import { CRAFT_FAR, createFarCar } from '../render/farCar';
 import { catchesLamps } from '../render/lampLight';
+import { paintedOn } from '../render/surfaceHints';
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -141,6 +142,49 @@ export const cityPackScenarios: { name: string; run: () => void }[] = [
       shows('close again', 40, true, false);
       shows('back over the near line', 45, true, false);
       shows('far but open', 60, false, false);
+    },
+  },
+  {
+    name: 'far boat: a hinge inside its model joins the one mesh once, and its glowing stripe still glows',
+    run: () => {
+      const root = new THREE.Group(), body = new THREE.Group(), model = new THREE.Group(), outboard = new THREE.Group();
+      const skin = new THREE.MeshStandardMaterial({ color: 0xeeeae0 });
+      const stripe = glowsAtNight(new THREE.MeshStandardMaterial({ color: 0x22ccee, emissive: 0x22ccee }), 'emissiveIntensity', 0, 1.2);
+      root.add(body);
+      body.add(model);
+      outboard.position.setX(5);
+      outboard.add(box(skin), box(stripe, 5));
+      model.add(box(skin), outboard);
+      const far = createFarCar(root, body, model, [outboard], skin, CRAFT_FAR)!;
+      const one = body.children.find((o) => o.name === 'far-car') as THREE.Mesh;
+      expect(one, 'no far boat was made');
+      expect(one.geometry.index!.count === 3 * 36, `expected three boxes, got ${one.geometry.index!.count / 36}`);
+      expect(cornerAt(one, 10).night > 1 && Math.max(...cornerAt(one, 0).glow) === 0, 'the stripe lost its glow, or the hull gained one');
+      const shows = (distance: number, single: boolean) => {
+        far(distance, true);
+        expect(one.visible === single && outboard.visible !== single && model.children[0].visible !== single, `wrong version shown at ${distance} m`);
+      };
+      shows(60, false); // a turning helm still shows where a car's wheels no longer do
+      shows(150, true);
+      shows(130, true);
+      shows(120, false);
+    },
+  },
+  {
+    name: 'city pack: pictures painted on a surface join up, other see-through pictures stay apart',
+    run: () => {
+      const map = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+      const picture = () => new THREE.MeshStandardMaterial({ map, transparent: true });
+      const painted = new THREE.Group(), loose = new THREE.Group();
+      painted.add(box(paintedOn(picture())), box(paintedOn(picture()), 3));
+      loose.add(box(picture()), box(picture(), 3));
+      packCity(painted, []);
+      packCity(loose, []);
+      const [one] = packs(painted);
+      expect(painted.children.length === 1 && one, `expected one mesh, got ${painted.children.length}`);
+      expect((one.material as THREE.Material).transparent, 'the joined pictures are no longer see-through');
+      expect(one.renderOrder < 0 && one.renderOrder > -0.5, 'joined paint should be drawn before smoke and glass, and after the light pools on the ground');
+      expect(loose.children.length === 2 && !packs(loose).length, 'pictures nobody marked were joined');
     },
   },
 ];

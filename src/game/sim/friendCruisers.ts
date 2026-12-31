@@ -131,8 +131,9 @@ export class FriendCruisers {
       const f = hit.vehicle && this.followed.get(hit.vehicle.id);
       if (!f || hit.vehicle?.driverId !== FRIEND_COP) continue;
       const was = out.get(hit.vehicle!.id);
-      if (was) was.damage = round(was.damage + damage);
-      else out.set(hit.vehicle!.id, { owner: f.owner, car: f.id, kind: 'shot', damage: round(damage), at: vec(hit.point), dv: { x: 0, y: 0, z: 0 } });
+      const driver = damage * (hit.driver ?? 0);
+      if (was) Object.assign(was, { damage: round(was.damage + damage), driver: round(was.driver! + driver) });
+      else out.set(hit.vehicle!.id, { owner: f.owner, car: f.id, kind: 'shot', damage: round(damage), driver: round(driver), at: vec(hit.point), dv: { x: 0, y: 0, z: 0 } });
     }
     return [...out.values()];
   }
@@ -169,5 +170,6 @@ export function applyCopHit(
   const damage = Math.min(hit.damage, MAX_SHOT);
   shootCar(car, damage);
   const officer = car.driverId ? agents.find((a) => a.id === car.driverId && a.isPolice && a.alive) : undefined;
-  return officer && damage > 0 ? { officer, damage } : null;
+  const onOfficer = Math.max(0, Math.min(Number.isFinite(hit.driver) ? hit.driver! : damage, damage)); // an older game: all of it
+  return officer && onOfficer > 0 ? { officer, damage: onOfficer } : null;
 }

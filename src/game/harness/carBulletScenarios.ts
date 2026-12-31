@@ -6,6 +6,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { bulletDamage, CAR_BULLETS, shootCar } from '../sim/carBullets';
 import { trafficInReach } from '../sim/carTheft';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
+import { driverAt, THROUGH_METAL } from '../sim/driverHit';
 import { trafficKind } from '../sim/traffic';
 import type { AgentHarness } from './agentHarness';
 import { coop, type CoopRoom } from './coopRoom';
@@ -33,12 +34,12 @@ function onFoot(h: AgentHarness): void {
   me(h).vehicleId = null;
 }
 
-/** `h` shoots at the middle of a car once, from `gap` m beside it (below 0: on its other side) */
-function shootAt(room: CoopRoom, h: AgentHarness, car: { pos: Vec3; yaw: number; archetype: VehicleArchetypeId }, kind: GunItemKind = 'sidearm', gap = 4): string | null {
+/** `h` shoots at the middle of a car once, or `up` m above it, from `gap` m beside it (below 0: on its other side) */
+function shootAt(room: CoopRoom, h: AgentHarness, car: { pos: Vec3; yaw: number; archetype: VehicleArchetypeId }, kind: GunItemKind = 'sidearm', gap = 4, up = 0): string | null {
   const you = me(h), side = { x: Math.cos(car.yaw) * gap, z: -Math.sin(car.yaw) * gap };
   Object.assign(you, { vehicleId: null, masked: true, health: 100, pos: { x: car.pos.x + side.x, y: car.pos.y, z: car.pos.z + side.z }, vel: { x: 0, y: 0, z: 0 } });
   you.yaw = Math.atan2(-side.x, -side.z);
-  you.pitch = Math.atan2(car.pos.y + VEHICLE_ARCHETYPES[car.archetype].height / 2 - (you.pos.y + 1.55), Math.abs(gap));
+  you.pitch = Math.atan2(car.pos.y + VEHICLE_ARCHETYPES[car.archetype].height / 2 + up - (you.pos.y + 1.55), Math.abs(gap));
   let gun = h.sim.items.find((i) => i.id === you.slots[you.activeSlot] && i.kind === kind);
   if (!gun) {
     you.slots = [null, null, null];
@@ -151,16 +152,25 @@ export const carBulletScenarios: { name: string; run: () => void }[] = [
     }),
   })),
   {
-    name: 'car bullets (#750): a shot into a police car hurts the officer at the wheel as before, and the car too',
+    name: 'car bullets (#750): a shot into a police car hurts the officer at the wheel: in full through the window, less through the door, not at all behind the engine; the car every time',
     run: coop('server', (room) => {
       const a = room.join('a');
       onFoot(a);
       const cop = a.sim.agents.find((c) => c.isPolice && c.vehicleId)!, car = parked(a, cop.vehicleId!);
       Object.assign(car, { pos: { x: STREET.x, y: STREET.baseY, z: STREET.z - 14 }, yaw: 0, speed: 0, vel: { x: 0, y: 0, z: 0 } }); // synthetic fixture
-      const was = cop.health;
-      expect(shootAt(room, a, { ...car, pos: { ...car.pos } }) === cop.id, 'the bullet finds the officer');
-      expect(cop.health === was - GUNS.sidearm.damage, `the officer loses a full bullet, has ${cop.health}`);
-      expect(car.health <= car.maxHealth - GUNS.sidearm.damage * CAR_BULLETS.share + 0.001, `the car is hurt too, has ${car.health}`);
+      const per = GUNS.sidearm.damage, z = driverAt(car).z; // its yaw is 0
+      const hold = { ...car.pos };
+      const hit = (at: number, up: number, want: number, what: string) => {
+        Object.assign(car, { pos: { ...hold }, yaw: 0, speed: 0, vel: { x: 0, y: 0, z: 0 }, health: car.maxHealth });
+        cop.health = 100;
+        const target = shootAt(room, a, { ...car, pos: { ...hold, z: at } }, 'sidearm', 4, up);
+        expect(target === (want ? cop.id : car.id), `${what}: hit ${target}`);
+        expect(near(cop.health, 100 - want), `${what} the officer should lose ${want}, has ${cop.health}`);
+        expect(car.health <= car.maxHealth - per * CAR_BULLETS.share + 0.001, `${what} the car is hurt too, has ${car.health}`);
+      };
+      hit(z, 0.4, per, 'through the window');
+      hit(z, 0, per * THROUGH_METAL, 'through the door');
+      hit(hold.z + 1.4, 0, 0, 'into the engine');
     }),
   },
   ...(['server', 'relay'] as const).map((link) => ({

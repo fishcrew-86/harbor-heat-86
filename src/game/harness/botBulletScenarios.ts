@@ -4,6 +4,7 @@ import { HARBOR_CITY } from '../data/harborCity';
 import type { AgentState, Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { CAR_BULLETS } from '../sim/carBullets';
+import { driverAt, THROUGH_METAL } from '../sim/driverHit';
 import { trafficKind } from '../sim/traffic';
 import type { AgentHarness } from './agentHarness';
 import { coop, type CoopRoom } from './coopRoom';
@@ -73,7 +74,7 @@ const trafficHealth = (h: AgentHarness, id: number) => carsOf(h).find((c) => c.i
 
 export const botBulletScenarios: { name: string; run: () => void }[] = [
   {
-    name: 'bot bullets (#750): a cop at Heat 3 shoots the car you sit in until it stops, and you lose no health in the seat, as before',
+    name: 'bot bullets (#750): a cop at Heat 3 shoots at you in your car: it stops, you are hurt at the wheel, and at 0 health you are Busted',
     run: coop('server', (room) => {
       const a = room.join('a'), sim = a.sim;
       const car = staged(a, 'spawn_player_sedan', 'sedan', true);
@@ -82,16 +83,24 @@ export const botBulletScenarios: { name: string; run: () => void }[] = [
       const cop = sim.agents.find((c) => c.isPolice && c.vehicleId)!, cruiser = own(a, cop.vehicleId!);
       for (const o of sim.agents) if (o !== cop && o.isBot && !o.isFleetDriver) o.alive = false;
       Object.assign(cruiser, { pos: { x: post.x, y: post.baseY, z: post.z }, yaw: post.yaw ?? 0, ...still });
-      me(a).health = 100;
+      const lost: number[] = [];
       for (let t = 0; t < 30 && !car.disabled; t += 0.1) {
         sim.career.heat = 3;
+        me(a).health = 100;
         room.tick(0.1);
+        if (me(a).health < 100) lost.push(100 - me(a).health);
       }
       expect(car.disabled && car.health === 0, `the cop should shoot the car to a stop, it has ${car.health}`);
-      expect(me(a).health === 100 && me(a).vehicleId === car.id, `you sit there unhurt, with ${me(a).health} HP`);
+      expect(lost.length > 2 && lost.every((hp) => near(hp, ON_YOU) || near(hp, ON_YOU * THROUGH_METAL)), `each bullet that reaches you costs ${ON_YOU}, or ${ON_YOU * THROUGH_METAL} through metal: ${lost.join()}`);
+      expect(me(a).vehicleId === car.id, 'you are still at the wheel');
       const from = { ...car.pos };
       room.tick(1, [[a, { throttle: 1 }]]);
       expect(Math.hypot(car.pos.x - from.x, car.pos.z - from.z) < 0.3, 'and it drives no more');
+      me(a).health = 1;
+      sim.career.heat = 3;
+      const busted = () => sim.sandbox.eventLog.filter((e) => e.text.includes('BUSTED')).length, before = busted();
+      for (let i = 0; i < 20 && busted() === before; i++) sim['crewShot'](cop, me(a), ON_YOU);
+      expect(busted() === before + 1 && me(a).health === 100, `at 0 health you are Busted, once: ${busted() - before}, ${me(a).health} HP`);
       room.recount(a); // the cop on foot carries a pistol
     }),
   },
@@ -124,6 +133,17 @@ export const botBulletScenarios: { name: string; run: () => void }[] = [
       room.tick(0.5);
       expect(near(car.health, car.maxHealth - 2 * PER), `two hits cost it ${2 * PER}, it has ${car.health} of ${car.maxHealth}`);
       expect(me(b).health === 100, `they are after a: b at the wheel loses nothing, has ${me(b).health}`);
+      // but one that finds b on its way hurts them, and never knocks them out
+      const seat = () => ({ ...car, pos: { ...car.pos, z: driverAt(car).z } }); // its yaw is 0
+      car.health = car.maxHealth;
+      fire(room, a, bot, seat);
+      room.tick(0.5);
+      expect(near(me(b).health, 100 - ON_YOU * THROUGH_METAL) || near(me(b).health, 100 - ON_YOU), `b is hit at the wheel, has ${me(b).health}`);
+      me(b).health = 11;
+      fire(room, a, bot, seat);
+      room.tick(0.5);
+      expect(near(me(b).health, 10), `b is left with 10 HP, has ${me(b).health}`);
+      car.health = car.maxHealth - 2 * PER;
       // left standing it is still b's, and still takes them
       onFoot(b);
       me(b).pos.x -= 9;
@@ -166,7 +186,7 @@ export const botBulletScenarios: { name: string; run: () => void }[] = [
     }),
   },
   {
-    name: "bot bullets (#750): with a friend riding in your car, a bullet costs the car and neither of you, and the friend sees the damage",
+    name: "bot bullets (#750): with a friend riding in your car, a bullet costs the car and you at the wheel, not your friend, who sees the damage",
     run: coop('server', (room) => {
       const a = room.join('a', { delayMs: 60 }), b = room.join('b', { delayMs: 60 });
       const car = staged(a, 'spawn_player_sedan', 'coupe', true), bot = shooter(a);
@@ -176,7 +196,8 @@ export const botBulletScenarios: { name: string; run: () => void }[] = [
       b.press('enter_exit');
       room.tick(0.4);
       expect(b.sim.rideAlong.ride?.driverId === 'a', 'b rides with a');
-      expect(fire(room, a, bot, () => car, 2) === 0, 'a at the wheel loses nothing');
+      const onYou = fire(room, a, bot, () => car, 2);
+      expect(onYou > 0, `a at the wheel should be hurt, by ${onYou} of 2`);
       room.tick(0.4);
       expect(near(car.health, car.maxHealth - 2 * PER) && near(b.sim.rideAlong.car!.health, car.health), `both have it at ${car.maxHealth - 2 * PER}: a ${car.health}, b ${b.sim.rideAlong.car!.health}`);
       expect(me(b).health === 100, `b loses nothing, has ${me(b).health}`);

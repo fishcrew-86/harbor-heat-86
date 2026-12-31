@@ -208,6 +208,7 @@ export class StreetOrderRuns implements SimFeatureModule {
     this.remove(order);
     const payout = suppliedOrderPay(paid.payoutDirty, sim.career);
     sim.career.cleanCash += payout;
+    sim.cue('order_handoff');
     this.repin();
     saveCareerToStorage(sim.career);
     sim.sandbox.pushEvent(`${order.itemLabel} delivered to ${order.buyerName}${late ? ' (late)' : ''}: +${money(payout)} Clean Cash${paid.curfewBonus ? ` (${CURFEW_BONUS}% curfew bonus included)` : ''}${payout > paid.payoutDirty ? ' (supply boost)' : ''}`, 'success');

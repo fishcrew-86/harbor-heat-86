@@ -44,9 +44,9 @@ export const helpUpScenarios: { name: string; run: (h: AgentHarness) => void }[]
 
       holdE(room, a, HELP_UP.holdSec * 0.6);
       const snap = a.sim.getSnapshot();
-      const ring = a.sim.helpUp.view();
+      const ring = a.sim.holdView();
       expect(ring && ring.part > 0.5 && ring.label === `HELPING ${name.toUpperCase()} UP`, `a sees the ring fill (${JSON.stringify(ring)})`);
-      expect(snap.contextPrompt === 'Keep holding [E]' && snap.robProgress === null, `the ring, and no bar as well ("${snap.contextPrompt}")`);
+      expect(snap.contextPrompt === 'Keep holding [E]', `the ring says the rest ("${snap.contextPrompt}")`);
       room.tick(0.3); // let go early
       expect(helpUps(room) === 0 && b.sim.knockdown.down && you.health === 0, 'letting go early does nothing');
       expect(a.sim.helpUp.view() === null, 'and the ring goes');
@@ -63,6 +63,25 @@ export const helpUpScenarios: { name: string; run: (h: AgentHarness) => void }[]
       room.tick(KNOCKDOWN.riseSec + 0.5);
       expect(!b.sim.knockdown.down && (you.health as number) === HELP_UP.health, 'b is back on their feet');
       expect(!a.sim.getSnapshot().peers.find((p) => p.peerId === b.sim.roomSync.peerId)?.fallen, 'and a sees them standing');
+    }),
+  },
+  {
+    name: 'help up (#859): a friend down beside a painting comes before cutting it, but not once you are cutting',
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      room.tick(0.5);
+      downBeside(room, a, b, 1.2);
+      const me = a.sim.getLocalAgent(), { canvases } = a.sim;
+      canvases.hang({ id: 'beside', x: me.pos.x, y: me.pos.y + 1.6, z: me.pos.z + 1, yaw: Math.PI, w: 1.6, h: 1.1 });
+      expect(canvases.prompt(me), 'the painting is in reach');
+      const said = a.sim.getSnapshot().contextPrompt;
+      expect(said?.includes('Hold to help'), `the friend comes first, not "${said}"`);
+      holdE(room, a, HELP_UP.holdSec + 0.1);
+      room.tick(0.2);
+      expect(!canvases.active && helpUps(room) === 1, 'and [E] helps them rather than cutting');
+      room.tick(KNOCKDOWN.riseSec + 1);
+      room.together([[a, { interact: true }]]);
+      expect(canvases.active, 'once they are up, [E] cuts');
     }),
   },
   {
