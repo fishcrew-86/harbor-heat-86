@@ -13,8 +13,9 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ## ADR-002: Internal Development Motto — *"Play Your Way"*
 - **Status:** Locked
-- **Decision:** Every side hustle, logistics job, and criminal loop must be **self-contained, deeply immersive, and financially viable on its own**.
-- **Design Rule:** Never lock a player's progression in Hustle A behind grinding Hustle B. Optional cross-hustle synergy or player-to-player trading (e.g., buying high-purity water from a friend, or paying a friend to fly your crates past a lockdown) is encouraged as a social bonus, never a hard blocker.
+- **Decision:** Every side hustle, logistics job, and criminal loop must be **self-contained, deeply immersive, and independently profitable throughout on its own**.
+- **Design Rule:** Never lock a player's progression in Hustle A behind grinding Hustle B. Optional cross-hustle synergy, Motor Town-style supply-chain catalysts, district multipliers, return loads, and player-to-player trading (e.g., Freight deliveries optionally boosting district payouts, buying high-purity water from a friend, or paying a friend to fly your crates past a lockdown) are encouraged as optional social and economic bonuses, never as a hard blocker or mandatory dependency.
+- **Rationale:** Keeping every loop independently profitable throughout prevents forced chores and FOMO for solo or single-hustle players, while optional supply catalysts and crew bonuses still let each player's chosen hustle visibly lift the shared town for 2–8 friends.
 
 ---
 
@@ -379,6 +380,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Status:** Locked
 - **Decision:**
   - **Crimes heat up a place first.** Masked people, bodies, breaking glass and loud shots make civilians and police suspicious. Suppressed shots are silent.
+  - **3-Ring Social Zones:** Big Score interiors divide into **Public** (free to enter unmasked), **Private** (staff halls and offices — guards warn and escort unmasked players out instead of triggering an instant alarm), and **Secure** (vaults and security booths — instant hostility/alarm if spotted).
   - **Civilians phone it in.** They need a moment to notice and about 10 seconds to call. Leaving their view in time, or stopping the call, stops the report.
   - **A report opens a Search Zone:** a circle on the minimap that police search. More finds raise its level; otherwise it fades.
   - **Being seen makes the Heat yours.** It follows you until you break every officer's line of sight and leave the Search Zone. Changing car unseen helps, and the Outskirts still cool Heat.
@@ -447,7 +449,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - Playback streams an `<audio>` element through a second gain bus on the existing `sfxPlayer` AudioContext, so ducking (an open phone, a siren nearby, leaving the vehicle) lives in one place. Stations load lazily on first tune.
   - Tracks are committed for now, in `public/radio`: 48 kbps Opus, about 2 minutes each, 20 MB in total at most, and only the final picks. They move to the game server's host later; `VITE_RADIO_URL` sets the address they stream from. The generation script, prompts, seeds, model name and version for every track live in `art/radio`, so any track can be regenerated.
   - A human picks the final tracks. Loudness is normalised across tracks and loop seams are checked before a station ships.
-  - Out of scope for the first station set: DJ voice lines, ads, a Hideout station and in-world speakers.
+  - **Reactive dispatch stings:** Brief (~3 s) police-scanner and DJ stings may play between tracks, referencing recent emergent city events (high-heat chases, alarms, stunt jumps) for lightweight world memory. Full DJ talk shows, ads, a Hideout station and in-world speakers remain out of scope for the first station set.
 - **Rationale:** Radio adds a large share of the 1980s mood for little work, and the generated tracks need no licensing deals. Keeping generation offline avoids runtime cost and keeps builds reproducible. Deriving the playing track from the shared clock keeps friends in sync without extra netcode. A small, capped set of files in git keeps the first version simple: the game serves them itself, with no host to run and no cross-origin audio limits.
 - **Considered Options:** Generating music at runtime (rejected: needs a GPU and is not reproducible). Streaming from a GitHub release (rejected: it sends no CORS header, so the browser won't let the game mix the audio). Syncing playback position over the network (rejected: the clock already gives the same result).
 
