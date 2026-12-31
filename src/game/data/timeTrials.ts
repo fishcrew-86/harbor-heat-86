@@ -74,9 +74,11 @@ export function addTimeTrials(city: CityConfig): CityConfig {
 
 /** How far beside the road the towers of a start banner stand */
 export const START_TOWER = 0.75;
+/** The circuits this map has a place for: a map without them has no trials */
+export const circuitsOn = (city: CityConfig): TrialCircuit[] => TRIAL_CIRCUITS.filter((c) => city.placements[gatePlacement(c.id, 0)]);
 /** The start lines this map has */
 export function trialStarts(city: CityConfig): { id: string; x: number; y: number; z: number; yaw: number; width: number }[] {
-  return TRIAL_CIRCUITS.flatMap((c) => {
+  return circuitsOn(city).flatMap((c) => {
     const node = findPlacement(city.sites, city.placements[gatePlacement(c.id, 0)])?.node;
     return node ? [{ id: siteId(c.id), x: node.x, y: node.baseY, z: node.z, yaw: node.yaw ?? 0, width: c.gates[0].width }] : [];
   });

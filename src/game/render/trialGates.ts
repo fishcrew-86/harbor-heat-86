@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import url from '../../assets/models/trialPosts.glb?url';
-import { START_TOWER, TRIAL_CIRCUITS, type TrialCircuit } from '../data/timeTrials';
+import { circuitsOn, START_TOWER, type TrialCircuit } from '../data/timeTrials';
 import type { CityConfig } from '../data/types';
 import { gatePose, type GatePose, type TrialView } from '../sim/timeTrials';
 
@@ -66,7 +66,7 @@ export function createTrialGates(scene: THREE.Scene, city: CityConfig) {
   const roadPaint = new THREE.MeshStandardMaterial({ map: road, emissiveMap: road, emissive: 0xffffff, emissiveIntensity: 0.3, transparent: true, opacity: 0.88, roughness: 0.95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   garbage.push(box, cloth, road, roadPaint);
 
-  for (const circuit of TRIAL_CIRCUITS) {
+  for (const circuit of circuitsOn(city)) {
     const g = gatePose(city, circuit, 0);
     const root = new THREE.Group();
     place(root, g);

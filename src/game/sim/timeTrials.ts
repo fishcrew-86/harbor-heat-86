@@ -1,7 +1,7 @@
 import { payRate } from '../data/essentials';
 import { HEAT } from '../data/heatRules';
 import { findPlacement } from '../data/sites';
-import { gatePlacement, MEDALS, TRIAL_CIRCUITS, trialById, type Medal, type TrialCircuit } from '../data/timeTrials';
+import { circuitsOn, gatePlacement, MEDALS, trialById, type Medal, type TrialCircuit } from '../data/timeTrials';
 import type { CareerEconomyState, CityConfig, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { saveCareerToStorage } from '../modes/economy';
@@ -191,7 +191,7 @@ export class TimeTrials implements SimFeatureModule {
 
   /** The circuit whose start box this car stands in, facing the right way */
   private lineUnder(car: VehicleState): TrialCircuit | undefined {
-    return TRIAL_CIRCUITS.find((c) => {
+    return circuitsOn(this.sim.city).find((c) => {
       const g = gatePose(this.sim.city, c, 0), { along, across } = toGate(g, car.pos);
       return along < 0.5 && along > -TRIAL.boxLength && Math.abs(across) < g.width / 2 && Math.abs(car.pos.y - g.y) < 3 && Math.cos(car.yaw - g.yaw) > 0.8;
     });
