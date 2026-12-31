@@ -715,9 +715,9 @@ export class TrafficFleet {
       if (prevSpeed - car.speed > BRAKE*dt + 0.5) this.jolted = true;
       car.s += car.speed * dt;
       car.travel += car.speed * dt;
-      car.room = Math.min(ROOM_M, Math.max(0, emergencyBraking
-        ? (car.speed * car.speed) / (2 * EMERGENCY_BRAKE)
-        : Math.min(gap - car.speed*dt, car.health === 0 ? car.speed*car.speed/(2*BRAKE) : Infinity)));
+      // a wreck rolls to a stop, a hard-braking car still needs its stopping distance
+      const roll = car.speed * car.speed / 2;
+      car.room = Math.min(ROOM_M, Math.max(0, Math.min(emergencyBraking ? roll / EMERGENCY_BRAKE : gap - car.speed*dt, car.health === 0 ? roll / BRAKE : Infinity)));
       if (car.change && car.s >= car.change.start + MERGE) {
         car.lane = car.change.lane;
         car.path = this.choose(car.lane, car.district);
