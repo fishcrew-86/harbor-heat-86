@@ -142,7 +142,9 @@ function staysInside(g: THREE.BufferGeometry, m: THREE.MeshStandardMaterial): bo
   return true;
 }
 
-function packMaterial(key: string, m: THREE.MeshStandardMaterial, sheet: PictureSheet | null): THREE.MeshStandardMaterial {
+/** One each for what takes shadows and what doesn't: three.js looks a shared one's shader up again at every change from one to the other */
+function packMaterial(look: string, receive: boolean, m: THREE.MeshStandardMaterial, sheet: PictureSheet | null): THREE.MeshStandardMaterial {
+  const key = `${look}#${receive}`;
   let own = materials.get(key);
   if (own) return own;
   own = new THREE.MeshStandardMaterial({
@@ -285,7 +287,7 @@ export function packCity(root: THREE.Object3D, keep: unknown[], { skip = [], sin
     let p = packs.get(key);
     // joined, they sort by the city's middle instead of by where they are: paint goes on just before whatever may hang in front of it
     const order = m.userData.paintedOn && m.transparent ? mesh.renderOrder - 0.1 : mesh.renderOrder;
-    if (!p) packs.set(key, (p = { material: packMaterial(read.key, m as THREE.MeshStandardMaterial, read.sheet), cast: mesh.castShadow, receive: mesh.receiveShadow, order, near, key: look, items: [], corners: 0 }));
+    if (!p) packs.set(key, (p = { material: packMaterial(read.key, mesh.receiveShadow, m as THREE.MeshStandardMaterial, read.sheet), cast: mesh.castShadow, receive: mesh.receiveShadow, order, near, key: look, items: [], corners: 0 }));
     p.items.push({ mesh, look: read.look, at });
     p.corners += copies * cornersOf(g);
     meshes++;

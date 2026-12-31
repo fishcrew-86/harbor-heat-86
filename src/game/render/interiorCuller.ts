@@ -139,8 +139,34 @@ export function updateInteriorVisibility(
   }
 }
 
+type Spot = { x: number; y: number; z: number };
+const holds = ({ box: { min, max } }: InteriorCullVolume, pos: Spot): boolean =>
+  pos.x > min.x && pos.x < max.x && pos.z > min.z && pos.z < max.z && pos.y > min.y - 0.5 && pos.y < max.y - 0.5; // not on its roof
+
 /** Whether `pos` is in a room whose contents are hidden for being far off, so whoever stands there can be too */
-export function inHiddenInterior(volumes: readonly InteriorCullVolume[], pos: { x: number; y: number; z: number }): boolean {
-  return volumes.some((v) => !v.group.visible && pos.x > v.box.min.x && pos.x < v.box.max.x && pos.z > v.box.min.z && pos.z < v.box.max.z
-    && pos.y > v.box.min.y - 0.5 && pos.y < v.box.max.y - 0.5); // not on its roof
+export function inHiddenInterior(volumes: readonly InteriorCullVolume[], pos: Spot): boolean {
+  return volumes.some((v) => !v.group.visible && holds(v, pos));
+}
+
+/** How far outside a building its own shade still leaves somebody's shadow inside worth drawing */
+export const INDOOR_SHADOW_RANGE = 25;
+/** Whether `pos` is indoors, seen from across the street or further: the building's shadow covers theirs */
+export function shadedIndoors(volumes: readonly InteriorCullVolume[], pos: Spot, cameraPos: THREE.Vector3): boolean {
+  return volumes.some((v) => holds(v, pos) && v.box.distanceToPoint(cameraPos) > INDOOR_SHADOW_RANGE);
+}
+
+const shadeless = new WeakMap<THREE.Object3D, THREE.Object3D[]>();
+/** Turns off the shadows of all they are made of and carry, and back on again just as they were */
+export function castShadows(person: THREE.Object3D, on: boolean): void {
+  const off = shadeless.get(person);
+  if (on === !off) return;
+  if (off) {
+    for (const o of off) o.castShadow = true;
+    shadeless.delete(person);
+    return;
+  }
+  const casting: THREE.Object3D[] = [];
+  person.traverse((o) => { if (o.castShadow) casting.push(o); });
+  for (const o of casting) o.castShadow = false;
+  shadeless.set(person, casting);
 }

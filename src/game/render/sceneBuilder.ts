@@ -50,7 +50,7 @@ import { addConstructionSiteArt, drawsWorks } from './constructionSiteArt';
 import { buildGarbageBinGroups } from './garbageBins';
 import { buildAsciiBillboards } from './asciiBillboard';
 import { clearOfNeighbours } from './facadeSigns';
-import { extractInteriorDetails, inHiddenInterior, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
+import { extractInteriorDetails, inHiddenInterior, shadedIndoors, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
 import { STAIR_RAIL_HEIGHT, STAIR_RAIL_INSET } from '../sim/rampSides';
 import { applyWorldTopUVs, getAsphaltMaps, getPavingMap, getSoilMap, getWaterMaps, GROUND_UV } from './surfaceTextures';
 import { bakeLinearAO, bakeVerticalAO } from './vertexAO';
@@ -87,7 +87,7 @@ export interface BuiltCityScene {
   dynamicRoots: THREE.Object3D[];
   /** Shown and hidden, or moved, as the game runs */
   comeAndGo: THREE.Object3D[];
-  updateBillboards: (elapsedSec: number, camera?: THREE.Camera) => void;
+  updateBillboards: (elapsedSec: number, camera: THREE.Camera) => void;
   /** Draw knocked-over street props lying where they fell (and standing again once they respawn) */
   updateProps: (bodies: readonly PropFallState[]) => void;
   /** Hide street litter patches that have been scooped into a garbage bag */
@@ -100,6 +100,8 @@ export interface BuiltCityScene {
   updateInteriors: (cameraPos: THREE.Vector3, maxDistance: number) => void;
   /** Whether somebody at `pos` is in a room hidden by `updateInteriors` */
   inHiddenInterior: (pos: { x: number; y: number; z: number }) => boolean;
+  /** Whether somebody at `pos` is indoors and seen from too far outside for their shadow to show */
+  shadedIndoors: (pos: { x: number; y: number; z: number }, cameraPos: THREE.Vector3) => boolean;
 }
 
 function flatMat(color: number, roughness = 0.82, metalness = 0.08): THREE.MeshStandardMaterial {
@@ -1787,6 +1789,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     interiorGroups: interiorVolumes.map((v) => v.group),
     updateInteriors: (cameraPos, maxDistance) => updateInteriorVisibility(interiorVolumes, cameraPos, maxDistance),
     inHiddenInterior: (pos) => inHiddenInterior(interiorVolumes, pos),
+    shadedIndoors: (pos, cameraPos) => shadedIndoors(interiorVolumes, pos, cameraPos),
     hideoutBooms: hideoutDressing.booms,
     tunnels,
     updateHideoutBooms: hideoutDressing.updateBooms,

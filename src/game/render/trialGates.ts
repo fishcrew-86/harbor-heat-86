@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import url from '../../assets/models/trialPosts.glb?url';
 import { circuitsOn, START_TOWER, type TrialCircuit } from '../data/timeTrials';
 import type { CityConfig } from '../data/types';
+import { packCity } from './cityPack';
 import { gatePose, type GatePose, type TrialView } from '../sim/timeTrials';
 
 /**
@@ -53,34 +53,8 @@ function paint(): THREE.CanvasTexture {
   return texture;
 }
 
-const surfaceOf = (o: THREE.Object3D): THREE.MeshStandardMaterial => {
-  let found: THREE.MeshStandardMaterial | undefined;
-  o.traverse((m) => { if (m instanceof THREE.Mesh) found ??= m.material as THREE.MeshStandardMaterial; });
-  return found!;
-};
-
-/** A piece of the model once at each place, as one shape. `tinted`: its surfaces' colours go into the corners. */
-function merged(piece: THREE.Object3D, at: readonly THREE.Matrix4[], tinted: boolean): THREE.BufferGeometry {
-  piece.updateWorldMatrix(true, true);
-  const home = piece.parent ? piece.parent.matrixWorld.clone().invert() : new THREE.Matrix4();
-  const shapes: THREE.BufferGeometry[] = [];
-  piece.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    for (const place of at) {
-      const shape = (o.geometry as THREE.BufferGeometry).clone().applyMatrix4(place.clone().multiply(home).multiply(o.matrixWorld));
-      if (tinted) {
-        const { r, g, b } = (o.material as THREE.MeshStandardMaterial).color, n = shape.attributes.position.count;
-        shape.setAttribute('color', new THREE.BufferAttribute(Float32Array.from({ length: n * 3 }, (_, i) => [r, g, b][i % 3]), 3));
-      }
-      shapes.push(shape);
-    }
-  });
-  const all = mergeGeometries(shapes);
-  for (const shape of shapes) shape.dispose();
-  return all;
-}
-
-interface Start { root: THREE.Group; lamps: THREE.MeshStandardMaterial[]; circuit: TrialCircuit }
+/** `working`: the posts with lamps that light. `resting`: the same posts with their lamps off, in one piece, for the rest of the time. */
+interface Start { root: THREE.Group; lamps: THREE.Object3D[][]; circuit: TrialCircuit; working: THREE.Group; resting: THREE.Group }
 interface Gate { root: THREE.Group; glow: THREE.MeshStandardMaterial[]; flags: THREE.Object3D[] }
 
 export function createTrialGates(scene: THREE.Scene, city: CityConfig) {
@@ -92,8 +66,7 @@ export function createTrialGates(scene: THREE.Scene, city: CityConfig) {
   const cloth = new THREE.PlaneGeometry(1, 0.95);
   const road = paint();
   const roadPaint = new THREE.MeshStandardMaterial({ map: road, emissiveMap: road, emissive: 0xffffff, emissiveIntensity: 0.3, transparent: true, opacity: 0.88, roughness: 0.95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-  const painted = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, side: THREE.DoubleSide });
-  garbage.push(box, cloth, road, roadPaint, painted);
+  garbage.push(box, cloth, road, roadPaint);
 
   for (const circuit of circuitsOn(city)) {
     const g = gatePose(city, circuit, 0);
@@ -116,7 +89,10 @@ export function createTrialGates(scene: THREE.Scene, city: CityConfig) {
     }
     root.add(lines);
     scene.add(root);
-    starts.push({ root, lamps: [], circuit });
+    const working = new THREE.Group(), resting = new THREE.Group();
+    working.visible = false;
+    root.add(working, resting);
+    starts.push({ root, lamps: [], circuit, working, resting });
   }
   for (let i = 0; i < 2; i++) {
     const root = new THREE.Group();
@@ -125,27 +101,41 @@ export function createTrialGates(scene: THREE.Scene, city: CityConfig) {
     gates.push({ root, glow: [], flags: [] });
   }
 
+  const light = (lamp: THREE.Object3D, on: boolean) => lamp.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const lens = o.material as THREE.MeshStandardMaterial;
+    lens.emissiveIntensity = on ? 1.1 : 0;
+    lens.color.copy(lens.userData.lit as THREE.Color).multiplyScalar(on ? 0.4 : 0.12);
+  });
+
   void new GLTFLoader().loadAsync(url).then(({ scene: made }) => {
     const part = (name: string) => made.getObjectByName(name)!;
     made.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true; });
     for (const s of starts) {
-      const { width } = gatePose(city, s.circuit, 0);
-      const at = [-1, 1].map((side) => new THREE.Matrix4().makeTranslation(side * (width / 2 + START_TOWER), 0, 0));
-      // both posts are one mesh, and so is each pair of lamps: a start line stands there all day, race or no race (#922)
-      const posts = new THREE.Mesh(merged(part('start'), at, true), painted);
-      posts.castShadow = true;
-      garbage.push(posts.geometry);
-      s.root.add(posts);
-      s.lamps = ['lamp_1', 'lamp_2', 'lamp_3', 'lamp_go'].map((name) => {
-        const lens = surfaceOf(part(name)).clone();
-        lens.emissive.copy(lens.color);
-        lens.userData.lit = lens.color.clone();
-        const pair = new THREE.Mesh(merged(part(name), at, false), lens);
-        garbage.push(lens, pair.geometry);
-        s.root.add(pair);
-        return lens;
-      });
-      s.lamps.forEach((lens) => light(lens, false));
+      const width = gatePose(city, s.circuit, 0).width;
+      for (const side of [-1, 1]) {
+        const post = new THREE.Group();
+        post.position.x = side * (width / 2 + START_TOWER);
+        post.add(part('start').clone());
+        s.lamps.push(['lamp_1', 'lamp_2', 'lamp_3', 'lamp_go'].map((name) => {
+          const lamp = part(name).clone();
+          lamp.traverse((o) => {
+            if (!(o instanceof THREE.Mesh)) return;
+            const lens = (o.material as THREE.MeshStandardMaterial).clone();
+            lens.emissive.copy(lens.color);
+            lens.userData.lit = lens.color.clone();
+            o.material = lens;
+            garbage.push(lens);
+          });
+          post.add(lamp);
+          return lamp;
+        }));
+        s.working.add(post);
+      }
+      for (const lamp of s.lamps.flat()) light(lamp, false);
+      s.resting.add(...s.working.clone().children);
+      packCity(s.resting, [], { singleCell: true, tag: 'trial' });
+      s.resting.traverse((o) => { if (o instanceof THREE.Mesh && o.geometry.attributes.paint) garbage.push(o.geometry); });
     }
     for (const g of gates) for (const side of [-1, 1]) {
       const post = new THREE.Group();
@@ -168,10 +158,6 @@ export function createTrialGates(scene: THREE.Scene, city: CityConfig) {
     }
   }).catch((error) => console.warn('Time trial posts unavailable', error));
 
-  const light = (lens: THREE.MeshStandardMaterial, on: boolean): void => {
-    lens.emissiveIntensity = on ? 1.1 : 0;
-    lens.color.copy(lens.userData.lit as THREE.Color).multiplyScalar(on ? 0.4 : 0.12);
-  };
   let sec = 0;
   return {
     sync(trial: TrialView | null, eye: THREE.Vector3, dt: number): void {
@@ -182,7 +168,9 @@ export function createTrialGates(scene: THREE.Scene, city: CityConfig) {
         const mine = trial?.circuit === s.circuit ? trial : null;
         const lit = mine?.stage === 'count' ? 4 - Math.ceil(mine.countSec) : 0;
         const go = mine?.stage === 'run' && mine.sec < 2.5;
-        s.lamps.forEach((lens, i) => light(lens, i === 3 ? go : i < lit));
+        s.working.visible = lit > 0 || go;
+        s.resting.visible = !s.working.visible;
+        if (s.working.visible) for (const lamps of s.lamps) lamps.forEach((lamp, i) => light(lamp, i === 3 ? go : i < lit));
       }
       const live = trial && trial.stage !== 'done' ? trial : null;
       gates.forEach(({ root, glow, flags }, i) => {
