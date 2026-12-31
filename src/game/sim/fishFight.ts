@@ -68,7 +68,8 @@ export class FishFight {
   private bolt = 0;
   private idle = 0;
 
-  constructor(readonly fish: FightFish, distance: number, private roll: () => number) {
+  /** `reel`: how fast this rod brings line in, next to the Harbor Rod */
+  constructor(readonly fish: FightFish, distance: number, private roll: () => number, private readonly reel = 1) {
     this.lineOut = Math.max(LAND_M + 1, distance);
   }
 
@@ -116,7 +117,7 @@ export class FishFight {
     // line in and out
     const out = this.slipping ? (pull - slipAt) * 9 + (move === 'run' ? 1.5 : 0) : 0;
     const held = move === 'run' && !this.slipping ? 0.6 : 0;
-    const gain = input.reel && !this.slipping ? REEL_SPEED * clamp(1 - pull * 0.95, 0.12, 1) : 0;
+    const gain = input.reel && !this.slipping ? REEL_SPEED * this.reel * clamp(1 - pull * 0.95, 0.12, 1) : 0;
     this.bolt = Math.max(0, this.bolt - dt);
     this.lineOut += this.bolt > 0 ? 5 * dt : (out + held - gain) * dt;
 

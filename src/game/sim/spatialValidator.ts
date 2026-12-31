@@ -77,6 +77,15 @@ export function validateCitySpatialInvariants(city: CityConfig): SpatialValidati
     }
   }
 
+  // A front a player can buy is never a heist or stick-up target
+  const inside = (b: CityConfig['buildings'][number], x: number, z: number) => Math.abs(x - b.x) <= b.width / 2 && Math.abs(z - b.z) <= b.depth / 2;
+  const targets = new Map(city.heistNodes.map((h) => [city.placements[h.id]?.siteId ?? city.buildings.find((b) => inside(b, h.x, h.z))?.id, h.name]));
+  for (const b of city.buildings) if (b.interior?.role === 'quick_stop') targets.set(b.id, 'the stick-up at its till');
+  for (const front of city.frontBusinesses) {
+    const target = targets.get(front.buildingId);
+    if (target) issues.push({ severity: 'error', code: 'FRONT_IS_TARGET', entityId: front.id, message: `${front.name} can be bought, so it can't also be the target of ${target}` });
+  }
+
   // 1. Buildings flush with dry ground, non-overlapping and clear of roads
   for (let i = 0; i < city.buildings.length; i++) {
     const b = city.buildings[i];
