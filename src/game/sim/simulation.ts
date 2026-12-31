@@ -2716,7 +2716,7 @@ export class GameSimulation {
     local.slots[local.slots.indexOf(hide.id)] = null;
     hide.holderId = null;
     hide.consumed = true;
-    c.hiddenItems.push({ kind: hide.kind, value: hide.value, hideoutId: home.id, printer: hide.printer });
+    c.hiddenItems.push({ kind: hide.kind, value: hide.value, fenceBid: hide.fenceBid, hideoutId: home.id, printer: hide.printer });
     saveCareerToStorage(c);
     this.sandbox.pushEvent(`Stored ${ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label} in ${storageLabel}. A raid won't find it.`, 'success');
     return true;
@@ -2753,6 +2753,7 @@ export class GameSimulation {
     }
     const item = createItem(last.kind as keyof typeof ITEM_TEMPLATES, { ...local.pos });
     item.value = last.value;
+    item.fenceBid = last.fenceBid;
     item.printer = last.printer ?? item.printer;
     if (!giveItemToAgent(local, item)) {
       this.sandbox.pushEvent('Your hands are full. Put something down first.', 'info');
@@ -4363,6 +4364,7 @@ export class GameSimulation {
         heldItemLabel: shown?.label ?? null,
         heat: this.career.heat,
         masked: local.masked,
+        deal: this.screens.fenceNews(),
         maskUp: local.maskUp && { ...local.maskUp },
         holdingUse: local.holdingUse,
         atWires: local.atWires,

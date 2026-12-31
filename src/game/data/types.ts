@@ -517,6 +517,8 @@ export interface SeizedBag {
 }
 
 export interface ItemEntity {
+  /** A negotiated price travels with the item even when loading a save assigns new IDs. */
+  fenceBid?: { patience: number; pushes: number };
   /** For a seized duffel: what is in it and how long it lies there */
   bag?: SeizedBag;
   movingOwner?: string;
@@ -952,7 +954,7 @@ export interface CareerEconomyState {
   /** Confiscation raised Exposure today, so it doesn't drop at the next day rollover (#45) */
   exposureRaisedToday: boolean;
   /** Illicit items in the hideout's Hidden Storage (#45, #217); saved, since world items aren't */
-  hiddenItems: { kind: ItemKind; value: number; hideoutId?: string; printer?: PrinterState }[];
+  hiddenItems: { kind: ItemKind; fenceBid?: ItemEntity['fenceBid']; value: number; hideoutId?: string; printer?: PrinterState }[];
   /** A tipped-off Hideout Raid lands when the day clock reaches this (#45); null when none is coming */
   hideoutRaidAtSec: number | null;
   heatClearTimer: number;

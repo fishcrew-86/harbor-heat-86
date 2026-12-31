@@ -1,3 +1,4 @@
+import { paidAtHideout } from '../sim/lootAdvice';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { GUNS, gunAmmoText, isGun } from '../data/gunConfig';
 import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP, isPrinter } from '../data/itemConfig';
@@ -11,7 +12,7 @@ import { FRONT_DAILY_LAUNDER_CAP, launderTimeLeft } from '../modes/frontSafe';
 import { CASINO_BETS } from '../modes/casinoGamble';
 import type { ScreenView } from '../sim/itemScreens';
 import { corkNotes } from '../sim/corkboard';
-import { paidAtHideout } from '../sim/lootAdvice';
+
 import { boxedRats } from '../sim/ratRanch';
 import { formatTownClock } from '../sim/simClock';
 import { RAM_BUMPER_COST, type SimSnapshot } from '../sim/simulation';
@@ -58,8 +59,8 @@ const PEN_LIGHT: Record<RatPenStatus, [string, string]> = {
 const bar = (part: number, color = 'var(--accent)') => `<div class="is-bar"><i style="width:${pct(part)}%;background:${color}"></i></div>`;
 const row = (label: string, value: string) => `<div class="is-row"><span>${label}</span><b>${value}</b></div>`;
 const tag = (label: string, color: string) => `<em class="is-tag" style="--ink:${color}">${label}</em>`;
-const SPLIT_IDS = new Set(['tool_locker', 'hidden_safe', 'fence', 'trunk']);
-const SELLABLE = new Set<ItemKind>(['cyber_stash', 'lab_sample']);
+const SPLIT_IDS = new Set(['tool_locker', 'hidden_safe', 'trunk']);
+
 const TOOL_ROLE: Record<string, string> = {
   mask: 'Hide ID · draw guns',
   rod: 'Dockside fishing',
@@ -163,6 +164,26 @@ export class ItemScreenUI {
   private draw(reset: boolean): void {
     const s = this.snap, view = s?.screen;
     if (!s || !view) return;
+    if (view.id === 'fence') {
+      const goods = view.goods ?? [];
+      const advice = s.items.filter(it => !it.consumed && s.localAgent.slots.includes(it.id))
+        .map(it => paidAtHideout(it.kind) ? 'Paid at your Hideout' : '').find(Boolean);
+      const html = [
+        advice || '',
+        ...goods.map(g => btn('mat', (g.onMat ? '&#10003; ' : '+ ') + esc(g.label), { key: g.id })),
+        goods.length > 1 ? btn('mat', 'All') : '',
+        view.offer ? btn('sell', '<kbd>E</kbd> Take cash') : goods.length ? 'Choose goods' : 'Bring tech crates or sample cases',
+        view.offer && view.offer.mood >= 0 ? btn('push', 'Ask for more') : '',
+        btn('close', 'Leave <kbd>ESC</kbd>'),
+      ].join('');
+      if (reset || html !== this.html) {
+        this.root.className = 'fence-actions';
+        this.root.setAttribute('aria-label', view.name);
+        this.root.innerHTML = this.html = html;
+        this.root.querySelector<HTMLButtonElement>('button[data-action="sell"]')?.focus();
+      }
+      return;
+    }
     const last = s.hud.eventLog[0];
     const note = last && last.id !== this.seenEvent && last.age < 5 ? last : null;
     const html = this.body(s, view)
@@ -190,6 +211,7 @@ export class ItemScreenUI {
 
   private body(s: SimSnapshot, v: ScreenView): string {
     switch (v.id) {
+      case 'fence': return ''; // controls float over the live counter
       case 'laptop': return this.laptop(s);
       case 'tool_locker': return this.locker(s, v);
       case 'key_rack': return this.keyRack(s, v);
@@ -204,7 +226,7 @@ export class ItemScreenUI {
       case 'front': return this.register(s, v);
       case 'auto_bay': return this.workOrder(s, v);
       case 'bank': return this.teller(s, v);
-      case 'fence': return this.fence(s, v);
+
       case 'cracker': return ''; // his reel floats in the world (crackerBoard.ts)
       case 'bait_shop': return baitShopScreen(s, v);
       case 'casino': return this.casino(s, v);
@@ -353,13 +375,6 @@ export class ItemScreenUI {
         const reason = isGun(it.kind) ? 'Tool Locker only' : it.kind === 'cash_dirty' ? 'Use button below' : it.freightJobId ? 'Job cargo' : 'Legal';
         return `<div class="is-tr-slot is-tr-muted"><span class="is-tr-num">${idx + 1}</span>${icon(it.kind, '#8c8a9e')}<div class="is-tr-meta"><b>${esc(label)}</b><small>${reason}</small></div></div>`;
       }
-      if (v.id === 'fence') {
-        if (SELLABLE.has(it.kind)) {
-          return btn('sell', `<span class="is-tr-num">${idx + 1}</span>${icon('crate', GOLD)}<div class="is-tr-meta"><b>${esc(label)}</b><small class="is-dirty">+${usd(it.value)}</small></div><em class="is-tr-act is-tr-gold">Sell</em>`,
-            { key: it.id, cls: `is-tr-slot is-tr-sell ${isAct ? 'is-tr-active' : ''}` });
-        }
-        return `<div class="is-tr-slot is-tr-muted"><span class="is-tr-num">${idx + 1}</span>${icon(it.kind, '#8c8fa3')}<div class="is-tr-meta"><b>${esc(label)}</b><small>${paidAtHideout(it.kind) ? 'Paid at your Hideout' : "We don't buy this"}</small></div></div>`;
-      }
       // trunk
       const t = v.trunk!;
       const full = t.items.length >= t.capacity;
@@ -384,8 +399,6 @@ export class ItemScreenUI {
     } else if (v.id === 'hidden_safe') {
       const canHideCash = c.dirtyCash > 0 && safeCashRoom > 0;
       extra = `<div class="is-tr-sub"><b>DIRTY CASH ON YOU</b><div class="is-tr-cash"><strong>${usd(c.dirtyCash)}</strong>${btn('hide_cash', safeCashRoom <= 0 ? 'Safe full' : 'Hide Dirty Cash', { off: !canHideCash })}</div></div>`;
-    } else if (v.id === 'fence') {
-      extra = `<div class="is-tr-sub"><b>DIRTY CASH</b><div class="is-tr-cash"><span>On you</span><strong class="is-dirty">${usd(c.dirtyCash)}</strong></div></div>`;
     } else if (v.id === 'trunk') {
       const t = v.trunk!;
       extra = `<div class="is-tr-sub"><b>${t.isCargoHold ? 'CARGO RULES' : 'TRUNK RULES'}</b><p class="is-tr-note">${t.canHoldBulk ? 'Accepts Compact and Heavy Bulk loads.' : 'Compact items only. Heavy Bulk needs a pickup, van or truck.'}</p></div>`;
@@ -395,7 +408,7 @@ export class ItemScreenUI {
       <div class="is-inv-head"><span>ON YOU</span><small>${me.slots.filter(Boolean).length}/3 HANDS</small></div>
       <div class="is-tr-list">${handRows}</div>
       ${extra}
-      <div class="is-inv-hint"><kbd>LMB</kbd> ${v.id === 'fence' ? 'Quick Sell' : 'Quick Transfer'}</div>
+      <div class="is-inv-hint"><kbd>LMB</kbd> Quick Transfer</div>
     </aside>`;
   }
 
@@ -590,15 +603,7 @@ export class ItemScreenUI {
       <div class="is-cashslot"><i></i></div>${mainBtn(v)}</div>`;
   }
 
-  private fence(s: SimSnapshot, v: ScreenView): string {
-    const goods = v.goods ?? [];
-    const total = goods.reduce((n, g) => n + g.value, 0);
-    const left = `<div class="is-split-left"><div class="is-lamp"></div><div class="is-mat"><div class="is-plate">THE FENCE</div>
-        ${goods.map((g) => `<div class="is-good">${icon('crate', VIOLET)}<b>${esc(g.label)}</b><strong>${usd(g.value)}</strong></div>`).join('')
-          || '<div class="is-empty">"Got something for me?"<small>The Fence buys Tech Crates and Sample Cases. Click items on the right to sell one, or sell all below.</small></div>'}</div>
-      <div class="is-scale"><i></i><div><strong>${usd(total)}</strong><span>offer, in Clean Cash</span></div></div>${mainBtn(v)}${cashChips(s)}</div>`;
-    return `<div class="is-split">${left}${this.playerTray(s, v)}</div>`;
-  }
+
 
   private casino(s: SimSnapshot, v: ScreenView): string {
     const dirty = s.career.dirtyCash;

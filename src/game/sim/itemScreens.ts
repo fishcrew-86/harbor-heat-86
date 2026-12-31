@@ -15,7 +15,7 @@ import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, launderSecLeft } from '../mod
 import { baitCounter, baitShopMain, baitShopNote, baitShopView, buyRod, sellCatch, type BaitShopView } from './baitShop';
 import { fleetDesk } from './fleetApp';
 import { emptyRaidedSafe } from '../modes/frontRaid';
-import { cashInCarriedItems } from './itemSystem';
+import { layOut, counterOffer, quote } from './bargain';
 import { boxPen, feedPen, packPen, penById, penMain, penNote, pensInReach, penView, sellRats, type RanchResult, type RatPenView } from './ratRanch';
 import { repairCost, type GameSimulation, type PrinterCard } from './simulation';
 import { CASINO_BETS, gambleDirtyCash } from '../modes/casinoGamble';
@@ -66,7 +66,8 @@ export interface ScreenView {
     seized?: number;
   };
   vehicle?: { label: string; archetype: string; health: number; disabled: boolean; flats: number; cost: number; bumper: 'fitted' | 'fits' | 'none'; driving: boolean } | null;
-  goods?: { label: string; value: number }[];
+  goods?: { id: string; label: string; onMat: boolean }[];
+  offer?: { cash: number; mood: number };
   impounded?: { id: string; label: string; archetype: string }[];
   printer?: PrinterCard & { kind: PrinterKind };
   ratPen?: RatPenView;
@@ -202,8 +203,26 @@ export class ItemScreens {
     return found.sort((a, b) => score(b) - score(a));
   }
 
+  private lot = new Set<string>();
+  public inspectingUntil = 0;
+
+  public fenceNews() {
+    if (this.open?.id !== 'fence') return;
+    const lot = this.goods(this.sim.getLocalAgent()).filter(i => this.lot.has(i.id));
+    if (!lot.length) return;
+    return { ...quote(lot), count: lot.length, truck: this.open.ref === 'tunnel_truck',
+      lift: Math.max(0, this.inspectingUntil - this.sim.elapsedSec) };
+  }
+
   public openStation(s: Station): void {
     if (s.id === 'cracker') return this.sim.lockedCrates.use(this.sim.getLocalAgent()); // no screen: the reel floats over his bench (#15)
+    if (s.id === 'fence') {
+      const goods = this.goods(this.sim.getLocalAgent());
+      this.lot = new Set(goods.map(i => i.id));
+      this.inspectingUntil = this.sim.elapsedSec + 0.85;
+      layOut(goods, () => this.sim.rng.next());
+      saveCareerToStorage(this.sim.career);
+    }
     this.open = { id: s.id, ref: s.ref, atSec: this.sim.elapsedSec };
     this.put = false;
     this.turned = null;
@@ -378,9 +397,9 @@ export class ItemScreens {
         else if (!this.put) main('withdraw', `Withdraw ${usd(Math.min(BANK_WITHDRAWAL, c.bankCash))}`, c.bankCash <= 0 && 'Your account is empty', String(BANK_WITHDRAWAL));
         break;
       case 'fence': {
-        view.goods = this.goods(me).map((i) => ({ label: i.label, value: i.value }));
-        const total = view.goods.reduce((n, g) => n + g.value, 0);
-        main('sell', total ? `Sell for ${usd(total)} Clean` : 'Sell', !total && 'Nothing to sell in your hands');
+        view.goods = this.goods(me).map(i => ({ id: i.id, label: i.label, onMat: this.lot.has(i.id) }));
+        view.offer = this.fenceNews();
+        if (view.offer) main('sell', 'Take cash');
         break;
       }
       case 'bait_shop':
@@ -562,23 +581,39 @@ export class ItemScreens {
       case 'bank:deposit': this.put = true; return say(depositWallet(c, key ? Number(key) : undefined));
       case 'bank:withdraw': return say(withdrawFromBank(c, Number(key)));
 
+      case 'fence:mat': {
+        const goods = this.goods(me);
+        if (!key) this.lot = new Set(goods.map(i => i.id));
+        else if (goods.some(i => i.id === key)) {
+          if (this.lot.size === goods.length) this.lot.clear();
+          if (this.lot.has(key)) this.lot.delete(key);
+          else this.lot.add(key);
+        }
+        this.inspectingUntil = sim.elapsedSec + 0.85;
+        return;
+      }
+      case 'fence:push':
       case 'fence:sell': {
-        if (key) {
-          const idx = me.slots.indexOf(key);
-          const item = idx >= 0 ? sim.items.find((i) => i.id === key && !i.consumed && (SELLABLE as readonly string[]).includes(i.kind)) : undefined;
-          if (!item) return sim.sandbox.pushEvent('The Fence buys Tech Crates and Sample Cases. Bring some.', 'info');
-          me.slots[idx] = null;
+        const lot = this.goods(me).filter(i => action === 'sell' && key ? i.id === key : this.lot.has(i.id));
+        if (!lot.length) return;
+        layOut(lot, () => sim.rng.next());
+        if (action === 'push') {
+          if (sim.elapsedSec < this.inspectingUntil || quote(lot).mood < 0) return;
+          counterOffer(lot);
+          this.inspectingUntil = sim.elapsedSec + 0.85;
+          saveCareerToStorage(c);
+          return;
+        }
+        const { cash } = quote(lot);
+        for (const item of lot) {
+          me.slots[me.slots.indexOf(item.id)] = null;
           item.holderId = null;
           item.consumed = true;
-          c.cleanCash += item.value;
-          saveCareerToStorage(c);
-          return sim.sandbox.pushEvent(`FENCE PAID: Sold ${ITEM_TEMPLATES[item.kind]?.shortLabel ?? item.label} for +${usd(item.value)} Clean Cash`, 'success');
         }
-        const res = cashInCarriedItems(me, sim.items, [...SELLABLE]);
-        if (!res.total) return sim.sandbox.pushEvent('The Fence buys Tech Crates and Sample Cases. Bring some.', 'info');
-        c.cleanCash += res.total;
+        c.cleanCash += cash;
+        this.lot.clear();
         saveCareerToStorage(c);
-        return sim.sandbox.pushEvent(`FENCE PAID: Sold ${res.cashedIn.length} item(s) for +${usd(res.total)} Clean Cash`, 'success');
+        return sim.sandbox.pushEvent(`FENCE PAID: Sold ${lot.length} item(s) for +${usd(cash)} Clean Cash`, 'success');
       }
       case 'bait_shop:buy': return buyRod(sim, me);
       case 'bait_shop:sell': return sellCatch(sim, key);

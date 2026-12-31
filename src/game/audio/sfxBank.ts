@@ -199,6 +199,16 @@ export const SFX_BANK: Record<string, SfxDef> = {
       tone(ctx, lp, 'square', 1760, t0, 0.002, 0.25, 0.06);
     },
   },
+  fence_hmm: {
+    description: 'Al considers a better price with a rising hum',
+    durationSec: 0.48,
+    render: (ctx, out, t0) => clerkHum(ctx, out, t0, 156),
+  },
+  fence_huff: {
+    description: 'Al drops his voice when he has had enough',
+    durationSec: 0.48,
+    render: (ctx, out, t0) => clerkHum(ctx, out, t0, 77),
+  },
   cash_in: {
     description: 'Two-note coin chime when dirty or clean cash lands in the wallet',
     durationSec: 0.75,
@@ -499,4 +509,18 @@ export function playSfx(ctx: AudioContext, id: keyof typeof SFX_BANK | string, o
   const def = SFX_BANK[id];
   if (!def) throw new Error(`Unknown sfx id: ${id}`);
   def.render(ctx, out, ctx.currentTime + 0.005);
+}
+
+// Voiced nasal cue. The pitch turns up or down as the clerk looks back at the customer.
+function clerkHum(ctx: BaseAudioContext, out: AudioNode, t: number, end: number) {
+  const voice = ctx.createOscillator(), formant = ctx.createBiquadFilter();
+  voice.type = 'sawtooth';
+  voice.frequency.setValueAtTime(112, t);
+  voice.frequency.linearRampToValueAtTime(end, t + 0.28);
+  formant.type = 'bandpass';
+  formant.frequency.value = 285;
+  formant.Q.value = 3;
+  voice.connect(formant).connect(envGain(ctx, out, t, 0.06, 0.4, 0.33));
+  voice.start(t);
+  voice.stop(t + 0.44);
 }

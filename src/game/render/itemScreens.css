@@ -422,3 +422,11 @@
   .is-vault, .is-atmrow, .is-pad, .is-panel { grid-template-columns: 1fr; }
   .is-vaultdoor, .is-digits { display: none; }
 }
+
+.fence-actions {
+  position: absolute; left: 50%; bottom: 9%; translate: -50% 0; width: max-content;
+  max-width: 94%; padding: 6px; background: #19111ae8; border-bottom: 3px solid #ffc45d;
+  color: #fff6cc; text-align: center; pointer-events: auto; z-index: 20;
+}
+.fence-actions button { padding: 9px; margin: 3px; font: inherit; color: white; background: #392739; border: 1px solid #795354; cursor: pointer; }
+.fence-actions button:is(:hover,:focus) { color: #24152a; background: #ffd789; }

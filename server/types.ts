@@ -153,6 +153,7 @@ export interface PeerStateWire {
   /** The hurt ones among the cars that belong to nobody */
   townCars?: TownCarWire[];
   /** Putting the Mask on or taking it off, and the seconds since they started */
+  deal?: { count: number; cash: number; mood: number; lift: number; truck: boolean };
   maskUp?: { to: boolean; sec: number };
   /** Holding [E] on something with both hands, so their gun is away */
   holdingUse?: boolean;

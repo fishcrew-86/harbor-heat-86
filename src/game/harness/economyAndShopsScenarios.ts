@@ -49,6 +49,44 @@ export const economyAndShopsScenarios: { name: string; run: (h: AgentHarness) =>
     },
   },
   {
+    name: 'fence (#886): individual and bulk lots, leverage and saved final offers',
+    run(h) {
+      const { screens, career } = h.sim;
+      h.cheatGiveItem('cyber_stash');
+      h.cheatGiveItem('lab_sample');
+      h.cheatStation('fence');
+      const goods = screens.view()!.goods!;
+      expect(goods.length === 2, 'both goods start on the mat');
+      const [first, second] = goods;
+      const total = screens.fenceNews()!.cash;
+      screens.act('mat', first.id);
+      const base = screens.fenceNews()!.cash;
+      expect(base > 0 && base < total, 'price only the selected item');
+      h.sim.items.find(i => i.id === first.id)!.fenceBid!.patience = 1;
+      h.wait(1);
+      screens.act('push');
+      expect(screens.fenceNews()!.cash > base, 'read a willing buyer');
+      h.wait(1);
+      screens.act('push');
+      const final = screens.fenceNews()!.cash;
+      expect(final < base, 'pushing too far costs money');
+      screens.close();
+      h.cheatStation('fence');
+      screens.act('mat', first.id);
+      h.wait(1);
+      screens.act('push');
+      expect(screens.fenceNews()!.cash === final, 'cannot reroll a final bid');
+      const before = career.cleanCash;
+      screens.act('sell');
+      screens.act('sell');
+      expect(career.cleanCash === before + final && screens.view()!.goods![0].id === second.id, 'only the first is paid, once');
+      screens.act('mat');
+      h.wait(0.6);
+      screens.act('sell');
+      expect(career.cleanCash === before + final + total - base, 'the other good kept its fair price');
+    },
+  },
+  {
     name: 'shops & tunnel fence (#712): shootable clerk, lockpick silent vs crowbar loud till breach, tunnel fence buyer',
     run: (h) => {
       const { sim } = h;
