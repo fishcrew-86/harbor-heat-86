@@ -408,6 +408,15 @@ export const SFX_BANK: Record<string, SfxDef> = {
       noise(ctx, out, t0 + 0.04, 0.08, 'bandpass', 1180, 0.14, 1.5);
     }, 0.85),
   },
+  cctv_break: {
+    description: 'A security camera shot out: the lens breaks, its circuits fizzle and the power dies away',
+    durationSec: 1.75,
+    ...sampleOrFallback('cctv_break', (ctx, out, t0) => {
+      noise(ctx, out, t0, 0.12, 'highpass', 3200, 0.5);
+      for (const at of [0.05, 0.13, 0.2, 0.34, 0.41, 0.6]) noise(ctx, out, t0 + at, 0.05, 'bandpass', 2400, 0.35, 1.2);
+      tone(ctx, out, 'sawtooth', 120, t0 + 0.04, 0.004, 0.12, 0.7);
+    }, 1),
+  },
   trial_light: {
     description: 'A start light comes on: a heavy relay and a short low buzzer',
     durationSec: 0.32,

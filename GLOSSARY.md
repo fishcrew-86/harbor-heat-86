@@ -284,8 +284,12 @@ A **Big Score** robbed from entry to getaway without its alarm ringing.
 _Avoid_: Ghost run, pure stealth
 
 **Alarm Box**:
-The box on a wall that rings a building's alarm out to the police. Opening its lid starts a 15-second countdown. Behind it, eight wires cross; cutting the telephone's one stops the call, and a wrong one costs time.
+The box on a wall that rings a building's alarm out to the police. Opening its lid starts a 20-second countdown. Behind it, eight wires cross; three of them, cut in the building's own order, stop the call, and a wrong cut costs time.
 _Avoid_: Fuse box, alarm panel
+
+**Security Panel Guidebook**:
+A book you hold and read, giving for each building the three **Alarm Box** wires to cut and their order.
+_Avoid_: Manual, wire cheat sheet
 
 **Security Shutter**:
 A door that drops inside a **Big Score** when its alarm rings, and can be pried or drilled open.
@@ -354,6 +358,22 @@ _Avoid_: Sky hideout, tower base
 **Skybridge**:
 An elevated enclosed or open walkway connecting upper floors (`F2–F4`) or rooftops between neighbouring buildings.
 _Avoid_: Catwalk bridge, air tunnel
+
+**Camera Operator**:
+The guard who watches a **Big Score**'s security cameras from its security room and calls the police about what they show.
+_Avoid_: CCTV guard, monitor guy
+
+**Camera Relay**:
+The box by a **Big Score**'s back door where, on some days, all its camera feeds come together and can be cut at once.
+_Avoid_: Junction box, fuse box
+
+**Blind Spot**:
+The patch of floor right below a security camera that it can't see, where a masked player can hide and loop it.
+_Avoid_: Dead zone, safe zone
+
+**Looped Camera**:
+A security camera that shows its operator an old picture of an empty room for a short while.
+_Avoid_: Hacked camera, frozen camera
 
 **Time Trial**:
 A run against the clock, or for drift points, through the gates of a marked circuit, started by stopping at its start line.

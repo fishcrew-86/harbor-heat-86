@@ -106,7 +106,7 @@ export function dressPawn(group: THREE.Group, b: BuildingDef): void {
   trays(COUNTER_X, 0.7, COUNTER_Z, 1.2, 3.2, 5);
   caseTop(COUNTER_X, COUNTER_Z, 1.3, 3.4, 0.68, 1.08);
   box(wood, 1.34, 0.05, 1.1, COUNTER_X, 1.1, COUNTER_Z - 1.18);
-  k.register(COUNTER_X + 0.15, 1.12, COUNTER_Z - 1);
+  k.register(b.id);
   for (let i = 0; i < 9; i++) cyl(brass, 0.014, 0.95, COUNTER_X - 0.52, 1.58, COUNTER_Z - 1.66 + i * 0.12, 'y', 8);
   for (const y of [1.13, 2.06]) box(brass, 0.05, 0.05, 1.08, COUNTER_X - 0.52, y, COUNTER_Z - 1.18);
   // a set of scales
@@ -353,7 +353,7 @@ export function dressCafe(group: THREE.Group, b: BuildingDef): void {
   k.counter(COUNTER_Z, 3.4, brick, steel, yellow);
   for (let i = 0; i < 6; i++) box(std(0x944a36, 0.85), 0.02, 0.8, 0.04, COUNTER_X - 0.655, 0.53, COUNTER_Z - 1.4 + i * 0.56);
   for (const z of CAFE_STOOL_Z) stool(2.62, z);
-  k.register(COUNTER_X + 0.2, 1.11, COUNTER_Z - 0.55);
+  k.register(b.id);
   const pie = (y: number, z: number, top: number) => {
     cyl(std(0xc98f4e, 0.85), 0.16, 0.05, COUNTER_X + 0.1, y + 0.025, z, 'y', 18);
     cyl(std(top, 0.75), 0.135, 0.03, COUNTER_X + 0.1, y + 0.05, z, 'y', 18);
@@ -558,7 +558,7 @@ export function dressMarket(group: THREE.Group, b: BuildingDef): void {
   // the counter: sweets under the till, scales, a jar or two
   k.counter(COUNTER_Z, 3.4, blue, wood, white);
   if (!k.counterRack(COUNTER_Z + 0.2, 2.5, 0.72, ['box', 'tin'], wood, white)) mural(goods(8, 24, 3, ['box', 'tin', 'box']), 1024, 2.2, 0.66, COUNTER_X - 0.67, 0.52, COUNTER_Z + 0.4, -Math.PI / 2);
-  k.register(COUNTER_X + 0.2, 1.11, COUNTER_Z - 1);
+  k.register(b.id);
   box(white, 0.36, 0.14, 0.34, COUNTER_X, 1.18, COUNTER_Z + 0.2);
   box(steel, 0.32, 0.02, 0.38, COUNTER_X, 1.29, COUNTER_Z + 0.2);
   cyl(white, 0.13, 0.05, COUNTER_X + 0.05, 1.48, COUNTER_Z + 0.2, 'x', 20);
@@ -780,7 +780,7 @@ export function dressLiquor(group: THREE.Group, b: BuildingDef): void {
   // the counter, with the good stuff lit on the wall behind it
   k.counter(COUNTER_Z, 3.4, wood, dark, brass);
   for (const z of [-0.2, 0.7, 1.6, 2.5]) box(dark, 0.03, 0.6, 0.6, counter - 0.66, 0.52, z);
-  k.register(counter + 0.15, 1.11, COUNTER_Z + 0.9);
+  k.register(b.id);
   if (!k.display({ x: 4.47, z: COUNTER_Z, len: 3.2, deep: 0.3, h: 1.7, y: 1.3, yaw: -Math.PI / 2, kinds: ['bottle', 'bottle', 'bottle', 'bottle'], color: k.hex(wood), trim: k.hex(brass), seed: 1 })) {
     box(wood, 0.24, 1.7, 3.2, 4.5, 2.15, COUNTER_Z);
     mural(bottles(17, 24, 4, '#c98f3c'), 1536, 3.08, 1.58, 4.37, 2.15, COUNTER_Z, -Math.PI / 2, true);

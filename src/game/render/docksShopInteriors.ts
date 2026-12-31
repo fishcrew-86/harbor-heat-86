@@ -180,7 +180,7 @@ export function dressBait(group: THREE.Group, b: BuildingDef): void {
 
   // the counter: a lure case, the scales, a tub of worms
   k.counter(COUNTER_Z, COUNTER_D, plank, dark, sea);
-  k.register(cx + 0.15, 1.11, 0);
+  k.register(b.id);
   box(black, 0.62, 0.1, 1, cx - 0.2, 1.16, 1.15);
   mural(covers(63, 8, 3, 'lp', '#e9e2cc', 0.2), 512, 0.94, 0.5, cx - 0.2, 1.215, 1.15, 0);
   group.children[group.children.length - 1].rotation.set(-Math.PI / 2, 0, IN);
@@ -427,7 +427,7 @@ export function dressDonuts(group: THREE.Group, b: BuildingDef): void {
     m.position.set(cx - 0.62, 0.55, COUNTER_Z - 1.2 + i * 0.6);
     group.add(m);
   }
-  k.register(cx + 0.15, 1.11, 0);
+  k.register(b.id);
   cyl(white, 0.05, 0.14, cx - 0.2, 1.18, 1.1, 'y', 12);
   cyl(white, 0.24, 0.02, cx - 0.2, 1.26, 1.1, 'y', 22);
   for (let i = 0; i < 6; i++) donut(cx - 0.2 + Math.cos(i * 1.047) * 0.14, 1.27, 1.1 + Math.sin(i * 1.047) * 0.14, i);
@@ -591,7 +591,7 @@ export function dressPier(group: THREE.Group, b: BuildingDef): void {
   k.counter(COUNTER_Z, COUNTER_D, navy, white, red);
   for (let i = 0; i < 9; i++) box(white, 0.02, 0.76, 0.03, cx - 0.655, 0.53, COUNTER_Z - 1.4 + i * 0.35);
   for (const z of PIER_STOOL_Z) stool(k, 3.32, z, 0.78, chrome, red);
-  k.register(cx + 0.2, 1.11, -0.2);
+  k.register(b.id);
   plate(cx - 0.38, 1.11, 0.45, 'fish');
   mug(k, cx - 0.4, 1.11, 0.75, white);
   sauces(cx - 0.35, 1.11, 1.2);
@@ -753,7 +753,7 @@ export function dressTide(group: THREE.Group, b: BuildingDef): void {
   // the counter
   k.counter(COUNTER_Z, COUNTER_D, wood, dark, brass);
   for (const z of [-0.3, 0.55, 1.4, 2.25]) box(navy, 0.03, 0.6, 0.66, cx - 0.66, 0.52, z);
-  k.register(cx + 0.15, 1.11, 0);
+  k.register(b.id);
   for (let i = 0; i < 10; i++) {
     const m = [red, navy, brass, white][i % 4];
     cyl(m, 0.035, 0.12, cx - 0.42 + Math.floor(i / 5) * 0.13, 1.17, 0.75 + (i % 5) * 0.12, 'y', 8);

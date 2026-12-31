@@ -532,9 +532,8 @@ export function dressCasino(group: THREE.Group): void {
   light(0xe8f1ff, 17, 14, -12, 6.5, -4.4);
   light(0xffe0b0, 17, 14, -11.5, 6.5, 6);
 
-  /* ---------------- cameras ---------------- */
-  const camWhite = std(0xece8df, 0.45);
-  for (const [x, y, z, yaw] of [[16.4, 3.6, -10.4, -0.75], [-5.6, 3.2, -10.4, -0.25], [-16.4, 3.2, -10.4, 0.25],
+  /* ---------------- what the cameras hang from (cctvFx.ts draws the cameras) ---------------- */
+  for (const [x, y, z, yaw] of [[11.4, 3.6, -10.4, -0.25], [-5.6, 3.2, -10.4, -0.25], [-16.4, 3.2, -10.4, 0.25],
     [-12.6, 3.4, 0.5, -0.5], [-16.4, 3.2, 10.4, 0.75], [12.3, 3.6, 11.35, 0.25], [17.7, 3.55, -5.85, 0.25], [-11.6, 3.4, -11.3, -0.75]] as const) {
     const big = x > 17 ? 1.3 : Math.abs(z) > 11 ? 1.3 : 1;
     if (x > 17) {
@@ -551,34 +550,6 @@ export function dressCasino(group: THREE.Group): void {
       box(black, 0.16 * big, 0.6 * big, 0.16 * big, x, y + 0.38 * big, z);
       box(black, 0.4 * big, 0.08, 0.4 * big, x, y + 0.7 * big, z);
     }
-    const cam = new THREE.Group();
-    cam.position.set(x, y, z);
-    cam.rotation.y = yaw * Math.PI;
-    cam.rotation.x = -0.35;
-    cam.scale.setScalar(big);
-    const part = (mat: THREE.Material, w: number, h: number, d: number, px: number, py: number, pz: number) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      m.position.set(px, py, pz);
-      cam.add(m);
-    };
-    const long = x > 17 ? 1.5 : 1;
-    part(camWhite, x > 17 ? 0.34 : 0.44, x > 17 ? 0.32 : 0.4, 0.75 * long, 0, 0, 0);
-    part(camWhite, 0.54, 0.05, 0.95 * long, 0, 0.24, 0.08 * long);
-    for (const sx of [-0.25, 0.25]) part(camWhite, 0.04, 0.16, 0.9 * long, sx, 0.15, 0.08 * long);
-    part(black, 0.2, 0.2, 0.18, 0, 0, -0.42);
-    const barrelLens = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.16, 14), black);
-    barrelLens.rotation.x = Math.PI / 2;
-    barrelLens.position.z = 0.45 * long;
-    const glass = new THREE.Mesh(new THREE.CircleGeometry(0.11, 14), std(0x2a3a52, 0.1, 0.6));
-    glass.position.z = 0.45 * long + 0.085;
-    const tally = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.08), led);
-    tally.position.set(0.16, 0.12, 0.36);
-    cam.add(barrelLens, glass, tally);
-    if (x > 17) {
-      part(black, 0.36, 0.06, 0.4, 0, 0, -0.45 * long);
-      part(black, 0.1, 0.06, 0.6, 0, -0.17, -0.7);
-    }
-    group.add(cam);
   }
   void white;
 }

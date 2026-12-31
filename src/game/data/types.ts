@@ -37,6 +37,7 @@ export type ItemKind =
   | 'key_rack'
   | 'tool_locker'
   | 'corkboard'
+  | 'security_manual'
   | 'laptop'
   | 'moving_box'
   | 'moving_crate'
@@ -689,7 +690,7 @@ export interface AgentState {
   botHostileToLocal?: boolean;
   walkPhase: number;
   /** A guard or officer in the Gem Exchange (#558): surrendered, tied up or shot down */
-  pose?: 'handsUp' | 'tied' | 'down' | 'cuffing';
+  pose?: 'handsUp' | 'tied' | 'down' | 'calling' | 'cuffing';
   /** Belongs to the Gem Exchange's crew (sim/storeCrew.ts), not to the street police */
   storeCrew?: 'guard' | 'officer';
   /** Seconds left of an arm swing at a pane of glass */
@@ -813,7 +814,7 @@ export interface PlacementPreviewState {
   rangeRadiusM: number | null;
 }
 
-export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'battery_bank' | 'vent_filter' | 'tool_locker' | 'rat_pen' | 'corkboard'
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'battery_bank' | 'vent_filter' | 'tool_locker' | 'rat_pen' | 'corkboard' | 'security_manual'
   | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
 
 export interface StoreOrder {
