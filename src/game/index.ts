@@ -125,6 +125,7 @@ import { runCommand, type CommandResponse, type HarnessCommand } from './harness
 import { PoseInterpolator } from './render/poseInterpolation';
 import { buildCanvasAtlases } from './render/canvasAtlas';
 import { packCity } from './render/cityPack';
+import { prizeShown } from './render/prizeModels';
 import { uploadPictures } from './render/pictureSheets';
 import { batchStaticMeshes, collectAtlasTextures, freezeStaticSubtree } from './render/staticBatcher';
 import { crewMarkers } from './render/crewMarkers';
@@ -1236,6 +1237,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const camPos = cameraRig.camera.position;
     for (const item of snap.items) {
       let rig = itemRigs.get(item.id);
+      if (rig && (rig.prize ?? null) !== prizeShown(item)) { // a crate's prize has just got its name, or its model has loaded
+        removeRig(rig.root);
+        rig = undefined;
+      }
       if (!rig) {
         const haul = snap.career.activeFreightJob; // the player's own pallets show what they carry
         rig = createItemRig({ ...item, freightCargo: haul && item.freightJobId === haul.id ? FREIGHT_JOBS[haul.offerIndex ?? 0]?.cargo : undefined });

@@ -26,6 +26,7 @@ import { Fishing } from './fishing';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { StreetOrderRuns } from './streetOrderRuns';
 import type { StreetOrder } from './streetOrders';
+import { prizeOf, spokenName } from './lockedCrates';
 import { LockedCratesModule, OPENING_LABEL } from './lockedCratesModule';
 import { GetawayRuns, isGetawayCar, type GetawayView } from './getaway';
 import { TimeTrials, type TrialView } from './timeTrials';
@@ -1682,7 +1683,7 @@ export class GameSimulation {
     this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => p.id !== item.placedHideoutItemId);
     item.placedHideoutItemId = undefined;
     this.savePrinters();
-    this.sandbox.pushEvent(`Picked up the ${ITEM_TEMPLATES[item.kind].shortLabel}`, 'gold');
+    this.sandbox.pushEvent(`Picked up the ${spokenName(item)}`, 'gold');
   }
 
   public printerInfo(item: ItemEntity): PrinterCard | null {
@@ -2684,9 +2685,9 @@ export class GameSimulation {
     local.slots[local.slots.indexOf(hide.id)] = null;
     hide.holderId = null;
     hide.consumed = true;
-    c.hiddenItems.push({ kind: hide.kind, value: hide.value, hideoutId: home.id, printer: hide.printer });
+    c.hiddenItems.push({ kind: hide.kind, ...(prizeOf(hide) ? { label: hide.label } : {}), value: hide.value, hideoutId: home.id, printer: hide.printer });
     saveCareerToStorage(c);
-    this.sandbox.pushEvent(`Stored ${ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label} in ${storageLabel}. A raid won't find it.`, 'success');
+    this.sandbox.pushEvent(`Stored ${spokenName(hide)} in ${storageLabel}. A raid won't find it.`, 'success');
     return true;
   }
 
@@ -2721,6 +2722,7 @@ export class GameSimulation {
     }
     const item = createItem(last.kind as keyof typeof ITEM_TEMPLATES, { ...local.pos });
     item.value = last.value;
+    if (prizeOf(last)) item.label = last.label!;
     item.printer = last.printer ?? item.printer;
     if (!giveItemToAgent(local, item)) {
       this.sandbox.pushEvent('Your hands are full. Put something down first.', 'info');
@@ -2729,7 +2731,7 @@ export class GameSimulation {
     this.items.push(item);
     this.career.hiddenItems.splice(index, 1);
     this.savePrinters();
-    this.sandbox.pushEvent(`Took the ${ITEM_TEMPLATES[last.kind]?.shortLabel ?? item.label} out of ${storageLabel}.`, 'success');
+    this.sandbox.pushEvent(`Took the ${spokenName(item)} out of ${storageLabel}.`, 'success');
   }
 
   /** Only Hideout furniture & equipment (never illicit loot crates/duffels) may be stowed in Placeable Inventory (#220 review). */
@@ -6481,7 +6483,7 @@ export class GameSimulation {
       if (heldPrinter?.printer) return `[B] Place the ${ITEM_TEMPLATES[heldPrinter.kind].shortLabel} · Take it to the ${storageLabel} to hide it`;
       if (delivery?.blocked) return delivery.blocked;
       const hide = this.hideableInHands(local);
-      if (hide) return `Take the ${ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label} to the ${storageLabel} to hide it · [G] Place on floor`;
+      if (hide) return `Take the ${spokenName(hide)} to the ${storageLabel} to hide it · [G] Place on floor`;
       if (!busy) return `${hideoutBldg.name.toUpperCase()} (${storageLabel}) · [B] Place items`;
     }
 
