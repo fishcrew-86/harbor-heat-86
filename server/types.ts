@@ -142,6 +142,8 @@ export interface PeerStateWire {
   pin?: { x: number; z: number };
   /** The vehicle they got out of, and where it stands */
   parked?: ParkedWire;
+  /** The crate the Cracker is opening for them: its kind, its roll and the seconds since he began (#15) */
+  crack?: { kind: string; seed: number; sec: number };
   /** The hurt ones among the cars that belong to nobody */
   townCars?: TownCarWire[];
   /** Putting the Mask on or taking it off, and the seconds since they started */
@@ -394,6 +396,8 @@ export type TillsWire = Record<string, { readyIn: number; visit: number; by?: st
 /** The Gem Exchange robbery (#558). The game's host decides it (sim/storeHeist.ts); the server checks its shape, keeps the
  *  newest one for whoever joins, and passes it on. */
 export type StoreWire = Record<string, unknown> & { epoch: number; visit: number; rev: number };
+/** The casino and precinct robberies (sim/vaultHeist.ts), handled the same way: one state for each `id` */
+export type VaultWire = StoreWire & { id: string };
 export type StoreActWire = { do: string; i?: number; npc?: string; value?: number; pos?: { x: number; y: number; z: number } };
 
 export type ClientMessage =
@@ -446,6 +450,8 @@ export type ClientMessage =
   | { type: 'cash_got'; id: string }
   | { type: 'store_act'; act: StoreActWire }
   | { type: 'store'; state: StoreWire; forPeer?: string }
+  | { type: 'vault_act'; heist: string; act: StoreActWire }
+  | { type: 'vault'; state: VaultWire; forPeer?: string }
   | { type: 'save_career'; careerJson: string }
   | { type: 'set_blocked_bridges'; blockedBridgeIds: string[] };
 
@@ -462,6 +468,7 @@ export type ServerMessage =
       /** Street props lying about, where they were last told of (#141). An older server leaves it out. */
       knockedProps?: PropWire[];
       store: StoreWire | null;
+      vaults?: VaultWire[];
       bayOwners: Record<number, string>;
       hideoutReservations: Record<string, string>;
       /** Names of the players in `hideoutReservations`, who may be away */
@@ -513,6 +520,8 @@ export type ServerMessage =
   | { type: 'cash_gift'; gift: CashArrivalWire }
   | { type: 'store_act'; peerId: string; act: StoreActWire }
   | { type: 'store'; peerId: string; state: StoreWire; forPeer?: string }
+  | { type: 'vault_act'; peerId: string; heist: string; act: StoreActWire }
+  | { type: 'vault'; peerId: string; state: VaultWire; forPeer?: string }
   /** Still here: a page can't see the server's pings, and a dead line looks just like a quiet town (#715) */
   | { type: 'beat' }
   | { type: 'error'; code: string; message: string };

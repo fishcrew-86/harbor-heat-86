@@ -18,6 +18,8 @@ import type { CityConfig, DeckSlabDef, PropDef, RoadGraphNode } from './types';
  *   |
  *   canal drain (west, then south)
  *
+ * The Cracker (#15) works in a hole off the north line, between J1 and J2.
+ *
  * This is the plan in world metres; `tunnelDig.ts` works out the walls and ceilings, `render/tunnelMeshes.ts` and
  * `render/tunnelArt.ts` draw it.
  */
@@ -53,6 +55,9 @@ const PASSAGE = { z0: WAY_IN - 23.2, z1: WAY_IN - 19.6 };
 const STAIR = { x: -70, w: 2.6, foot: -24, run: 12 };
 /** The bay lies along the north side of the way in from the portal */
 export const BAY = { x0: -168, x1: -145, z0: WAY_IN - 29, z1: WAY_IN - WIDE / 2 };
+/** The Cracker's den (#15): a hole in the south wall of the north line, under Credit Row and a long way from any way in */
+export const DEN = { x0: -71, x1: -65, z0: NORTH + WIDE / 2, z1: NORTH + WIDE / 2 + 5 };
+const DEN_X = (DEN.x0 + DEN.x1) / 2, DEN_BENCH = DEN.z1 - 2.2;
 
 const box = (id: string, x0: number, x1: number, z0: number, z1: number): TunnelRect =>
   ({ id: `${ID}_${id}`, x: (x0 + x1) / 2, z: (z0 + z1) / 2, width: x1 - x0, depth: z1 - z0 });
@@ -66,7 +71,7 @@ const rooms = [
   eastWest('north_line', NORTH, WEST, EAST), eastWest('south_line', SOUTH, WEST, EAST),
   northSouth('west_line', WEST, NORTH, SOUTH), northSouth('east_line', EAST, NORTH, SOUTH),
   hall('hall_nw', WEST, NORTH), hall('hall_ne', EAST, NORTH), hall('hall_sw', WEST, SOUTH), hall('hall_se', EAST, SOUTH),
-  room('bay_passage', BAY.x0 - 11, BAY.x0, PASSAGE.z0, PASSAGE.z1),
+  room('bay_passage', BAY.x0 - 11, BAY.x0, PASSAGE.z0, PASSAGE.z1), room('den', DEN.x0, DEN.x1, DEN.z0, DEN.z1),
   northSouth('exchange_line', WEST, EXCHANGE_FOOT, NORTH),
   eastWest('port_line', SOUTH, EAST, PORT_X + h), northSouth('port_foot', PORT_X, SOUTH - h, PORT_FOOT),
   eastWest('drain_line', SOUTH, DRAIN_X - h, WEST), northSouth('drain_south', DRAIN_X, SOUTH - h, DRAIN_Z + h),
@@ -125,7 +130,7 @@ export const exitKey = (e: TunnelExit) => e.id.slice(`${ID}_exit_`.length) as Ex
 
 /** Both ends of every stretch; the first name is looked up in the street graph where it isn't one of ours */
 const stretches: [string, string][] = [
-  ['works_top', 'works_foot'], ['works_foot', 'w_mid'], ['nw', 'w_mid'], ['w_mid', 'sw'], ['nw', 'ne'], ['ne', 'se'], ['sw', 'stairs_turn'], ['stairs_turn', 'se'],
+  ['works_top', 'works_foot'], ['works_foot', 'w_mid'], ['nw', 'w_mid'], ['w_mid', 'sw'], ['nw', 'den_turn'], ['den_turn', 'ne'], ['ne', 'se'], ['sw', 'stairs_turn'], ['stairs_turn', 'se'],
   ['nw', 'exchange_foot'], ['exchange_foot', 'exchange_top'], ['se', 'port_turn'], ['port_turn', 'port_foot'], ['port_foot', 'port_top'], ['port_top', 'port_road'],
   ['sw', 'drain_turn'], ['drain_turn', 'drain_corner'], ['drain_corner', 'drain_foot'], ['drain_foot', 'drain_basin'], ['drain_basin', 'drain_top'], ['drain_top', 'drain_road'],
   ['stairs_turn', 'alley_foot'], ['alley_foot', 'alley_top'],
@@ -137,7 +142,7 @@ const below = (x: number, z: number, baseY = FLOOR): Spot => ({ x, z, zone: 'tun
 const above = (x: number, z: number): Spot => ({ x, z, zone: 'outskirts' });
 const spots: Record<string, Spot> = {
   works_top: above(PORTAL_TOP - 5, WAY_IN), works_foot: below(PORTAL_FOOT, WAY_IN), w_mid: below(WEST, WAY_IN),
-  nw: below(WEST, NORTH), ne: below(EAST, NORTH), sw: below(WEST, SOUTH), se: below(EAST, SOUTH), stairs_turn: below(STAIR.x, SOUTH),
+  nw: below(WEST, NORTH), den_turn: below(DEN_X, NORTH), ne: below(EAST, NORTH), sw: below(WEST, SOUTH), se: below(EAST, SOUTH), stairs_turn: below(STAIR.x, SOUTH),
   exchange_foot: below(WEST, EXCHANGE_FOOT), exchange_top: above(WEST, EXCHANGE_TOP - 5),
   port_turn: below(PORT_X, SOUTH), port_foot: below(PORT_X, PORT_FOOT), port_top: above(PORT_X, PORT_TOP + 3), port_road: above(PORT_X, WATERFRONT),
   drain_turn: below(DRAIN_X, SOUTH), drain_corner: below(DRAIN_X, DRAIN_Z), drain_foot: below(DRAIN_FOOT, DRAIN_Z),
@@ -192,6 +197,8 @@ amber(DRAIN_FOOT + 14, DRAIN_Z - h + 0.1, 0, 1, -0.9);
 for (const [x, z] of [[PORTAL_FOOT + 2.5, WAY_IN], [WEST, EXCHANGE_FOOT + 2.5], [PORT_X, PORT_FOOT - 2.5], [DRAIN_FOOT - 2.5, DRAIN_Z]]) amber(x, z);
 // the bay: one on the north wall, one by the pipes, and the white light over the tables
 amber(-155.4, BAY.z0 + 0.1, 0, 1); amber(BAY.x1 - 0.1, WAY_IN - 12, -1, 0); amber(BAY.x0 - 10.9, (PASSAGE.z0 + PASSAGE.z1) / 2, 1, 0);
+// the Cracker works by two: over the customer's side of his bench, and on the wall beside it
+amber(DEN_X, DEN_BENCH - 0.9); amber(DEN.x0 + 0.1, DEN.z0 + 1.3, 1, 0);
 export const TRUCK = { x: -161.4, z: WAY_IN - 26.4, length: 7.4, width: 2.7, height: 3.1 };
 export const WORK_LIGHT = { x: -163.4, z: WAY_IN - 21.2 };
 lamps.push({ id: `${ID}_lamp_work`, x: WORK_LIGHT.x, y: FLOOR + 2.7, z: WORK_LIGHT.z, kind: 'work' });
@@ -213,6 +220,7 @@ put('crates', -166.8, WAY_IN - 25.4, [1.4, 1.5, 1.2], 1);
 put('cable_drum', -146.6, WAY_IN - 7.2, [1.9, 1.9, 1.2], 1); put('cable_drum', -146.7, WAY_IN - 9.4, [1.9, 1.9, 1.2], 1); put('drum_flat', -151.7, WAY_IN - 19.9, [1.9, 1.2, 1.9]);
 put('pipe_stack', -146.6, WAY_IN - 16.4, [6, 1.5, 2.2], 1);
 put('pipe_elbow', -151.4, WAY_IN - 22.1, [1.6, 5.4, 1.6]); put('pipe_elbow', -146, WAY_IN - 27.9, [1.6, 5.4, 1.6]);
+put('table', DEN_X, DEN_BENCH, [1.9, 0.78, 0.8]);
 for (const x of [-161, -153]) put('column', x, BAY.z1 - 0.6, [0.9, ROOF - FLOOR, 0.9]);
 
 /** A low concrete wall round each hole in the street, open where you drive in */
@@ -255,6 +263,27 @@ export const HARBOR_TUNNELS = digTunnel({ id: ID, name: TUNNELS_NAME, rooms, ram
 /* ---------------- places ---------------- */
 const yaw = { north: Math.PI, south: 0, east: Math.PI / 2, west: -Math.PI / 2 };
 const at = (x: number, z: number, facing: number, baseY = 0) => ({ x, z, baseY, yaw: facing });
+/**
+ * The Cracker's mark (#15), sprayed on the walls that lead to him: the spot on the wall, the way it faces and the floor
+ * under it. Which way its arrow goes is worked out from the tunnels' roads (data/cracker.ts).
+ */
+const onRamp = (foot: number, up: number, length = RAMP, top = 0) => FLOOR + ((top - FLOOR) * Math.abs(up - foot)) / length;
+const markAt = (x: number, z: number, nx: number, nz: number, floor = FLOOR) => at(x, z, Math.atan2(nx, nz), floor);
+const CRACKER_MARKS: Record<string, ReturnType<typeof at>> = {
+  // on the way down from the street, and again at the foot
+  works_ramp: markAt(-182.5, WAY_IN + PORTAL_WIDE / 2, 0, -1, onRamp(PORTAL_FOOT, -182.5)), works_foot: markAt(-159, WAY_IN + h, 0, -1),
+  exchange_ramp: markAt(WEST + h, -155, -1, 0, onRamp(EXCHANGE_FOOT, -155)), exchange_foot: markAt(WEST + h, -134, -1, 0),
+  port_ramp: markAt(PORT_X - h, 17, 1, 0, onRamp(PORT_FOOT, 17)), port_foot: markAt(PORT_X - h, -10, 1, 0),
+  drain_ramp: markAt(DRAIN_FOOT + 8, DRAIN_Z - h, 0, 1, onRamp(0, 8, DRAIN_RUN, QUAY_Y)), drain_foot: markAt(DRAIN_X + h, 22, -1, 0),
+  stairs_foot: markAt(STAIR.x - STAIR.w / 2, -34, 1, 0),
+  // along the lines, wherever you could take a wrong turn
+  works_turn: markAt(WEST + h, WAY_IN - 4.6, -1, 0), stairs_turn: markAt(-63, SOUTH - h, 0, 1),
+  drain_line: markAt(-190, SOUTH - h, 0, 1), drain_turn: markAt(WEST + h, -60, -1, 0),
+  port_line: markAt(140, SOUTH - h, 0, 1), port_turn: markAt(30, SOUTH - h, 0, 1), east_line: markAt(EAST - h, -58, 1, 0),
+  // and on his own line, from both ends
+  north_west: markAt(-126, NORTH - h, 0, 1), north_mid: markAt(-106, NORTH + h, 0, -1), den_west: markAt(-74, NORTH + h, 0, -1),
+  north_east: markAt(-32, NORTH - h, 0, 1), den_east: markAt(-62, NORTH + h, 0, -1),
+};
 const site: Site = {
   id: ID, district: DISTRICT, tierHint: 'exterior',
   nodes: {
@@ -263,6 +292,10 @@ const site: Site = {
     /** Where a buyer stands at the armoured truck's side hatch (#397) */
     truck_counter: at(-162.2, WAY_IN - 22.6, yaw.north, FLOOR),
     truck_keeper: at(-162.2, WAY_IN - 24.6, yaw.south, FLOOR),
+    /** The Cracker behind his bench, and where a customer stands */
+    cracker: at(DEN_X, DEN_BENCH + 1, yaw.north, FLOOR),
+    cracker_counter: at(DEN_X, DEN_BENCH - 1.05, yaw.south, FLOOR),
+    ...Object.fromEntries(Object.entries(CRACKER_MARKS).map(([key, spot]) => [`cracker_mark_${key}`, spot])),
     ...Object.fromEntries(PARKING.map((p, i) => [`bay_parking_${i + 1}`, at(p.x, p.z, p.nose === 'north' ? yaw.north : yaw.west, FLOOR)])),
     exit_works: at(PORTAL_TOP - 5, WAY_IN, yaw.west),
     exit_exchange: { ...at(WEST, EXCHANGE_TOP - 5, yaw.north), approach: { roadNodeId: 'alder_link', via: [{ x: WEST + 6, y: 0, z: EXCHANGE_TOP - 7 }] } },
@@ -286,6 +319,9 @@ export function addTunnelNetwork(city: CityConfig): CityConfig {
       tunnel_portal: { siteId: ID, nodeId: 'portal_foot' },
       tunnel_bay: { siteId: ID, nodeId: 'bay' },
       tunnel_truck: { siteId: ID, nodeId: 'truck_counter' },
+      cracker: { siteId: ID, nodeId: 'cracker' },
+      cracker_counter: { siteId: ID, nodeId: 'cracker_counter' },
+      ...Object.fromEntries(Object.keys(CRACKER_MARKS).map((key) => [`cracker_mark_${key}`, { siteId: ID, nodeId: `cracker_mark_${key}` }])),
       ...Object.fromEntries((Object.keys(EXIT_SIGNS) as ExitKey[]).map((key) => [`tunnel_exit_${key}`, { siteId: ID, nodeId: `exit_${key}` }])),
       tunnel_quay: { siteId: ID, nodeId: 'quay' },
     },
