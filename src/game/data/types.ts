@@ -959,6 +959,8 @@ export interface PlayerInput {
   wheel?: number;
   recover: boolean;
   lockCar: boolean;
+  /** [F] held in a vehicle: the horn (#782) */
+  horn?: boolean;
   /** Turn the radio's dial: -1 back, +1 on (#404) */
   tuneRadio?: number;
   selectSlot: number | null;
