@@ -23,10 +23,11 @@ const graphql = (query, vars) => {
   return ghJson(...args).data;
 };
 const owner = graphql(
-  `query($login: String!, $number: Int!, $field: String!) { user(login: $login) { projectV2(number: $number) { id
-    field(name: $field) { ... on ProjectV2SingleSelectField { id options { id name } } } } } }`,
+  `query($login: String!, $number: Int!, $field: String!) { repositoryOwner(login: $login) { ... on ProjectV2Owner { projectV2(number: $number) { id
+    field(name: $field) { ... on ProjectV2SingleSelectField { id options { id name } } } } } } }`,
   { login: project.owner, number: project.number, field: project.field }
-).user.projectV2;
+).repositoryOwner?.projectV2;
+if (!owner) throw new Error(`board-sync: can't see project ${project.number} of ${project.owner}; PROJECT_TOKEN needs access to it`);
 const projectId = owner.id;
 const field = owner.field;
 if (!field) throw new Error(`board-sync: project has no "${project.field}" field`);
