@@ -991,6 +991,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const cabinShows = (car: VehicleRig) => car.root.getWorldPosition(cabinAt).distanceTo(cameraRig.camera.position) < CABIN_RANGE;
   const cabinAt = new THREE.Vector3();
 
+  /** Past every gun's range (gunConfig.ts) */
+  const CREW_RANGE = 250;
+
   const SIREN_NEAR = 70;
   // inside the HUD, whose fonts and colours it uses
   const radioDisplay = new RadioDisplay(container.querySelector<HTMLElement>('.sr-hud') ?? container);
@@ -1042,8 +1045,6 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     syncDeadDrop(snap.career.order);
     streetOrderMeshes.update(snap);
     docks.update(snap.vehicles);
-    crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);
-    _m('crowd');
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position, throughEarth)) playGameSfx(sound.id, sound.volume);
     for (const id of sim.drainSfx()) playGameSfx(id, 0.75);
     witnesses.visible = overlaysVisible;
@@ -1128,6 +1129,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       const limp = a.isLocal && snap.knockdown && !snap.knockdown.rise ? snap.knockdown.ragdoll : null;
       if (a.isLocal) limpRigs.before(rig, limp);
       syncAgentRig(rig, poses.agent(a, a.isLocal), cameraRig.hidesLocalBody, bulk, gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
+      // the store around them is too far off to be drawn; within a rifle's reach they stay, as they can still be shot
+      if (a.storeCrew && rig.root.position.distanceTo(cameraRig.camera.position) > CREW_RANGE && cityScene.inHiddenInterior(a.pos)) rig.root.visible = false;
       // Apply visible seated posture when using Inn / tower sit furniture (#713)
       if (a.isLocal && sim.tower.pose?.kind === 'sit' && !a.vehicleId && !cameraRig.hidesLocalBody) {
         rig.body.position.y = -0.38;
@@ -1378,9 +1381,11 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     cameraRig.showingCatch = fishingRig.showing;
   };
   // Cull against the final camera for this frame, including debug camera jumps.
-  const updateTrafficMeshes = () => {
+  const updateStreetLife = () => {
+    const { camera } = cameraRig, people = (cachedSnap ?? sim.getSnapshot()).pedestrians;
+    crowd.update(people, camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha, camera);
     if (traffic?.root.visible && sim.traffic)
-      traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, townHours(sim.townClock), cameraRig.camera);
+      traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, townHours(sim.townClock), camera);
   };
   const renderOnce = () => {
     poses.alpha = 1;
@@ -1391,7 +1396,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     updateCameraFocus();
     for (let i = 1; i < camSteps; i++) cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle() ?? rideView(), sim.vehicles[0], 1 / 60);
     cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle() ?? rideView(), sim.vehicles[0], 1 / 60);
-    updateTrafficMeshes();
+    updateStreetLife();
     skyDome.position.copy(cameraRig.camera.position);
     hud.updateObjectiveMarker(cameraRig.camera);
     feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec, cameraRig.insideVehicleId !== null);
@@ -1479,7 +1484,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         const mesh = o as THREE.Mesh;
         if (mesh.isMesh && mesh.geometry) {
           const inst = (mesh as unknown as THREE.InstancedMesh).isInstancedMesh ? (mesh as unknown as THREE.InstancedMesh) : null;
-          const copies = inst ? inst.count : 1;
+          const copies = inst ? inst.count : mesh.geometry instanceof THREE.InstancedBufferGeometry ? mesh.geometry.instanceCount : 1;
           if (copies > 0) {
             let inView = true;
             if (mesh.frustumCulled && !inst) {
@@ -1676,7 +1681,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         : me;
     cameraRig.knockedDown = sim.knockdown.down;
     cameraRig.update(viewAgent, localVeh, sim.vehicles[0] && poses.vehicle(sim.vehicles[0]), frameDt);
-    updateTrafficMeshes();
+    updateStreetLife();
     const tCam = prof ? performance.now() : 0;
     const { camera } = cameraRig;
     camera.updateMatrixWorld();

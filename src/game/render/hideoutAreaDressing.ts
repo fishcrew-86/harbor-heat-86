@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { paintedOn } from './surfaceHints';
 import { HIDEOUT_AREAS, atHideoutRamp, hideoutAreaFrame } from '../data/hideoutAreas';
 import type { CityConfig, PropDef } from '../data/types';
 import { artParts, hasArt, type ArtPlacement } from './artModels';
@@ -237,7 +238,7 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
       const tex = numberTexture(i + 1, area.accents[i % area.accents.length]);
       if (!tex) continue;
       const spot = f.at(uc, f.Y + f.D * 0.62);
-      const plate = add(new THREE.PlaneGeometry(5, 5), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2 }),
+      const plate = add(new THREE.PlaneGeometry(5, 5), paintedOn(new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2 })),
         spot.x, f.H + 0.02, spot.z);
       plate.rotation.set(-Math.PI / 2, 0, f.yaw(-f.nx, -f.nz) + Math.PI);
       plate.castShadow = false;
