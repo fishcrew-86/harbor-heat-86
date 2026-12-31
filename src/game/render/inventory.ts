@@ -1,19 +1,10 @@
 ﻿import type { GameSimulation } from '../sim/simulation';
+import type { ItemEntity } from '../data/types';
 import { footprint, moveItem, spaces, stow, togglePack, type Space } from '../sim/inventory';
 import { isIllicit } from '../modes/economy';
 import { icon } from './itemScreenIcons';
+import type { LoadoutPictures } from './loadoutPictures';
 import './inventory.css';
-
-// Distinct silhouettes for inventory goods that have no shop tile.
-const glyphs: Record<string, string> = {
-  bat: 'M4 19 15 4Q18 0 21 3T20 8L6 21M3 18l4 4',
-  lab_sample: 'M8 3h8M10 3v7L4 20q0 2 2 2h12q2 0 2-2l-6-10V3M7 15h10M10 18h2',
-  street_package: 'M3 7h18v12H3zM3 7l9 7 9-7M3 19l6-7m6 0 6 7',
-  cyber_stash: 'M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
-  cash_dirty: 'M2 5h20v13H2zM9 11.5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M5 11h1m12 0h1',
-  organ_cooler: 'M3 7h18v14H3zM8 7V3h8v4M9 14h6m-3-3v6',
-  garbage_bag: 'M9 6 7 2h10l-2 4M8 7h8q10 14 1 14H7Q-2 21 8 7Z',
-};
 
 export class InventoryScreen {
   readonly root = document.createElement('section');
@@ -21,8 +12,12 @@ export class InventoryScreen {
   private rotated = false;
   private hint = '';
   private signature = '';
+  private wheel = false;
+  private dx = 0;
+  private dy = 0;
+  private choice = -1;
 
-  constructor(container: HTMLElement, private sim: GameSimulation, private close: () => void) {
+  constructor(container: HTMLElement, private sim: GameSimulation, private pictures: LoadoutPictures, private close: () => void) {
     this.root.className = 'hh-inv';
     this.root.hidden = true;
     this.root.setAttribute('aria-label', 'Player inventory');
@@ -30,18 +25,30 @@ export class InventoryScreen {
   }
 
   get open() { return !this.root.hidden; }
+  get wheeling() { return this.wheel; }
 
   toggle() {
     this.root.hidden = this.open;
+    this.wheel = false;
     this.selected = this.hint = '';
+    this.pictures.resetPortrait();
     if (this.open) this.draw();
+    else this.root.replaceChildren();
+  }
+
+  private state() {
+    const me = this.sim.getLocalAgent();
+    return JSON.stringify([me.slots, me.packed, me.backpack, me.masked, me.activeSlot, this.sim.career.cleanCash, this.sim.career.dirtyCash]);
   }
 
   sync() {
     if (!this.open) return;
     const me = this.sim.getLocalAgent();
-    if (!me.alive || me.health <= 0) return this.close();
-    if (this.signature !== JSON.stringify([me.slots, me.packed, me.backpack, me.masked])) this.draw();
+    if (!me.alive || me.health <= 0 || (this.wheel && me.vehicleId)) return this.close();
+    if (this.signature !== this.state()) {
+      if (this.wheel) this.showWheel();
+      else { this.pictures.resetPortrait(); this.draw(); }
+    }
   }
 
   rotate() {
@@ -51,19 +58,87 @@ export class InventoryScreen {
     this.draw();
   }
 
+  drop() {
+    if (!this.selected || this.sim.getLocalAgent().vehicleId) return;
+    this.sim.dropInventoryItem(this.selected);
+    this.selected = this.hint = '';
+    this.draw();
+  }
+
+  private owned(id: string | null) {
+    return this.sim.items.find(i => i.id === id && i.holderId === this.sim.getLocalAgent().id && !i.consumed);
+  }
+
+  private tile(b: HTMLElement, item: ItemEntity) {
+    const art = document.createElement('span');
+    art.className = 'inv-art';
+    art.innerHTML = icon(item.kind);
+    b.append(art);
+    void this.pictures.item(art,item);
+    b.title = item.label;
+    b.setAttribute('aria-label',item.label);
+  }
+
+  showWheel() {
+    this.wheel = true;
+    this.root.hidden = false;
+    this.signature = this.state();
+    this.dx = this.dy = 0;
+    this.choice = -1;
+    this.root.innerHTML = '<div class="inv-dial"><div class="inv-hub"><small>QUICK BAR</small><b>Move to select</b></div></div>';
+    const dial = this.root.firstElementChild!;
+    this.sim.getLocalAgent().slots.forEach((id,i) => {
+      const item = this.owned(id);
+      const slot = document.createElement('div');
+      slot.className = 'inv-spoke';
+      if (item) this.tile(slot,item);
+      else slot.textContent = 'Empty';
+      slot.insertAdjacentHTML('beforeend','<u>' + (i+1) + '</u>');
+      dial.append(slot);
+    });
+  }
+
+  point(x: number, y: number, relative: boolean) {
+    this.dx = relative ? this.dx + x : x - window.innerWidth/2;
+    this.dy = relative ? this.dy + y : y - window.innerHeight/2;
+    const distance = Math.hypot(this.dx,this.dy);
+    if (distance > 90) {
+      this.dx *= 90/distance;
+      this.dy *= 90/distance;
+    }
+    const angle = Math.atan2(this.dx,-this.dy);
+    const index = distance < 14 ? -1 : (Math.round(angle * 3 / (2*Math.PI)) + 3) % 3;
+    if (index === this.choice) return;
+    this.choice = index;
+    const dial = this.root.querySelector<HTMLElement>('.inv-dial')!;
+    dial.dataset.choice = String(index);
+    const item = this.owned(this.sim.getLocalAgent().slots[index]);
+    dial.querySelector('b')!.textContent = index < 0 ? 'Move to select' : item?.label ?? 'Empty';
+  }
+
+  releaseWheel() {
+    const i = this.choice;
+    this.toggle();
+    return this.owned(this.sim.getLocalAgent().slots[i]) ? i : -1;
+  }
+
   private draw() {
     const me = this.sim.getLocalAgent(), items = this.sim.items;
-    this.signature = JSON.stringify([me.slots, me.packed, me.backpack, me.masked]);
-    const owned = (id: string) => items.find(i => i.id === id && i.holderId === me.id && !i.consumed);
-    const selected = owned(this.selected);
+    this.signature = this.state();
+    const selected = this.owned(this.selected);
     if (!selected) this.selected = '';
     const panel = document.createElement('div');
     panel.className = 'inv-shell';
-    panel.innerHTML = `<header><b>INVENTORY</b><span>● LIVE</span><button>Tab ×</button></header>
-      <main><div></div><div></div></main><footer><strong></strong><button>Drop</button></footer>
-      <aside>Click to select &amp; place &nbsp; · &nbsp; R Rotate &nbsp; · &nbsp; Ctrl + click Quick transfer</aside>`;
-    panel.querySelector('button')!.onclick = this.close;
-    const [left,right] = panel.querySelectorAll<HTMLElement>('main > div');
+    panel.innerHTML = `<header><b>STREET <i>LOADOUT</i></b><span>● LIVE &nbsp; / &nbsp; HARBOR CITY</span>
+      <div>CLEAN $${this.sim.career.cleanCash.toLocaleString()} &nbsp; <strong>DIRTY $${this.sim.career.dirtyCash.toLocaleString()}</strong></div></header>
+      <main><div class="inv-portrait"></div><div class="inv-gear"></div>
+      <div class="inv-storage"><div class="inv-pockets"></div><div class="inv-bag"></div>
+      <div class="inv-quick"></div><div class="inv-info"><b></b><small></small><button>Drop</button></div></div></main>
+      <footer><button><kbd>Tab</kbd> Close</button><span><kbd>R</kbd> Rotate</span>
+      <span><kbd>Ctrl + Click</kbd> Transfer</span><span><kbd>G</kbd> Drop</span><span><kbd>Hold Q</kbd> Quick wheel on foot</span></footer>`;
+    const el = (key: string) => panel.querySelector<HTMLElement>(key)!;
+    el('footer button').onclick = this.close;
+    this.pictures.portrait(el('.inv-portrait'));
     const finish = (ok: boolean, error: string) => {
       if (ok) this.selected = '';
       this.hint = ok ? '' : error;
@@ -77,23 +152,39 @@ export class InventoryScreen {
       board.className = 'inv-grid';
       board.style.gridTemplateColumns = 'repeat(' + cols + ',1fr)';
       parent.append(label,board);
+      let used = 0;
       for (let cell = 0; cell < cols*rows; cell++) {
         const entries = me.packed?.filter(p => p.space === space && p.cell === cell) ?? [];
         const id = space === 'quick' ? me.slots[cell] : entries[0]?.id;
-        const item = id && owned(id);
+        const item = id && this.owned(id);
         const b = document.createElement('button');
         const [w,h] = item && space !== 'quick' && space !== 'holster' ? footprint(item, entries[0].rotated) : [1,1];
         b.style.gridArea = [Math.floor(cell/cols)+1, cell%cols+1, 'span '+h,'span '+w].join('/');
         b.setAttribute('aria-label', title + ' ' + (cell+1));
+        const place = (source: string, rotated: boolean) =>
+          finish(moveItem(me, items, source, { space, cell, rotated }), 'Doesn’t fit here');
         if (item) {
+          used += w*h;
           b.className = 'inv-filled' + (item.id === this.selected ? ' inv-picked' : '');
-          b.title = item.label;
-          b.setAttribute('aria-label', item.label);
-          const glyph = glyphs[item.kind];
-          const picture = glyph ? '<svg viewBox="0 0 24 24"><path d="' + glyph + '"/></svg>' : icon(item.kind);
-          b.innerHTML = picture + (isIllicit(item.kind) ? '<em title="Illicit">!</em>' : '') +
-            (entries.length > 1 ? '<small>×' + entries.length + '</small>' : '');
+          this.tile(b,item);
+          if ((h > w && item.kind !== 'bat') || (w > h && item.kind === 'bat')) b.classList.add('inv-turn');
+          if (w > h) b.classList.add('inv-horizontal');
+          if (isIllicit(item.kind)) b.insertAdjacentHTML('beforeend','<em title="Illicit">!</em>');
+          if (entries.length > 1) b.insertAdjacentHTML('beforeend','<small>×'+entries.length+'</small>');
+          b.draggable = true;
+          b.ondragstart = e => {
+            e.dataTransfer!.setData('application/x-harbor-item',item.id);
+            e.dataTransfer!.effectAllowed = 'move';
+          };
         }
+        b.ondragover = e => {
+          if (e.dataTransfer?.types.includes('application/x-harbor-item')) e.preventDefault();
+        };
+        b.ondrop = e => {
+          e.preventDefault();
+          const source = e.dataTransfer?.getData('application/x-harbor-item');
+          if (source) place(source, source === this.selected ? this.rotated : !!me.packed?.find(p => p.id === source)?.rotated);
+        };
         if (space === 'quick') b.insertAdjacentHTML('beforeend','<u>'+(cell+1)+'</u>');
         b.onclick = e => {
           if (item && e.ctrlKey) {
@@ -108,32 +199,38 @@ export class InventoryScreen {
             this.draw();
           } else if (selected) {
             if (selected.id === id && this.rotated === (entries[0]?.rotated ?? false)) return finish(true,'');
-            finish(moveItem(me, items, selected.id, { space, cell, rotated: this.rotated }), 'Doesn’t fit here');
+            place(selected.id,this.rotated);
           }
         };
         board.append(b);
       }
+      if (space !== 'holster') label.insertAdjacentHTML('beforeend','<small>'+used+' / '+cols*rows+'</small>');
     };
-    grid(left, 'Quick Bar', 'quick');
-    grid(left, 'Pockets', 'pockets');
-    const mask = document.createElement('div');
-    mask.className = 'inv-mask';
-    mask.innerHTML = icon('mask') + (me.masked ? 'Mask on' : me.utilityBelt.mask ? 'Mask ready' : 'No mask');
-    left.append(mask);
-    grid(right, 'Weapon holsters', 'holster');
+    const gear = el('.inv-gear');
+    gear.innerHTML = '<h3>Mask</h3><div class="inv-mask"></div>';
+    if (me.utilityBelt.mask || me.masked) this.pictures.portrait(el('.inv-mask'),true);
+    grid(gear,'Holsters','holster');
+    grid(el('.inv-pockets'), 'Pockets', 'pockets');
+    grid(el('.inv-quick'), 'Quick Bar', 'quick');
+    const bag = el('.inv-bag');
+    if (me.backpack) grid(bag, 'Backpack', 'backpack');
+    else bag.innerHTML = '<h3>Backpack</h3><div class="inv-empty">5 × 4 · Extra storage</div>';
     const pack = document.createElement('button');
     pack.className = 'inv-pack';
-    pack.textContent = me.backpack ? 'Backpack   −   Remove' : '+   Wear Backpack';
+    pack.textContent = me.backpack ? '− Remove' : '+ Wear Backpack';
     pack.onclick = () => finish(togglePack(me), 'Empty the Backpack first');
-    right.append(pack);
-    if (me.backpack) grid(right, 'Backpack', 'backpack');
-    else right.insertAdjacentHTML('beforeend','<div class="inv-empty">5 × 4<br>Extra storage</div>');
-    const info = panel.querySelector('strong')!;
-    info.textContent = this.hint || (selected ? selected.label + '  ·  ' + (selected.category === 'bulk' ? 'Bulk' :
-      footprint(selected,this.rotated).join(' × ')) : 'Select an item     ·     ! Illicit goods');
-    const drop = panel.querySelector<HTMLButtonElement>('footer button')!;
-    drop.disabled = !selected || !!me.vehicleId;
-    drop.onclick = () => { this.sim.dropInventoryItem(this.selected); finish(true,''); };
+    bag.append(pack);
+    el('.inv-info b').textContent = this.hint || selected?.label || 'Select an item';
+    el('.inv-info small').textContent = selected ? (isIllicit(selected.kind) ? '! ILLICIT  ·  ' : '') +
+      (selected.category === 'bulk' ? 'Bulk' : footprint(selected,this.rotated).join(' × ')) : 'Drag to move  ·  ! Illicit goods';
+    const drop = panel.querySelector<HTMLButtonElement>('.inv-info button')!;
+    drop.hidden = !selected || !!me.vehicleId;
+    drop.onclick = () => this.drop();
     this.root.replaceChildren(panel);
+  }
+
+  dispose() {
+    this.pictures.dispose();
+    this.root.remove();
   }
 }
