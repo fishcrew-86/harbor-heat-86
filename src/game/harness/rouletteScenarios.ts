@@ -276,6 +276,18 @@ export const rouletteScenarios: { name: string; run: (h: AgentHarness) => void |
     },
   },
   {
+    name: 'roulette (#868): critically injured at the wheel, you fall off the stool',
+    run: (h) => {
+      Object.assign(h.sim.career, dayThatIs(false));
+      purse(h, 5000);
+      sit(h);
+      expect(h.sim.roulette.seat !== null, 'you are seated first');
+      h.cheatInjured('police');
+      h.wait(0.1);
+      expect(Boolean(h.sim.career.critical) && !h.sim.roulette.seat, 'you lie by the table, not on the stool');
+    },
+  },
+  {
     name: 'roulette (#868): the crew server drops a table it cannot make sense of and keeps the player',
     run: () => {
       const state = (roulette: unknown) => validateClientMessage({ type: 'state', payload: { name: 'A', archetype: 'sedan', bayIndex: 1, inVehicle: false, pos: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, roll: 0, speed: 0, heldItemLabel: null, heat: 0, peerId: 'p1', roulette } });

@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { PeerStatePacket } from '../net/roomSync';
+import { friendCritical } from '../sim/critical';
 import { crewMarkers } from './crewMarkers';
 
 /** Friends further off than this have no name; it fades over the last stretch (m) */
 export const TAG_RANGE = 70;
 const FADE = 15;
+/** A critically injured friend's tag shows through things from this close to the camera (m) */
+const NEAR = 7;
 const FONT = '700 44px system-ui, sans-serif';
 const HEIGHT = 72;
 
@@ -59,10 +62,13 @@ export class FriendTags extends THREE.Group {
         if (tag) tag.sprite.visible = false;
         continue;
       }
-      const look = `${marker.color} ${marker.label}`;
+      const hurt = friendCritical(peer);
+      const label = hurt ? `${marker.label} · ${hurt.cuffs === null ? `HELP ${hurt.left}s` : 'BEING CUFFED'}` : marker.label;
+      const color = hurt ? '#ff6b6b' : marker.color;
+      const look = `${color} ${label}`;
       if (tag?.look !== look) {
         if (tag) this.drop(peer.peerId, tag);
-        const { map, aspect } = this.paint(marker.label, marker.color);
+        const { map, aspect } = this.paint(label, color);
         tag = { sprite: new THREE.Sprite(new THREE.SpriteMaterial({ map, toneMapped: false, fog: false })), look, aspect };
         this.tags.set(peer.peerId, tag);
         this.add(tag.sprite);
@@ -71,6 +77,7 @@ export class FriendTags extends THREE.Group {
       // it writes depth, or the haze behind it washes it out; the same size on screen from a few metres on, so it can still be read across the street
       const size = Math.min(2.4, Math.max(0.24, range * 0.036));
       sprite.visible = true;
+      sprite.material.depthTest = !(hurt && range < NEAR); // whoever stands over them to help would hide it
       sprite.material.opacity = tagStrength(range);
       sprite.scale.set(size * aspect, size, 1);
       sprite.position.set(pos.x, pos.y + up + size / 2, pos.z);

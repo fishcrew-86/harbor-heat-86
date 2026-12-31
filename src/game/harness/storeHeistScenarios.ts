@@ -269,7 +269,7 @@ storeHeistScenarios.push(
     },
   },
   {
-    name: 'jewelry robbery (#558): a guard who sees your mask starts the warning and shoots; at 0 health you are Busted',
+    name: 'jewelry robbery (#558): a guard who sees your mask starts the warning and shoots; at 0 health you lie critically injured, then you are Busted',
     run: (h: AgentHarness) => {
       const g = robber(h, { masked: false });
       const n = guard(g, 'gem_guard_1', [-6, 0], -Math.PI / 2);
@@ -280,12 +280,15 @@ storeHeistScenarios.push(
       n().pos = g.world([-6, 0]);
       g.me.masked = true;
       let hurt = false;
-      for (let i = 0; i < 40 && g.me.masked; i++) {
+      const injured = () => g.sim.career.critical, health = () => g.me.health;
+      for (let i = 0; i < 40 && !injured(); i++) {
         h.wait(0.5);
         hurt ||= g.me.health < 100 && (g.me.hurts ?? 0) > 0;
       }
       expect(g.heard('ALARM WARNING'), 'they start the warning');
-      expect(hurt && g.heard('BUSTED') && !g.me.masked && g.me.health === 100, 'shots hurt, and at 0 you are Busted');
+      expect(hurt && injured()?.cause === 'police' && health() === 0 && !g.heard('BUSTED'), `shots hurt, and at 0 you lie there first: ${JSON.stringify(injured())}, ${g.me.health} HP`);
+      for (let i = 0; i < 70 && injured(); i++) h.wait(0.5);
+      expect(g.heard('BUSTED') && !g.me.masked && health() === 100, 'and with nobody to help you are Busted');
     },
   },
   {

@@ -98,7 +98,7 @@ export class Elevators {
   }
 
   private choices(e: ElevatorState, stop: number, heat: number): number[] {
-    const down = heat >= HEAT.lockdown || e.locked.includes(stop);
+    const down = heat >= HEAT.elevatorLockdown || e.locked.includes(stop);
     return e.def.stops.map((_, i) => i).filter((i) => i !== stop && (!down || e.def.stops[i].y < e.def.stops[stop].y));
   }
 

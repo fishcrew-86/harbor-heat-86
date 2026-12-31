@@ -529,6 +529,8 @@ export interface VehicleState {
   impounded?: boolean;
   isStolen: boolean;
   hasRamBumper: boolean;
+  /** Burst tyres, one bit per wheel in the order of `wheelTravel` (flatTyres.ts, #47) */
+  flats?: number;
   locked: boolean;
   /** Seconds remaining on flashing/honking car alarm (#723) */
   alarmSec?: number;
@@ -629,7 +631,7 @@ export interface AgentState {
   botHostileToLocal?: boolean;
   walkPhase: number;
   /** A guard or officer in the Gem Exchange (#558): surrendered, tied up or shot down */
-  pose?: 'handsUp' | 'tied' | 'down';
+  pose?: 'handsUp' | 'tied' | 'down' | 'cuffing';
   /** Belongs to the Gem Exchange's crew (sim/storeCrew.ts), not to the street police */
   storeCrew?: 'guard' | 'officer';
   /** Seconds left of an arm swing at a pane of glass */
@@ -806,6 +808,8 @@ export interface CareerEconomyState {
   casinoBets?: { week: number; day: number; dirty: number };
   /** Clean Cash won at the casino while the ball is still rolling (#868) */
   casinoOwes?: number;
+  /** Lying at 0 health (#47), so a reload is no way out of it */
+  critical?: import('../sim/critical').CriticalInjury;
   /** Carrying a free loaner rod from a bait shop's rack (#811) */
   loanerRod?: boolean;
   /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
@@ -866,7 +870,7 @@ export interface CareerEconomyState {
   utilityBelt: Record<UtilityToolId, boolean>;
   storedRoadCars: Record<string, ItemEntity[]>;
   roadKey: string | null;
-  vehicleCondition: Record<string, { health: number; hasRamBumper: boolean }>;
+  vehicleCondition: Record<string, { health: number; hasRamBumper: boolean; flats?: number }>;
   /** What your own vehicles' radios are tuned to, by vehicle id (#404) */
   radioSettings?: Record<string, RadioSetting>;
   ownedFrontIds: string[];
