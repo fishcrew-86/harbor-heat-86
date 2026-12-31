@@ -1,3 +1,4 @@
+import { stepTowedHull } from './towedHull';
 import type { CityConfig, PlayerInput, RampDef, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { duckUnderCeiling, isBelowGround } from './belowGround';
@@ -5,7 +6,7 @@ import { clamp, distXZ, lerp, querySupportSurface, resolveHorizontalCollisions, 
 import { resolveRampSides } from './rampSides';
 import { settleBody, stepSprungBody } from './sprungBody';
 import { flatHandling } from './flatTyres';
-import { stepBoatPhysics } from './boatPhysics';
+import { isNavigableWater, stepBoatPhysics } from './boatPhysics';
 import { computeCargoLoadRatio, computeGroundCargoFactors } from './cargoWeight';
 import { recoverPlane, stepPlanePhysics } from './planePhysics';
 
@@ -79,6 +80,10 @@ export function stepVehiclePhysics(
 ): void {
   const spec = VEHICLE_ARCHETYPES[v.archetype];
   // a plane flies by its own rules (#255); recovering one sets it down on its last safe ground
+  if (spec.air && input.towed && v.grounded) {
+    stepTowedHull(v, city, colliders, dt);
+    return;
+  }
   if (spec.air) {
     if (input.recover && canFreeRecover && !v.disabled) {
       recoverPlane(v, city);
@@ -93,7 +98,9 @@ export function stepVehiclePhysics(
       recoverVehicle(v);
       return;
     }
-    stepBoatPhysics(v, input, city, colliders, dt, callbacks?.onMapEdge);
+    // on a tow truck's cable it comes ashore, and stays there until it is pulled or put back (#865)
+    if (input.towed || !isNavigableWater(city, v.pos.x, v.pos.z)) stepTowedHull(v, city, colliders, dt);
+    else stepBoatPhysics(v, input, city, colliders, dt, callbacks?.onMapEdge);
     return;
   }
   v.impactFlash = Math.max(0, v.impactFlash - dt * 3.5);

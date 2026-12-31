@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { AgentState, VehicleState } from '../data/types';
 import { MOTOR_EVERY } from '../audio/towSounds';
 import type { Towing } from '../sim/towing';
-import { CABLE_M, RATED_KN, vehicleHook, type HookPoint } from '../sim/winch';
+import { CABLE_M, RATED_KN, type HookPoint } from '../sim/winch';
 import { LIGHT_ITEM } from './crewPose';
 import type { VehicleRig } from './entityMeshes';
 
@@ -61,8 +61,17 @@ export class TowCables {
       if (!away) continue;
 
       const from = pulley.getWorldPosition(new THREE.Vector3());
-      const load = this.towing.load(truck, vehicles), holder = w.mode === 'held' && agents.find((a) => a.id === w.by);
-      if (load) line.end.copy(vehicleHook(load.car, load.end).at() as THREE.Vector3);
+      const load = this.towing.held(truck, vehicles), holder = w.mode === 'held' && agents.find((a) => a.id === w.by);
+      let middle = 0; // from the pulley to the load's middle, which is what the winch measures
+      if (load) {
+        line.end.copy(load.at() as THREE.Vector3);
+        const x = from.x - line.end.x, z = from.z - line.end.z, flat = Math.hypot(x, z);
+        middle = line.end.distanceTo(from);
+        const out = flat > 0.01 ? (load.side?.(x / flat, z / flat) ?? 0) + (load.top ? 0.08 : 0) : 0;
+        line.end.y += (load.top ?? 0) * THREE.MathUtils.clamp((out + 0.8 - flat) / 0.8, 0, 1);
+        line.end.x += (x / flat || 0) * out;
+        line.end.z += (z / flat || 0) * out;
+      }
       else if (holder) inHand(holder, line.end);
       else {
         // wound home along the ground, then up to the boom
@@ -73,15 +82,15 @@ export class TowCables {
       }
       const toHook = line.end.clone().sub(from), gap = toHook.length();
       // a slack cable hangs, and lies on the road where it reaches it
-      const slack = load && w.mode === 'lifted' ? 0 : Math.max(0, Math.min(CABLE_M, w.out) - gap), sag = Math.min(2.2, Math.sqrt(0.375 * gap * slack));
-      const ground = truck.pos.y + 0.03;
+      const slack = load && w.mode === 'lifted' ? 0 : Math.max(0, Math.min(CABLE_M, w.out) - (middle || gap)), sag = Math.min(2.2, Math.sqrt(0.375 * gap * slack));
+      const ground = truck.pos.y + 0.03, low = Math.min(ground, line.end.y - (load?.under ?? 0.4) + 0.03); // the load can lie lower than the truck
       const top = line.end.clone().addScaledVector(toHook, -Math.min(1, HOOK_DROP / Math.max(gap, 0.01)));
       if (holder) top.y = Math.max(top.y, line.end.y - 0.1);
       let a = from.clone();
       const step = new THREE.Vector3(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1);
       for (let i = 1; i <= LINKS; i++) {
         const k = i / LINKS, b = from.clone().lerp(top, k);
-        b.y = Math.max(Math.min(b.y, ground + 0.0001 + Math.max(0, b.y - ground)), b.y - sag * 4 * k * (1 - k), ground);
+        b.y = Math.max(b.y - sag * 4 * k * (1 - k), ground + (low - ground) * k);
         step.copy(b).sub(a);
         const l = Math.max(0.001, step.length());
         q.setFromUnitVectors(UP, step.divideScalar(l));

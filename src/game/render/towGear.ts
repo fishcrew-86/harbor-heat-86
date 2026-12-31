@@ -41,7 +41,7 @@ export function createTowGear(part: (name: string) => THREE.Object3D, lamps: Ret
       pulley.rotation.x = -out / PULLEY_R;
       hook.rotation.x += (THREE.MathUtils.clamp(-v.speed * 0.012 + Math.sin(elapsed * 5) * Math.min(0.05, Math.abs(v.speed) * 0.01), -0.3, 0.3) - hook.rotation.x) * 0.1;
       // down in good time for what the cable brings in to roll over it
-      const ready = w?.mode === 'hooked' && w.reel === 1 && out < READY_M;
+      const ready = w?.mode === 'hooked' && !!w.lifts && w.reel === 1 && out < READY_M;
       if (w?.mode !== 'hooked') down = false;
       else if (ready || out > READY_M + 1) down = ready;
       const angle = w?.mode === 'lifted' ? LADEN * w.raised : down ? 0 : FOLDED;

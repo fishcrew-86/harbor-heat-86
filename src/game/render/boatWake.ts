@@ -82,6 +82,11 @@ export function createBoatWake(L: number, W: number): { group: THREE.Group; upda
   let last = -Infinity;
   let run = 0; // metres travelled, which pins the foam's pattern to the water
   const update = (v: VehicleState, elapsed: number) => {
+    group.visible = !v.ashore;
+    if (v.ashore) {
+      points.length = 0;
+      return;
+    }
     const speed = Math.abs(v.speed);
     const sx = v.pos.x - Math.sin(v.yaw) * L * 0.5, sz = v.pos.z - Math.cos(v.yaw) * L * 0.5;
     const head = points[0];
