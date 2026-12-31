@@ -54,7 +54,7 @@ export const FREIGHT_JOBS: FreightTemplate[] = [
   { kind: 'pallet', cargo: 'chilled', title: 'Pier -> East', pickupNodeId: pier, dropoffNodeId: east,
     requirement: 'Ice cream · Half pay late', payoutClean: 925, unlock: 1, deadline: 55, routeMeters: 390 },
   { kind: 'pallet', cargo: 'hazard', title: 'East -> Yard', pickupNodeId: east, dropoffNodeId: yard,
-    requirement: 'Solvents · +1 Heat below 75%', payoutClean: 825, unlock: 2, deadline: 75, routeMeters: 290 },
+    requirement: 'Solvents · +1 Heat if under 75% intact', payoutClean: 825, unlock: 2, deadline: 75, routeMeters: 290 },
   { kind: 'pallet', cargo: 'valuable', title: 'Yard -> Pier', pickupNodeId: yard, dropoffNodeId: pier,
     requirement: 'Bullion · +1 Heat at pickup', payoutClean: 1250, unlock: 3, deadline: 100, routeMeters: 490 },
   { kind: 'pallet', cargo: 'organ', illegal: true, title: 'East -> Pier', pickupNodeId: east, dropoffNodeId: pier,

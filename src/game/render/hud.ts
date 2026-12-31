@@ -1,6 +1,7 @@
 import './gpsMinimap.css';
 import { getawayCard } from './getawayCard';
 import type { GetawayAction } from '../sim/getaway';
+import type { TrialAction } from '../sim/timeTrials';
 import { CONTROL_GROUPS, type ControlRow } from '../data/controls';
 import { ControlTooltipTracker, type ControlTipId } from './controlTooltips';
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
@@ -38,7 +39,7 @@ import { computeCargoLoadRatio, computePlaneCargoFactors } from '../sim/cargoWei
 import { cardShowsSmuggleRun } from '../sim/jobCard';
 import { STALL_SPEED } from '../sim/planePhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, hideoutRaidChance, stashInTheOpen } from '../modes/economy';
+import { EXPOSURE_MAX, bankFrozen, hiddenCashCap, equippedTools, hiddenCount, hideoutRaidChance, stashInTheOpen } from '../modes/economy';
 import { raidStatus } from '../modes/frontRaid';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
@@ -62,6 +63,7 @@ export interface HudCallbacks {
   onFleet: (order: FleetOrder) => void;
   onStreetOrder: (action: StreetOrderAction, id: string) => void;
   onGetaway: (action: GetawayAction, id?: string) => void;
+  onTrial: (action: TrialAction, id?: string) => void;
   /** False when the contract wasn't taken yet */
   onAcceptFreight: (index?: number) => boolean;
   onCancelJob: (kind: 'freight' | 'smuggle') => void;
@@ -773,7 +775,7 @@ export class GameHUD {
     const logEl = this.topLeft.querySelector('#sr-log') as HTMLDivElement;
     const feed: { text: string; tone: string; age: number; count: number }[] = [];
     for (const e of snap.hud.eventLog) {
-      if (e.age >= EVENT_SHOW_SEC || (fj && e.text.startsWith('ACCEPTED CONTRACT')) || e.text.startsWith('Welcome to') || isBannerEvent(e.text)) continue;
+      if (e.age >= EVENT_SHOW_SEC || (fj && e.text.startsWith('ACCEPTED CONTRACT')) || e.text.startsWith('Welcome to') || (snap.bust && e.text.startsWith('BUSTED ·')) || isBannerEvent(e.text)) continue;
       if (snap.screen && /^Placed\s/.test(e.text)) continue;
       const text = feedText(e.text);
       if (!text) continue;
@@ -802,7 +804,7 @@ export class GameHUD {
     const compact = (value: number) => value < 1e6 ? '$' + value.toLocaleString() : '$' + (value / 1e6).toFixed(1) + 'M';
     const clean = compact(cleanCash);
     const dirty = compact(dirtyCash);
-    const safe = [`<span class="sr-safe-clean">BANK $${snap.career.bankCash.toLocaleString()}</span>`];
+    const safe = [`<span class="${bankFrozen(snap.career) ? 'sr-debt' : 'sr-safe-clean'}">BANK $${snap.career.bankCash.toLocaleString()}${bankFrozen(snap.career) ? ' FROZEN' : ''}</span>`];
     const openStash = stashInTheOpen(snap.career, this.city);
     const hiddenStash = snap.career.safeDirtyCash;
     if (hiddenStash > 0) safe.push(`<span class="sr-safe-dirty">HIDDEN $${hiddenStash.toLocaleString()}</span>`);
@@ -810,7 +812,7 @@ export class GameHUD {
     const walletKey = `${snap.career.cleanCash}|${snap.career.dirtyCash}|${snap.career.bankCash}|${hiddenStash}|${openStash}|${debt}`;
     if (this.walletKey && (this.walletKey !== walletKey || this.cashDisplayHold.clean || this.cashDisplayHold.dirty)) this.walletOpenUntil = now + 4000;
     this.walletKey = walletKey;
-    const expanded = now < this.walletOpenUntil;
+    const expanded = now < this.walletOpenUntil || Boolean(snap.career.custody); // the bond and the freeze are about the Bank
     const foot: string[] = [];
     if (debt > 0) foot.push(`<span class="sr-debt">OWED $${debt.toLocaleString()}</span>`);
     if (snap.peerCount > 1) foot.push(`<span>${snap.peerCount} CREW</span>`);

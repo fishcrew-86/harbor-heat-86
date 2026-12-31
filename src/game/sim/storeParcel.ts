@@ -218,7 +218,10 @@ export class StoreParcel {
     const item = this.create(o);
     const swap = (id: string | null) => (id === old.id ? item.id : id);
     Object.assign(item, { pos: old.pos, vel: old.vel, yaw: old.yaw, grounded: old.grounded, holderId: old.holderId, inVehicleTrunkId: old.inVehicleTrunkId });
-    for (const agent of sim.agents) agent.slots = agent.slots.map(swap);
+    for (const agent of sim.agents) {
+      agent.slots = agent.slots.map(swap);
+      for (const p of agent.packed ?? []) if (p.id === old.id) p.id = item.id;
+    }
     for (const car of sim.vehicles) car.trunkSlots = car.trunkSlots.map((id) => swap(id)!);
     Object.assign(old, { consumed: true, holderId: null, inVehicleTrunkId: null });
   }

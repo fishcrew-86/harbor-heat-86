@@ -10,6 +10,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { saveCareerToStorage } from '../modes/economy';
 import { FRONT_DAILY_LAUNDER_CAP, putInFrontSafe } from '../modes/frontSafe';
 import { isRaidCrew } from '../sim/frontRaidTeam';
+import { moveItem, stow, togglePack } from '../sim/inventory';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { distXZ, querySupportSurface } from '../sim/math';
 import { createPopulation } from '../sim/pedestrians';
@@ -168,6 +169,64 @@ function expectRaidLost(p: Page, when: string): void {
 }
 
 export const savedSessionScenarios = [
+  scenario('inventory (#896): full grid is atomic, bulk stays out and a bust checks both grids and weapons', p => {
+    if (p.me.vehicleId) p.h.press('enter_exit');
+    for (let i = 0; i < 4; i++) {
+      const gun = p.hold('shotgun');
+      expect(stow(p.me, p.sim.items, gun.id), 'long gun fits');
+    }
+    const pistol = p.hold('sidearm');
+    expect(!stow(p.me, p.sim.items, pistol.id) && p.me.slots.includes(pistol.id), 'failed transfer preserves original slot');
+    expect(moveItem(p.me, p.sim.items, pistol.id, { space: 'holster', cell: 0, rotated: false }), 'holster');
+    const pallet = p.hold('freight_pallet');
+    togglePack(p.me);
+    expect(!stow(p.me, p.sim.items, pallet.id) && p.me.slots.includes(pallet.id), 'pallet stays in hand');
+    for (const kind of ['bat', 'lab_sample'] as const) {
+      const item = p.hold(kind);
+      expect(stow(p.me, p.sim.items, item.id), 'overflow into backpack');
+    }
+    p.sim['triggerBusted'](p.me);
+    expect(p.me.backpack && p.me.packed?.length === 1 && p.me.slots.includes(pallet.id), 'legal possessions remain');
+    expect(p.sim.items.find(i => i.id === p.me.packed![0].id)?.kind === 'bat', 'legal bat retained');
+    expect(pistol.consumed, 'holster searched');
+  }),
+  scenario('inventory (#896): legacy save preserves active hand and balances', p => {
+    p.hold('lab_sample');
+    const before = p.inHands(), slot = p.me.activeSlot;
+    const { cleanCash, dirtyCash } = p.career;
+    p.session.leave();
+    edit(save => { delete save.session.me.packed; delete save.session.me.backpack; });
+    p.reload({ killed: true });
+    expect(p.resumed && p.me.activeSlot === slot && p.inHands().join() === before.join(), 'legacy hand loadout');
+    expect(p.career.cleanCash === cleanCash && p.career.dirtyCash === dirtyCash, 'legacy balances');
+  }),
+  scenario('inventory (#896): stacks retain individual IDs, rotation and backpack survive reload', p => {
+    if (p.me.vehicleId) p.h.press('enter_exit');
+    p.me.slots = [null, null, null];
+    const gun = p.hold('shotgun');
+    expect(!moveItem(p.me, p.sim.items, gun.id, { space: 'pockets', cell: 10, rotated: true }), 'no row wrapping');
+    expect(togglePack(p.me), 'equip');
+    expect(moveItem(p.me, p.sim.items, gun.id, { space: 'backpack', cell: 17, rotated: true }), 'rotate into last row');
+    expect(!togglePack(p.me), 'full pack cannot come off');
+    for (let j = 0; j < 6; j++) {
+      const sample = p.hold('lab_sample');
+      expect(stow(p.me, p.sim.items, sample.id), 'pack sample');
+    }
+    expect(p.me.packed?.filter(x => x.cell === 0).length === 5, 'five per stack');
+    p.reload();
+    expect(p.resumed && p.me.backpack && p.me.packed?.length === 7, 'all seven objects resume');
+    const saved = p.me.packed!.find(x => x.space === 'backpack')!;
+    expect(saved.rotated && saved.cell === 17, 'orientation retained');
+    expect(moveItem(p.me, p.sim.items, saved.id, { space: 'holster', cell: 1, rotated: false }), 'holster weapon');
+    expect(togglePack(p.me), 'empty pack comes off');
+    expect(moveItem(p.me, p.sim.items, saved.id, { space: 'quick', cell: 2 }), 'equip weapon');
+    p.sim.dropInventoryItem(saved.id);
+    expect(!p.me.slots[2] && !p.sim.items.find(i => i.id === saved.id)?.holderId, 'drop weapon');
+    const legal = p.hold('bat');
+    expect(stow(p.me, p.sim.items, legal.id), 'legal item fits');
+    p.sim.wakeAtHospital(p.me, null);
+    expect(p.me.packed?.slice().length === 1 && p.me.packed[0].id === legal.id, 'only legal items stay');
+  }),
   scenario('time away counts against a Front Raid: a quick reload finds the officer that much further (#517)', (p) => {
     raidOn(p, 'at_safe', 100);
     const left = p.career.activeRaid!.timeRemainingSec;
@@ -505,11 +564,12 @@ export const savedSessionScenarios = [
     expect(p.sim.perception.tracked && p.sim.perception.zones.length === 1, 'they still know where to look');
     const again = p.sim.vehicles.find((v) => v.id === cruiser.id)!;
     expect(Math.abs(distXZ(again.pos, p.me.pos) - distance) < 1.5 && again.driverId === cop.id, 'the cruiser is still beside you');
+    const dirty = p.career.dirtyCash;
     for (let i = 0; i < 6 && p.heat; i++) {
       p.h.wait(1);
       p.reload();
     }
-    expect(p.heat === 0 && p.events().length > 0 && p.career.dirtyCash === 0, 'reloading over and over does not stop the arrest');
+    expect(dirty > 0 && p.heat === 0 && p.events().length > 0 && p.career.dirtyCash === 0, 'reloading over and over does not stop the arrest');
   }),
 
   scenario('a witness on the phone still gets through, and nobody can be robbed again', (p) => {
@@ -541,9 +601,10 @@ export const savedSessionScenarios = [
     expect(p.resumed && p.career.heat === 3, `Heat ${p.career.heat} after a kill`);
     p.hold('cyber_stash');
     p.h.wait(1 / 60);
+    const dirty = p.career.dirtyCash;
     p.sim['triggerBusted'](p.me);
     p.reload({ killed: true });
-    expect(p.career.dirtyCash === 0 && !p.inHands().includes('cyber_stash') && !p.inHands().includes('sidearm'), `still in hand: ${p.inHands()}`);
+    expect(dirty > 0 && p.career.dirtyCash === 0 && p.career.custody?.cell && !p.inHands().includes('cyber_stash') && !p.inHands().includes('sidearm'), `$${p.career.dirtyCash} of $${dirty} left, still in hand: ${p.inHands()}`);
   }),
 
   scenario('a police stop, a front raid and an impounded car wait for you', (p) => {
