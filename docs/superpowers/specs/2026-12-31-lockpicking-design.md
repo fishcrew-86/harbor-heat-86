@@ -22,7 +22,7 @@ The pins and how they feel, one lock for cars and tills, real time, hold right c
    - Second slip at a till: every pin drops with a clatter heard within 25 m, and you can carry on.
    - The count stays with that lock until it opens or the second slip happens, so stepping away doesn't wipe it.
 4. **The lock remembers.** The same lock keeps its pin order and heights for the session. Set pins drop when you let go.
-5. **Framing.** Ease in over about 0.25 s using the camera's existing `closeUp` shot. The cutaway sits in the real door or till with its plug pointing inward: lock on the right, street on the left. Ease back out on opening, stopping or alarm.
+5. **Framing.** Lean in to the lock over 0.25 s, and back out on opening, stopping or alarm. The cutaway sits in the car's front door, below the window, or in the shop's cash register, with its plug pointing inward: lock on the right, street or shop on the left. The camera stands about 50° round from the lock's axis: from nearer the axis the front plate hides the first pin.
    - Holding right click still turns your head from there.
    - The lock, glove and prompt must not overlap the minimap.
    - It must work on both sides of every lockable car and at every till, with no wall or body in the lens.
