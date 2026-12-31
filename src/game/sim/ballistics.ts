@@ -1,3 +1,4 @@
+import type { Air } from './weather';
 import type { AgentState, CityConfig, RampDef, Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { TunnelDef } from '../data/tunnels';
@@ -45,6 +46,8 @@ export interface RayWorld {
   civilians?: readonly Pedestrian[];
   /** Never hit this agent (the shooter) */
   ignoreAgentId: string | null;
+  /** Today's weather, for people's eyes and ears (#864). Bullets don't mind it. */
+  air?: Air;
   /** Friends on foot, where you see them (#720) */
   friends?: readonly { id: string; pos: Vec3 }[];
   /** Civilian traffic (#750) */

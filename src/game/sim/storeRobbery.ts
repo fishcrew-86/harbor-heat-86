@@ -2,6 +2,7 @@ import { GEM, GEM_ID } from '../data/jewelryHeist';
 import type { AgentState, Vec3 } from '../data/types';
 import { saveCareerToStorage } from '../modes/economy';
 import type { DoorState } from './doors';
+import type { Air } from './weather';
 import { createItem, giveItemToAgent } from './itemSystem';
 import { RobberyBase, type RobberyWorld } from './robberyBase';
 import { newStore, StoreHeist, type StoreAct, type StoreJob, type StoreState } from './storeHeist';
@@ -109,6 +110,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
   step(me: AgentState, interactHeld: boolean, dt: number): void {
     if (!this.store.places) return;
     const net = this.w.net();
+    this.store.crew.deaf = Boolean(this.w.air?.()?.thunder);
     if (me.swingSec) me.swingSec = Math.max(0, me.swingSec - dt);
     this.stepHold(me, interactHeld, dt);
     this.behindSec -= dt;

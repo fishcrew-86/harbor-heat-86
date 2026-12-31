@@ -145,8 +145,12 @@ export class StoreCrew {
     return b;
   }
 
+  /** Thunder drowns out everything just now (#864) */
+  deaf = false;
+
   /** Breaking glass or a shot: every guard still up goes to look. True if anyone heard. */
   hear(at: Vec3, range = HEARS): boolean {
+    if (this.deaf) return false;
     let heard = false;
     for (const n of this.store.state.crew) {
       if (n.pose === 'tied' || n.pose === 'down' || Math.hypot(n.pos.x - at.x, n.pos.z - at.z) > range) continue;

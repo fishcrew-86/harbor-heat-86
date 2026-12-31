@@ -5,9 +5,14 @@ import { EngineAudio } from './engineAudio';
 import { RadioPlayer } from './radioPlayer';
 import { TrafficAudio } from './trafficAudio';
 import { RimAudio } from './tyreSounds';
+import { RainAudio } from './weatherSounds';
 
 export function createTrafficAudio() {
   return ctx?.state === 'running' && master ? new TrafficAudio(ctx, master) : undefined;
+}
+
+export function createRainAudio() {
+  return ctx?.state === 'running' && master ? new RainAudio(ctx, master) : undefined;
 }
 
 export function createEngineAudio() {

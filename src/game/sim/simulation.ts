@@ -1,4 +1,5 @@
 import { flatCount, needsRepair, newTyres, TYRE_COST } from './flatTyres';
+import { airAt, forecast, type Air, type WeatherKind } from './weather';
 import { createIdGen, createSimRng, createTownClock, restoreTownClock, townHours, type SimIdGen, type SimRng, type TownClock } from './simClock';
 import { BAT_COOLDOWN, BAT_DAMAGE, BAT_RANGE, inBatCone, isBat } from './meleeBat';
 import { CAR_ALARM_SEC, startCarLockpick, stepCarLockpick, strikeCarLockpick, type CarLockpickState } from './carLockpick';
@@ -532,6 +533,11 @@ export class GameSimulation {
   public townClock: TownClock;
   /** Keeps `townClock` the same for everyone in town */
   public readonly townTime: TownTime;
+  /** Captures and tests pick their own weather (#864) */
+  public weatherPick: WeatherKind | undefined;
+  /** What today's weather does to eyes and ears. Undefined when it is clear. */
+  private air: Air | undefined;
+  private forecastSaid = '';
 
   public get career(): CareerEconomyState {
     return this.players.get(this.localPlayerId)!.career;
@@ -922,7 +928,7 @@ export class GameSimulation {
       doors: this.doors, shotBoxes: this.shotColliders, walls: this.staticColliders, doorBoxes: () => this.doorColliders,
       random: () => dice.next(), say: (text, tone) => this.sandbox.pushEvent(text, tone), armed: (a) => this.armedOnFoot(a),
       bell: (at) => this.perception.alarm(at), seen: () => this.addHeat(1, 'You were seen robbing the store'),
-      shotDown: (a, from) => this.injure(a, 'police', { from }), arrest: (a) => this.triggerBusted(a), shot: (e) => this.storeCrewShot(e), drillInUse: () => this.robbery.drillOut || this.vaults.drillOut,
+      shotDown: (a, from) => this.injure(a, 'police', { from }), arrest: (a) => this.triggerBusted(a), shot: (e) => this.storeCrewShot(e), air: () => this.air, drillInUse: () => this.robbery.drillOut || this.vaults.drillOut,
       clock: () => ({ hour: townHours(this.townClock), day: this.townClock.day }),
     };
     this.robbery = new StoreRobbery(world);
@@ -4234,7 +4240,7 @@ export class GameSimulation {
       const world = {
         colliders: checkStop || this.perception.needsSight || this.career.heat || this.population?.people.some(p => p.call?.identifies)
           ? [...this.shotColliders, ...this.doorColliders, ...barricadeColliders] : [],
-        ramps: this.city.ramps, tunnels: this.city.tunnels, agents: [], vehicles: [], ignoreAgentId: null,
+        ramps: this.city.ramps, tunnels: this.city.tunnels, agents: [], vehicles: [], ignoreAgentId: null, air: this.air,
       };
       // Movement updates indoor cover this frame. Read it before the helicopter can aim through a roof.
       const covered = !!local.insideBuildingId || !!this.elevators.cabOf(local) || (this.career.heat >= HEAT.helicopter && underCover(this.city, local.pos, this.shotColliders));
@@ -4251,6 +4257,7 @@ export class GameSimulation {
         others: [...this.friendHelicopters.flying].filter(([id]) => id < this.roomSync.peerId).map(([, h]) => h),
       }, dt);
       this.perception.step(dt, isHost ? this.agents : [], isHost ? this.population?.people ?? [] : [], hour, world);
+      if (this.perception.covered) this.sandbox.pushEvent('The thunder covered that noise.', 'info');
       // nobody takes a call in this game: it must not wait here until this player hosts
       if (!isHost) for (const p of this.population?.people ?? []) p.call = undefined;
       const heat = this.perception.track(dt, local, this.agents, hour, world, this.career.heat, inOutskirts, this.helicopter.spotting);
@@ -4296,6 +4303,7 @@ export class GameSimulation {
     // 9. Tick Sandbox Economy (Shared Town Clock + per-player online timers)
     this.townTime.step(this.townClock, dt);
     this.career.townClock = { timeSec: this.townClock.timeSec, day: this.townClock.day };
+    this.air = airAt(this.townClock, this.city.buildings, this.weatherPick);
     this.stepRest(local, dt);
     for (const session of this.players.values()) {
       if (!session.online) continue;
@@ -4325,6 +4333,7 @@ export class GameSimulation {
     this.lootAdvice.step(local, this.items, (text) => this.sandbox.pushEvent(text, 'info'));
 
     this.carRadio.step();
+    this.tellForecast();
     // 11. Broadcast state via Host-Authority RoomSync
     if (this.population) {
       const crowd = this.sharedCrowd.step(this.population, new Set(this.roomSync.peers.keys()), this.roomSync.lootLine !== 'lost', dt);
@@ -4637,7 +4646,7 @@ export class GameSimulation {
   private stepCrewOnFoot(bot: AgentState, local: AgentState, colliders: SolidBox[], dt: number): void {
     const sight: RayWorld = {
       colliders: [...this.shotColliders, ...this.doorColliders],
-      ramps: this.city.ramps, vehicles: this.vehicles, agents: [], ignoreAgentId: null,
+      ramps: this.city.ramps, vehicles: this.vehicles, agents: [], ignoreAgentId: null, air: this.air,
     };
     const { input, decision } = this.crewOnFoot.step(bot, this.vehicles, this.crewContext(local), townHours(this.townClock), this.perception.zones, sight, dt);
     stepAgentOnFoot(bot, input, this.city, colliders, dt);
@@ -5926,7 +5935,17 @@ export class GameSimulation {
 
   /** What blocks a look across town: buildings, ramps, floors and shut doors */
   public sightWorld(): RayWorld {
-    return { colliders: [...this.shotColliders, ...this.doorColliders], ramps: this.city.ramps, tunnels: this.city.tunnels, vehicles: [], agents: [], ignoreAgentId: null };
+    return { colliders: [...this.shotColliders, ...this.doorColliders], ramps: this.city.ramps, tunnels: this.city.tunnels, vehicles: [], agents: [], ignoreAgentId: null, air: this.air };
+  }
+
+  /** The radio in your car gives the weather once, and again when there is news */
+  private tellForecast(): void {
+    const text = forecast(this.townClock, this.weatherPick);
+    if (text === this.forecastSaid) return;
+    const radio = this.carRadio.now();
+    if (text && (!radio || radio.setting === 'off' || this.carRadio.activeSting())) return;
+    this.forecastSaid = text;
+    if (text) this.carRadio.queueSting(`WEATHER: ${text}`, 8);
   }
 
   /** No wall, floor or closed door between an officer and you, so an arrest can't happen through one (#485) */

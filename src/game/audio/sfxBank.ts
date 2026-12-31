@@ -23,6 +23,7 @@ import { FOOTSTEP_PREVIEWS, FOOTSTEP_SFX } from './footstepSounds';
 import { FRIEND_STEP_PREVIEWS } from './friendStepPreviews';
 import { GUN_SFX } from './gunSounds';
 import { HEIST_SFX } from './heistSounds';
+import { WEATHER_SFX } from './weatherSounds';
 import { MASK_SFX } from './maskSounds';
 import { horn, previewPass } from './trafficAudio';
 import { TYRE_SFX } from './tyreSounds';
@@ -381,6 +382,7 @@ export const SFX_BANK: Record<string, SfxDef> = {
   ...ENGINE_PREVIEWS,
   ...HEIST_SFX,
   ...MASK_SFX,
+  ...WEATHER_SFX,
   ...FOOTSTEP_SFX,
   ...FOOTSTEP_PREVIEWS,
   ...FRIEND_STEP_PREVIEWS,

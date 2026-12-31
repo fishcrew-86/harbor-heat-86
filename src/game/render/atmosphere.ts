@@ -14,6 +14,7 @@ import { TRIM_UNIFORMS } from './farTrim';
 import type { QualityPreset } from './graphicsQuality';
 import type { CityConfig } from '../data/types';
 import { streetLayout } from '../data/streetLayout';
+import { CLEAR_LOOK, type WeatherLook } from './weatherLook';
 import { goldenAmount, goldenSky, goldenU, SunShafts } from './goldenHour';
 
 /**
@@ -435,6 +436,10 @@ export interface SkyUniforms {
   time: { value: number };
   cloudDetail: { value: number };
   golden: { value: number };
+  /** Weather, 0..1 each (#864) */
+  murk: { value: number };
+  overcast: { value: number };
+  flash: { value: number };
 }
 
 /** Procedural sky: gradient, big soft 1980s sun with retro bands near the horizon, sunlit clouds, stars and moon at night. */
@@ -449,6 +454,9 @@ export function createSkyDome(): THREE.Mesh {
     time: atmoTime,
     cloudDetail: { value: 1 },
     golden: goldenU,
+    murk: { value: 0 },
+    overcast: { value: 0 },
+    flash: { value: 0 },
   };
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
@@ -457,7 +465,7 @@ export function createSkyDome(): THREE.Mesh {
     uniforms: uniforms as unknown as Record<string, THREE.IUniform>,
     vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: `
-      varying vec3 vDir; uniform vec3 zenith, horizon, fogCol, sunDir, sunCol; uniform float night, time, cloudDetail, golden;
+      varying vec3 vDir; uniform vec3 zenith, horizon, fogCol, sunDir, sunCol; uniform float night, time, cloudDetail, golden, murk, overcast, flash;
       float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
       float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
         return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
@@ -498,6 +506,10 @@ export function createSkyDome(): THREE.Mesh {
         float md = dot(d, moonDir);
         col += vec3(0.85, 0.9, 1.0) * smoothstep(0.9988, 0.9993, md) * 2.0 * night;
         col += vec3(0.25, 0.3, 0.55) * pow(max(md, 0.0), 60.0) * 0.6 * night;
+        // weather: a storm draws a dark lid over everything, fog swallows it
+        vec3 lid = fogCol * (0.5 + 0.55 * c) * (1.0 + 0.35 * exp(-t * 5.0));
+        col = mix(col, lid + flash * vec3(0.55, 0.6, 0.8) * (0.35 + c), overcast * 0.96);
+        col = mix(col, fogCol * (1.0 + 0.12 * t), murk * (1.0 - 0.12 * smoothstep(0.4, 1.0, t)));
         // melt into the fog at the horizon line
         vec3 rim = fogCol + sunCol * (pow(sd, 8.0) * sunUp * 0.55 + pow(sd, 2.0) * 0.12 * (1.0 - smoothstep(0.2, 0.5, night))) * golden; // the same glow the haze over the city gets
         col = mix(rim, col, smoothstep(-0.02, 0.06, d.y));
@@ -1113,7 +1125,7 @@ export function sunDirection(hour: number, out = new THREE.Vector3()): THREE.Vec
 
 export interface TimeOfDayLighting {
   /** Set the clock (hours, 0-24) and the point the shadow frustum should follow. */
-  update: (hour: number, focus: THREE.Vector3, cover?: number) => void;
+  update: (hour: number, focus: THREE.Vector3, cover?: number, weather?: WeatherLook) => void;
   applyQuality: (preset: QualityPreset) => void;
   sun: THREE.DirectionalLight;
 }
@@ -1144,15 +1156,17 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
   let texel = (2 * shadowD) / shadowMapSize;
 
   const watchBlue = new THREE.Color(0x36329c);
+  const nightMurk = new THREE.Color(0x55576c), overcastSky = new THREE.Color(0xb4bcc8), flashCol = new THREE.Color(0xc4d2ff);
   const lampSky = new THREE.Color(0xffcf9a), lampGround = new THREE.Color(0x6b5138);
   let lastHour = Number.NaN;
   let lastCover = Number.NaN;
   let lastLit = Number.NaN;
+  let lastWeather = CLEAR_LOOK;
   let lastFx = Number.NaN;
   let lastFz = Number.NaN;
   let dirtyQuality = true;
   /** `cover` 0..1: how far under the street the camera is (#643). Down there the tunnel's lamps light people and cars, day and night. */
-  const update = (hour: number, focus: THREE.Vector3, cover = 0) => {
+  const update = (hour: number, focus: THREE.Vector3, cover = 0, weather = CLEAR_LOOK) => {
     const lit = cover > 0 ? lampLevel(focus.x, focus.z) : 0;
     // snap the shadow frustum to texels so shadows do not shimmer while moving
     const fx = Math.round(focus.x / texel) * texel;
@@ -1162,6 +1176,7 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
       !Number.isFinite(lastHour) ||
       Math.abs(hour - lastHour) >= 1e-4 ||
       Math.abs(cover - lastCover) >= 1e-3 ||
+      weather.fog !== lastWeather.fog || weather.storm !== lastWeather.storm || weather.flash !== lastWeather.flash ||
       Math.abs(lit - lastLit) >= 1e-3;
     const focusMoved = fx !== lastFx || fz !== lastFz;
     if (!lightChanged && !focusMoved) return;
@@ -1176,6 +1191,7 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
     dirtyQuality = false;
     lastHour = hour;
     lastCover = cover;
+    lastWeather = weather;
     lastLit = lit;
     const k = sampleHarborLighting(hour);
     const { a, b, t } = k;
@@ -1187,7 +1203,28 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
     scene.environmentIntensity = THREE.MathUtils.lerp(0.32, isDirect ? 0.08 : 0.02, k.night);
     renderer.toneMappingExposure = k.exposure;
     lerpHex(a.fog, b.fog, t, fog.color);
-    fog.density = 0.0009 * k.fogDensity * fogDensityScale;
+    const gloom = Math.max(weather.fog, weather.storm);
+    if (gloom) {
+      // no sun gets through: soft grey light, the air the colour of the cloud
+      const grey = 0.2126 * fog.color.r + 0.7152 * fog.color.g + 0.0722 * fog.color.b;
+      const day = 1 - k.night;
+      c.setRGB(grey, grey * 1.02, grey * 1.06);
+      if (weather.storm) c.multiplyScalar(0.7 - 0.47 * day);
+      else c.lerp(nightMurk, k.night * 0.85).multiplyScalar(1 - 0.18 * day);
+      fog.color.lerp(c, gloom);
+      if (weather.flash) fog.color.lerp(flashCol, weather.flash * 0.35);
+      sun.intensity *= 1 - (weather.fog ? 0.72 : 0.8) * gloom;
+      hemi.color.lerp(overcastSky, 0.6 * gloom * day);
+      hemi.intensity *= 1 + (weather.fog ? 0.15 : -0.35 * day) * gloom;
+      if (weather.flash) {
+        hemi.color.lerp(flashCol, weather.flash);
+        hemi.intensity += 1.9 * weather.flash;
+      }
+    }
+    fog.density = 0.0009 * k.fogDensity * fogDensityScale + 0.0085 * weather.fog + 0.0016 * weather.storm;
+    skyU.murk.value = weather.fog;
+    skyU.overcast.value = weather.storm;
+    skyU.flash.value = weather.flash;
     (scene.background as THREE.Color).copy(fog.color);
     lerpHex(a.zenith, b.zenith, t, skyU.zenith.value);
     lerpHex(a.horizon, b.horizon, t, skyU.horizon.value);
@@ -1200,12 +1237,12 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
     sunDirU.value.copy(skyU.sunDir.value);
     sunColU.value.copy(sun.color);
     nightU.value = k.night;
-    goldenU.value = goldenAmount(skyU.sunDir.value.y);
+    goldenU.value = goldenAmount(skyU.sunDir.value.y) * (1 - gloom);
     goldenSky.goldenZenith.value.copy(skyU.zenith.value);
     goldenSky.goldenHorizon.value.copy(skyU.horizon.value);
     goldenSky.goldenSunCol.value.copy(sun.color);
     goldenSky.goldenSunDir.value.copy(skyU.sunDir.value);
-    fogDensityU.value = k.fogDensity;
+    fogDensityU.value = k.fogDensity + 4 * weather.fog + 1.2 * weather.storm;
     // what comes in at the tunnel mouths
     TUNNEL_UNIFORMS.tunnelDay.value.copy(hemi.color).lerp(sun.color, 0.35).multiplyScalar(hemi.intensity * 0.55 + sun.intensity * 0.12);
     if (cover > 0) {
@@ -1216,7 +1253,7 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
       fogDensityU.value *= 1 - 0.85 * cover;
     }
     // lamps switch on through dusk; everything else glows with the night factor
-    const glow = Math.min(1, Math.max(0, (k.night - 0.08) / 0.5));
+    const glow = Math.min(1, Math.max(0, (k.night - 0.08) / 0.5, gloom * 0.75)); // and in a gloomy day's weather
     lampGlowU.value = glow;
     const nightVisible = glow > 0.001;
     for (const obj of nightOnlyObjects) obj.visible = nightVisible;
