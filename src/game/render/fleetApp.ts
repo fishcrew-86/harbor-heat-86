@@ -1,6 +1,7 @@
 import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import { FLEET_ROUTES, fleetDriver, hirePrice } from '../data/fleetConfig';
 import type { FleetContract, FleetRoute } from '../data/types';
+import { cleanFunds, shortBy } from '../modes/economy';
 import type { FleetRun } from '../sim/fleet';
 import { hasFleetApp, type FleetOrder } from '../sim/fleetApp';
 import { distXZ } from '../sim/math';
@@ -103,8 +104,9 @@ export class FleetApp {
         <button data-action="fleet-route-${slot}-park" aria-pressed="${k.assignment === 'park'}">${k.assignment === 'park' ? 'Recalled' : 'Recall'}</button>
         <button data-action="fleet-dismiss-${slot}">${this.leaving === slot ? 'Sure? No refund' : 'Dismiss'}</button></div></div>`;
     }).join('');
+    const short = shortBy(cleanFunds(c), hirePrice(c.aiFleetCount));
     const hire = runs.length >= max ? `<p>${fleetFull(c.realEstateTier)}</p>`
-      : `<button class="bp-hire" data-action="fleet-hire-${c.aiFleetCount}">Hire a driver · ${money(hirePrice(c.aiFleetCount))}</button>`;
+      : `<button class="bp-hire" data-action="fleet-hire-${c.aiFleetCount}">Hire a driver · ${money(hirePrice(c.aiFleetCount))}</button>${short ? `<p class="bp-short">${short}</p>` : ''}`;
     return `<small>${runs.length} / ${max} ${max === 1 ? 'VAN' : 'VANS'}${runs.length && c.clockPausedInOutskirts ? ' · WAITING UNTIL YOU ARE IN TOWN' : ''}</small>
       ${runs.length ? `<div class="bp-fleet">${vans}</div>` : '<h2>No drivers yet</h2><p>Each comes with a van and pays into your Bank.</p>'}
       ${hire}`;

@@ -42,7 +42,7 @@ export function offers(c: CareerEconomyState, held: ItemEntity[], locker: boolea
       blocked: owned ? 'Already owned' : product !== 'mask' && !locker && equippedTools(c.utilityBelt).length >= BELT_SLOTS ? 'Place a Tool Locker first' : undefined });
   }
   rows.push({ tab: 'Tools', product: 'bat' as StoreProduct, label: 'Baseball Bat', dirty: false, price: 50,
-    illicit: false, bulky: false, refill: false, about: 'Non-illicit fallback weapon. Smashes glass, car windows, and hits peds/cops.' });
+    illicit: false, bulky: false, refill: false, about: 'Smashes glass and people' });
   for (const product of GUN_ITEM_KINDS) {
     const spec = GUNS[product];
     const gun = held.find(i => i.kind === product);

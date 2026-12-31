@@ -1,6 +1,7 @@
 import './firstSession.css';
-import { CONTROL_GROUPS, type ControlGroupId } from '../data/controls';
+import { CONTROL_GROUPS, type ControlGroupId, type ControlRow } from '../data/controls';
 import { keycaps } from './keycaps';
+import { keyPressed, listenForPresses, menuClosed, menuOpened, pageTurned } from './menuFeel';
 
 /** One line on the Settings page. Add a row here to add a setting: the menu reads and writes it live. */
 export type SettingRow = { section: string; label: string; note?: string } & (
@@ -20,6 +21,7 @@ interface PauseMenuHost {
 
 type Page = 'home' | 'settings' | 'controls';
 const TITLES: Record<Page, string> = { home: 'Menu', settings: 'Settings', controls: 'Controls' };
+const STUNT_TIP = 'Too much Heat? Drive over a green bridge into the Outskirts, or take a fast Coupe off the Secret Canal Stunt Crossing (Neon Pier Docks, the star on your map).';
 /** One press of Esc can arrive twice: once as the browser letting go of the mouse, once as the key */
 const SAME_PRESS_MS = 250;
 
@@ -28,6 +30,8 @@ export class PauseMenu {
   private readonly root = document.createElement('div');
   private page: Page = 'home';
   private group: ControlGroupId = 'foot';
+  /** Opened straight on a page ([H] does that): going back leaves the menu */
+  private direct = false;
   private openedAt = 0;
   private wasAlone: boolean | null = null;
 
@@ -37,9 +41,12 @@ export class PauseMenu {
     this.root.setAttribute('role', 'dialog');
     this.root.setAttribute('aria-label', 'Game menu');
     container.appendChild(this.root);
+    listenForPresses(this.root);
     this.root.addEventListener('click', (e) => {
       const button = (e.target as Element).closest('button');
-      if (button) this.press(button);
+      if (!button) return;
+      if (e.detail === 0) keyPressed(button); // Enter or Space: the mouse already sounded on its way down
+      this.press(button);
     });
     this.root.addEventListener('input', (e) => {
       const input = e.target as HTMLInputElement;
@@ -55,15 +62,23 @@ export class PauseMenu {
   }
 
   open(page: Page = 'home'): void {
-    if (!this.isOpen) this.openedAt = performance.now();
+    const opening = !this.isOpen;
+    if (opening) this.openedAt = performance.now();
+    this.direct = page !== 'home';
     this.group = this.host.using();
     this.root.hidden = false;
+    this.page = page;
     this.go(page);
+    if (!opening) return;
+    menuOpened();
+    // on the way in only: the menu redraws itself for every setting
+    this.root.firstElementChild?.classList.add('fs-panel-in');
   }
 
   close(): void {
     if (!this.isOpen) return;
     this.root.hidden = true;
+    menuClosed();
     this.host.onResume();
   }
 
@@ -82,8 +97,11 @@ export class PauseMenu {
     if (e.code === 'Escape' || (e.code === 'Backspace' && !slider)) {
       e.preventDefault();
       if (e.repeat || performance.now() - this.openedAt < SAME_PRESS_MS) return;
-      if (this.page === 'home') this.close();
+      if (this.page === 'home' || this.direct) this.close();
       else this.go('home');
+    } else if (e.code === 'KeyH' && this.page === 'controls') {
+      e.preventDefault();
+      if (!e.repeat) this.close();
     } else if (e.code === 'ArrowUp' || e.code === 'ArrowDown' || (!slider && (e.code === 'ArrowLeft' || e.code === 'ArrowRight'))) {
       e.preventDefault();
       const all = this.focusable();
@@ -108,8 +126,10 @@ export class PauseMenu {
   }
 
   private go(page: Page): void {
+    const turned = page !== this.page;
     this.page = page;
     this.draw();
+    if (turned) pageTurned(this.root.querySelector('.bp-content'), page !== 'home');
     const first = page === 'controls' ? '[aria-pressed=true]' : '.bp-content button, .bp-content input';
     this.root.querySelector<HTMLElement>(first)?.focus();
   }
@@ -128,14 +148,14 @@ export class PauseMenu {
     const focus = this.focusable().findIndex((el) => el === document.activeElement);
     const alone = this.host.alone();
     this.wasAlone = alone;
-    const home = this.page === 'home';
+    const home = this.page === 'home', out = home || this.direct;
     this.root.innerHTML = `<div class="fs-panel ${this.page === 'controls' ? 'fs-wide' : ''}">
       <div class="bp-brand">HARBOR <b>86</b><i></i> VHF</div>
       <div class="bp-lcd">
         <div class="bp-title">${TITLES[this.page]}<span>${home ? (alone ? 'PAUSED' : 'LIVE') : ''}</span></div>
         <div class="bp-content">${home ? this.homePage(alone) : this.page === 'settings' ? this.settingsPage() : this.controlsPage()}</div>
       </div>
-      <button class="bp-return" data-go="${home ? 'resume' : 'home'}">${home ? 'Back to the game' : '‹ Back'} <kbd>ESC</kbd></button>
+      <button class="bp-return" data-go="${out ? 'resume' : 'home'}">${out ? 'Back to the game' : '‹ Back'} <kbd>ESC</kbd></button>
     </div>`;
     if (focus >= 0) this.focusable()[focus]?.focus();
   }
@@ -161,7 +181,10 @@ export class PauseMenu {
 
   private controlsPage(): string {
     const group = CONTROL_GROUPS.find((g) => g.id === this.group)!;
-    return `<div class="fs-tabs">${CONTROL_GROUPS.map((g) => `<button data-group="${g.id}" aria-pressed="${g === group}">${g.name}</button>`).join('')}</div>
-      <dl class="fs-keys">${group.rows.map((r) => `<div><dt>${keycaps(r.keys)}</dt><dd>${r.does}</dd></div>`).join('')}</dl>`;
+    const always = CONTROL_GROUPS.find((g) => g.id === 'any')!;
+    const keys = (rows: ControlRow[]) => rows.map((r) => `<div><dt>${keycaps(r.keys)}</dt><dd>${r.does}</dd></div>`).join('');
+    return `<div class="fs-tabs">${CONTROL_GROUPS.filter((g) => g !== always).map((g) => `<button data-group="${g.id}" aria-pressed="${g === group}">${g.name}</button>`).join('')}</div>
+      <div class="fs-both"><section><h3>${group.name}</h3><dl class="fs-keys">${keys(group.rows)}</dl></section>
+      <section><h3>${always.name}</h3><dl class="fs-keys">${keys(always.rows)}</dl><p class="fs-tip">${STUNT_TIP}</p></section></div>`;
   }
 }

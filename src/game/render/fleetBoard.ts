@@ -1,6 +1,7 @@
 import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import { FLEET_ROUTES, fleetDriver, hirePrice } from '../data/fleetConfig';
 import type { FleetRoute } from '../data/types';
+import { cleanFunds, shortBy } from '../modes/economy';
 import type { FleetRun } from '../sim/fleet';
 import type { SimSnapshot } from '../sim/simulation';
 import { fleetFull, fleetState, routeExtra, type FleetState } from './fleetApp';
@@ -63,9 +64,9 @@ export class FleetBoard {
     const top = `<div class="fb-top"><span class="fb-slots" title="${runs.length} of ${max} vans">${Array.from({ length: max }, (_, i) => `<i class="${i < runs.length ? 'is-on' : ''}">${icon('van')}</i>`).join('')}<b>${runs.length} / ${max}</b></span>
       ${runs.length ? `<span class="fb-sum">EARNED <b>${usd(sum('earnings'))}</b></span>` : ''}
       ${runs.length && c.clockPausedInOutskirts ? '<span class="fb-wait">❚❚ Vans wait until you drive into town</span>' : ''}</div>`;
-    const cost = hirePrice(c.aiFleetCount), short = c.cleanCash + c.bankCash < cost;
+    const cost = hirePrice(c.aiFleetCount), short = shortBy(cleanFunds(c), cost, '');
     const hire = runs.length >= max ? `<p class="fb-full">${fleetFull(c.realEstateTier)}</p>`
-      : orders ? btn('fleet_hire', `<span class="fb-photo">${icon('van')}</span><span class="fb-plus">＋ Hire a driver<small>${runs.length ? 'Comes with a van' : 'Comes with a van. Every load pays into your Bank'}</small></span><strong class="${short ? 'is-short' : ''}">${usd(cost)}</strong>`, { key: String(c.aiFleetCount), cls: 'fb-hire' })
+      : orders ? btn('fleet_hire', `<span class="fb-photo">${icon('van')}</span><span class="fb-plus">＋ Hire a driver<small>${runs.length ? 'Comes with a van' : 'Comes with a van. Every load pays into your Bank'}</small></span><strong class="${short ? 'is-short' : ''}">${usd(cost)}${short ? `<small>${short}</small>` : ''}</strong>`, { key: String(c.aiFleetCount), cls: 'fb-hire' })
         : runs.length ? '' : '<div class="is-empty">No vans yet<small>Hire a driver on your laptop or phone.</small></div>';
     return `${top}<div class="fb-cards">${runs.map((run) => this.card(run, orders, run === open)).join('')}${hire}</div>`;
   }

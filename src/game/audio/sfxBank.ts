@@ -198,6 +198,55 @@ export const SFX_BANK: Record<string, SfxDef> = {
       tone(ctx, lp, 'square', 1760, t0, 0.002, 0.25, 0.06);
     },
   },
+  // The menu sounds (render/menuFeel.ts) are one family: a dry plastic key with a low body, all on G. Opening goes up, closing comes back down.
+  ui_open: {
+    description: 'A menu opens: plastic click, then a soft step up',
+    durationSec: 0.2,
+    render: (ctx, out, t0) => {
+      noise(ctx, out, t0, 0.018, 'bandpass', 2400, 0.3, 1.2);
+      tone(ctx, out, 'triangle', 392, t0, 0.003, 0.22, 0.06); // G4
+      tone(ctx, out, 'triangle', 587.3, t0 + 0.045, 0.004, 0.22, 0.12); // D5
+    },
+  },
+  ui_close: {
+    description: 'A menu closes: the same step, down',
+    durationSec: 0.17,
+    render: (ctx, out, t0) => {
+      tone(ctx, out, 'triangle', 587.3, t0, 0.003, 0.18, 0.05);
+      tone(ctx, out, 'triangle', 392, t0 + 0.04, 0.004, 0.2, 0.1);
+      noise(ctx, out, t0 + 0.04, 0.02, 'bandpass', 1500, 0.26, 1.2);
+    },
+  },
+  ui_tap: {
+    description: 'A menu button goes down: short dry key, never quite the same pitch twice',
+    durationSec: 0.07,
+    render: (ctx, out, t0) => {
+      const vary = 0.96 + Math.random() * 0.08;
+      noise(ctx, out, t0, 0.014, 'bandpass', 3000 * vary, 0.34, 1.4);
+      const body = tone(ctx, out, 'sine', 392 * vary, t0, 0.002, 0.26, 0.045);
+      body.frequency.exponentialRampToValueAtTime(262 * vary, t0 + 0.04);
+    },
+  },
+  ui_deny: {
+    description: 'A menu says no: two low dull knocks',
+    durationSec: 0.24,
+    render: (ctx, out, t0) => {
+      for (const at of [0, 0.09]) {
+        tone(ctx, out, 'triangle', 147, t0 + at, 0.003, 0.4, 0.08); // D3
+        noise(ctx, out, t0 + at, 0.03, 'lowpass', 500, 0.3);
+      }
+    },
+  },
+  ui_paid: {
+    description: 'Money paid from a menu: a note counted off, then a settled low G',
+    durationSec: 0.3,
+    render: (ctx, out, t0) => {
+      noise(ctx, out, t0, 0.05, 'bandpass', 3800, 0.24, 0.8);
+      noise(ctx, out, t0 + 0.06, 0.05, 'bandpass', 3200, 0.2, 0.8);
+      tone(ctx, out, 'triangle', 784, t0 + 0.1, 0.004, 0.2, 0.07); // G5
+      tone(ctx, out, 'triangle', 392, t0 + 0.1, 0.004, 0.24, 0.16); // G4
+    },
+  },
   cash_in: {
     description: 'Two-note coin chime when dirty or clean cash lands in the wallet',
     durationSec: 0.75,
