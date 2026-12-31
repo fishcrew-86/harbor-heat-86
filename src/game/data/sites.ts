@@ -246,7 +246,6 @@ export const SITES: Site[] = [
     district: 'Chrome Alley',
     tierHint: 'quick_stop',
     nodes: {
-      shakedown: { x: -76, baseY: 0, z: 14, yaw: 0 },
       // indoors, on the customer's side of the desk in the pawn shop's back office (#317)
       loan_shark: { x: -92.8, baseY: 0, z: 14, yaw: -Math.PI / 2 },
       // the pavement outside the big window: kept clear of street furniture, so the display shows

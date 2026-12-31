@@ -33,6 +33,8 @@ export interface DoorDef {
   home?: boolean;
   /** A security door only a heist opens; other security doors open for a keycard */
   vault?: boolean;
+  /** A roll-up that rests open and only drops when a Big Score goes loud (#860); see shutters.ts */
+  shutter?: boolean;
 }
 
 export interface DoorState {
@@ -49,6 +51,8 @@ export interface DoorState {
   leaving?: boolean;
   /** Whether a locked door blocked the way when the colliders were last built */
   blocking?: boolean;
+  /** A shutter that has come down and not been forced yet */
+  dropped?: boolean;
   /** Which way it last moved, for sound and the button lamp */
   moving: -1 | 0 | 1;
 }
@@ -176,7 +180,7 @@ function facing(d: DoorDef, u: DoorUser, out: number): boolean {
 
 /** The door's own sensor: anyone leaving, and the owner arriving */
 function sensed(d: DoorDef, u: DoorUser): boolean {
-  if (!levelWith(d, u.pos)) return false;
+  if (d.shutter || !levelWith(d, u.pos)) return false;
   const { out, along } = toDoor(d, u.pos);
   if (Math.abs(along) > d.width / 2 + (u.driving ? 2.5 : 1)) return false;
   if (d.kind === 'security') return !u.driving && (out < 0 ? out > -2.4 : out < 2.6 && !d.vault && Boolean(u.hasAccess?.(d.buildingId)));
@@ -188,7 +192,7 @@ function sensed(d: DoorDef, u: DoorUser): boolean {
 /** A shut door the user could open with [E]: from outside, close by on foot or lined up in front of it in a car */
 export function doorInReach(doors: readonly DoorState[], u: DoorUser): DoorState | null {
   return doors.find(({ def, open, hold }) => {
-    if (def.kind === 'swing' || def.kind === 'security' || open > 0.05 || hold > 0 || !levelWith(def, u.pos)) return false;
+    if (def.kind === 'swing' || def.kind === 'security' || def.shutter || open > 0.05 || hold > 0 || !levelWith(def, u.pos)) return false;
     const { out, along } = toDoor(def, u.pos);
     if (out < 0 || out > (u.driving ? 14 : 3.5) || Math.abs(along) > def.width / 2 + (u.driving ? 0 : 1.5)) return false;
     return facing(def, u, out);
@@ -304,7 +308,7 @@ export function stepDoors(doors: readonly DoorState[], users: readonly DoorUser[
       door.blocking = blocking;
       continue;
     }
-    door.hold = Math.max(0, door.hold - dt);
+    door.hold = def.shutter && !door.dropped ? LINGER_SEC : Math.max(0, door.hold - dt);
     if (users.some((u) => sensed(def, u))) door.hold = Math.max(door.hold, LINGER_SEC);
     // never close on someone or something: reopen and wait for the way to clear
     if (door.hold === 0 && door.open > 0 && bodies.some((b) => {

@@ -43,6 +43,8 @@ export function isCab(v: VehicleState | null, mode: FareMode = 'comfort'): v is 
   return !!v && !v.disabled && (v.archetype === 'sedan' || v.archetype === 'coupe' || (mode === 'vip' && v.archetype === 'exotic'));
 }
 
+/** A fare this comfortable (0 to 1) ends on a chime */
+const SMOOTH_FARE = 0.9;
 const JOLT_TEXT: Record<Jolt, string> = { brake: 'Brake softer!', turn: 'Easy on the corners!', speed: 'Easy on the gas!' };
 
 const distance = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -192,6 +194,7 @@ export function stepTaxi(sim: GameSimulation, dt: number) {
     if (jolt || dmgDelta >= 1) ride.smoothSec = 0;
     if ((dmgDelta >= 4 || jolt) && ride.roughWarnCooldown <= 0) {
       ride.roughWarnCooldown = 6;
+      sim.cue('taxi_jolt');
       sim.sandbox.pushEvent(`${dmgDelta >= 4 || !jolt ? 'Watch the car!' : JOLT_TEXT[jolt]} Your tip is shrinking.`, 'alert');
     } else if (speed >= 10 && !jolt && dmgDelta === 0) {
       ride.smoothSec = (ride.smoothSec ?? 0) + dt;
@@ -213,6 +216,7 @@ export function stepTaxi(sim: GameSimulation, dt: number) {
   c.taxiFares = (c.taxiFares ?? 0) + 1;
   const legit = ride.rider !== 'Wanted' && lowerExposure(c, 1) > 0;
   endShift(sim);
+  if (mode !== 'urgent' && rideComfort(ride) >= SMOOTH_FARE) sim.cue('taxi_smooth_fare');
   const how = mode !== 'urgent' ? `${Math.round(rideComfort(ride) * 100)}% comfort · $${tip.toLocaleString()} tip`
     : ride.patience >= 0 ? `${Math.ceil(ride.patience)}s to spare · $${tip.toLocaleString()} early bonus` : `${Math.ceil(-ride.patience)}s late`;
   sim.sandbox.pushEvent(`Fare complete +$${pay.toLocaleString()} clean · ${how}${supplied ? ' · supply boost' : ''}${legit ? ' · Exposure -1' : ''}`, 'success');

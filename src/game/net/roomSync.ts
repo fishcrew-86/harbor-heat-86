@@ -36,6 +36,8 @@ export interface PeerStatePacket extends HeistNews {
   maskUp?: MaskUpState;
   /** The roulette table they are at (sim/roulette.ts) */
   roulette?: RouletteWire;
+  /** Holding [E] on something, so what they carry is put away (#869) */
+  holdingUse?: boolean;
   aiming?: boolean;
   carryingBulk?: boolean;
   /** What to draw in their hands (#581). Missing for empty hands, a gun under a coat and older games. */

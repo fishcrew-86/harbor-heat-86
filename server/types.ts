@@ -110,6 +110,8 @@ export interface PeerStateWire {
   maskUp?: { to: boolean; sec: number };
   /** The roulette table they are at, their chips on it, and the ball if it is rolling */
   roulette?: RouletteWire;
+  /** Holding [E] on something with both hands, so their gun is away */
+  holdingUse?: boolean;
   /** The place they are robbing, and those they finished with the seconds each stays shut */
   heist?: string;
   heistHits?: Record<string, number>;
