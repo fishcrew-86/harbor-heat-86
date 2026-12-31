@@ -15,8 +15,8 @@ import { squeeze } from './fpsGun';
 const CHAMBER = 0.05;
 /** Where you lean in to, from the lock: metres back, to the right and up, then turned left by so much and looking down by so much */
 const LEAN = {
-  car: { back: 0.6, side: 0.42, up: 0.32, turn: 1.12, dip: 0.22 },
-  till: { back: 0.5, side: 0.42, up: 0.35, turn: 0.95, dip: 0.35 },
+  car: { back: 0.6, side: 0.4, up: 0.15, turn: 1.05, dip: 0.2 },
+  till: { back: 0.5, side: 0.4, up: 0.2, turn: 0.9, dip: 0.32 },
 } as const;
 const LEAN_SEC = 0.25;
 const UP = new THREE.Vector3(0, 1, 0);
