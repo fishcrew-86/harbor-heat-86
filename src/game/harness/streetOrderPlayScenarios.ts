@@ -121,8 +121,11 @@ export const streetOrderPlayScenarios = [
       const spot = resolveCityPlacementVec3(h.sim.city, first.dropId);
       car.driverId = null;
       car.pos = { x: spot.x + 5.5, y: spot.y, z: spot.z };
+      const played = () => h.sim.drainSfx().filter((id) => id === 'order_handoff').length;
+      expect(!played(), 'no handover sound before the handover (#792)');
       h.press('interact');
       expect(c.cleanCash === clean + first.basePayDirty && !car.trunkSlots.length, `paid out of the trunk: ${h.observe().prompt}`);
+      expect(played() === 1, 'the handover should sound once (#792)');
 
       const second = takeOrder(h);
       collect(h, second);
@@ -131,6 +134,7 @@ export const streetOrderPlayScenarios = [
       h.press('drop');
       h.wait(3);
       expect(c.cleanCash === before + second.basePayDirty, 'leaving it at the spot with [G] counts');
+      expect(played() === 1, 'and sounds the same (#792)');
     },
   },
   {

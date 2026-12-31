@@ -86,6 +86,33 @@ export const synchemLabScenarios: { name: string; run: (h: AgentHarness) => void
     },
   },
   {
+    name: 'synchem lab: the vault can only be cracked from inside, never through a wall',
+    run: (h) => {
+      const { me, shell, place } = visit(h);
+      h.cheatGiveTool('keycard');
+      me.masked = true;
+      const panel = h.sim.city.heistNodes.find(({ id }) => id === 'heist_synchem_lab')!;
+      const offered = () => (h.sim.getSnapshot().contextPrompt ?? '').includes(panel.name);
+      let outside = 0;
+      for (let i = 0; i < 48; i++) {
+        const a = (i * Math.PI) / 24;
+        for (const r of [2, 3, 4, 4.4]) {
+          place(panel.x + Math.sin(a) * r - shell.x, panel.z + Math.cos(a) * r - shell.z);
+          if (me.insideBuildingId === LAB_ID || Math.hypot(me.pos.x - panel.x, me.pos.z - panel.z) >= 4.5) continue;
+          outside++;
+          expect(!offered(), `offered from outside at (${me.pos.x.toFixed(1)}, ${me.pos.z.toFixed(1)})`);
+          h.press('interact');
+          expect(!h.sim.activeHeist, 'and [E] out there should not start it');
+        }
+      }
+      expect(outside > 0, 'some spot outside should be within reach, or this checks nothing');
+      place(panel.x - shell.x, panel.z - shell.z);
+      expect(offered(), 'the panel itself should offer it');
+      h.press('interact');
+      expect(h.sim.activeHeist?.nodeId === panel.id, 'and start it');
+    },
+  },
+  {
     name: 'synchem lab: dock and roof reach the control room, whose release opens the lab without a keycard',
     run: (h) => {
       const { me, shell, place, walk, go, use, door } = visit(h);

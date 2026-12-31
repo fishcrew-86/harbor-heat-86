@@ -115,9 +115,11 @@ export class StickUps {
     this.hold = this.pending = null;
   }
 
-  /** 0..1 while emptying a till */
-  get progress(): number | null {
-    return this.hold ? this.hold.run.breachProgress : null;
+  /** The till being emptied or forced, in seconds */
+  get holding(): { sec: number; need: number; label: string } | null {
+    if (!this.hold) return null;
+    const { run, people } = this.hold;
+    return { sec: run.breachProgress * run.breachSec, need: run.breachSec, label: people[0].body.state === 'dead' ? 'Forcing the register' : 'Emptying the till' };
   }
 
   /** Clerks and customers near enough to be seen, for drawing */
