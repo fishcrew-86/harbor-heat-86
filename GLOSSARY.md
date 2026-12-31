@@ -59,15 +59,30 @@ Items and **Dirty Cash** the police will confiscate, such as heist loot, stolen 
 _Avoid_: Contraband (when meaning all of it), loot
 
 **Bust**:
-An arrest. The police confiscate the **Illicit Goods** on the player and in their vehicle.
+An arrest. The police confiscate all **Dirty Cash** and the **Illicit Goods** on the player and in an impounded vehicle, and lock the player in a cell.
 _Avoid_: Arrest, caught
+
+**Bond**:
+Clean Cash paid to leave the cell at once after a **Bust**.
+_Avoid_: Fine, bail
+
+**Break-out**:
+A friend opening a cell door with a Lockpick or a Crowbar. The player inside walks out with no **Bond** and no **Community Service**, and both are wanted.
+_Avoid_: Jailbreak, rescue
+
+**Community Service**:
+Finding six pieces of litter in the streets, in an orange vest, and putting the bag in a city bin, to leave the cell without paying a **Bond**. Until it is done the player's vehicle keys are held and their **Bank** is frozen.
+
+**Seized Duffel**:
+A bag near the spot of a **Bust** with the goods the police took. Any player can take them back before its time runs out. It never holds cash.
+_Avoid_: Loot bag, evidence bag
 
 **Police Stop**:
 Police searching a player who is not wearing a **Mask**. Finding **Illicit Goods** ends in a **Bust**.
 _Avoid_: Frisk, traffic stop, search (on its own)
 
 **Impound**:
-Where the police hold a busted player's vehicle until a fee is paid.
+Where the police hold a vehicle the player was caught in, or drove while wanted and left nearby, until a fee is paid.
 
 **Hideout Raid**:
 A police search of a player's **Hideout** that confiscates **Illicit Goods** not in **Hidden Storage**.
@@ -255,6 +270,10 @@ _Avoid_: Keycard guard, manager
 **Quiet Run**:
 A **Big Score** robbed from entry to getaway without its alarm ringing.
 _Avoid_: Ghost run, pure stealth
+
+**Alarm Box**:
+The box on a wall that rings a building's alarm out to the police. Opening its lid starts a 15-second countdown. Behind it, eight wires cross; cutting the telephone's one stops the call, and a wrong one costs time.
+_Avoid_: Fuse box, alarm panel
 
 **Security Shutter**:
 A door that drops inside a **Big Score** when its alarm rings, and can be pried or drilled open.
