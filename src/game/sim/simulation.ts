@@ -26,6 +26,7 @@ import { Fishing } from './fishing';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { StreetOrderRuns } from './streetOrderRuns';
 import type { StreetOrder } from './streetOrders';
+import { LockedCratesModule, OPENING_LABEL } from './lockedCratesModule';
 import { GetawayRuns, isGetawayCar, type GetawayView } from './getaway';
 import { CabBoard, type CabCall } from './cabBoard';
 import { cabStandPrompt, createTaxiModule, pressCabStand, type TaxiAction, type TaxiShift } from './taxi';
@@ -549,6 +550,8 @@ export class GameSimulation {
   }
 
   private readonly modules: SimFeatureModule[] = [];
+  /** Locked Smuggled Crates (#15): spawns, cracking and the reel's result */
+  public readonly lockedCrates = new LockedCratesModule(this);
   private moduleContext?: SimContext;
 
   private getModuleContext(): SimContext {
@@ -893,6 +896,7 @@ export class GameSimulation {
     this.idGen = createIdGen(this.career.nextIdSeq ?? 0);
     this.townClock = restoreTownClock(this.career);
     this.registerModule(createTaxiModule(this));
+    this.registerModule(this.lockedCrates);
     this.registerModule(createFleetAppModule(this));
     this.registerModule(this.streetOrders);
     this.registerModule(this.getaway);
@@ -4039,6 +4043,7 @@ export class GameSimulation {
     this.rideAlong.step(local, dt, this.solidColliders);
     this.stepSpotterPin(local);
     this.friendCars.step(this.roomSync.peers.values(), this.vehicles);
+    this.lockedCrates.hear(this.roomSync.peers.values());
     this.townCars.learn(this.roomSync.peers.values(), this.vehicles);
     this.friendCruisers.step(this.roomSync.peers.values(), dt, this.city);
     this.friendOfficers.step(this.roomSync.peers.values(), dt);
@@ -4249,8 +4254,8 @@ export class GameSimulation {
     const activeItem = getActiveItem(local, this.items);
     const lv = this.getLocalVehicle();
     this.carNoise.step(lv, input ?? null, dt);
-    // a gun stays under the coat until the mask is on
-    const shown = activeItem && (local.masked || !isGun(activeItem.kind)) ? activeItem : null;
+    // a gun stays under the coat until the mask is on, and a crate's prize is a secret until it has floated down to you
+    const shown = activeItem && activeItem.label !== OPENING_LABEL && (local.masked || !isGun(activeItem.kind)) ? activeItem : null;
     this.sharedPlaced.keep(this.roomSync.peers.keys());
     if (!this.roomSync.canSend) this.sharedPlaced.lineLost();
     const placed = this.roomSync.peers.size && this.roomSync.canSend ? this.sharedPlaced.news(this.career.placedHideoutItems, this.roomSync.peers.keys(), dt) : null;
@@ -4287,6 +4292,7 @@ export class GameSimulation {
         pin: this.crewPin && this.crewPin === this.career.pinnedWaypoint ? { x: this.crewPin.x, z: this.crewPin.z } : undefined,
         parked: this.friendCars.news(local, this.vehicles, (car) => this.carRadio.playingIn(car)),
         riding: this.rideAlong.ride ?? undefined,
+        crack: this.lockedCrates.news(),
         ...this.townCars.news(this.vehicles),
         ...this.sharedHeists.news(this.activeHeist?.nodeId),
         ...this.sharedPolice.news(local, this.agents, this.vehicles, this.elapsedSec, (id) => this.crewOnFoot.leftCar(id) || id === this.frontRaid.carId),
@@ -5093,7 +5099,7 @@ export class GameSimulation {
     if (!station || this.lootAtFeet(local)) return null;
     if (station.id === 'fence' && !this.isHoldingKind(local, 'cyber_stash') && !this.isHoldingKind(local, 'lab_sample') && this.looseLoot(local)) return null;
     // these counters take no goods from your hands, so loot by the desk always comes first
-    if ((station.id === 'loan_shark' || station.id === 'bait_shop') && this.looseLoot(local)) return null;
+    if ((station.id === 'loan_shark' || station.id === 'bait_shop' || station.id === 'cracker') && this.looseLoot(local)) return null;
     const car = (findNearestVehicleRearTrunk(local, this.carsInReach(local)) ?? this.nearVehicleCabDoor(local))?.pos
       ?? (this.nearFriendsDoor(local) ? this.rideAlong.offer(local, this.carsInReach(local)) : null);
     // at home a car is often parked right beside the furniture: whatever you look at wins
@@ -6382,6 +6388,8 @@ export class GameSimulation {
     if (delivery && !delivery.blocked) return delivery.prompt;
     const ride = this.rideAlong.prompt(local, this.carsInReach(local), this.items);
     if (this.rideAlong.ride) return ride;
+    const crack = this.lockedCrates.reelPrompt();
+    if (crack) return crack;
     const parcel = this.movingInReach(local);
     if (parcel) return `[E] Pick up ${parcel.label} · Take to your new Hideout`;
 
@@ -6597,7 +6605,7 @@ export class GameSimulation {
   private idleHint(local: AgentState): string | null {
     const held = getActiveItem(local, this.items);
     if (held?.kind === 'garbage_bag' && !local.vehicleId) return litterBagHint(this.city, held, local.pos, this.collectedLitterIds);
-    return this.hangarHint(local) ?? cabStandPrompt(this, local);
+    return this.hangarHint(local) ?? cabStandPrompt(this, local) ?? this.lockedCrates.hint(local);
   }
 
   /** Pays riding friends a crew assist bonus while keeping the driver's full delivery payout (#733) */

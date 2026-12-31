@@ -258,6 +258,20 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     shortLabel: 'Air Crate',
     weightKg: 75,
   },
+  // Locked Smuggled Crates (#15). Illicit (ADR-015): smuggled goods, so a bust takes them and Hidden Storage hides them.
+  // `value` is about what the crate pays on average (expectedCrateValue in lockedCrates.ts). Nobody buys one unopened.
+  crate_dockside: {
+    kind: 'crate_dockside', category: 'compact', label: 'Dockside Crate (Locked)', shortLabel: 'Dockside Crate',
+    value: 770, colorHex: 0x9a6b3a, illicit: true,
+  },
+  crate_syndicate: {
+    kind: 'crate_syndicate', category: 'compact', label: 'Syndicate Tech Crate (Locked)', shortLabel: 'Syndicate Crate',
+    value: 860, colorHex: 0x2b3442, illicit: true, bustFine: 500,
+  },
+  crate_vault: {
+    kind: 'crate_vault', category: 'compact', label: 'Black-Market Vault Crate (Locked)', shortLabel: 'Vault Crate',
+    value: 940, colorHex: 0x1a1a1f, illicit: true, bustFine: 1000,
+  },
   fleet_screen: {
     kind: 'fleet_screen', category: 'bulk', label: 'Fleet Screen', shortLabel: 'Fleet Screen',
     value: 800, colorHex: 0xc8bda1, weightKg: 35,

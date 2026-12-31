@@ -109,6 +109,11 @@ export const TUNNEL_UNIFORMS = {
   /** The work light and the last muzzle flash */
   tunnelWork: { value: new THREE.Vector4() },
   tunnelFlash: { value: new THREE.Vector4() },
+  /** What a crate on the Cracker's bench gives off (crateBurst.ts) */
+  tunnelGlow: { value: new THREE.Vector4() },
+  tunnelGlowColor: { value: new THREE.Color() },
+  /** How far the lamps round it sink meanwhile, 0 to 1 */
+  tunnelDim: { value: 0 },
 };
 TUNNEL_UNIFORMS.tunnelMap.value.needsUpdate = true;
 
@@ -120,6 +125,10 @@ uniform vec4 tunnelBeam[${BEAMS}];
 uniform vec3 tunnelBeamTo[${BEAMS}];
 uniform vec4 tunnelWork;
 uniform vec4 tunnelFlash;
+uniform vec4 tunnelGlow;
+uniform vec3 tunnelGlowColor;
+uniform float tunnelDim;
+float tunnelLamps(vec3 p) { return tunnelDim > 0.0 ? 1.0 - tunnelDim * (1.0 - smoothstep(6.0, 10.0, distance(p, tunnelGlow.xyz))) : 1.0; }
 vec3 tunnelNear(vec4 lamp, vec3 color, float fall, vec3 p, vec3 n) {
 	if (lamp.w <= 0.0) return vec3(0.0);
 	vec3 d = lamp.xyz - p;
@@ -132,10 +141,10 @@ vec3 tunnelAmber(vec4 lamp, vec3 p, vec3 n) {
 	if (lamp.w <= 0.0) return vec3(0.0);
 	vec3 d = lamp.xyz - p;
 	float far2 = dot(d, d), edge = max(0.0, 1.0 - far2 / ${(LAMP_REACH * LAMP_REACH).toFixed(1)});
-	return vec3(${AMBER.toArray().map((v) => v.toFixed(4)).join(', ')}) * ${AMBER_GLOW.toFixed(2)} * lamp.w * (0.1 + 0.9 * max(0.0, dot(d, n) / sqrt(far2 + 0.01))) * edge * edge / (1.0 + far2 * ${AMBER_FALL.toFixed(3)});
+	return vec3(${AMBER.toArray().map((v) => v.toFixed(4)).join(', ')}) * ${AMBER_GLOW.toFixed(2)} * tunnelLamps(p) * lamp.w * (0.1 + 0.9 * max(0.0, dot(d, n) / sqrt(far2 + 0.01))) * edge * edge / (1.0 + far2 * ${AMBER_FALL.toFixed(3)});
 }
 vec3 tunnelLights(vec3 p, vec3 n) {
-	vec3 sum = tunnelNear(tunnelWork, vec3(1.0, 0.95, 0.84), 0.42, p, n) + tunnelNear(tunnelFlash, vec3(1.0, 0.72, 0.34), 0.05, p, n);
+	vec3 sum = tunnelNear(tunnelWork, vec3(1.0, 0.95, 0.84), 0.42, p, n) + tunnelNear(tunnelFlash, vec3(1.0, 0.72, 0.34), 0.05, p, n) + tunnelNear(tunnelGlow, tunnelGlowColor, 1.1, p, n);
 	for (int i = 0; i < ${BEAMS}; i++) {
 		if (tunnelBeam[i].w <= 0.0) continue;
 		vec3 d = p - tunnelBeam[i].xyz;
@@ -150,7 +159,7 @@ vec3 tunnelLights(vec3 p, vec3 n) {
 /** Everything that lights a thing standing in a tunnel */
 vec3 tunnelLit(vec3 p, vec3 n) {
 	vec4 lamps = texture2D(tunnelMap, (p.xz - tunnelFrame.xy) * tunnelFrame.zw);
-	return (lamps.rgb * 1.5 + tunnelDay * lamps.a) * (0.62 + 0.38 * n.y) + tunnelLights(p, n);
+	return (lamps.rgb * 1.5 * tunnelLamps(p) + tunnelDay * lamps.a) * (0.62 + 0.38 * n.y) + tunnelLights(p, n);
 }
 `;
 

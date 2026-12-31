@@ -12,6 +12,7 @@ import { resolveCityPlacementVec3 } from '../data/sites';
 import { findConnectedRoadPath, findNearestRoadNode } from '../sim/pathfinding';
 import { drawLevel, drawTunnelExits, drawTunnels, isUnder, showsTunnels, TUNNEL_COLOR } from './gpsTunnels';
 import { fitToWindow } from './fitToWindow';
+import { CRACKER_ID, crackerSpot } from '../data/cracker';
 import { unknownTunnelNodes, waysInFound } from '../sim/shortcutDiscovery';
 import { InteriorFogMap, layerOpacities, shouldShowPlace, shouldShowPlaceLabel, type MapLayer } from './mapLayers';
 
@@ -36,7 +37,9 @@ export function gpsRoute(city: CityConfig, from: Vec3, waypoint: { x: number; z:
   const exit = gpsExit(city, from);
   const start = exit ? city.roadGraph.find((node) => node.id === exit.roadNodeId) : findNearestRoadNode(city, from, onFoot);
   if (!start) return [];
-  const way = (avoidNodeIds?: ReadonlySet<string>) => findConnectedRoadPath(city, { x: start.x, y: start.baseY ?? 0, z: start.z }, { x: waypoint.x, y: 0, z: waypoint.z }, closedBridgeIds, { onFoot, tunnelCost: TUNNEL_COST, avoidNodeIds });
+  // the one place on the map that is under the street
+  const goalY = pinnedCracker(city, waypoint)?.y ?? 0;
+  const way = (avoidNodeIds?: ReadonlySet<string>) => findConnectedRoadPath(city, { x: start.x, y: start.baseY ?? 0, z: start.z }, { x: waypoint.x, y: goalY, z: waypoint.z }, closedBridgeIds, { onFoot, tunnelCost: TUNNEL_COST, avoidNodeIds });
   // it keeps quiet about tunnels you haven't found, unless there is no other way (or you are lost down there)
   const route = (found && start.zone !== 'tunnel' && way(unknownTunnelNodes(city, found))) || way();
   if (!route) return [];
@@ -44,6 +47,11 @@ export function gpsRoute(city: CityConfig, from: Vec3, waypoint: { x: number; z:
     ...point, id: `${start.id}-approach-${index}`, zone: start.zone, neighbors: [],
   }));
   return approach ? [...approach, ...route] : route;
+}
+
+function pinnedCracker(city: CityConfig, waypoint: { x: number; z: number }): Vec3 | undefined {
+  const him = crackerSpot(city);
+  return him && Math.hypot(him.x - waypoint.x, him.z - waypoint.z) < 0.5 ? him : undefined;
 }
 
 function gpsExit(city: CityConfig, from: Vec3) {
@@ -60,6 +68,8 @@ function gpsExit(city: CityConfig, from: Vec3) {
  * nearest road, so the last leg runs along that road instead of cutting across a block.
  */
 export function gpsCurbPoint(city: CityConfig, waypoint: { x: number; z: number }): { x: number; z: number } {
+  const him = pinnedCracker(city, waypoint);
+  if (him) { const { x, z } = findNearestRoadNode(city, him); return { x, z }; } // no street down there
   let best = { x: waypoint.x, z: waypoint.z };
   let bestDist = Infinity;
   for (const road of city.roads) {
@@ -108,6 +118,8 @@ export function gpsPlaces(city: CityConfig, found?: ReadonlySet<string>): GpsPla
     const hideout = resolveCityPlacementVec3(city, 'hideout');
     places.push({ kind: 'hideout', label: 'Your Hideout', x: hideout.x, z: hideout.z });
   }
+  const cracker = crackerSpot(city);
+  if (cracker && isKnown({ id: CRACKER_ID })) places.push({ kind: 'cracker', label: 'The Cracker', x: cracker.x, z: cracker.z });
   if (city.placements.loan_shark) {
     const shark = resolveCityPlacementVec3(city, 'loan_shark');
     places.push({ kind: 'loan_shark', label: 'Loan Shark', x: shark.x, z: shark.z });
