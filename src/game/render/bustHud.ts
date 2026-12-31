@@ -25,7 +25,7 @@ function crewOption({ crew, waiting, atDoor }: Extract<CustodyView, { stage: 'ce
   const who = esc(crew.join(' or '));
   if (atDoor) return `<section class="bh-opt bh-on"><strong>${esc(atDoor)} is at your door</strong>Sit tight. When it opens, run: you'll both be wanted.</section>`;
   if (waiting) return `<section class="bh-opt bh-on"><strong>Waiting for your crew</strong>${who} got your call. You can still take another way out.</section>`;
-  return `<section class="bh-opt"><strong><kbd>T</kbd>Wait for your crew</strong>Call ${who} to break you out. No bond and no service, but you'll both be wanted.</section>`;
+  return `<section class="bh-opt"><strong><kbd>F</kbd>Wait for your crew</strong>Call ${who} to break you out. No bond and no service, but you'll both be wanted.</section>`;
 }
 
 /** The bust card, the clock on seized goods, and the short fade of a cab ride (#804) */
