@@ -102,7 +102,7 @@ export const lootPickupScenarios: LootPickupScenario[] = [
     },
   },
   {
-    name: 'loot (#483): with full hands you are told why you cannot pick something up',
+    name: 'loot (#483): full hands stow compact goods but leave bulk on the ground (#896)',
     run: (h) => {
       const me = h.sim.getLocalAgent();
       const node = atHeist(h, 'heist_synchem_lab');
@@ -112,10 +112,15 @@ export const lootPickupScenarios: LootPickupScenario[] = [
         .find((n) => h.sim.vehicles.every((v) => Math.hypot(v.pos.x - n.x, v.pos.z - n.z) > 8) && Math.hypot(n.x - node.x, n.z - node.z) > 20 && n.kind === 'taxi_stand')!;
       h.cheatTeleport(spot.x, spot.z, spot.baseY);
       while (me.slots.includes(null)) giveItemToAgent(me, drop(h, 'cyber_stash', me.pos.x, me.pos.z, me.pos.y));
+      const slots = me.slots.slice();
       const crate = drop(h, 'cyber_stash', me.pos.x, me.pos.z, me.pos.y);
+      h.press('interact');
+      expect(crate.holderId === me.id && me.packed?.some(p => p.id === crate.id), 'stowed in pockets');
+      expect(slots.every((id,i) => id === me.slots[i]), 'quick slots unchanged');
+      const bulk = drop(h, 'freight_pallet', me.pos.x, me.pos.z, me.pos.y);
       expect(h.observe().prompt?.startsWith('Hands full'), `prompt: ${h.observe().prompt}`);
       h.press('interact');
-      expect(!crate.holderId && h.observe().events.some((e) => e.includes('hands are full')), `no message: ${h.observe().events[0]}`);
+      expect(!bulk.holderId && h.observe().events.some((e) => e.includes('hands are full')), `no message: ${h.observe().events[0]}`);
     },
   },
   {

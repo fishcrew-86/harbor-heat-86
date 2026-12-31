@@ -1,3 +1,4 @@
+import { pickupSpace } from './inventory';
 import { isGun, spareRounds } from '../data/gunConfig';
 import { isPrinter, ITEM_TEMPLATES } from '../data/itemConfig';
 import { LITTER_BAG } from '../data/litterConfig';
@@ -51,7 +52,6 @@ export function tryPickupNearestItem(agent: AgentState, items: ItemEntity[], max
   if (agent.vehicleId) return null;
 
   const slot = getFirstEmptySlot(agent);
-  if (slot === -1) return null;
 
   let best: ItemEntity | null = null;
   let bestDist = maxRange;
@@ -66,11 +66,17 @@ export function tryPickupNearestItem(agent: AgentState, items: ItemEntity[], max
   }
   if (!best) return null;
 
+  if (slot === -1) {
+    const placement = pickupSpace(agent, items, best);
+    if (!placement) return null;
+    (agent.packed ??= []).push(placement);
+  } else {
+    agent.slots[slot] = best.id;
+    agent.activeSlot = slot;
+  }
   best.holderId = agent.id;
   best.grounded = false;
   best.vel = { x: 0, y: 0, z: 0 };
-  agent.slots[slot] = best.id;
-  agent.activeSlot = slot;
   return best;
 }
 

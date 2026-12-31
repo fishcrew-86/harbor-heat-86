@@ -50,14 +50,31 @@ export function moveItem(me: AgentState, items: readonly ItemEntity[], id: strin
   return true;
 }
 
-export function stow(me: AgentState, items: readonly ItemEntity[], id: string): boolean {
+function findSpace(me: AgentState, items: readonly ItemEntity[], item: ItemEntity): Placement | undefined {
+  if (item.category === 'bulk') return;
+  for (const p of me.packed ?? []) {
+    if (p.space !== 'holster' && p.id !== item.id && fits(me, items, item, p)) return { ...p, id: item.id };
+  }
   for (const space of ['pockets','backpack'] as const) {
     const [w,h] = spaces[space];
     for (let cell = 0; cell < w*h; cell++) {
-      for (const rotated of [false,true]) if (moveItem(me, items, id, { space, cell, rotated })) return true;
+      for (const rotated of [false,true]) if (fits(me, items, item, { space, cell, rotated })) return { id: item.id, space, cell, rotated };
     }
   }
-  return false;
+}
+
+export function stow(me: AgentState, items: readonly ItemEntity[], id: string): boolean {
+  const item = items.find(i => i.id === id);
+  const to = item && findSpace(me, items, item);
+  return !!to && moveItem(me, items, id, to);
+}
+
+// Shared drops require a server claim. Job cargo and cash have their own hand interactions.
+export function pickupSpace(me: AgentState, items: readonly ItemEntity[], item: ItemEntity) {
+  if (item.townLootId || item.orderOwner || item.movingOwner || item.holderId || item.inVehicleTrunkId || item.consumed) return;
+  if (isGun(item.kind) || ['bat','lab_sample','cyber_stash'].includes(item.kind)) {
+    return findSpace(me, items, item);
+  }
 }
 
 export function togglePack(me: AgentState): boolean {

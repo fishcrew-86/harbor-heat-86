@@ -1,3 +1,4 @@
+import { pickupSpace } from './inventory';
 import { flatCount, needsRepair, newTyres, TYRE_COST } from './flatTyres';
 import { createIdGen, createSimRng, createTownClock, restoreTownClock, townHours, type SimIdGen, type SimRng, type TownClock } from './simClock';
 import { BAT_COOLDOWN, BAT_DAMAGE, BAT_RANGE, inBatCone, isBat } from './meleeBat';
@@ -5607,7 +5608,7 @@ export class GameSimulation {
   private looseLoot(local: AgentState, reach?: number): ItemEntity | undefined {
     const item = this.nearestLoose(local, reach);
     const canHold = local.slots.includes(null) || (item?.kind === 'cash_dirty' && this.isHoldingKind(local, 'cash_dirty'));
-    return canHold ? item : undefined;
+    return canHold || (item && pickupSpace(local, this.items, item)) ? item : undefined;
   }
 
   /** Loot right in front of you with your hand empty: picked up before a trunk is opened or unloaded */
