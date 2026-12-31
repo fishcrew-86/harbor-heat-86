@@ -8,6 +8,7 @@ import { distXZ } from './math';
 import { standIn } from './rideAlong';
 import { tellHealth } from './carBullets';
 import { vehicleContact } from './vehiclePhysics';
+import { isGuest } from './winch';
 
 /** Every player's town has its own copy of each parked car: a friend's this close to one of yours is drawn once (m) */
 const SAME_SPOT = 2;
@@ -45,22 +46,24 @@ export class FriendCars {
       if (vehicles.some((v) => v.id === local.vehicleId)) this.mine = local.vehicleId;
       return undefined;
     }
+    // someone working their tow truck stands by that, wherever else they last parked (#865)
+    this.mine = vehicles.find((v) => v.winch && v.winch.mode !== 'home' && !isGuest(v))?.id ?? this.mine;
     this.mine ??= vehicles.filter((v) => v.ownerId === local.id).sort((a, b) => distXZ(local.pos, a.pos) - distXZ(local.pos, b.pos))[0]?.id ?? null;
     const car = vehicles.find((v) => v.id === this.mine);
     if (!car || car.driverId || car.impounded) return undefined;
     const { archetype, pos, yaw, pitch, roll, color, accentColor, hasRamBumper, flats } = car;
     const radio = radioOf?.(car);
-    return { archetype, pos: { ...pos }, yaw, pitch, roll, color, accent: accentColor, ram: hasRamBumper, ...tellHealth(car), ...(flats && { flats }), ...(radio && { radio }) };
+    return { id: car.id, archetype, pos: { ...pos }, yaw, pitch, roll, color, accent: accentColor, ram: hasRamBumper, ...tellHealth(car), ...(flats && { flats }), ...(radio && { radio }) };
   }
 
-  step(peers: Iterable<PeerStatePacket>, own: readonly VehicleState[]): void {
+  step(peers: Iterable<PeerStatePacket>, own: readonly VehicleState[], towed: (peerId: string, carId?: string) => boolean = () => false): void {
     this.cars = [];
     this.standing = this.cars;
     const waiting: VehicleState[] = [];
     for (const peer of peers) {
       if (peer.inVehicle && Math.abs(peer.speed) < STANDS) waiting.push(standIn(peer, createRemotePeerMotion(peer)));
       const { parked } = peer;
-      if (!parked || peer.inVehicle || !Object.hasOwn(VEHICLE_ARCHETYPES, parked.archetype)) continue;
+      if (!parked || peer.inVehicle || !Object.hasOwn(VEHICLE_ARCHETYPES, parked.archetype) || towed(peer.peerId, parked.id)) continue;
       if (own.some((v) => !v.driverId && distXZ(v.pos, parked.pos) < SAME_SPOT && Math.abs(v.pos.y - parked.pos.y) < SAME_SPOT)) continue;
       const { archetype, pos, yaw, pitch, roll, color, accent, ram, damaged = false, health, flats } = parked;
       const there = { ...peer, archetype, pos, yaw, pitch, roll, speed: 0, inVehicle: true, car: { color, accent, ram, steer: 0, damaged, health } };

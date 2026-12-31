@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { AgentState, VehicleState } from '../data/types';
 import { MOTOR_EVERY } from '../audio/towSounds';
 import type { Towing } from '../sim/towing';
-import { CABLE_M, RATED_KN, type HookPoint } from '../sim/winch';
+import { CABLE_M, RATED_KN, type HookPoint, type WinchState } from '../sim/winch';
 import { LIGHT_ITEM } from './crewPose';
 import type { VehicleRig } from './entityMeshes';
 
@@ -12,6 +12,17 @@ const HOOK_DROP = 0.5;
 const UP = new THREE.Vector3(0, 1, 0);
 const cableMat = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.55, metalness: 0.6 });
 const cableShape = new THREE.CylinderGeometry(0.018, 0.018, 1, 6, 1, true);
+
+/** A truck whose cable to draw: what it holds, or who has the hook in their hand */
+export interface CableOf {
+  id: string;
+  truck: VehicleState;
+  rig: VehicleRig;
+  winch: WinchState;
+  load: HookPoint | null;
+  holder: Holder | undefined;
+}
+type Holder = Pick<AgentState, 'pos' | 'yaw'>;
 
 interface Line { cable: THREE.InstancedMesh; hook: THREE.Object3D | null; end: THREE.Vector3; nextMotor: number }
 
@@ -27,24 +38,27 @@ export class TowCables {
     this.root.add(this.mark);
   }
 
-  /** `vehicles` and `me` as drawn this frame */
-  update(vehicles: readonly VehicleState[], rigs: ReadonlyMap<string, VehicleRig>, agents: readonly AgentState[], target: HookPoint | null, time: number, camera: THREE.Camera): void {
+  /** Everything as drawn this frame. `friends`: their trucks */
+  update(vehicles: readonly VehicleState[], rigs: ReadonlyMap<string, VehicleRig>, agents: readonly AgentState[], target: HookPoint | null, time: number, camera: THREE.Camera, friends: readonly CableOf[] = []): void {
     const far = (p: { x: number; y: number; z: number }) => Math.hypot(p.x - camera.position.x, p.y - camera.position.y, p.z - camera.position.z);
+    const trucks = [...friends];
+    for (const truck of vehicles) {
+      const w = truck.winch, rig = rigs.get(truck.id);
+      if (w && rig) trucks.push({ id: truck.id, truck, rig, winch: w, load: this.towing.held(truck, vehicles), holder: agents.find((a) => a.id === w.by) });
+    }
     for (const [id, line] of this.lines) {
-      if (vehicles.some((v) => v.id === id && v.winch)) continue;
+      if (trucks.some((t) => t.id === id)) continue;
       this.root.remove(line.cable);
       if (line.hook) this.root.remove(line.hook);
       line.cable.dispose();
       this.lines.delete(id);
     }
-    for (const truck of vehicles) {
-      const w = truck.winch, rig = rigs.get(truck.id);
-      if (!w || !rig) continue;
+    for (const { id, truck, rig, winch: w, load, holder: person } of trucks) {
       const pulley = rig.bodyGroup.getObjectByName('pulley'), stowed = rig.bodyGroup.getObjectByName('hook');
       if (!pulley || !stowed) continue;
       const away = w.mode !== 'home' || w.out > 0.7;
       stowed.visible = !away;
-      let line = this.lines.get(truck.id);
+      let line = this.lines.get(id);
       if (!line) {
         if (!away) continue;
         const cable = new THREE.InstancedMesh(cableShape, cableMat, LINKS);
@@ -54,14 +68,14 @@ export class TowCables {
         hook.visible = true;
         hook.matrixAutoUpdate = hook.matrixWorldAutoUpdate = true;
         this.root.add(cable, hook);
-        this.lines.set(truck.id, line = { cable, hook, end: new THREE.Vector3(), nextMotor: 0 });
+        this.lines.set(id, line = { cable, hook, end: new THREE.Vector3(), nextMotor: 0 });
       }
       line.cable.visible = away;
       if (line.hook) line.hook.visible = away;
       if (!away) continue;
 
       const from = pulley.getWorldPosition(new THREE.Vector3());
-      const load = this.towing.held(truck, vehicles), holder = w.mode === 'held' && agents.find((a) => a.id === w.by);
+      const holder = w.mode === 'held' && person;
       let middle = 0; // from the pulley to the load's middle, which is what the winch measures
       if (load) {
         line.end.copy(load.at() as THREE.Vector3);
@@ -126,7 +140,7 @@ export class TowCables {
 }
 
 /** Where the right hand of someone carrying a light thing is */
-function inHand(a: AgentState, out: THREE.Vector3): void {
+function inHand(a: Holder, out: THREE.Vector3): void {
   const { right, up, forward } = LIGHT_ITEM, sin = Math.sin(a.yaw), cos = Math.cos(a.yaw);
   out.set(a.pos.x - cos * right + sin * forward, a.pos.y + up - 0.12, a.pos.z + sin * right + cos * forward);
 }

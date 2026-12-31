@@ -1,3 +1,4 @@
+import { isGuest } from './winch';
 import { fits, spaces } from './inventory';
 import { CRACKER_FEE } from '../data/cracker';
 import { ALL_FLAT } from './flatTyres';
@@ -81,6 +82,7 @@ const hireSlot = (sim: GameSimulation, car: VehicleState) =>
 function saveCars(sim: GameSimulation, bots: AgentState[]): SavedCar[] {
   const me = sim.getLocalAgent();
   return sim.vehicles.flatMap((car) => {
+    if (isGuest(car)) return []; // a friend's, and their game keeps it
     const hire = hireSlot(sim, car);
     const mine = me.vehicleId === car.id;
     // a Front Raid under way brings its own crew back (#517)

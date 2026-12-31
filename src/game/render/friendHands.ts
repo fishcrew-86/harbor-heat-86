@@ -39,6 +39,7 @@ export class FriendHands {
   /** Poses the friend with their load. `agent` is where they stand; `root` must already be there. */
   public pose(rig: AgentRig, agent: AgentState, peer: PeerStatePacket, time: number): void {
     this.hide();
+    if (peer.tow?.mode === 'held' && !peer.inVehicle) agent = { ...agent, slots: ['tow_hook'], activeSlot: 0 }; // held like any small thing
     const kind = peer.heldKind, gun = !!kind && isGun(kind), bulk = Boolean(peer.carryingBulk);
     const item = kind && (bulk || !handsBusy(agent)) ? this.rigFor(kind, Boolean(peer.heldSuppressed)) : null;
     const age = time - this.firedSec;

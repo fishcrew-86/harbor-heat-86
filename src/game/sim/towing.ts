@@ -2,7 +2,7 @@ import type { AgentState, CityConfig, PlayerInput, Vec3, VehicleState } from '..
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { distXZ, type SolidBox } from './math';
 import { PROP_HOOK, type PropField } from './propCollision';
-import { CABLE_M, hookOn, hookTaken, keepOffTail, letGo, newWinch, pulleyOf, stepLifted, stepWinch, takeHook, vehicleHook, walkHook, type HookPoint, type WinchState } from './winch';
+import { CABLE_M, hookOn, hookTaken, isGuest, keepOffTail, letGo, newWinch, pulleyOf, stepLifted, stepWinch, takeHook, vehicleHook, walkHook, type HookPoint, type WinchState } from './winch';
 
 /**
  * The tow truck at work (#865): someone takes the hook off the back, walks it to a vehicle and reels that in, from the
@@ -16,8 +16,18 @@ export const HOOK_REACH = 1.9;
 export type TowSound = 'take' | 'hook' | 'lifted' | 'release' | 'snap' | 'home';
 export interface TowNews { text: string; tone: 'info' | 'success' | 'alert' }
 
+/** What friends' games have a say in (friendTows.ts) */
+export interface FriendsThings {
+  /** The cars they got out of */
+  cars(): readonly VehicleState[];
+  /** On a friend's hook already: a vehicle, or `prop:` and its id */
+  taken(what: VehicleState | string): boolean;
+  /** One of `cars` goes on this player's hook: what to hold instead, or null when it can't */
+  adopt(car: VehicleState): VehicleState | null;
+}
+
 type Truck = VehicleState & { winch: WinchState };
-const isTruck = (v: VehicleState): v is Truck => v.archetype === 'tow_truck' && !!(v.winch ??= newWinch());
+const isTruck = (v: VehicleState): v is Truck => v.archetype === 'tow_truck' && !isGuest(v) && !!(v.winch ??= newWinch());
 
 export class Towing {
   /** What to play, and where; the renderer empties it */
@@ -27,7 +37,9 @@ export class Towing {
   private now = 0;
 
   /** `props`: the street's own things, which can be hooked too */
-  constructor(private readonly props: () => PropField | undefined = () => undefined) {}
+  constructor(private readonly props: () => PropField | undefined = () => undefined, private readonly friends?: FriendsThings) {}
+
+  private lost: TowNews | null = null;
 
   private trucks(vehicles: readonly VehicleState[]): Truck[] {
     return vehicles.filter(isTruck);
@@ -77,8 +89,8 @@ export class Towing {
     if (!truck) return null;
     const winches = this.trucks(vehicles).map((t) => t.winch);
     let best: HookPoint | null = null, nearest = HOOK_REACH;
-    for (const v of vehicles) {
-      if (v === truck || v.impounded || distXZ(v.pos, me.pos) > 9) continue;
+    for (const v of [...vehicles, ...this.friends?.cars() ?? []]) {
+      if (v === truck || v.impounded || this.friends?.taken(v) || distXZ(v.pos, me.pos) > 9) continue;
       for (const end of [1, -1] as const) {
         const point = vehicleHook(v, end), at = point.at(), d = distXZ(at, me.pos);
         // one hook to a vehicle, whichever end it is on
@@ -90,7 +102,7 @@ export class Towing {
     }
     for (const b of this.props()?.bodies ?? []) {
       const at = b.rigid?.pos ?? b.rest, d = distXZ(at, me.pos) - Math.min(b.rest.w, b.rest.d) / 2;
-      if (d >= nearest || Math.abs(at.y - me.pos.y) > 2 || hookTaken(winches, PROP_HOOK + b.id)) continue;
+      if (d >= nearest || Math.abs(at.y - me.pos.y) > 2 || hookTaken(winches, PROP_HOOK + b.id) || this.friends?.taken(PROP_HOOK + b.id)) continue;
       best = this.props()!.hookPoint(b.id);
       nearest = d;
     }
@@ -150,7 +162,12 @@ export class Towing {
   press(me: AgentState, vehicles: readonly VehicleState[], handsFull: boolean): { news?: TowNews; hooked?: VehicleState } | null {
     const mine = this.carrying(me, vehicles);
     if (mine) {
-      const point = this.target(me, vehicles);
+      let point = this.target(me, vehicles);
+      const theirs = point && this.friends?.cars().find((c) => point!.id.startsWith(`${c.id}:`));
+      if (point && theirs) {
+        const car = this.friends!.adopt(theirs);
+        point = car && vehicleHook(car, point.id.endsWith(':front') ? 1 : -1);
+      }
       if (point) {
         if (!hookOn(mine.winch, mine, point)) return { news: { text: 'The cable doesn’t reach.', tone: 'info' } };
         this.sound('hook', point.at());
@@ -195,9 +212,20 @@ export class Towing {
   }
 
   /** Lets go of a vehicle that is about to be sold, stored or taken away */
-  free(car: VehicleState, vehicles: readonly VehicleState[]): void {
-    const truck = this.towedBy(car, vehicles);
-    if (truck) this.release(truck, vehicles);
+  free(what: VehicleState | string, vehicles: readonly VehicleState[], why?: 'friend' | 'owner'): void {
+    const truck = typeof what === 'string' ? this.propHolder(what, vehicles) : this.towedBy(what, vehicles);
+    if (!truck) return;
+    const name = this.nameOf(truck, vehicles);
+    this.release(truck, vehicles);
+    if (why) this.lost = { text: why === 'friend' ? `A friend’s hook was on the ${name} first.` : `${name}: its owner got in, so your hook let go.`, tone: 'info' };
+  }
+
+  private propHolder(id: string, vehicles: readonly VehicleState[]): Truck | null {
+    return this.trucks(vehicles).find((t) => t.winch.on === PROP_HOOK + id) ?? null;
+  }
+
+  holdsProp(id: string, vehicles: readonly VehicleState[]): boolean {
+    return this.propHolder(id, vehicles) !== null;
   }
 
   /** Before the vehicles move */
@@ -219,7 +247,8 @@ export class Towing {
 
   /** After the vehicles have moved. `me` works a winch with `input`. */
   step(me: AgentState, input: Pick<PlayerInput, 'interactHeld' | 'horn' | 'winch' | 'handbrake' | 'throttle'>, vehicles: readonly VehicleState[], city: CityConfig, walls: SolidBox[], dt: number, resists: (car: VehicleState) => boolean = () => false): TowNews | null {
-    let news: TowNews | null = null;
+    let news: TowNews | null = this.lost;
+    this.lost = null;
     this.now += dt;
     const here = this.atWinch(me, vehicles);
     for (const truck of this.trucks(vehicles)) {

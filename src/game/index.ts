@@ -1103,7 +1103,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       const who = { masked: Boolean(p.masked) };
       if (p.inVehicle) {
         // a friend's vehicle runs its own animation too, which is also what keeps the sea out of a boat's cockpit
-        moveVehicleParts(vis.vehicleRig, standIn(p, vis.motion), sim.elapsedSec);
+        moveVehicleParts(vis.vehicleRig, { ...standIn(p, vis.motion), winch: sim.friendTows.of(p.peerId, sim.props)?.winch }, sim.elapsedSec);
         vis.vehicleRig.setInside?.(cameraRig.insideVehicleId === `ride_${p.peerId}`);
         if (p.archetype === 'boat') poseAtHelm(vis.agentRig, vis.vehicleRig, who, 0);
         else if (cabinShows(vis.vehicleRig)) sitInCar(vis.agentRig, vis.vehicleRig, p.archetype, 'driver', who.masked);
@@ -1178,8 +1178,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
     // Sync vehicles
     // the police chasing friends (#763) too, where their games have them
-    const drawnVehicles = sim.friendCars.cars.length || sim.friendCruisers.cars.length
-      ? [...snap.vehicles, ...sim.friendCars.cars, ...sim.friendCruisers.cars] : snap.vehicles;
+    const drawnVehicles = sim.friendCars.cars.length || sim.friendCruisers.cars.length || sim.friendTows.cars.length
+      ? [...snap.vehicles, ...sim.friendCars.cars, ...sim.friendTows.cars, ...sim.friendCruisers.cars] : snap.vehicles;
     activeVehIds.clear();
     for (let i = 0; i < drawnVehicles.length; i++) activeVehIds.add(drawnVehicles[i].id);
     for (const [id, rig] of vehicleRigs) {
@@ -1197,7 +1197,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       }
       const pose = poses.vehicle(v);
       syncVehicleRig(rig, pose, sim.elapsedSec);
-      if (sim.towing.role(v, snap.vehicles) === 'lifted') rig.smokeMesh.visible = false; // its engine is off, and it would hide the road from the truck
+      if (sim.towing.role(v, snap.vehicles) === 'lifted' || sim.friendTows.lifts(v)) rig.smokeMesh.visible = false; // its engine is off, and it would hide the road from the truck
       rig.setInside?.(v.id === cameraRig.insideVehicleId);
       rig.far?.(rig.root.position.distanceTo(cameraRig.camera.position) * Math.min(1, cameraRig.camera.fov / 60), !v.trunkOpen && Math.abs(rig.trunkPivot.rotation.x) < 0.02 && rig.rearDoors.every((d) => Math.abs(d.rotation.y) < 0.02) && v.impactFlash <= 0.1);
       const ghost = cameraRig.occludingVehicleIds.has(v.id) && v.id !== cameraRig.trunkShotVehicleId;
@@ -1374,7 +1374,6 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     glassFx.update(sim.glass, sim.elapsedSec, snap.localAgent.pos, camPos);
     heistFx.update(sim.elapsedSec, snap.localAgent);
     vaultFx.update(sim.elapsedSec, snap.localAgent, drawnSnap.agents);
-    towCables.update(drawnSnap.vehicles, vehicleRigs, drawnSnap.agents, sim.towing.target(snap.localAgent, snap.vehicles), sim.elapsedSec, cameraRig.camera);
     feedbackFx.update(drawnSnap, sim.elapsedSec, itemRigs, vehicleRigs, camPos);
     // what you carry is put away while both hands are busy
     const inHand = snap.localAgent.slots[snap.localAgent.activeSlot];
@@ -1407,6 +1406,12 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         updateRemotePeerVisual(vis, peer, dt, sim.elapsedSec, sim.city);
       }
     }
+    // yours, and friends' where their trucks are drawn this frame
+    towCables.update(drawnSnap.vehicles, vehicleRigs, drawnSnap.agents, sim.towing.target(snap.localAgent, snap.vehicles), sim.elapsedSec, cameraRig.camera, snap.peers.flatMap((p) => {
+      const tow = sim.friendTows.of(p.peerId, sim.props), vis = peerMeshes.get(p.peerId), left = sim.friendCars.cars.find((c) => c.ownerId === p.peerId);
+      const truck = !vis ? undefined : p.inVehicle ? standIn(p, vis.motion) : left, rig = p.inVehicle ? vis?.vehicleRig : left && vehicleRigs.get(left.id);
+      return tow && vis && truck && rig ? [{ id: `peer_${p.peerId}`, truck, rig, winch: tow.winch, load: tow.point, holder: { pos: vis.motion.pos, yaw: vis.motion.yaw } }] : [];
+    }));
     const rolling: Parameters<RimSparks['update']>[0][number][] = drawnVehicles.map((v) => poses.vehicle(v));
     for (const p of snap.peers) {
       const vis = p.inVehicle && peerMeshes.get(p.peerId);
