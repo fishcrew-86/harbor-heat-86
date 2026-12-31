@@ -109,7 +109,7 @@ export function engineLoop(spec: EngineSpec, rpm: number, sampleRate: number): F
 /** Top of each gear as a share of top speed (vehiclePhysics.ts) */
 const GEARS = [0.3, 0.5, 0.72, 0.9, 1];
 /**
- * A friend's revs aren't sent, only their speed: work them out as their gearbox would. 0.15 is idle.
+ * Revs from speed alone, as a gearbox would give them, for games that don't send their revs (#782). 0.15 is idle.
  * Planes and boats have no gears, so theirs rise and fall in one go.
  */
 export function revsAtSpeed(kind: VehicleArchetypeId, speed: number): number {
@@ -132,25 +132,31 @@ export interface RunningEngine {
   revs: number;
   /** The one the player drives or rides in */
   own: boolean;
+  /** A friend's foot on the gas, -1..1, as their game sends it (#782). Left out, it is read from how the speed changes. */
+  throttle?: number;
 }
 export interface Listener { position: Vec3; rightX: number; rightZ: number }
 export interface HeardEngine { engine: RunningEngine; level: number; pan: number; doppler: number }
 
-const RANGE = 70;
+/** As far as a vehicle's own sounds carry: its engine, horn, tyres and crashes (#782) */
+export const VEHICLE_RANGE = 70;
 const MOST = 4;
+
+/** How a sound at `pos`, moving at `vel`, reaches the listener: loudness, side and Doppler. Null past the range. */
+export function heardFrom(pos: Vec3, vel: Vec3, { position, rightX, rightZ }: Listener): { level: number; pan: number; doppler: number } | null {
+  const x = pos.x - position.x, z = pos.z - position.z;
+  const d = Math.hypot(x, pos.y - position.y, z);
+  if (!(d < VEHICLE_RANGE)) return null;
+  const near = Math.max(3, d);
+  return { level: (1 - d / VEHICLE_RANGE) / (1 + (d / 11) ** 2), pan: (0.85 * (x * rightX + z * rightZ)) / near, doppler: 343 / (343 + (x * vel.x + z * vel.z) / near) };
+}
+
 /** What of `engines` reaches the player's ears. Their own surrounds them; a friend's comes from where it is. */
-export function audibleEngines(engines: readonly RunningEngine[], { position, rightX, rightZ }: Listener): HeardEngine[] {
+export function audibleEngines(engines: readonly RunningEngine[], listener: Listener): HeardEngine[] {
   const heard: HeardEngine[] = [];
   for (const engine of engines) {
-    if (engine.own) {
-      heard.push({ engine, level: 1, pan: 0, doppler: 1 });
-      continue;
-    }
-    const x = engine.pos.x - position.x, z = engine.pos.z - position.z;
-    const d = Math.hypot(x, engine.pos.y - position.y, z);
-    if (d >= RANGE) continue;
-    const near = Math.max(3, d);
-    heard.push({ engine, level: (1 - d / RANGE) / (1 + (d / 11) ** 2), pan: (0.85 * (x * rightX + z * rightZ)) / near, doppler: 343 / (343 + (x * engine.vel.x + z * engine.vel.z) / near) });
+    const at = engine.own ? { level: 1, pan: 0, doppler: 1 } : heardFrom(engine.pos, engine.vel, listener);
+    if (at) heard.push({ engine, ...at });
   }
   return heard.sort((a, b) => b.level - a.level).slice(0, MOST);
 }

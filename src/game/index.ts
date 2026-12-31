@@ -1,5 +1,6 @@
 import { curfewLight, inCurfew } from './data/curfew';
 import { createCoastGuardVisuals } from './render/coastGuardVisuals';
+import { createHeatLadderVisuals } from './render/heatLadderVisuals';
 import { ROOM_SLIDE } from './data/hideoutCatalog';
 import { coolerPowered, powerLimit, ventBusy } from './modes/coolerPower';
 import { createDockDressing } from './render/dockDressing';
@@ -57,14 +58,19 @@ import { isGun } from './data/gunConfig';
 import { FpsGun } from './render/fpsGun';
 import { showsFpsGun } from './render/fpsGunView';
 import { HoldRing } from './render/holdRing';
+import { CriticalHud } from './render/criticalHud';
+import { cuffingOfficers, kneelBeside, wristsBehind } from './sim/critical';
 import { maskHoldView, MaskUpFx } from './render/maskUpFx';
 import { handsBusy } from './sim/maskUp';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
 import { revsAtSpeed, type RunningEngine } from './audio/engineSound';
+import type { NoisyCar } from './audio/carNoiseSound';
 import { RadioDisplay } from './render/radioDisplay';
 import { ABOARD, radioFrom } from './audio/radioNearby';
-import { bindAudioUnlock, createEngineAudio, createRadioPlayer, createTrafficAudio, playGameSfx, setMasterVolume } from './audio/sfxPlayer';
+import { bindAudioUnlock, createCarNoiseAudio, createEngineAudio, createRadioPlayer, createRimAudio, createTrafficAudio, playGameSfx, setMasterVolume } from './audio/sfxPlayer';
 import { CivilianSounds } from './audio/civilianSounds';
+import { RimSparks } from './render/rimSparks';
+import { flatCount } from './sim/flatTyres';
 import { setHeadlights } from './render/tunnelLight';
 import { cullTunnels } from './render/tunnelMeshes';
 import { Footsteps, localWalker, peerWalker } from './audio/footsteps';
@@ -317,9 +323,15 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   };
   let trafficAudio: ReturnType<typeof createTrafficAudio>;
   let engineAudio: ReturnType<typeof createEngineAudio>;
+  let carNoises: ReturnType<typeof createCarNoiseAudio>;
   let radio: ReturnType<typeof createRadioPlayer>;
   const silenceTraffic = () => trafficAudio?.stop();
-  const silenceEngines = () => engineAudio?.stop();
+  let rimAudio: ReturnType<typeof createRimAudio>;
+  const silenceEngines = () => {
+    engineAudio?.stop();
+    rimAudio?.stop();
+    carNoises?.stop();
+  };
   document.addEventListener('visibilitychange', silenceTraffic);
   document.addEventListener('visibilitychange', silenceEngines); // no frames run while hidden
   // Phones often drop a hidden page without another word, so hiding it saves too
@@ -359,6 +371,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   // 3. Build Two-Zone Bay Map from declarative CityConfig
   const cityScene = buildCityScene(sim.city);
+  const heatLadder = createHeatLadderVisuals();
+  scene.add(heatLadder.group);
   const roomPanels = new Map<string, { panel: THREE.Object3D; closed: number }>();
   cityScene.root.traverse(panel => {
     if (panel.userData.secretDoor) roomPanels.set(panel.userData.secretDoor, { panel, closed: panel.position.x });
@@ -539,6 +553,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   const feedbackFx = new FeedbackFx(scene, container);
   postFx.addEffect(feedbackFx.speedPass);
+  const rimSparks = new RimSparks();
+  scene.add(rimSparks.mesh);
   const gunFx = new GunFx(scene, container, (radians) => cameraRig.kick(radians), (pos) => throughEarth(pos));
   // the gun and hands you see in first person, where your own body is hidden (#650)
   const fpsGun = new FpsGun();
@@ -563,6 +579,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   };
   const maskUpFx = new MaskUpFx(scene);
   const holdRing = new HoldRing(container);
+  const criticalHud = new CriticalHud(container);
   postFx.addEffect(maskUpFx.dark, maskUpFx.darkOverlay);
   const updateMaskUp = () => {
     const me = poses.agent(sim.getLocalAgent(), true);
@@ -874,6 +891,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       if (keys.has('KeyA') || keys.has('ArrowLeft')) inp.steer -= 1;
       if (keys.has('KeyD') || keys.has('ArrowRight')) inp.steer += 1;
       inp.handbrake = keys.has('Space');
+      inp.horn = keys.has('KeyF');
       if (flying) {
         // the mouse is a stick that springs back to centre
         flightStick = Math.max(-1, Math.min(1, flightStick - mouseLookY * 0.012));
@@ -952,6 +970,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   };
 
   /** The engine the player drives or rides behind, and friends' (#238) */
+  /** Vehicles running on burst tyres (#47) */
+  let onRims: Parameters<RimSparks['update']>[0] = [];
   const crewEngines = (): RunningEngine[] => {
     const mine = sim.getLocalVehicle();
     const engines: RunningEngine[] = mine && !mine.disabled ? [{ id: mine.id, kind: mine.archetype, pos: mine.pos, vel: mine.vel, speed: mine.speed, revs: mine.rpm, own: true }] : [];
@@ -959,10 +979,16 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       const vis = p.inVehicle && peerMeshes.get(p.peerId);
       if (!vis) continue;
       const { pos, yaw } = vis.motion;
-      engines.push({ id: p.peerId, kind: p.archetype, pos, vel: { x: Math.sin(yaw) * p.speed, y: 0, z: Math.cos(yaw) * p.speed }, speed: p.speed, revs: revsAtSpeed(p.archetype, p.speed), own: sim.rideAlong.ride?.driverId === p.peerId });
+      engines.push({ id: p.peerId, kind: p.archetype, pos, vel: { x: Math.sin(yaw) * p.speed, y: 0, z: Math.cos(yaw) * p.speed }, speed: p.speed, revs: p.car?.revs ?? revsAtSpeed(p.archetype, p.speed), throttle: p.car?.throttle, own: sim.rideAlong.ride?.driverId === p.peerId });
     }
     return engines;
   };
+  /** Their horns, tyres and crashes (#782), from the same cars as their engines */
+  const crewCarNoises = (engines: RunningEngine[]): NoisyCar[] => engines.map(({ id, kind, pos, vel, own }) => {
+    const mine = sim.getLocalVehicle();
+    const noise = mine?.id === id ? sim.carNoise.news(mine) : sim.roomSync.peers.get(id)?.car;
+    return { id, kind, pos, vel, own, skid: noise?.skid ?? 0, horn: noise?.horn ?? false, bump: noise?.bump };
+  });
 
   /** Everyone aboard shows in their seat (#238): drivers at the wheel or helm, and passengers wherever they ride */
   const seatCrews = (snap: ReturnType<typeof sim.getSnapshot>) => {
@@ -1105,6 +1131,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
     // Sync agents, and the officers on foot chasing friends (#768), where their games have them
     const drawnAgents = sim.friendOfficers.people.length ? [...snap.agents, ...sim.friendOfficers.people] : snap.agents;
+    const cuffing = gunFx.holstered = cuffingOfficers(snap.critical, snap.peers, sim.friendOfficers.people);
     activeAgentIds.clear();
     for (let i = 0; i < drawnAgents.length; i++) activeAgentIds.add(drawnAgents[i].id);
     for (const [id, rig] of agentRigs) {
@@ -1135,9 +1162,16 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       const heldRig = held !== null && bulkIds.has(held) ? itemRigs.get(held) : undefined;
       const bulk = held !== null && bulkIds.has(held) && (heldRig ? itemHold(heldRig) : true);
       if (!a.vehicleId && !sim.rideAlong.ride) lightForCabin(rig, false);
-      const limp = a.isLocal && snap.knockdown && !snap.knockdown.rise ? snap.knockdown.ragdoll : null;
+      const lying = a.isLocal && snap.knockdown && !snap.knockdown.rise ? snap.knockdown.ragdoll : null;
+      const limp = lying && snap.critical?.cuffs != null ? wristsBehind(lying) : lying;
       if (a.isLocal) limpRigs.before(rig, limp);
-      syncAgentRig(rig, poses.agent(a, a.isLocal), cameraRig.hidesLocalBody, bulk, gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
+      let drawn = poses.agent(a, a.isLocal);
+      const cuffed = cuffing.get(a.id);
+      if (cuffed !== undefined) {
+        const body = cuffed === null ? snap.knockdown?.ragdoll : peerMeshes.get(cuffed)?.fallen?.body;
+        drawn = { ...drawn, vel: { x: 0, y: 0, z: 0 }, pose: 'cuffing', ...(body ? kneelBeside(body, drawn.pos) : {}) };
+      }
+      syncAgentRig(rig, drawn, cameraRig.hidesLocalBody, bulk, gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
       // the store around them is too far off to be drawn; within a rifle's reach they stay, as they can still be shot
       if (a.storeCrew && rig.root.position.distanceTo(cameraRig.camera.position) > CREW_RANGE && cityScene.inHiddenInterior(a.pos)) rig.root.visible = false;
       // Apply visible seated posture when using Inn / tower sit furniture (#713)
@@ -1280,6 +1314,13 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         updateRemotePeerVisual(vis, peer, dt, sim.elapsedSec, sim.city);
       }
     }
+    const rolling: Parameters<RimSparks['update']>[0][number][] = drawnVehicles.map((v) => poses.vehicle(v));
+    for (const p of snap.peers) {
+      const vis = p.inVehicle && peerMeshes.get(p.peerId);
+      if (vis) rolling.push({ ...standIn(p, vis.motion), grounded: true });
+    }
+    rimSparks.update(rolling, sim.elapsedSec, cameraRig.camera.position);
+    onRims = rolling.filter((v) => v.flats && v.grounded);
     seatCrews(snap);
     gunFx.playFriendShots(sim.elapsedSec, cameraRig.camera, (id) => peerMeshes.get(id)?.hands.held ?? null);
 
@@ -1298,6 +1339,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const watchLight = curfewLight(curHour);
     const nightAmt = curHour >= 21 || curHour < 5 ? 1 : curHour >= 18 ? (curHour - 18) / 3 : curHour < 7 ? 1 - (curHour - 5) / 2 : 0;
     coastGuard.update(sim.elapsedSec, inCurfew(curHour), nightAmt, sim.patrolClock, cameraRig.camera.position);
+    heatLadder.update(sim.policeResponse.all, [sim.helicopter, ...sim.friendHelicopters.flying.values()], sim.elapsedSec, nightAmt, cameraRig.camera.position);
     for (const [bridgeId, handle] of cityScene.bridgeHandles) {
       handle.watchMat.emissiveIntensity = watchLight * 0.65;
       const blocked = snap.career.blockedBridgeIds.includes(bridgeId);
@@ -1330,6 +1372,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);
     });
 
+    criticalHud.update(overlaysVisible && !gps.open ? snap.critical : null, snap.peers.length > 0);
     canvasHud.sync(overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
     fishingHud.sync(sim.fishing, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
     const insideBuilding = snap.localAgent.insideBuildingId
@@ -1553,7 +1596,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       feedbackFx.setVisible(visible);
       overlaysVisible = visible;
       gunFx.setVisible(visible);
-      if (!visible) holdRing.update(null);
+      if (!visible) {
+        holdRing.update(null);
+        criticalHud.update(null, false);
+      }
       if (!visible) gps.toggleOverlay(false);
       renderOnce();
     },
@@ -1701,11 +1747,16 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const axes = camera.matrixWorld.elements;
     if (!held() && !document.hidden) {
       engineAudio ??= createEngineAudio();
-      engineAudio?.update(crewEngines(), { position: camera.position, rightX: axes[0], rightZ: axes[2] }, cameraRig.playMode === 'driver');
+      const engines = crewEngines(), ear = { position: camera.position, rightX: axes[0], rightZ: axes[2] };
+      engineAudio?.update(engines, ear, cameraRig.playMode === 'driver');
+      carNoises ??= createCarNoiseAudio();
+      carNoises?.update(crewCarNoises(engines), ear);
+      rimAudio ??= createRimAudio();
+      rimAudio?.update(onRims.map((v) => ({ id: v.id, pos: v.pos, speed: v.speed, flats: flatCount(v) })), ear);
     } else silenceEngines();
     if (sim.traffic && !held() && !document.hidden) {
       trafficAudio ??= createTrafficAudio();
-      trafficAudio?.update(sim.traffic.cars, { position: camera.position, rightX: axes[0], rightZ: axes[2], through: throughEarth });
+      trafficAudio?.update(sim.traffic.cars.filter((c) => c.health !== 0), { position: camera.position, rightX: axes[0], rightZ: axes[2], through: throughEarth });
     } else silenceTraffic();
     updateRadio();
     const tAudio = prof ? performance.now() : 0;
@@ -1818,6 +1869,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     crowd.dispose();
     witnesses.dispose();
     friendTags.dispose();
+    heatLadder.dispose();
     glassFx.dispose();
     disposed = true;
     traffic?.dispose();

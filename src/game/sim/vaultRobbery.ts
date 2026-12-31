@@ -199,7 +199,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
     Object.assign(me, { pos: { ...this.flash.at }, vel: { x: 0, y: 0, z: 0 } });
     if ((this.flash.sec -= dt) > 0) return;
     this.flash = null;
-    if (me.alive) this.w.shotDown(me);
+    if (me.alive) this.w.arrested(me);
   }
 
   /** The grille lies over the roof hatch: chained today, or closed */

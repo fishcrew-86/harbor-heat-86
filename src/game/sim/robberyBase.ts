@@ -5,6 +5,7 @@ import type { RoomSyncAdapter } from '../net/roomSync';
 import type { RayWorld } from './ballistics';
 import type { DoorState } from './doors';
 import type { SolidBox } from './math';
+import { friendCritical } from './critical';
 import { crewBody, type CrewHome, type StoreCrew } from './storeCrew';
 import type { StoreGrant, StorePlayer } from './storeHeist';
 
@@ -25,7 +26,10 @@ export interface RobberyWorld {
   armed: (a: AgentState) => boolean;
   bell: (at: Vec3) => void;
   seen: () => void;
-  shotDown: (a: AgentState) => void;
+  /** A bullet has put you on the floor */
+  shotDown: (a: AgentState, from: Vec3) => void;
+  /** Officers have you */
+  arrested: (a: AgentState) => void;
   shot: (e: Omit<ShotEvent, 'seq'>) => void;
   /** Your one drill is already on a door or a safe somewhere */
   drillInUse?: () => boolean;
@@ -155,8 +159,8 @@ export abstract class RobberyBase<S, A extends { do: string }, H extends HostedH
   protected crewWorld(me: AgentState) {
     const net = this.w.net();
     const players: StorePlayer[] = [
-      { id: net.peerId, pos: me.pos, masked: me.masked, heat: this.w.career().heat, onFoot: me.alive && !me.vehicleId },
-      ...[...net.peers.values()].map((p) => ({ id: p.peerId, pos: p.pos, masked: Boolean(p.masked), heat: p.heat, onFoot: !p.inVehicle && !p.riding })),
+      { id: net.peerId, pos: me.pos, masked: me.masked, heat: this.w.career().heat, onFoot: me.alive && !me.vehicleId && me.health > 0 },
+      ...[...net.peers.values()].map((p) => ({ id: p.peerId, pos: p.pos, masked: Boolean(p.masked), heat: p.heat, onFoot: !p.inVehicle && !p.riding && !friendCritical(p) })),
     ];
     const doors = this.w.doorBoxes();
     const rays: RayWorld = { colliders: [...this.shotBoxes, ...doors], ramps: this.ramps, vehicles: [], agents: [], ignoreAgentId: null };
@@ -185,22 +189,21 @@ export abstract class RobberyBase<S, A extends { do: string }, H extends HostedH
       return true;
     }
     if (g.kind !== 'hit') return false;
-    if (!me.alive || me.vehicleId) return true;
+    if (!me.alive || me.vehicleId || me.health <= 0) return true;
     me.health = Math.max(0, me.health - g.value);
     this.sinceHurt = 0;
     me.hurtFrom = { ...g.from };
     me.hurts = (me.hurts ?? 0) + 1;
     if (me.health <= 0) {
-      me.health = 100;
       this.hold = null;
-      this.w.shotDown(me);
+      this.w.shotDown(me, g.from);
     }
     return true;
   }
 
   protected recover(me: AgentState, dt: number): void {
     this.sinceHurt += dt;
-    if (this.sinceHurt > RECOVER_AFTER_SEC && this.sinceHurt < 1e6 && me.health < 100) me.health = Math.min(100, me.health + RECOVER_PER_SEC * dt);
+    if (this.sinceHurt > RECOVER_AFTER_SEC && this.sinceHurt < 1e6 && me.health > 0 && me.health < 100) me.health = Math.min(100, me.health + RECOVER_PER_SEC * dt);
   }
 
   /** The crew stand in the world as ordinary agents, so bullets, police sight and drawing need nothing new */

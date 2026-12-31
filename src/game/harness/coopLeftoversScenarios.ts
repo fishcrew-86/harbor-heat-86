@@ -120,15 +120,16 @@ export const coopLeftoversScenarios: { name: string; run: () => void }[] = [
     expect(a.sim.roomSync.isHost && !b.sim.roomSync.isHost, 'a hosts now');
     expect(!extra(), `b still has ${extra()} of the night shift`);
   }, 'relay'),
-  scenario("a friend's parked car stops yours, and nobody is hurt or pushed around", (room) => {
+  scenario("a friend's parked car stops yours: the crash hurts both cars (#750), and nobody is hurt or pushed around", (room) => {
     const { a, b, theirs, mine } = carInTheWay(room, 14);
-    const was = { ...theirs.pos }, health = [mine.health, theirs.health, me(a).health, me(b).health];
+    const was = { ...theirs.pos }, health = [me(a).health, me(b).health], cars = [mine.health, theirs.health];
     room.tick(3, [[b, { throttle: 1 }]]);
     const gap = theirs.pos.z - mine.pos.z;
     expect(gap > lengths(mine, theirs) - 0.1 && gap < lengths(mine, theirs) + 3, `b should stand at its bumper, is ${gap.toFixed(1)} m from its middle`);
     expect(Math.abs(mine.pos.y - was.y) < 0.3 && Math.abs(mine.speed) < 2, `b was thrown: ${mine.pos.y.toFixed(1)} m up at ${mine.speed.toFixed(1)} m/s`);
     expect(Math.hypot(theirs.pos.x - was.x, theirs.pos.z - was.z) < 0.01, "a's car should not move");
-    expect([mine.health, theirs.health, me(a).health, me(b).health].join() === health.join(), 'nobody is hurt');
+    expect([me(a).health, me(b).health].join() === health.join(), 'nobody is hurt');
+    expect(theirs.health < cars[1] && mine.health < cars[0], `the crash dents both cars: a's ${cars[1]} to ${theirs.health}, b's ${cars[0]} to ${mine.health}`);
     room.tick(2, [[b, { throttle: -1 }]]);
     expect(theirs.pos.z - mine.pos.z > gap + 3, 'b can back away');
   }),
