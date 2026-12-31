@@ -91,6 +91,7 @@ import { createElevatorMeshes } from './render/elevatorMeshes';
 import { GlassFx } from './render/glassFx';
 import { StoreHeistFx } from './render/storeHeistFx';
 import { CctvFx } from './render/cctvFx';
+import { createVaultHeistFx } from './render/vaultHeistFx';
 import { createInteriorLightPool } from './render/interiorLightPool';
 import { createPostFx, createSkyDome, createTimeOfDayLighting, drawCityFirst, sampleHarborLighting } from './render/atmosphere';
 import { createHarborEnvironment } from './render/goldenHour';
@@ -464,6 +465,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   scene.add(heistFx.root);
   const cctvFx = new CctvFx(sim.cameras, playGameSfx);
   scene.add(cctvFx.root);
+  const vaultFx = createVaultHeistFx(sim.vaults, sim.doors, playGameSfx, container);
+  scene.add(vaultFx.root);
   const scopeRim = document.createElement('div');
   scopeRim.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;background:radial-gradient(circle at center,transparent 0 41vmin,#050505 43vmin)';
   container.appendChild(scopeRim);
@@ -1327,6 +1330,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     labFx.update(sim.lab, sim.career, sim.elapsedSec, snap.localAgent.pos);
     glassFx.update(sim.glass, sim.elapsedSec, snap.localAgent.pos, camPos);
     heistFx.update(sim.elapsedSec, snap.localAgent);
+    vaultFx.update(sim.elapsedSec, snap.localAgent, drawnSnap.agents);
     feedbackFx.update(drawnSnap, sim.elapsedSec, itemRigs, vehicleRigs, camPos);
     // what you carry is put away while both hands are busy
     const inHand = snap.localAgent.slots[snap.localAgent.activeSlot];

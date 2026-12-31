@@ -1,5 +1,6 @@
-import { HELLO_ERRORS, PROTOCOL, type ClientMessage, type HelloMessage, type PeerStateWire, type ServerMessage, type StoreWire } from '../../../server/types';
+import { HELLO_ERRORS, PROTOCOL, type ClientMessage, type HelloMessage, type PeerStateWire, type ServerMessage, type StoreWire, type VaultWire } from '../../../server/types';
 import type { StoreState } from '../sim/storeHeist';
+import type { VaultState } from '../sim/vaultHeist';
 import type { PeerStatePacket, RoomSyncMessage, RoomTransport } from './roomSync';
 
 /**
@@ -167,6 +168,7 @@ export class CrewLink implements RoomTransport {
         tell({ type: 'props', peerId: 'server', forPeer: this.peerId, props: msg.knockedProps ?? [] });
         tell({ type: 'loot', items: msg.loot });
         if (msg.store) tell({ type: 'store', peerId: 'server', forPeer: this.peerId, state: msg.store as unknown as StoreState });
+        for (const vault of msg.vaults ?? []) tell({ type: 'vault', peerId: 'server', forPeer: this.peerId, state: vault as unknown as VaultState });
         tell({ type: 'homes', owners: msg.hideoutReservations, names: msg.ownerNames ?? {} });
         if (this.lost) this.say('Back with the crew.');
         this.lost = false;
@@ -210,6 +212,8 @@ export class CrewLink implements RoomTransport {
       case 'tills':
       case 'store':
       case 'store_act':
+      case 'vault':
+      case 'vault_act':
       case 'loot_added':
       case 'loot_taken':
       case 'loot_refused':
@@ -308,6 +312,10 @@ export class CrewLink implements RoomTransport {
         return { type: 'store', state: msg.state as unknown as StoreWire, forPeer: msg.forPeer };
       case 'store_act':
         return { type: 'store_act', act: msg.act };
+      case 'vault':
+        return { type: 'vault', state: msg.state as unknown as VaultWire, forPeer: msg.forPeer };
+      case 'vault_act':
+        return { type: 'vault_act', heist: msg.heist, act: msg.act };
       case 'loot_drop':
       case 'loot_take':
       case 'loot_got':
