@@ -63,7 +63,7 @@ const SELLABLE = new Set<ItemKind>(['cyber_stash', 'lab_sample']);
 const TOOL_ROLE: Record<string, string> = {
   mask: 'Hide ID · draw guns',
   rod: 'Dockside fishing',
-  lockpick: 'Tier-1 breach',
+  lockpick: 'Cars · shop tills',
   keycard: 'Lab airlock',
   jammer: 'Silence heist alarm',
   drill: 'Bank vault · bring a van',

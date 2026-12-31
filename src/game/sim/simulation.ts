@@ -232,7 +232,7 @@ import {
 import { sameLevel } from './belowGround';
 import { CHOP_ID } from '../data/chopShop';
 import { ChopLift } from './chopLift';
-import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, reachAhead, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
+import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, reachAhead, stepDoors, takesCard, type DoorBody, type DoorState, type DoorUser } from './doors';
 import { cashAdvice, LootAdvice } from './lootAdvice';
 import { emptyStash, restock, stashTips } from './secretStash';
 import { findShortcuts } from './shortcutDiscovery';
@@ -5488,7 +5488,7 @@ export class GameSimulation {
       this.sandbox.pushEvent(duffel.holderId
         ? 'BANK VAULT CRACKED! Grabbed HEAVY BULK Gold Duffel—load it into a pickup, van or truck!'
         : 'BANK VAULT CRACKED! Your hands are full: the Gold Duffel is at your feet.', 'success');
-    } else if (node.rewardKind === 'cyber_stash') {
+    } else {
       const crate = createItem('cyber_stash', { x: node.x, y: node.baseY + 0.5, z: node.z });
       crate.value = node.rewardValue;
       this.items.push(crate);
@@ -5503,16 +5503,11 @@ export class GameSimulation {
       this.sandbox.pushEvent(carried
         ? 'LAB VAULT BREACHED! Acquired high-value Tech Stash Crate!'
         : 'LAB VAULT BREACHED! Your hands are full: the Tech Stash Crate is at your feet.', 'success');
-    } else {
-      this.career.dirtyCash += node.rewardValue;
-      this.sandbox.pushEvent(`${node.name.toUpperCase()} COMPLETE! +$${node.rewardValue.toLocaleString()} Dirty Cash!`, 'success');
     }
 
     // The loot is what you hold now, like anything you pick up: [E] at a trunk must load it, not your gun
-    if (node.rewardKind !== 'dirty_cash') {
-      if (freeHand >= 0) local.activeSlot = freeHand;
-      else this.items[this.items.length - 1].grounded = false; // no hand for it: it falls to the floor
-    }
+    if (freeHand >= 0) local.activeSlot = freeHand;
+    else this.items[this.items.length - 1].grounded = false; // no hand for it: it falls to the floor
     const heatAdd = this.activeHeist.jammed ? Math.max(1, node.heatGain - 1) : node.heatGain;
     const mem = recordScoreMemory(this.career.notoriety, node.rewardValue, node.name, this.career.day);
     this.career.notoriety = this.activeHeist.jammed && node.id === 'heist_bank_vault' ? recordCleanTake(mem.next, 'bank', node.rewardValue) : mem.next;
@@ -6177,7 +6172,7 @@ export class GameSimulation {
     const lab = this.lab.prompt(local, this.career, this.elapsedSec);
     if (lab) return lab;
     const locked = lockedDoorAhead(this.doors, this.localDoorUser(local));
-    if (locked && !locked.def.vault) return `LOCKED: the ${locked.def.label} needs a staff badge or a Cloned Keycard, sold on your laptop`;
+    if (locked && takesCard(locked.def)) return `LOCKED: the ${locked.def.label} needs a staff badge or a Cloned Keycard, sold on your laptop`;
 
     if (this.atRoomPanel(local)) return '[E] Open secret panel · closes in 10s';
     const station = !local.vehicleId && this.usableStation(local);
