@@ -9,6 +9,7 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const mix = (a: Point, b: Point, t: number) => ({ x: a.x + (b.x-a.x)*t, z: a.z + (b.z-a.z)*t });
 const GAP = 6; // centre to centre for a stopped queue
 const BRAKE = 5;
+const EMERGENCY_BRAKE = 16;
 const REQUEST_AFTER = 3; // Ask for a crossing gap when a blocked driver first tries another exit.
 const REQUEST_SECONDS = 10;
 const PATIENCE = 10; // s at the line, after which a driver asks for both crossings of a turn, without a break
@@ -232,7 +233,21 @@ export class TrafficFleet {
       if (closing < 0) {
         player.vel.x -= closing*nx;
         player.vel.z -= closing*nz;
-        player.speed = player.vel.x*ax + player.vel.z*az;
+        // Off-center hard contacts deflect yaw, brake the struck ambient car, and flash impact (#704)
+        // Straight-on contacts preserve bumper speed matching (#296).
+        if (-closing > 2.5) {
+          const hitX = (player.pos.x + car.pos.x) * 0.5 - player.pos.x;
+          const hitZ = (player.pos.z + car.pos.z) * 0.5 - player.pos.z;
+          const cross = hitZ * (-closing * nx) - hitX * (-closing * nz);
+          if (Math.abs(cross) > 0.2) {
+            player.yaw += Math.max(-0.08, Math.min(0.08, cross * 0.005));
+          }
+          const carPush = (closing * nx) * Math.sin(car.yaw) + (closing * nz) * Math.cos(car.yaw);
+          car.speed = Math.max(0, car.speed + carPush * 0.55);
+          car.braking = true;
+        }
+        if (-closing > 4.5) player.impactFlash = Math.max(player.impactFlash, 0.6);
+        player.speed = player.vel.x*Math.sin(player.yaw) + player.vel.z*Math.cos(player.yaw);
       }
     }
     return contacts;
@@ -649,16 +664,21 @@ export class TrafficFleet {
       }
       const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
       let vehicleBlock = false;
+      let personGap = Infinity;
       for (const body of obstacles) {
         const previousGap = gap;
         const dx = body.pos.x-car.pos.x, dz = body.pos.z-car.pos.z;
         const ahead = dx*fx + dz*fz;
-        if (ahead > 0 && Math.abs(body.pos.y) < 2 && Math.abs(dx*fz-dz*fx) < lateralRadius(body, car.yaw)+1)
-          gap = Math.min(gap, ahead-body.radius-car.radius-1);
+        if (ahead > 0 && Math.abs(body.pos.y) < 2 && Math.abs(dx*fz-dz*fx) < lateralRadius(body, car.yaw)+1) {
+          const bodyGap = ahead-body.radius-car.radius-1;
+          gap = Math.min(gap, bodyGap);
+          if (!body.vehicle) personGap = Math.min(personGap, bodyGap);
+        }
         if (gap < previousGap) vehicleBlock = !!body.vehicle && Math.hypot(body.vel.x, body.vel.z) < 0.1;
       }
       car.obstructed = vehicleBlock && gap < 0.1 && car.speed < 0.1 ? car.obstructed+dt : 0;
       // shaken by a friend's car, as it would be by this player's own, which it sees without a delay (#764)
+      const halted = Boolean(car.halt);
       if (car.halt) {
         gap = 0;
         car.halt = Math.max(0, car.halt-dt);
@@ -673,13 +693,31 @@ export class TrafficFleet {
       car.previous.z = car.pos.z;
       car.previous.yaw = car.yaw;
       car.braking = target < car.speed - 0.01 || gap < 0.1;
-      const was = car.speed;
+      const prevSpeed = car.speed;
       car.speed += Math.max(-BRAKE*dt, Math.min(3*dt, target-car.speed));
-      car.speed = Math.min(car.speed, Math.max(0, gap)/dt);
-      if (was - car.speed > BRAKE*dt + 0.5) this.jolted = true;
+      // Bound sudden obstacle stops by emergency braking instead of snapping to zero in one tick (#707),
+      // while keeping the hard stop for pedestrians and friend-bump halts (#764).
+      let emergencyBraking = false;
+      const gapLimit = Math.max(0, gap) / dt;
+      if (gapLimit < car.speed) {
+        car.speed = halted
+          ? gapLimit
+          : Math.max(gapLimit, Math.max(0, prevSpeed - EMERGENCY_BRAKE * dt));
+        emergencyBraking = !halted && car.speed > gapLimit;
+      }
+      if (personGap < Infinity) {
+        const personLimit = Math.max(0, personGap) / dt;
+        if (personLimit <= car.speed) {
+          car.speed = personLimit;
+          emergencyBraking = false;
+        }
+      }
+      if (prevSpeed - car.speed > BRAKE*dt + 0.5) this.jolted = true;
       car.s += car.speed * dt;
       car.travel += car.speed * dt;
-      car.room = Math.min(ROOM_M, Math.max(0, Math.min(gap - car.speed*dt, car.health === 0 ? car.speed*car.speed/(2*BRAKE) : Infinity)));
+      // a wreck rolls to a stop, a hard-braking car still needs its stopping distance
+      const roll = car.speed * car.speed / 2;
+      car.room = Math.min(ROOM_M, Math.max(0, Math.min(emergencyBraking ? roll / EMERGENCY_BRAKE : gap - car.speed*dt, car.health === 0 ? roll / BRAKE : Infinity)));
       if (car.change && car.s >= car.change.start + MERGE) {
         car.lane = car.change.lane;
         car.path = this.choose(car.lane, car.district);

@@ -237,6 +237,7 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   const roulette = validateRoulette(p.roulette);
   if (roulette) out.roulette = roulette;
   if (p.holdingUse === true) out.holdingUse = true;
+  if (p.pickingLock === true) out.pickingLock = true;
   if (p.atWires === true) out.atWires = true;
   if (isValidId(p.heist)) out.heist = p.heist;
   if (p.heistHits && typeof p.heistHits === 'object') {

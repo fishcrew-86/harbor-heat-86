@@ -1,6 +1,7 @@
 ﻿import * as T from 'three';
 import type { AgentRig, ItemRig } from './entityMeshes';
 import type { ItemEntity } from '../data/types';
+import { prizeShown } from './prizeModels';
 import { isGun } from '../data/gunConfig';
 import { gunModelsSettled } from './gunMeshes';
 import { loadParcel } from './deadDrop';
@@ -27,7 +28,7 @@ export class LoadoutPictures {
   }
 
   async item(target: HTMLElement, item: ItemEntity) {
-    const key = [item.kind, item.suppressor, item.category, item.freightJobId].join('/');
+    const key = [prizeShown(item) ?? item.kind, item.suppressor, item.category, item.freightJobId].join('/');
     const cached = this.cache.get(key);
     if (cached) return this.show(target, cached);
     // The weapon loader replaces its temporary block asynchronously.

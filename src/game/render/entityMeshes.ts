@@ -5,8 +5,11 @@ import { createLockedCrateRig, isLockedCrateMesh } from './lockedCrateMesh';
 import { createCooler } from './coolerMesh';
 import { createBatteryBank, createVentFilter } from './powerGearMesh';
 import { createJewelryBag } from './storeHeistFx';
+import type { PrizeId } from '../sim/lockedCrates';
+import { createPrizeRig, prizeShown } from './prizeModels';
 import { createSeizedDuffel } from './bustMeshes';
 import { createArtItem, type FreightCargo } from './itemMeshes';
+import { createGuidebook } from './guidebookMesh';
 import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
@@ -16,6 +19,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { batchStaticMeshes } from './staticBatcher';
 import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
+import { poseLockPick } from './lockPickPose';
 import { poseMaskUp } from './maskPose';
 import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, walkPose, wristsAt, STRAP, STAND, FIST_ON_HIP, ARM_SWING_SEC, easeStance, plantedFoot, stepRound, type BulkHold, type Feet, type Hands, type Stance } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
@@ -111,6 +115,10 @@ export interface ItemRig {
   lidPivot?: THREE.Group;
   /** a ground glow shown only while the item lies loose (locked crates, #15) */
   halo?: THREE.Object3D;
+  /** The crate prize it is drawn as (#895) */
+  prize?: PrizeId;
+  /** In a hand it is held one way, and lies another */
+  syncHeld?: (inHand: boolean) => void;
   innerContentsGroup?: THREE.Group;
   lastContentsSig?: string;
   syncDispatch?: (routes: readonly string[]) => void;
@@ -615,6 +623,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.leftArm.rotation.z = 0.06;
   }
   if (rig.stance) standEasy(rig, rig.stance, hands, speed < 0.2 && !a.maskUp, a.yaw, time, pose.breath);
+  if (a.pickingLock && !bulkCarry) poseLockPick(rig, time);
   if (a.atWires && !bulkCarry) poseAtWires(rig, time);
   if (a.maskUp && !bulkCarry) poseMaskUp(rig, a.maskUp);
   if (a.swingSec) {
@@ -915,7 +924,7 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
   (arm.userData.elbow as THREE.Group).quaternion.setFromUnitVectors(down, fore.applyQuaternion(arm.quaternion.clone().invert()));
 }
 
-export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { category?: ItemEntity['category']; freightCargo?: FreightCargo }): ItemRig {
+export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { label?: string; category?: ItemEntity['category']; freightCargo?: FreightCargo }): ItemRig {
   if (item.kind === 'street_package' || isParcel(item)) return createParcel(item.category === 'bulk');
   if (item.kind === 'laptop') return createLaptop();
   if (isEssential(item.kind)) return createEssential(item.kind);
@@ -923,6 +932,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
   if (item.kind === 'fleet_screen') return createFleetScreen();
   if (item.kind === 'key_rack') return createKeyRack();
   if (item.kind === 'corkboard') return createCorkboard();
+  if (item.kind === 'security_manual') return createGuidebook();
   if (item.kind === 'power_cooler') return createCooler();
   if (item.kind === 'battery_bank') return createBatteryBank();
   if (item.kind === 'vent_filter') return createVentFilter();
@@ -931,6 +941,8 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
   if (item.kind === 'tool_locker') return createLocker();
   if (isLockedCrateMesh(item.kind)) return createLockedCrateRig(item.kind);
   if (item.kind === 'rat_pen') return createRatPen();
+  const prize = prizeShown(item);
+  if (prize) return createPrizeRig(prize);
   // the shapes below stand in when the Blender models aren't loaded
   const art = createArtItem(item.kind, item.freightCargo);
   if (art) return art;
@@ -1141,6 +1153,7 @@ export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEnti
     rig.gun.root.rotation.z = dropped ? Math.PI / 2 : 0;
     rig.gun.root.position.y = dropped ? -0.115 : 0;
   }
+  rig.syncHeld?.(item.holderId !== null);
   const hidden = item.consumed || item.inVehicleTrunkId !== null;
   rig.root.visible = !hidden;
   if (hidden) return;
@@ -1148,6 +1161,10 @@ export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEnti
   rig.root.position.set(item.pos.x, item.pos.y, item.pos.z);
   rig.root.rotation.y = item.yaw;
   rig.syncPrinter?.(item.printer, Boolean(item.placedHideoutItemId));
+  if (rig.root.userData.grip) {
+    rig.root.userData.grip.visible = false; // its holder shows the hand again (guidebookHold.ts)
+    if (!item.holderId) rig.root.position.y -= 0.1; // flat on the ground, which is this much below a dropped item's middle
+  }
   const hangs = rig.root.getObjectByName('hangs');
   // carried, its handle is in the fist, just past the wrist; put down, it stands on its base
   if (hangs) hangs.position.set(0, item.holderId ? -0.172 : -0.045, item.holderId ? 0.05 : 0);
