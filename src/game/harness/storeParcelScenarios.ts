@@ -1,4 +1,5 @@
 import { getItemWeightKg, handLabel } from '../data/itemConfig';
+import { leaveCell } from './leaveCell';
 import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, ItemEntity, StoreOrder, StoreProduct, VehicleState } from '../data/types';
 import { ownMarkers } from '../render/ownMarkers';
@@ -337,11 +338,11 @@ export const storeParcelScenarios: { name: string; run: (h: AgentHarness) => voi
       }
       const cash = money(h);
       sim['triggerBusted'](me);
-      h.wait(0.2);
+      leaveCell(h);
       expect(!sim.career.order && !live(h).length && !sedan.trunkSlots.length && !me.slots.some(Boolean), `the drill should be gone: ${said(h)}`);
-      expect(said(h).includes('Seized: Drill parcel'), said(h));
+      expect(said(h).includes('Lost: Drill parcel'), said(h));
       expect(money(h) <= cash && !me.utilityBelt.drill, 'nothing comes back');
-      expect(!pin(h) || (inTrunk && pin(h)!.label.startsWith('IMPOUND ·')), `GPS: ${pin(h)?.label}`);
+      expect(pin(h)?.label.startsWith('IMPOUND ·') || pin(h)?.label === sedan.label, `GPS: ${pin(h)?.label}`);
     }
   }),
   scenario('an arrest leaves a legal one: in your hands, or at the Dead-Drop when its car is impounded', (h) => {
@@ -350,15 +351,18 @@ export const storeParcelScenarios: { name: string; run: (h: AgentHarness) => voi
     sim['triggerBusted'](me);
     h.wait(0.2);
     expect(parcel.holderId === me.id && sim.career.order?.carrier === me.id, 'still in hand');
+    leaveCell(h);
     const sedan = mine(h, 'sedan');
     h.cheatTeleport(sedan.pos.x, sedan.pos.z, sedan.pos.y);
     loadParcel(h, sedan);
     me.vehicleId = sedan.id;
     sedan.driverId = me.id;
+    sim.career.dirtyCash = 0; // the police take it (#804)
     const cash = money(h);
     sim['triggerBusted'](me);
     h.wait(0.2);
     expect(sedan.impounded, 'the car should be impounded');
+    leaveCell(h);
     backAtDrop(h, cash, 'impounded in an arrest');
   }),
   scenario('a police search finds an illicit one and lets a legal one go', (h) => {

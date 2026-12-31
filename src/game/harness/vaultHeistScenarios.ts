@@ -909,6 +909,8 @@ vaultHeistScenarios.push(
         expect(gap(at, g.me.pos) < 0.05, 'and off your feet');
         h.wait(VAULT.flashSec);
         expect(!g.store.inside(g.me.pos) && g.sim.vaults.flash === 0, `then arrested: ${JSON.stringify(g.me.pos)}`);
+        expect(g.sim.career.custody?.cell, 'and in a cell');
+        g.sim.career.custody = undefined; // out again for the next round
       }
     },
   },
