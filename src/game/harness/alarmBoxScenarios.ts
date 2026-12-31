@@ -240,6 +240,14 @@ export const alarmBoxScenarios: { name: string; run: (h: AgentHarness) => void }
       sim.screens.openStation(sim.screens.stations(me)[0]);
       h.wait(0.1);
       expect(sim.screens.view()?.id === 'security_manual', 'it stays open while you hold it');
+      sim.screens.close();
+      h.cheatTeleport(210.5, -195); // away from your own car
+      me.pos = sim.getLocalAgent().pos;
+      sim.items.push({ ...book, id: 'loot_by_the_book', kind: 'cyber_stash', label: 'Loot', pos: { x: me.pos.x + 1, y: me.pos.y, z: me.pos.z }, holderId: null, inVehicleTrunkId: null });
+      h.wait(0.1);
+      expect(h.observe().prompt?.includes('Pick up'), `loot comes before the book: ${h.observe().prompt}`);
+      h.press('interact');
+      expect(me.slots.includes('loot_by_the_book') && !sim.screens.view(), 'and [E] takes it');
     },
   },
   {

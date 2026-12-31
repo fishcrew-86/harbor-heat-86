@@ -5198,6 +5198,8 @@ export class GameSimulation {
   private usableStation(local: AgentState): Station | null {
     const [station] = this.screens.stations(local);
     if (!station || this.lootAtFeet(local)) return null;
+    // the book in your hand never comes before loot to pick up or a car to take
+    if (station.id === 'security_manual' && (this.looseLoot(local) || this.trafficToSteal(local))) return null;
     if (station.id === 'fence' && !this.isHoldingKind(local, 'cyber_stash') && !this.isHoldingKind(local, 'lab_sample') && this.looseLoot(local)) return null;
     // these counters take no goods from your hands, so loot by the desk always comes first
     if ((station.id === 'loan_shark' || station.id === 'bait_shop' || station.id === 'cracker') && this.looseLoot(local)) return null;
