@@ -114,6 +114,8 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     fish: shape({ mullet: amount, bass: amount, butterfly: amount }),
     catches: list(shape({ fish: oneOf(FISH), lb: amount })),
     fishRecords: table(amount),
+    notoriety: shape({ bestJumpM: amount, highestHeatEscaped: amount, biggestScore: amount, seq: amount, dispatches: list(shape({ id: amount, text, day: amount })),
+      cleanGemTake: maybe(amount), cleanBankTake: maybe(amount), returnStreak: maybe(amount), bestReturnStreak: maybe(amount) }),
     launderedTodayByFront: table(amount),
     frontSafes: table(shape({ dirty: amount, loadSec: amount, paid: amount })),
     storedRoadCars: table((v, car) => owned(cargo, isKnown, `cargo:${car}`)(v, car)),
@@ -129,6 +131,10 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
       payoutClean: (v) => (v === undefined ? FREIGHT_JOBS[0].payoutClean : amount(v, '')),
       traveled: maybe(amount), transitSec: maybe(amount) })),
     activeSmuggleRun: maybe(shape({ dropSiteId: text, dropName: text, crates: amount, delivered: amount, payPerCrate: amount })),
+    getaway: shape({ night: amount, taken: list(text),
+      run: maybe(shape({ id: text, carId: text, stage: oneOf({ pickup: 1, drive: 1 }), leftSec: between(-1, 1e4), seen: amount, damage: between(0, 1e3) })) }),
+    activeRaid: maybe(shape({ frontId: text, frontName: text, x: place, z: place, timeRemainingSec: between(0, 1e4), active: flag,
+      toSafeSec: (v) => between(0, 1e4)(v, '') ?? null, officersLeft: (v) => whole(1, 2)(v, '') ?? null })),
     streetOrders: (v) => {
       const inbox = readStreetOrderInbox(v, DEAD_DROPS.map((id) => ({ id, label: DEAD_DROP_NAMES[id] })));
       return { ...inbox, offers: list(shape({ basePayDirty: between(1, 1e4), deadlineSec: between(1, 1e4), remainingSec: between(0, 1e4) }))(inbox.offers, '') };

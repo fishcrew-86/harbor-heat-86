@@ -4,6 +4,7 @@ import { nightGlowOf } from './atmosphere';
 import { surfaceHints } from './surfaceHints';
 import { LAMP_FRAGMENT, LAMP_UNIFORMS } from './lampLight';
 import { nearGroupOf } from './nearDetail';
+import { TRIM_UNIFORMS, TRIM_VERTEX } from './farTrim';
 import { collectKept } from './staticBatcher';
 
 /**
@@ -139,7 +140,7 @@ function packMaterial(key: string, m: THREE.MeshStandardMaterial, sheet: Picture
   const made = own;
   made.clone = () => { const copy = new THREE.MeshStandardMaterial().copy(made); return Object.assign(copy, { onBeforeCompile: made.onBeforeCompile, customProgramCacheKey: made.customProgramCacheKey, clone: made.clone }) as typeof made; };
   own.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, LAMP_UNIFORMS);
+    Object.assign(shader.uniforms, LAMP_UNIFORMS, TRIM_UNIFORMS);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute vec4 paint; // colour, roughness
@@ -151,7 +152,9 @@ varying vec2 vShine;
 varying vec3 vGlow;
 varying vec3 vLampAt;
 varying float vLamp;
-varying float vUnlit;`)
+varying float vUnlit;${TRIM_VERTEX}`)
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n\tvec3 eased = position;\n\teaseTrim(eased, objectNormal);')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\ttransformed = eased;')
       .replace('#include <project_vertex>', `#include <project_vertex>
 	vec4 bytes = floor(lit * 255.0 + 0.5);
 	float day = (bytes.x * 16.0 + mod(bytes.z, 16.0)) / 4095.0, night = (bytes.y * 16.0 + floor(bytes.z / 16.0)) / 4095.0;
@@ -344,7 +347,7 @@ function createDye(): { words: Uint32Array; use: (look: Look) => void; corner: (
 }
 
 /** Out here, as a function made inside `join` would keep all of its working memory */
-function letGo(this: THREE.BufferAttribute): void {
+function letGo(this: THREE.BufferAttribute | THREE.InterleavedBuffer): void {
   this.array = this.array.slice(0, 0);
 }
 
@@ -362,13 +365,14 @@ function join({ items, corners, material }: Pack): THREE.BufferGeometry {
   const [turn, uvM] = [new THREE.Matrix3(), new THREE.Matrix3()];
   const v = new Float64Array(9); // a triangle's corners
   const dye = createDye();
-  let used = 0, out = 0;
+  let used = 0, out = 0, trims = false;
   // plain numbers throughout: this runs for millions of corners while the game loads
   for (const { mesh, look, at } of items) {
     const g = mesh.geometry, src = mesh.material as THREE.MeshStandardMaterial;
     const pos = numbers(g.attributes.position)!, nor = src.flatShading ? null : numbers(g.attributes.normal);
     const col = look.corners ? numbers(g.attributes.color) : null, uv = painted ? numbers(g.attributes.uv) : null;
-    const ids = g.index?.array;
+    const ids = g.index?.array, relief = g.attributes.relief?.array;
+    trims ||= !!relief;
     const map = mapsOf(src).find(Boolean);
     if (map) uvM.copy(tiling(map));
     const U = uvM.elements;
@@ -397,7 +401,7 @@ function join({ items, corners, material }: Pack): THREE.BufferGeometry {
             ox = N[0] * x + N[3] * y + N[6] * z; oy = N[1] * x + N[4] * y + N[7] * z; oz = N[2] * x + N[5] * y + N[8] * z;
             long = Math.sqrt(ox * ox + oy * oy + oz * oz) || 1;
           }
-          i8[b + 12] = Math.round((ox / long) * 127); i8[b + 13] = Math.round((oy / long) * 127); i8[b + 14] = Math.round((oz / long) * 127); i8[b + 15] = 0;
+          i8[b + 12] = Math.round((ox / long) * 127); i8[b + 13] = Math.round((oy / long) * 127); i8[b + 14] = Math.round((oz / long) * 127); i8[b + 15] = relief ? relief[id] : 0; // see farTrim.ts
           if (col) { const i = id * col.wide; dye.corner(col.of[i] * col.scale, col.of[i + 1] * col.scale, col.of[i + 2] * col.scale); }
           u32[w + 4] = dye.words[0]; u32[w + 5] = dye.words[1]; u32[w + 6] = dye.words[2];
           if (painted) {
@@ -429,7 +433,12 @@ function join({ items, corners, material }: Pack): THREE.BufferGeometry {
   };
   const bytes = (from: number) => part(from, 1, new Uint32Array(used)).buffer;
   geometry.setAttribute('position', new THREE.BufferAttribute(part(0, 3, new Float32Array(used * 3)), 3));
-  geometry.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(bytes(3)), 4, true));
+  if (trims) {
+    const both = new THREE.InterleavedBuffer(new Int8Array(bytes(3)), 4);
+    geometry.setAttribute('normal', new THREE.InterleavedBufferAttribute(both, 3, 0, true));
+    geometry.setAttribute('relief', new THREE.InterleavedBufferAttribute(both, 1, 3, false));
+    both.onUpload(letGo);
+  } else geometry.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(bytes(3)), 4, true));
   geometry.setAttribute('paint', new THREE.BufferAttribute(new Uint8Array(bytes(4)), 4, true));
   geometry.setAttribute('glow', new THREE.BufferAttribute(new Uint8Array(bytes(5)), 4, true));
   geometry.setAttribute('lit', new THREE.BufferAttribute(new Uint8Array(bytes(6)), 4, true));
@@ -439,6 +448,6 @@ function join({ items, corners, material }: Pack): THREE.BufferGeometry {
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   // once the graphics card has them, the browser's own copies would only take up memory (a lost card reloads the page)
-  for (const a of [...Object.values(geometry.attributes), geometry.index!] as THREE.BufferAttribute[]) a.onUpload(letGo);
+  for (const a of [...Object.values(geometry.attributes), geometry.index!] as THREE.BufferAttribute[]) if (a.isBufferAttribute) a.onUpload(letGo);
   return geometry;
 }
