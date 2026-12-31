@@ -84,10 +84,10 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     name: 'apex pawn: a front is never a heist target, and nobody can shake it down',
     run: (h) => {
       const { city } = h.sim, front = frontOf(h), me = h.sim.getLocalAgent();
-      const flats = city.placements.heist_apt_breach.siteId;
-      const bought = { ...city, frontBusinesses: [...city.frontBusinesses, { ...front, id: 'front_flats', buildingId: flats }] };
+      const lab = city.placements.heist_synchem_lab.siteId;
+      const bought = { ...city, frontBusinesses: [...city.frontBusinesses, { ...front, id: 'front_lab', buildingId: lab }] };
       const refused = validateCitySpatialInvariants(bought).issues.filter((i) => i.code === 'FRONT_IS_TARGET').map((i) => i.entityId).join();
-      expect(refused === 'front_flats', `the map check should refuse only a front in a building you can rob, got "${refused}"`);
+      expect(refused === 'front_lab', `the map check should refuse only a front in a building you can rob, got "${refused}"`);
 
       if (h.sim.getLocalVehicle()) h.press('enter_exit');
       me.masked = true;

@@ -227,14 +227,14 @@ export interface HeistNodeDef {
   name: string;
   district: string;
   tier: 1 | 2 | 3;
-  kind: 'apartment_breach' | 'lab_vault' | 'bank_vault';
+  kind: 'lab_vault' | 'bank_vault';
   x: number;
   baseY: number;
   z: number;
   requiredTool: UtilityToolId | null;
   jammerSupported: boolean;
   durationSec: number;
-  rewardKind: 'dirty_cash' | 'vault_duffel' | 'cyber_stash';
+  rewardKind: 'vault_duffel' | 'cyber_stash';
   rewardValue: number;
   heatGain: number;
 }
