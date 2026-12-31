@@ -196,7 +196,12 @@ export const lockPickScenarios: { name: string; run: (h: AgentHarness) => void |
       h.hold({ mouseX: 0, mouseY: -120 }, 0.4);
       const lift = s.lift;
       expect(lift > 0.05 && Math.abs(me.yaw - yaw) < 0.01, `the mouse works the pick, not your head: lift ${lift.toFixed(2)}`);
+      deliverFixture(h.sim, 'sidearm');
+      me.masked = false;
+      h.wait(6.5); // past the hint's own pause
+      const hints = () => h.sim.sandbox.eventLog.filter((e) => e.text.includes('draw a weapon')).length, before = hints();
       h.hold({ aim: true, mouseX: 500 }, 0.5);
+      expect(hints() === before, 'looking round is not reaching for a gun');
       expect(Math.abs(me.yaw - yaw) > 0.3 && s.lift === lift && h.sim.locks.active === s, 'holding right click turns your head, and the pin stays where it was');
       h.hold({ throttle: 1 }, 0.4);
       expect(!h.sim.locks.active && car.locked && !car.alarmSec, 'walking off leaves the car as it was');
