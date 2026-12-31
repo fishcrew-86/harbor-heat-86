@@ -43,7 +43,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ## ADR-006: Full Action Heist Combat & Police Escapes
 - **Status:** Locked
-- **Decision:** Retain full action heist combat — armed shootouts with Cyber-Precinct Police & rival street crews alongside high-speed vehicle escapes, bridge lockdowns, canal stunt jumps, and hideout raids.
+- **Decision:** Retain full action heist combat — armed shootouts with police & rival street gangs alongside high-speed vehicle escapes, bridge lockdowns, canal stunt jumps, and hideout raids.
 
 ---
 
@@ -61,7 +61,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ## ADR-008: *Cartel Pilots Wanted* Mechanics Integration
 - **Status:** Locked (Target: Milestones 1 & 3)
 - **Features Adopted:**
-  1. **Arcade Smuggler Aircraft & Offshore Drop Zones (M1):** Flyable low-poly smuggler bush plane / cyber-hopper launching from the Harbor Airstrip/Pier to offshore islands/barges & rooftop drop zones (letting crews fly contraband over bridge lockdowns).
+  1. **Arcade Smuggler Aircraft & Offshore Drop Zones (M1):** Flyable low-poly smuggler bush plane launching from the Harbor Airstrip/Pier to offshore islands/barges & rooftop drop zones (letting crews fly contraband over bridge lockdowns).
   2. **Physical Cargo Weight & Handling Physics (M1):** Loading crates into vans, box trucks, or aircraft affects acceleration, braking, turn radius, and plane takeoff/balance.
   3. **Multi-Crew Co-op Roles (M3):** Pilot/driver + passenger roles (mid-flight cargo dropper, patrol spotter, bay-door gunner).
   4. **Aircraft Upgrades & Hangar Fleet (M3):** Upgrade engine thrust, cargo racks, armor, and radar stealth.
@@ -71,15 +71,15 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ## ADR-009: *Probably Stolen: Cyberpunk Shopkeeper Sim* & "Play Your Way" Side Hustles
 - **Status:** Locked (Target: Milestones 2 & 3)
 - **Features Adopted:**
-  1. **Playable Shady Storefront & Appraisal/Fencing (M2):** Live shop counter where NPCs bring in "probably stolen" cyber-tech & scavenged gear — appraise true value, haggle, and flip (or fence heist loot) while dodging surprise police inspections.
-  2. **Player Hustle Specialties (M2):** Starting career perks/flavors (Fence, Cyber-Chemist, Hydro/Aqua Grower, Gunsmith, Smuggler Pilot, Freight Hauler) that give each friend a unique identity without locking anyone out.
-  3. **Chemistry Lab & Purifying (M2):** Cook and purify cyber-stims/compounds for higher purity tiers and max profit.
+  1. **Playable Shady Storefront & Appraisal/Fencing (M2):** Live shop counter where NPCs bring in "probably stolen" electronics & scavenged gear — appraise true value, haggle, and flip (or fence heist loot) while dodging surprise police inspections.
+  2. **Player Hustle Specialties (M2):** Starting career perks/flavors (Fence, Chemist, Hydro/Aqua Grower, Gunsmith, Smuggler Pilot, Freight Hauler) that give each friend a unique identity without locking anyone out.
+  3. **Chemistry Lab & Purifying (M2):** Cook and purify stimulants/compounds for higher purity tiers and max profit.
   4. **Indoor Hydroponic Farms & Plant Genetics (M2):** Grow indoor strains and splice/select plant genetics.
   5. **Water Purity / Hydro-Farming (M2):** Purify water to high-grade purity for premium sale or farm quality.
   6. **Aquaculture / Fish Farming (M2):** Raise multiple exotic fish species in hideout tanks for lucrative harbor/diner markets.
   7. **Keycard Cloning (M3):** Copy stolen/found security keycards for vault access, locked crate cracking, or black-market fencing.
-  8. **CSGO-Style Locked Crates (M3):** Crack smuggled locked crates with an animated roll/reveal for rare cyber-loot, parts, or scrap.
-  9. **Shady Trading Card Shop (M3):** Buy/sell cyberpunk collectible card packs & booster boxes, including **counterfeit / re-sealed / weighted boxes**. Players get tactile inspection tools (precision weight scale, UV/seal check) to spot fakes — and can choose to run an honest shop or **bluff/lie to customers** when flipping counterfeit/weighted packs (risking reputation/heat!).
+  8. **CSGO-Style Locked Crates (M3):** Find smuggled locked crates and pay a hidden **Cracker** to open them, with an animated roll/reveal for rare loot, parts, or scrap. He works in the tunnels (ADR-035); a chalk mark on the crates matches marks sprayed on the walls that lead to him, and he goes on the map once met. Crates are a **gamble, not a hustle**: like the casino they lose money on average, so ADR-002's promise of a living does not cover them. Prizes are things from 1986.
+  9. **Shady Trading Card Shop (M3):** Buy/sell collectible card packs & booster boxes, including **counterfeit / re-sealed / weighted boxes**. Players get tactile inspection tools (precision weight scale, UV/seal check) to spot fakes — and can choose to run an honest shop or **bluff/lie to customers** when flipping counterfeit/weighted packs (risking reputation/heat!).
 
 ---
 
@@ -92,13 +92,13 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ## ADR-011: Corner GPS Minimap
 - **Status:** Locked
 - **Decision:** Add a **corner GPS minimap** as a quality-of-life feature. Players set a **waypoint on the minimap**, and the minimap draws a **pathfinding route** to it. The minimap **replaces** the diegetic folded-paper `[M]` Scouting Map **and** the 3D waypoint light-beam; both are removed in the same PR that ships the minimap (not before, so navigation never has a gap). The Top Compass Bar, neon landmarks, and Bridge Status Gantries stay.
-- **Rationale:** GPS-style navigation is expected quality of life in a cyberpunk driving/heist game, and the crew preferred it over sightline-only navigation.
+- **Rationale:** GPS-style navigation is expected quality of life in a driving/heist game, and the crew preferred it over sightline-only navigation.
 - **Considered Options:** In-world neon route line + compass arrow (no corner map); corner minimap that is opt-in/off by default; keeping `[M]` alongside the minimap. Chose a single always-available corner minimap to keep one navigation surface.
 
 ---
 
 ## ADR-012: 1980s Crime Style & *Harbor Heat '86* Name
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:** The game is renamed **Harbor Heat '86** (the town is **Harbor City**; the GitHub repo is renamed `harbor-heat-86`). Its look becomes a **low-poly 1980s harbor town** instead of cyberpunk: pastel facades, period storefront neon, sodium-vapour street lamps, 1980s wardrobe (sport jackets over tees, jeans, aviators) and a full **day/night cycle** driven by the in-game clock (pastel morning, hard noon, golden hour, magenta sunset, navy night). No flying traffic, rain-slick chrome or cyberware visuals. ADR-003's **map layout** (Outskirts / Canal & Crossings / City Core / Offshore) is unchanged; only the art direction changes.
 - **Rationale:** A convincing cyberpunk look needs a large asset and VFX budget the crew can't emulate with procedural low-poly geometry. A 1980s style reads well with simple shapes, flat colours and good lighting, and is far cheaper to build and keep consistent.
 - **Considered Options:** Keep cyberpunk and invest in a neon/VFX pass (rejected: too expensive to reach AA quality); realistic modern day (rejected: less identity than the 1980s).
@@ -106,31 +106,29 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-013: Hosted Persistent Town & Join-Code Multiplayer
-- **Status:** Proposed
-- **Decision:** Friends play together by opening the game's URL in a browser and entering the **crew code**. There is no download, install or account. One **game server** (Node + Colyseus, the pattern used in *Clutch Up*) serves the built game and the multiplayer from a single address, and it hosts **one persistent Harbor City per server**. There are no rooms to browse, no matchmaking and no game modes: the crew code only keeps strangers out.
-  - **Ownership split:**
-    - **Each client owns** its own on-foot and vehicle/aircraft physics, plus the camera, HUD and audio, and sends snapshots about 20 times a second.
-    - **The server owns** everything players share, ticking the world half of `GameSimulation` at 60 Hz: police and gang bots, items and crates (pickups and drops arrive as requests the server can refuse), heists, jobs, raids, bridge lockdowns, and every player's Hideout Bay, Clean and Dirty Cash, and owned vehicles. It saves them to disk so the town persists between sessions.
-  - **Code layout:** the repo becomes `client` / `server` / `shared` packages. The simulation and the message protocol live in `shared`, so the same code runs in the browser, on the server and in the headless harness. The server rejects any message that fails the shared validators.
+- **Status:** Locked
+- **Decision:** Friends play together by opening the game's URL in a browser and entering the **crew code**. There is no download, install or account. One **crew server** (Node, with its own small WebSocket code and no framework) serves the built game and the multiplayer from a single address, and it hosts **one persistent Harbor City per server**. There are no rooms to browse, no matchmaking and no game modes: the crew code only keeps strangers out.
+  - **Who owns what:**
+    - **Each player's game owns** its own player, vehicles, health, money and Hideout, and the police chasing that player. Friends see these and can affect them: a shot, a ram or a helping hand is sent to the owner's game, which checks it and applies it.
+    - **One player's game runs** what moves for everyone, such as pedestrians, traffic and a shared robbery. When that player leaves, another game carries on from where it was.
+    - **The server owns** the crew code, who has which garage, bought homes, the Town Clock and the loot on the ground, and decides who gets each dropped item. It saves these to disk.
+  - **Every message is checked twice:** by the server's validators, and by the game it is meant for. No game takes a friend's word for damage, money or loot.
+  - **Saves:** each career is saved in the player's own browser for now. Moving careers to the server is the next step, because a lost browser or a new address loses the save.
   - **Join and leave:** a late joiner gets a full world snapshot. A dropped player keeps their slot for a short reconnect window, after which anything they were carrying drops in the world.
-  - **Hosting:** a crew member hosts the server (a Docker image is provided). For the MVP, a crew member runs it at home and friends reach it through a Cloudflare tunnel.
-  - **Removed:** `net/roomSync.ts` (BroadcastChannel and the `?ws=` URL relay), the browser-elected host, and `localStorage` as the save of record (each player's existing save is imported once).
-  - **Local testing stays one step:**
-    1. `npm run dev` starts the game server and Vite together. Every browser tab on that URL is another player in a local town. There is no crew code, account or secret, and saves go to a git-ignored `data/` folder.
-    2. `launch-harbor-heat.cmd` stays double-click. It runs the **same game server** on `127.0.0.1`, so a local game takes the same code path as the hosted one.
-    3. `?solo` runs the whole simulation in the browser with no server, for quick single-player feature work.
-    4. The agent harness, `npm run test:scenarios` and `npm run verify:spatial` stay in-process with no network. A new multi-client scenario (2–3 harness clients against an in-process server) becomes part of `npm run test:scenarios` and the Milestone 1 co-op smoke-test gate.
-- **Rationale:** The crew wants friends to drop in from a link, the way *Clutch Up* works. BroadcastChannel only links tabs in one browser. A relay alone would leave each player in a different world: every client runs its own cops, crates and heists. A host chosen among the players' browsers ends the town when that tab closes, contradicting ADR-001's persistent town. It also lets any player spoof being host. A server that owns the shared world fixes all of this. Keeping each player's own driving on their own client keeps controls responsive without prediction or rollback netcode, which is overkill for 2–3 friends. `GameSimulation` already runs headless in Node for the harness, so moving the world onto the server is a refactor, not a rewrite. This does not bring back ADR-001's cut "lobby modes": there is one town and no mode select or matchmaking.
+  - **Hosting:** a crew member hosts the server, at home or on a small machine with the Docker image, and friends reach it through a tunnel with a fixed address.
+  - **Without a server,** two tabs in one browser still link up directly, for quick local testing. Anything that needs one judge, such as handing over cash, only works with a crew server.
+  - **Tests:** the co-op scenarios play whole games through the real server code, in-process, as part of `npm run test:scenarios`.
+- **Rationale:** The crew wants friends to drop in from a link. Letting each game own its own player keeps driving and shooting responsive without prediction or rollback, which would be overkill for 2–3 friends who trust each other. A server that owns the clock, homes and loot keeps the town going when everyone leaves, and stops one item ending up with two people. This does not bring back ADR-001's cut "lobby modes": there is one town and no mode select or matchmaking.
 - **Considered Options:**
-  - Finish `roomSync.ts` as a pure relay (rejected: players would not share cops, loot or heists).
-  - Make one player's browser the host over a relay (rejected: the world ends when the host leaves, and the host is easy to spoof).
-  - Run everything on the server, players' own vehicles included (rejected for now: driving would need client-side prediction to feel good).
+  - Colyseus, with the server running the whole town (not built: sharing each system between the players' games came sooner, and the server stays small enough for a Raspberry Pi. Look again if friends' towns drift apart or cheating becomes a problem).
+  - A plain relay with no server of record (rejected: homes and loot would vanish with the last player).
+  - Everything on the server, players' own vehicles included (rejected: driving would need client-side prediction to feel good).
   - Rooms with a fresh join code per session, like *Clutch Up* (rejected: the town would reset each session).
 
 ---
 
 ## ADR-014: Placeable Hideout Items Replace the Universal Hideout Terminal
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:** There is no universal Hideout Terminal. Everything a hideout offers comes from **placeable items** the player owns and places there. The starter garage comes with a table, a chair, a **crusty laptop** and a **dirty mattress**. The laptop opens the **Darkweb Storefront**, which sells legit and illicit items for the hideout. Orders are delivered to an alley **Dead-Drop**, and large items need a big enough vehicle (van, box truck, or semi with trailer) to bring home. Sleeping in your bed heals you and gives a **Well Rested** bonus, but never changes the time of day. **Loan Shark Debt** is paid in person at the loan shark.
 - **Rationale:** The [U] terminal worked anywhere in the city (blind QA pass, Dec 2026), so the hideout had no reason to exist as a place and every purchase was risk-free. Placeable items give the hideout a physical identity and an upgrade path, and dead-drop delivery turns shopping into a short, risky trip that fits the Schedule I loop (ADR-007).
 - **Considered Options:** Keep the terminal but lock it to the hideout (rejected: still one abstract menu with nothing to build); instant delivery to the hideout (rejected: no gameplay or risk).
@@ -138,36 +136,36 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-015: Physical Cash, Exposure, and Confiscation of Unhidden Illicit Goods
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:**
   - **Cash is physical.** Clean Cash splits into the **Wallet** (on you, can be robbed) and the **Bank** (safe). Dirty Cash exists on you, at your hideout, or in a front's safe.
   - **Busts** take **all** the Dirty Cash on you, at most **one** contraband tool, and all weapons and illicit cargo, which lie in a **Seized Duffel** near the spot for five minutes, for you or a friend to take back (#804). Job cargo is lost; legit cargo is kept. Your vehicle is **impounded** until a fee is paid only if you were caught in it, or you drove it while wanted and left it within 24 m of where you were caught; any other stays where it was, unsearched (only an island dock's boat, if wrecked or still out there, is brought to town). You wake up in a police cell and choose: pay a **Bond** from Clean Cash (Wallet, then Bank; it grows with Heat and what they found, $1,000 at least, so it always costs more than the hospital), or do **Community Service**: an orange vest and one bag of six pieces of litter, found around town without markers and put in a city bin. Friends can help fill it, or hand over cash for the bond through the bars. Or **wait for your crew**: a friend at the cell door breaks it open, slowly and quietly with a Lockpick or fast and loudly with a Crowbar. You then owe nothing for this bust, but you are both wanted at three stars at least. Until that is done the police hold your vehicle keys and your Bank is frozen. A bust never adds Loan Shark Debt. A cab offers a cheap ride back into town.
   - **Exposure** measures how much the police can tie crimes to you personally. Being caught with Illicit Goods raises it (ADR-027). It decays slowly over time and faster through bribes, changing your look, moving hideouts, community service and legit work.
   - **Hideout Raids** become more likely as Exposure rises. They confiscate all illicit goods and dirty cash that the player has not put in **Hidden Storage**. The starter garage has little hidden storage; upgraded hideouts add hidden storage and secret rooms.
-  - **Going down** (0 health) sends you to the hospital with a bill; you lose illicit goods and dirty cash on you, and a gang that downs you also takes the clean cash in your Wallet. A player in a party is knocked first and can be revived (ADR-032).
+  - **Going down** (0 health): you are critically injured, and a friend can help you up (ADR-032). If nobody does, police shooting you ends in a **Bust**. A friend's shot or car costs nothing at low Heat (ADR-032). Gangs and accidents end in the hospital with a bill; you lose illicit goods and dirty cash on you, and a gang that downs you also takes the clean cash in your Wallet.
   - **Dirty Cash vs. Clean Cash (#729):** Dirty Cash comes from bank/vault/Big Score heists and money printers, and **cannot be spent** directly on items, tools, fronts, or property. Mugging pedestrians at gunpoint and selling illegal goods (Fence, Tunnel Fence Truck, street orders) pay **Clean Cash**.
-  - **Laundering (#729):** Happens through **Front Businesses** (steady, capped daily, raid risk; Dirty Cash sits in the front's safe and reaches the Bank bit by bit) **or** by **gambling Dirty Cash at the Pierlight Casino** (risky; winnings and push rebates pay out in Clean Cash).
+  - **Laundering (#729):** Happens through **Front Businesses** (steady, capped daily, raid risk; Dirty Cash sits in the front's safe and reaches the Bank bit by bit) **or** by **gambling Dirty Cash at the Pierlight Casino** (fast and risky, up to a daily limit). Slot machines, tables and every other game there take Dirty Cash directly for each play and pay winnings in Clean Cash. Chips are only part of the game being played: none are bought ahead or cashed in later, so no money is cleaned without being bet. Every game there has the real game's odds, so the house wins over time. The casino takes only so much Dirty Cash from each player a day, so a Front stays worth owning. Two days in every seven are **High Roller days**, when it takes more.
 - **Rationale:** In the blind QA pass, busts cost nothing (cash untouched, vehicle repaired, heat reset), the mask only added heat, and the hideout was perfectly safe, so the crime loop had no stakes. Making cash and goods physical gives every carry, stash and hideout upgrade a meaning. Exposure separates *how hot you are right now* (heat) from *how much the police know about you* (Exposure), which gives the mask and legit work (Play Your Way, ADR-001) a real purpose. Builds on ADR-006's hideout raids.
 - **Considered Options:** Take a fixed share of an abstract dirty-cash balance on bust (rejected: no reason to stash); take a share that grows with Heat (rejected in #804: cash on you should be at real risk, and the stash is there for it); impound every car nearby (rejected in #804: a car parked away from any crime did nothing wrong); a fine with the shortfall as debt (rejected in #804: community service gets a broke player going again); drive hideout raids from heat (rejected: heat already resets on bust, and the mask would have no long-term effect); keep busts free (rejected: no risk in the crime loop).
 
 ---
 
 ## ADR-016: Map Rebuild & Site/Placement
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:** Rebuild Harbor City from hand-authored terrain, roads, blocks and landmarks. Expand parameterized building archetypes deterministically into meshes, colliders, Sites and validation data. Bind gameplay features explicitly to named nodes on Sites. Migrate the current map first, preserving feature locations and behavior. Prototype block scale and one complete vertical route together. See [Map Spec](MAP_SPEC.md).
 - **Rationale:** Explicit placement keeps game systems portable between layouts. Testing streets and elevated routes together lets the player experience determine their scale.
 
 ---
 
 ## ADR-017: Cash-Out Ladder
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:** Provide Sites for local cash-outs at the pawn shop, fence van stops, and the underground Tunnel Fence Truck (#712), a mid-range cash-out at the container port berth, and long-range cash-outs via the airstrip and hangars. Selling illegal goods at cash-outs pays Clean Cash (#729). Later issues define buyers, schedules and off-map flights.
 - **Rationale:** Each distance gives players a different trip through the city. Individual income paths remain self-contained.
 
 ---
 
 ## ADR-018: Hideout Areas & Raids
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:** Give each player an individual starter garage and offer neighbouring units in upgrade areas. Author gates, chokepoints, cover and rooftop overwatch for defensive play. Implement raid behavior in a later issue.
 - **Rationale:** Friends can settle next door while owning their own space. The layouts give each area a distinct set of approaches and defensive positions.
 
@@ -209,7 +207,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-020: Big-Score Interior Layout Template
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:**
   - Every **Big Score** interior (bank, casino-hotel, art gallery, jewelry exchange, armored-car depot, police evidence lockup) follows one layout template, in the spirit of heist games like Payday. The template takes their structure, not their maps; no level copies a real game's layout.
   - **A heist is played, not started.** No heist begins from an "[E] Start" prompt, and no timer alone pays one out. Players get in, deal with what guards the loot, and carry it away.
@@ -226,7 +224,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
     - **From the reference bank (preview branch):** `side_entry` (side door), `back_entry` (rear or alley service door), `roof_access` (where the roof route arrives on the roof), `roof_entry` (the hatch or roof door into the building) and `security_office`.
     - **New with this template:** `getaway`, plus `guard_*` and `camera_*` posts.
     - Quick Stops on `main` have only `front_entry`, `back_room` and `counter`. `back_entry` is a new name for them too: Quick Stops gain it for their back door when they're next touched.
-  - **Reference build:** Harbor Credit Bank on the North Exchange preview (#40; [`src/game/data/harborBank.ts` at c36c5c3](https://github.com/Dudeltron14/harbor-heat-86/blob/c36c5c3a161b0a0fc3e37eee47dac86768ccd587/src/game/data/harborBank.ts), not on `main` yet): public lobby with teller stations, a separate security corridor to the vault, a west side door and rear service door, an east service stair to the roof, and a roof hatch down into security. It has `front_entry`, `counter`, `side_entry`, `back_entry`, `roof_access`, `roof_entry`, `security_office` and `vault`. It still **lacks** `breach`, `getaway`, `guard_*` and `camera_*`; they're added when the bank gets its heist wiring.
+  - **Reference build:** Harbor Credit Bank (`src/game/data/harborBank.ts`): public lobby with teller stations, a separate security corridor to the vault, a west side door and rear service door, an east service stair to the roof, and a roof hatch down into security.
   - **Quick Stops** use a reduced version: a public front with a counter, a back room, and front and back doors.
   - **Review:** this checklist is an **addition** to the Rule 7 blind A/B review, not a replacement. The reviewer compares captures under randomized labels as usual: for a change to an existing building, before against after; for a new building with no "before", the new building against the reference bank from matching views. It is asked about the points above: the zones, the entries, cover, the interior second level and the carry-out route (front approach, each entry, the main room from the mezzanine, the secure room, the carry-out route).
 - **Rationale:** The five remaining Big Scores (#88) are the same kinds of jobs heist games are built around. A shared template keeps them consistent across builders and sessions, gives every job both a quiet and a loud way in, and makes them reviewable against a checklist rather than taste. Building on Sites and Placements keeps heist logic portable to any layout.
@@ -237,7 +235,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-021: Real-Gravity Driving: Take-Off Comes From the Lip Angle
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:**
   - Vehicles fall at real gravity (9.8 m/s²). Nitro is removed: Shift does nothing in a car.
   - The car's body rides on four sprung wheels. It squats under power, dives under braking, leans in turns and drops its wheels in the air.
@@ -256,7 +254,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-022: Hideout Ownership, Moving Day, Item Placement & Hidden Rooms
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:**
   - **Single-Hideout Ownership & Permanent Reservation:** Each player owns **at most one Hideout at a time**. Purchasing a Hideout permanently reserves it for that player even while offline; other players cannot purchase another player's Hideout or another crew's Starter Bay.
   - **Visit-to-Purchase:** Players browse and purchase an unowned Hideout by physically visiting its **For Sale Keypad** and pressing `[E]` to see its tier, Power Limit and Hidden Storage; `[E]` again buys it (For Sale properties are pinned on the GPS/map). There is no remote purchase.
@@ -289,7 +287,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-023: 4-Tier Verticality, Mega-Scale Heist Buildings & OTIS Elevators
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:**
   - **Grand Heist Footprint Scale:** Major heist locations (Casino-Hotel, Art Gallery, Armored-Car Depot, Bank, Jewelry Exchange, Evidence Lockup) and major warehouses are scaled to occupy **50%–75% of their city block**, reserving the remaining 25%–50% for flanking alleys, loading/getaway bays, exterior fire escapes, and street cover (preserving ADR-020's four entries).
   - **The Art Gallery goes first (#858),** ahead of the MVP: a contemporary landmark on its present lot, in smooth curved bands of pale stone like the Guggenheim, with its art kept inside, about 44×22 m with a top floor leaning out over the canal, three gallery floors and a walkable roof (Tier 4). Boats keep a clear channel past it. The other buildings keep their size until after the MVP (#242).
@@ -314,7 +312,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-024: New 3D Models Are Built in Blender With Baku
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:**
   - New 3D models (items, props, machines, furniture, vehicles) are built in headless Blender with [Baku](https://github.com/anomalyco/baku) and loaded as `.glb` files. The script that makes each model is committed in `art/baku/`. ADR-012's low-poly 1980s look is unchanged.
   - Models of things that work, run or open are animated, driven by game state.
@@ -327,7 +325,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-025: Hideout Essentials & a Town Clock That Sleeping Never Moves
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:**
   - **Essentials** are the placeable items that make a Hideout work (ADR-014). They draw no power, and only the owner can use them (ADR-022). Each opens its own Item Screen (ADR-026):
     - **Laptop:** opens the Darkweb Storefront. Orders arrive at an alley Dead-Drop after a short delay; large ones need a van or bigger.
@@ -338,11 +336,11 @@ This document records every locked design decision made for **Harbor Heat '86** 
     - **Fleet Screen:** shows AI vans, routes and jobs live and takes jobs. Hiring, routes and dismissal are in the Fleet app, on the laptop and as a free download on the burner phone. It needs no Fleet Screen.
   - **Starter set:** laptop, dirty mattress, table, chair and a free basic Key Rack. The rest is bought.
   - Each Hideout can have one active bed, one Cash Stash and one Tool Locker. Spare units stay packed and add no capacity.
-  - Players can own one of each utility tool and carry three at a time. A fourth requires a placed Tool Locker. Without one, refuse the purchase before charging. Players can replace confiscated tools. On older saves, keep any excess tools in a reserve at home until a locker is placed. Contraband there remains at risk in raids.
+  - Players can own one of each utility tool and carry three at a time, until the Inventory (ADR-026) replaces that limit with space. A fourth requires a placed Tool Locker. Without one, refuse the purchase before charging. Players can replace confiscated tools. On older saves, keep any excess tools in a reserve at home until a locker is placed. Contraband there remains at risk in raids.
   - A manual deposit moves only as much Dirty Cash as the Cash Stash can hold. The player keeps the rest, including the entire amount if there is no stash. Packing requires an empty stash with no pending payouts. A direct swap transfers the balance and pending reservations automatically if both fit. Otherwise leave the original stash and balance in place.
   - An AI smuggling van can depart only if the Cash Stash has room for the expected payout. Reserve that space at dispatch so other vans and manual deposits cannot use it twice. Release the reservation when the run pays out or ends without payment.
   - Players can sell old beds, empty Cash Stashes and printers for 50% of the price they paid, in the original currency. Free starter items have no resale value. Players can pack and redeploy their last laptop for free but cannot sell or discard it.
-  - **Time:** the town clock belongs to the server and never pauses while the server runs. A day lasts about 24 minutes (tunable in playtests). Nowhere on the map stops time.
+  - **Time:** the town clock belongs to the server and runs while the server does. A day lasts about 24 minutes (tunable in playtests). Nowhere on the map stops time; the one pause is the menu of a player alone in town (ADR-034).
   - **Offline:** everything an offline player owns or owes freezes: Hideout, printers, AI vans, Front revenue, Loan Shark Debt and Hideout Raids. No raid starts while they are away. Their own day moves on after a full day of their own play time.
   - **Coming back:** reloading or reconnecting within two real hours resumes the previous session: same place, carried items and active jobs. After two hours or more away, it isn't resumed. A Front Raid already under way doesn't wait either way: time away counts against it, and once the officers would have had the safe open, the player comes back to an emptied safe.
   - **Raids** can take everything in the Cash Stash, plus weapons and contraband tools (Cloned Keycard, Alarm Jammer, Thermal Vault Drill) in the Tool Locker. Hidden Storage protects only what the player puts in it. The Mask and Lockpick Kit are legal and never seized.
@@ -354,14 +352,14 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-026: Menu Style & a Sized-Grid Inventory
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:**
   - **Scope:** menus only. The HUD keeps its current look.
   - **Look:** every menu follows the Burner Phone: chunky 1986 plastic, dark LCD screens, bright app icons and our own fonts. Money keeps the HUD's colours: green for Clean Cash, gold for Dirty Cash.
   - **Item Screens:** every usable item and counter opens its own screen, shaped like the object: a laptop, a steel locker, a key board, a cash register, a clipboard. The world stays in view and time keeps going.
   - **One key:** **[E]** opens the screen, **[E]** again does its main action, and **Esc** closes it. [E] never undoes what you just did, and a quick double tap only opens. Picking things up, doors and vehicles stay a single press. There is no menu that works away from its item.
   - **Laptop:** three apps. **Darkweb** sells, **Orders** tracks the parcel, **Hideout** shows power and items not placed yet.
-  - **Laundering** happens at a Front's cash register, and only at Fronts.
+  - **Laundering** at a Front happens at its cash register. The casino's tables are the only other way (ADR-015).
   - **Inventory:** items take squares by size and can be rotated; small goods and cash stack. Everyone has pockets, and a worn Backpack adds space. The game doesn't pause.
   - **Worn gear:** two weapons, armour, mask and Backpack, using no grid space.
   - **Quick Bar:** 3 slots shared by weapons and tools, shown in the HUD's Hands panel. Only what is on it can be used; the worn mask doesn't need a slot. Any number of tools can be carried if they fit.
@@ -378,13 +376,13 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-027: Suspicion, Search Zones & Slipping Away
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:**
   - **Crimes heat up a place first.** Masked people, bodies, breaking glass and loud shots make civilians and police suspicious. Suppressed shots are silent.
   - **Civilians phone it in.** They need a moment to notice and about 10 seconds to call. Leaving their view in time, or stopping the call, stops the report.
   - **A report opens a Search Zone:** a circle on the minimap that police search. More finds raise its level; otherwise it fades.
   - **Being seen makes the Heat yours.** It follows you until you break every officer's line of sight and leave the Search Zone. Changing car unseen helps, and the Outskirts still cool Heat.
-  - **The Mask makes you a criminal.** Without it you are a civilian: you can carry guns and illegal tools but not take them out, and can't start heists or robberies. Driving crimes work either way. You can put it on anywhere, but wearing it is suspicious and it only comes off at your own Hideout or in a Bust. It doesn't reduce Heat.
+  - **The Mask makes you a criminal.** Without it you are a civilian: you can carry guns and illegal tools but not take them out, and can't start heists or robberies. Driving crimes work either way. You can put it on anywhere, but wearing it is suspicious and it only comes off at your own Hideout, in a Bust or at the hospital. It doesn't reduce Heat.
   - **Police Stops:** police can search a civilian in a Search Zone, after a driving offence, or with obvious loot in hand. The search is automatic, with a progress bar that later tools can affect. Leaving early gives you Heat.
   - **Exposure** rises only when police catch you with Illicit Goods, masked or not.
 - **Rationale:** Heat used to land on the player for crimes nobody saw, so being careful earned nothing. Heating the place first rewards quiet play, gives a chance to fix mistakes, and keeps detection a change of pace instead of a failure.
@@ -393,7 +391,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-028: Personal Road Vehicles, Registration and Pickup
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:**
   - Browse road vehicles on the laptop and buy them in person at a dealership. Players keep the free Crew Sedan and Bayline box truck permanently.
   - A Vehicle Fixer can register stolen civilian road vehicles. Player-owned, fleet, police and mission vehicles are ineligible. Registration costs 40% of the dealer price in Dirty Cash, preserves damage and ends eligibility for a Chop Shop payout.
@@ -407,7 +405,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-029: Guard & Police AI: Behavior Trees on a Fixed Step, Yuka for On-Foot Steering
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:**
   - **Two layers.** A **Mistreevous** behavior tree decides what an NPC does (heist guard: patrol, notice, investigate, chase, search, return; police: patrol, roadblock, pursue, raid). Raid leaves follow ADR-018 and ADR-025: a raid never starts against an offline player, and its timers pause with the town clock. **Yuka** supplies on-foot steering (seek, arrive, obstacle avoidance), vision cones and short-term memory. Trees are text definitions kept in data, so tuning needs no code change.
   - **The sim stays authoritative and deterministic.** Each tree is stepped once per 60 Hz sim step, with `getDeltaTime` fixed at 1/60 and `random` set to the sim's seeded RNG. Yuka entities are updated by hand with `update(1/60)`. Its `EntityManager`, its `Time` clock, wander and navmesh random picks are not used. The game server runs all NPC AI as part of the world half of `GameSimulation` (ADR-013); clients only receive the results. The AI code and its libraries live in `shared`, so the server, the browser's `?solo` mode and the headless harness run the same trees.
@@ -423,7 +421,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-030: Jolt Physics for Vehicles, People and the World
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:**
   - The game moves from hand-written physics to Jolt Physics (its WebAssembly build). Today cars, boats, planes and on-foot movement each have their own custom code in `src/game/sim/`.
   - One shared physics module owns the Jolt world. It loads the same way in the browser and in the headless Node harness, and the sim waits for it before the first step.
@@ -439,7 +437,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-031: In-Game Radio From Offline-Generated Music
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:**
   - Vehicles get a radio. `[,]` and `[.]` step back and forward through the stations and off. Three stations to start: synthwave (6 songs), rock (6 songs), and a mix of synth-pop, funk and Italo disco (12 songs). One synthwave and one rock song have vocals, sung to our own lyrics; the rest are instrumental.
   - The radio belongs to the vehicle: the driver or any passenger can tune it, and everyone aboard hears it. A player's own vehicles keep their setting between sessions; a vehicle nobody has tuned is on a random station.
@@ -455,32 +453,38 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ---
 
-## ADR-032: Parties, Knockdown & the Heist Cut Vote
-- **Status:** Proposed
+## ADR-032: Parties, Critical Injury & the Heist Cut Vote
+- **Status:** Locked
 - **Decision:**
-  - **Party:** formed by invite and accept. Players outside it stay rivals.
-  - **Knockdown:** at 0 health, a player in a party is knocked for 30 seconds. They can crawl, and a party member holds a key for about 5 seconds to revive them. A player with no party, or whose timer runs out, spectates their body and presses a key to respawn at the hospital. Hospital losses are as in ADR-015.
+  - **Party:** formed by invite and accept. Players outside it stay rivals. Only the Cut vote needs one.
+  - **Knocked down:** a hit you survive can throw you limp, such as a car running into you. You get up by yourself after a moment, and it costs only the health it took.
+  - **Critically injured:** at 0 health, whatever the cause, you bleed out for about 30 seconds. **Any** friend can help you up by holding a key over you; no party is needed. Alone, or to save time, press a key to give up at once.
+  - **If nobody helps a critically injured player, the cause decides:**
+    - **Police:** an officer walks over to cuff you, which takes several seconds and ends in a **Bust** (ADR-015). A friend can stop the officer or reach you first.
+    - **Gangs and accidents** (crashes, being run over, falls, drowning): the hospital, with its bill and losses.
+    - **A friend's shot or car:** at low Heat you wake at the hospital with no bill and nothing lost. At high Heat (3 or more, when police shoot) it is a **Bust**, so a friend can't get you out of a chase by shooting you.
+  - **Prices:** a Bond always costs more than the hospital bill, so being shot is never the cheap way out of an arrest.
   - **Cut vote:** after a party's heist, the members who were on it split the take. Each proposes every member's share, totalling 100%, so lowering one share means giving it to someone else. Everyone sees every proposal live. A **Lock In** button confirms a choice, and only locked choices count. A locked choice can't be changed. The split pays as soon as more than half lock the same one (both of two). After 60 seconds without that, the take splits evenly.
-- **Rationale:** Invites keep rival and allied crews possible. Knockdown rewards playing together. A visible vote lets friends argue over the cut without anyone being able to take it alone or stall it.
-- **Considered Options:** the whole server as one party (rejected: no rivals); cuts agreed before the heist (rejected: the crew wants to settle it after); the bag carrier keeping the cash (rejected: same reason).
+- **Rationale:** Invites keep rival and allied crews possible. Bleeding out rewards playing together, and a race against the cuffs makes a rescue something to retell. Letting anyone help keeps two friends who never made a party from standing there useless. A visible vote lets friends argue over the cut without anyone being able to take it alone or stall it.
+- **Considered Options:** always the hospital (rejected: dying would be cheaper than being arrested); officers who hold back until the time is up (rejected: a rescue would only be a wait); the whole server as one party (rejected: no rivals); cuts agreed before the heist (rejected: the crew wants to settle it after); the bag carrier keeping the cash (rejected: same reason).
 
 ---
 
 ## ADR-033: The Loan Shark
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:**
   - **Place:** one loan shark for the whole town, at a desk at the back of the pawn shop in Chrome Alley. Always there: day, night and at any Heat. The GPS map marks the spot, and the phone's Wallet shows the debt and pins the way there.
   - **Payment:** only in person, in Clean Cash (Bank first, then Wallet), part or all. You can't pay more than you owe, and Dirty Cash is refused.
   - **No borrowing:** debt only comes from fines you couldn't cover.
   - **Growth:** 15% a day, with no limit and no collectors for now.
   - **Your debt is yours:** a friend can't pay it for you.
-- **Rationale:** These are the smallest answers that make paying a debt a trip through town (ADR-014) without adding a new system. Refusing Dirty Cash keeps **Fronts** the only way to clean it.
+- **Rationale:** These are the smallest answers that make paying a debt a trip through town (ADR-014) without adding a new system. Refusing Dirty Cash means it still has to be laundered first, at a **Front** or the casino (ADR-015).
 - **Considered Options:** borrowing, a debt limit, and collectors who seize items (left for later: each needs its own balance pass); an office of its own (not needed: the pawn shop had plenty of empty floor and is easy to find).
 
 ---
 
 ## ADR-034: Join Screen, Esc Menu & Welcome Texts
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:**
   - **Join screen:** a title, a name, Start and the first few controls, on screen before the town has loaded. Friends only see you once you press Start. Returning players press one key. There are no accounts: the name is kept in the browser.
   - **Esc** closes whatever is open first. With nothing open it opens the menu: Resume, Settings and Controls.
@@ -495,7 +499,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-035: Tunnels Under the Street
-- **Status:** Proposed
+- **Status:** Locked
 - **Decision:**
   - **Tunnels are data:** floors, ramps, walls, ceilings, openings and exits in `src/game/data/`. The same data makes the ground, the colliders, the drawing and the `verify:spatial` checks. One connected network is one tunnel.
   - **Levels:** the height you are at decides which ground you stand on. In an opening there is only the tunnel. Under a ceiling, the street belongs to whoever is above it.
@@ -512,7 +516,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ## ADR-036: Hideout Furniture and Decor
 
-- **Status:** Proposed (#322)
+- **Status:** Locked (#322)
 - **Decision:** Start with a couch you can sit on, a walkable rug, a freestanding neon sign and a working floor radio. Sitting is voluntary and leaves the town clock running. The radio tunes existing stations under ADR-031. The starter laptop, table and chair stay together.
   - Owners arrange decor in floor Placement Mode (ADR-022). A rug may lie beneath furniture. Wall and ceiling mounts wait for a later decision.
   - Buy ordinary decor. Earn a cosmetic trophy once for each qualifying Big Score or personal record. Improving the same record updates its trophy. No trophy grants a bonus or gates progress.
@@ -523,7 +527,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-037: Big Score Heists: Identity, Stealth & Security Shutters
-- **Status:** Proposed (#799)
+- **Status:** Locked (#799)
 - **Decision:**
   - **Each Big Score is its own game on shared parts.** Shared: the alarm warning, guards, police waves, carried bags, a layout picked per visit, saves and co-op. Its own: one feeling, one main action, one way of going wrong. The Art Gallery is about a steady hand (tell real paintings from forgeries and cut them out cleanly); the Armored Depot is about greed (choose how much to load into the truck, then drive it).
   - **Stealth bar for all seven:** armed guards on rounds, monitored cameras (#801), and a complete run from entry to getaway with no alarm. The Gallery and Depot get it first; the others follow in their own PRs.
@@ -542,7 +546,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-038: Event Nights & Town Weather
-- **Status:** Proposed (#799, #864)
+- **Status:** Locked (#799, #864)
 - **Decision:**
   - **Events belong to one building,** such as an opening night at the Gallery or payroll night at the Depot. They roll with that visit's layout, on about one visit in three. Ordinary nights stay the normal case.
   - **Weather is town-wide:** clear, fog or storm, rolled with the town's day and the same for everyone. Clear is usual.
