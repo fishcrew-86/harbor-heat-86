@@ -17,6 +17,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { crash, loadCarSounds, previewFriendPass, previewOwn } from './carNoiseAudio';
 import { PREVIEW_SEC, previewEngine } from './engineAudio';
 import { CANVAS_SFX } from './canvasSounds';
+import { LOCK_SFX } from './lockSounds';
 import { FISHING_SFX } from './fishingSounds';
 import { FOOTSTEP_PREVIEWS, FOOTSTEP_SFX } from './footstepSounds';
 import { FRIEND_STEP_PREVIEWS } from './friendStepPreviews';
@@ -178,6 +179,7 @@ const ENGINE_PREVIEWS: Record<string, SfxDef> = Object.fromEntries(Object.values
 
 export const SFX_BANK: Record<string, SfxDef> = {
   ...CANVAS_SFX,
+  ...LOCK_SFX,
   ...FISHING_SFX,
   ...TYRE_SFX,
   traffic_pass: { description: 'Civilian sedan accelerating past the listener', durationSec: 8.2, render: previewPass },
@@ -452,6 +454,15 @@ export const SFX_BANK: Record<string, SfxDef> = {
       noise(ctx, out, t0, 0.11, 'lowpass', 540, 0.28, 0.9);
       noise(ctx, out, t0 + 0.04, 0.08, 'bandpass', 1180, 0.14, 1.5);
     }, 0.85),
+  },
+  cctv_break: {
+    description: 'A security camera shot out: the lens breaks, its circuits fizzle and the power dies away',
+    durationSec: 1.75,
+    ...sampleOrFallback('cctv_break', (ctx, out, t0) => {
+      noise(ctx, out, t0, 0.12, 'highpass', 3200, 0.5);
+      for (const at of [0.05, 0.13, 0.2, 0.34, 0.41, 0.6]) noise(ctx, out, t0 + at, 0.05, 'bandpass', 2400, 0.35, 1.2);
+      tone(ctx, out, 'sawtooth', 120, t0 + 0.04, 0.004, 0.12, 0.7);
+    }, 1),
   },
   trial_light: {
     description: 'A start light comes on: a heavy relay and a short low buzzer',

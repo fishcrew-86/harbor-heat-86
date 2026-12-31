@@ -8,8 +8,8 @@
 ## 1. Core Identity & North Star
 
 - **Internal Development Motto:** **"Play Your Way"**
-  - Every side hustle and income path MUST be self-contained, deeply interactive, and profitable on its own.
-  - **Zero FOMO / zero forced dependency chains:** A player who only wants to run aquaculture fish farming, fly smuggler planes, or run a shady trading card shop must never feel forced into another loop to progress. Optional player-to-player trading and co-op bonuses are encouraged, never mandatory.
+  - Every side hustle and income path MUST be self-contained, deeply interactive, and independently profitable throughout on its own.
+  - **Zero FOMO / zero forced dependency chains:** A player who only wants to run aquaculture fish farming, fly smuggler planes, or run a shady trading card shop must never feel forced into another loop to progress. Optional Motor Town-style supply-chain catalysts, district multipliers, player-to-player trading, and co-op bonuses are encouraged on top of that guarantee, never mandatory (see ADR-002).
 - **Target Player Count:** Small community of **<8 friends total**, with **2–3 players online at the same time**.
 - **Crew Model:** **Separate Rival/Allied Crews** — each friend owns their own personal Garage Bay/Hideout (up to 8 bays), wallet (Clean & Dirty Cash), vehicles/aircraft, and Front Shops in the same town. Online friends can team up for heists/convoys, trade goods, or playfully compete.
 - **Setting & Vibe:** Low-poly **1980s harbor crime town** (*Harbor Heat '86*, set in Harbor City; see ADR-012) blending:
@@ -85,6 +85,8 @@ src/
       fishing.ts, fishFight.ts # Fishing: cast, nibbles and strike, then the fight itself (#556); fish are in data/fishConfig.ts
       itemSystem.ts           # Hands/trunk carry, drop, handoff, crate loading
       itemScreens.ts          # Which item or counter [E] opens, its main action and its buttons (ADR-026)
+      securityCameras.ts      # Watched cameras in the Big Scores (#801): spotting, loops, the operator and the relay; tuning in data/securityCameras.ts
+      cctvBeat.ts             # The round a guard walks past those cameras, the same for every player
       ratRanch.ts             # Rat Pens (#395): feeding, boxing, packing and selling (breeding ticks in modes/ratPens.ts)
       botAI.ts                # Police patrols, roadblocks, raids, street NPCs
       pedestrians.ts          # The 50 civilians: walking, hits, falls, recovery, deaths and replacements
@@ -113,6 +115,7 @@ src/
       sceneBuilder.ts         # Procedural low-poly Three.js world & skyline gantries
       entityMeshes.ts         # Procedural vehicle, character, crate, and beacon meshes
       fishingRig.ts           # Rod bend, line, float, splashes, held-up catch and the drag/catch panels
+      cctvFx.ts               # Security cameras: heads, light patches, sparks and the relay box (#801)
       cameraRig.ts            # Chase / Driver / FPS Interior camera + 4-angle verification hooks
       hud.ts                  # Top Compass Bar, objective marker, [P] Burner Phone
       itemScreens.ts          # Item Screens: one [E] screen per usable item and counter, shaped like it (ADR-026)

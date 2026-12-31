@@ -5,8 +5,11 @@ import { createLockedCrateRig, isLockedCrateMesh } from './lockedCrateMesh';
 import { createCooler } from './coolerMesh';
 import { createBatteryBank, createVentFilter } from './powerGearMesh';
 import { createJewelryBag } from './storeHeistFx';
+import type { PrizeId } from '../sim/lockedCrates';
+import { createPrizeRig, prizeShown } from './prizeModels';
 import { createSeizedDuffel } from './bustMeshes';
 import { createArtItem, type FreightCargo } from './itemMeshes';
+import { createGuidebook } from './guidebookMesh';
 import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
@@ -16,6 +19,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { batchStaticMeshes } from './staticBatcher';
 import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
+import { poseLockPick } from './lockPickPose';
 import { poseMaskUp } from './maskPose';
 import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, walkPose, wristsAt, STRAP, STAND, FIST_ON_HIP, ARM_SWING_SEC, easeStance, plantedFoot, stepRound, type BulkHold, type Feet, type Hands, type Stance } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
@@ -111,6 +115,10 @@ export interface ItemRig {
   lidPivot?: THREE.Group;
   /** a ground glow shown only while the item lies loose (locked crates, #15) */
   halo?: THREE.Object3D;
+  /** The crate prize it is drawn as (#895) */
+  prize?: PrizeId;
+  /** In a hand it is held one way, and lies another */
+  syncHeld?: (inHand: boolean) => void;
   innerContentsGroup?: THREE.Group;
   lastContentsSig?: string;
   syncDispatch?: (routes: readonly string[]) => void;
@@ -615,6 +623,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.leftArm.rotation.z = 0.06;
   }
   if (rig.stance) standEasy(rig, rig.stance, hands, speed < 0.2 && !a.maskUp, a.yaw, time, pose.breath);
+  if (a.pickingLock && !bulkCarry) poseLockPick(rig, time);
   if (a.atWires && !bulkCarry) poseAtWires(rig, time);
   if (a.maskUp && !bulkCarry) poseMaskUp(rig, a.maskUp);
   if (a.swingSec) {
@@ -624,7 +633,8 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.body.rotation.x += 0.22 * Math.sin(t * Math.PI);
   }
   if (a.pose === 'cuffing') poseCuffing(rig, time);
-  else if (a.pose) poseBeaten(rig, a.pose);
+  else if (a.pose && a.pose !== 'calling') poseBeaten(rig, a.pose);
+  poseCalling(rig, a.pose === 'calling', time);
   showZipTie(rig, a.pose === 'tied');
   showCuffs(rig, a.pose === 'cuffing');
 }
@@ -706,6 +716,30 @@ function poseBeaten(rig: AgentRig, pose: 'handsUp' | 'tied' | 'down'): void {
   for (const leg of [rig.leftLeg, rig.rightLeg]) (leg.userData.knee as THREE.Group | undefined)?.rotation.set(2.5, 0, 0);
   rig.body.position.y = -0.5; // sat back on their heels
   rig.body.rotation.x = 0.12;
+}
+
+/** Talking into a radio held up to the mouth, raised and lowered over a moment (#801) */
+function poseCalling(rig: AgentRig, on: boolean, time: number): void {
+  let radio = rig.body.userData.radio as { set: THREE.Group; up: number; at: number } | undefined;
+  if (!radio) {
+    if (!on) return;
+    const set = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ color: 0x1c2026, roughness: 0.7 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.15, 0.045), mat), aerial = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.12, 0.014), mat);
+    aerial.position.set(0.022, 0.13, 0);
+    set.add(body, aerial);
+    (rig.rightArm.userData.wrist as THREE.Object3D | undefined ?? rig.rightArm).add(set);
+    set.position.set(0, -0.04, 0.05);
+    set.rotation.x = 2.7; // upright once the arm is raised
+    radio = rig.body.userData.radio = { set, up: 0, at: time };
+  }
+  const step = Math.min(0.1, Math.max(0, time - radio.at)) * 2.8;
+  radio.at = time;
+  radio.up = Math.min(1, Math.max(0, radio.up + (on ? step : -step)));
+  radio.set.visible = radio.up > 0.55; // lower down it would look like a pistol
+  if (!radio.up) return;
+  const k = radio.up * radio.up * (3 - 2 * radio.up), arm = rig.rightArm, elbow = arm.userData.elbow as THREE.Group;
+  arm.rotation.set(THREE.MathUtils.lerp(arm.rotation.x, -0.8, k), THREE.MathUtils.lerp(arm.rotation.y, 0.75, k), THREE.MathUtils.lerp(arm.rotation.z, -0.4, k));
+  bendElbow(arm, THREE.MathUtils.lerp(elbow.rotation.x, -2.1, k));
 }
 
 /** What a crew member's stance carries over from one drawn frame to the next */
@@ -899,7 +933,7 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
   (arm.userData.elbow as THREE.Group).quaternion.setFromUnitVectors(down, fore.applyQuaternion(arm.quaternion.clone().invert()));
 }
 
-export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { category?: ItemEntity['category']; freightCargo?: FreightCargo }): ItemRig {
+export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { label?: string; category?: ItemEntity['category']; freightCargo?: FreightCargo }): ItemRig {
   if (item.kind === 'street_package' || isParcel(item)) return createParcel(item.category === 'bulk');
   if (item.kind === 'laptop') return createLaptop();
   if (isEssential(item.kind)) return createEssential(item.kind);
@@ -907,6 +941,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
   if (item.kind === 'fleet_screen') return createFleetScreen();
   if (item.kind === 'key_rack') return createKeyRack();
   if (item.kind === 'corkboard') return createCorkboard();
+  if (item.kind === 'security_manual') return createGuidebook();
   if (item.kind === 'power_cooler') return createCooler();
   if (item.kind === 'battery_bank') return createBatteryBank();
   if (item.kind === 'vent_filter') return createVentFilter();
@@ -915,6 +950,8 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
   if (item.kind === 'tool_locker') return createLocker();
   if (isLockedCrateMesh(item.kind)) return createLockedCrateRig(item.kind);
   if (item.kind === 'rat_pen') return createRatPen();
+  const prize = prizeShown(item);
+  if (prize) return createPrizeRig(prize);
   // the shapes below stand in when the Blender models aren't loaded
   const art = createArtItem(item.kind, item.freightCargo);
   if (art) return art;
@@ -1125,6 +1162,7 @@ export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEnti
     rig.gun.root.rotation.z = dropped ? Math.PI / 2 : 0;
     rig.gun.root.position.y = dropped ? -0.115 : 0;
   }
+  rig.syncHeld?.(item.holderId !== null);
   const hidden = item.consumed || item.inVehicleTrunkId !== null;
   rig.root.visible = !hidden;
   if (hidden) return;
@@ -1132,6 +1170,10 @@ export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEnti
   rig.root.position.set(item.pos.x, item.pos.y, item.pos.z);
   rig.root.rotation.y = item.yaw;
   rig.syncPrinter?.(item.printer, Boolean(item.placedHideoutItemId));
+  if (rig.root.userData.grip) {
+    rig.root.userData.grip.visible = false; // its holder shows the hand again (guidebookHold.ts)
+    if (!item.holderId) rig.root.position.y -= 0.1; // flat on the ground, which is this much below a dropped item's middle
+  }
   const hangs = rig.root.getObjectByName('hangs');
   // carried, its handle is in the fist, just past the wrist; put down, it stands on its base
   if (hangs) hangs.position.set(0, item.holderId ? -0.172 : -0.045, item.holderId ? 0.05 : 0);

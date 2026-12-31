@@ -50,7 +50,7 @@ import { addConstructionSiteArt, drawsWorks } from './constructionSiteArt';
 import { buildGarbageBinGroups } from './garbageBins';
 import { buildAsciiBillboards } from './asciiBillboard';
 import { clearOfNeighbours } from './facadeSigns';
-import { extractInteriorDetails, inHiddenInterior, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
+import { extractInteriorDetails, inHiddenInterior, shadedIndoors, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
 import { STAIR_RAIL_HEIGHT, STAIR_RAIL_INSET } from '../sim/rampSides';
 import { applyWorldTopUVs, getAsphaltMaps, getPavingMap, getSoilMap, getWaterMaps, GROUND_UV } from './surfaceTextures';
 import { bakeLinearAO, bakeVerticalAO } from './vertexAO';
@@ -87,7 +87,7 @@ export interface BuiltCityScene {
   dynamicRoots: THREE.Object3D[];
   /** Shown and hidden, or moved, as the game runs */
   comeAndGo: THREE.Object3D[];
-  updateBillboards: (elapsedSec: number, cameraPos?: THREE.Vector3) => void;
+  updateBillboards: (elapsedSec: number, camera: THREE.Camera) => void;
   /** Draw knocked-over street props lying where they fell (and standing again once they respawn) */
   updateProps: (bodies: readonly PropFallState[]) => void;
   /** Hide street litter patches that have been scooped into a garbage bag */
@@ -100,6 +100,8 @@ export interface BuiltCityScene {
   updateInteriors: (cameraPos: THREE.Vector3, maxDistance: number) => void;
   /** Whether somebody at `pos` is in a room hidden by `updateInteriors` */
   inHiddenInterior: (pos: { x: number; y: number; z: number }) => boolean;
+  /** Whether somebody at `pos` is indoors and seen from too far outside for their shadow to show */
+  shadedIndoors: (pos: { x: number; y: number; z: number }, cameraPos: THREE.Vector3) => boolean;
 }
 
 function flatMat(color: number, roughness = 0.82, metalness = 0.08): THREE.MeshStandardMaterial {
@@ -1496,7 +1498,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
       // A thin painted kerb line rather than a big flat neon disc: it marks the spot without shouting over the scene.
       new THREE.RingGeometry(Math.min(fn.radius, 2.2) * 0.88, Math.min(fn.radius, 2.2), 40), // a spot marker, not a zone border
       // lit from within after dark, or it is a dark smudge on the lamp-lit street
-      glowsAtNight(new THREE.MeshLambertMaterial({ color: col, emissive: col, side: THREE.DoubleSide, transparent: true, opacity: 0.45, depthWrite: false }), 'emissiveIntensity', 0, 0.3)
+      glowsAtNight(new THREE.MeshLambertMaterial({ color: col, emissive: col, side: THREE.DoubleSide, forceSinglePass: true, transparent: true, opacity: 0.45, depthWrite: false }), 'emissiveIntensity', 0, 0.3)
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(fn.x, fn.baseY + 0.04, fn.z);
@@ -1689,12 +1691,12 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   const waypointPad = new THREE.Group();
   const padOuter = new THREE.Mesh(
     new THREE.RingGeometry(2.1, 2.55, 48),
-    overlay(new THREE.MeshLambertMaterial({ color: 0xffd23f, emissive: 0x684010, side: THREE.DoubleSide, transparent: true, opacity: 0.78, depthWrite: false }), 2)
+    overlay(new THREE.MeshLambertMaterial({ color: 0xffd23f, emissive: 0x684010, side: THREE.DoubleSide, forceSinglePass: true, transparent: true, opacity: 0.78, depthWrite: false }), 2)
   );
   padOuter.rotation.x = -Math.PI / 2;
   const padInner = new THREE.Mesh(
     new THREE.RingGeometry(1.15, 1.42, 36),
-    overlay(new THREE.MeshLambertMaterial({ color: 0xff8a3d, emissive: 0x552408, side: THREE.DoubleSide, transparent: true, opacity: 0.65, depthWrite: false }), 2)
+    overlay(new THREE.MeshLambertMaterial({ color: 0xff8a3d, emissive: 0x552408, side: THREE.DoubleSide, forceSinglePass: true, transparent: true, opacity: 0.65, depthWrite: false }), 2)
   );
   padInner.rotation.x = -Math.PI / 2;
   waypointPad.add(padOuter, padInner);
@@ -1787,6 +1789,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     interiorGroups: interiorVolumes.map((v) => v.group),
     updateInteriors: (cameraPos, maxDistance) => updateInteriorVisibility(interiorVolumes, cameraPos, maxDistance),
     inHiddenInterior: (pos) => inHiddenInterior(interiorVolumes, pos),
+    shadedIndoors: (pos, cameraPos) => shadedIndoors(interiorVolumes, pos, cameraPos),
     hideoutBooms: hideoutDressing.booms,
     tunnels,
     updateHideoutBooms: hideoutDressing.updateBooms,

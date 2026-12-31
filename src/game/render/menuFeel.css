@@ -27,4 +27,4 @@
 
 /* One size for every screen (interfaceScale.ts) */
 .sr-compass, .sr-compass-alerts, .sr-banner, .sr-top-left, .sr-top-right, .sr-bottom-left, .sr-gps-corner, .sr-keyhints, .sr-prompt,
-.sr-printer-card, .sr-tip-toast, .sr-store-alarm, .sr-lockpick, .sr-radio, .sr-phone-modal, .fs-panel, .cc-box, .cc-calls { zoom: var(--hh-scale, 1); }
+.sr-printer-card, .sr-tip-toast, .sr-store-alarm, .sr-radio, .sr-phone-modal, .fs-panel, .cc-box, .cc-calls { zoom: var(--hh-scale, 1); }

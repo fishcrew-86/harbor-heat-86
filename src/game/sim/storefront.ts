@@ -41,6 +41,10 @@ export function offers(c: CareerEconomyState, held: ItemEntity[], locker: boolea
       illicit: !['rod', 'mask', 'lockpick', 'cutters', 'crowbar'].includes(product), bulky: false, refill: false,
       blocked: owned ? 'Already owned' : product !== 'mask' && !locker && equippedTools(c.utilityBelt).length >= BELT_SLOTS ? 'Place a Tool Locker first' : undefined });
   }
+  const book = ITEM_TEMPLATES.security_manual;
+  rows.push({ tab: 'Tools', product: 'security_manual', label: book.label, dirty: false, price: book.value,
+    illicit: false, bulky: false, refill: false, about: 'which alarm wires to cut, in order',
+    blocked: held.some((i) => i.kind === 'security_manual') ? 'Already in your hands' : undefined });
   rows.push({ tab: 'Tools', product: 'bat' as StoreProduct, label: 'Baseball Bat', dirty: false, price: 50,
     illicit: false, bulky: false, refill: false, about: 'Smashes glass and people' });
   for (const product of GUN_ITEM_KINDS) {

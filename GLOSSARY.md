@@ -21,7 +21,7 @@ Money from crime that can't be spent openly until it is **Laundered**. It is phy
 _Avoid_: Black money, illegal cash
 
 **Laundering**:
-Turning **Dirty Cash** into **Clean Cash** through a **Front**, bit by bit over time.
+Turning **Dirty Cash** into **Clean Cash**: bit by bit through a **Front**, or by gambling it at the casino.
 _Avoid_: Washing, cleaning
 
 **Front**:
@@ -88,6 +88,18 @@ Where the police hold a vehicle the player was caught in, or drove while wanted 
 A police search of a player's **Hideout** that confiscates **Illicit Goods** not in **Hidden Storage**.
 _Avoid_: Raid (on its own)
 
+**Knocked Down**:
+Thrown off your feet by a hit you survived. The player gets up by themselves.
+_Avoid_: Downed, stunned
+
+**Critically Injured**:
+At 0 health and bleeding out, when a friend can still help the player up. If nobody does, it ends in a **Bust** or at the hospital, depending on the cause.
+_Avoid_: Knocked down, downed, dying
+
+**Cracker**:
+The hidden man in the tunnels who opens locked crates for a fee.
+_Avoid_: Decrypter, locksmith
+
 **Front Raid**:
 A police raid on one of a player's **Fronts**: officers walk in and work on the safe to seize the Dirty Cash not yet laundered. Taking the officers down, or emptying the safe and getting away, beats it.
 _Avoid_: Raid (on its own)
@@ -120,7 +132,7 @@ A hidden pickup spot in the city where orders and goods are left to be collected
 _Avoid_: Drop point, mailbox
 
 **Street Order**:
-A customer's text on the burner phone asking for a package, collected at a **Dead-Drop** and handed over or left for them in time for **Dirty Cash**.
+A customer's text on the burner phone asking for a package, collected at a **Dead-Drop** and handed over or left for them in time for **Clean Cash**.
 _Avoid_: Drug deal, broker job
 
 **Item Screen**:
@@ -272,8 +284,12 @@ A **Big Score** robbed from entry to getaway without its alarm ringing.
 _Avoid_: Ghost run, pure stealth
 
 **Alarm Box**:
-The box on a wall that rings a building's alarm out to the police. Opening its lid starts a 15-second countdown. Behind it, eight wires cross; cutting the telephone's one stops the call, and a wrong one costs time.
+The box on a wall that rings a building's alarm out to the police. Opening its lid starts a 20-second countdown. Behind it, eight wires cross; three of them, cut in the building's own order, stop the call, and a wrong cut costs time.
 _Avoid_: Fuse box, alarm panel
+
+**Security Panel Guidebook**:
+A book you hold and read, giving for each building the three **Alarm Box** wires to cut and their order.
+_Avoid_: Manual, wire cheat sheet
 
 **Security Shutter**:
 A door that drops inside a **Big Score** when its alarm rings, and can be pried or drilled open.
@@ -342,6 +358,22 @@ _Avoid_: Sky hideout, tower base
 **Skybridge**:
 An elevated enclosed or open walkway connecting upper floors (`F2–F4`) or rooftops between neighbouring buildings.
 _Avoid_: Catwalk bridge, air tunnel
+
+**Camera Operator**:
+The guard who watches a **Big Score**'s security cameras from its security room and calls the police about what they show.
+_Avoid_: CCTV guard, monitor guy
+
+**Camera Relay**:
+The box by a **Big Score**'s back door where, on some days, all its camera feeds come together and can be cut at once.
+_Avoid_: Junction box, fuse box
+
+**Blind Spot**:
+The patch of floor right below a security camera that it can't see, where a masked player can hide and loop it.
+_Avoid_: Dead zone, safe zone
+
+**Looped Camera**:
+A security camera that shows its operator an old picture of an empty room for a short while.
+_Avoid_: Hacked camera, frozen camera
 
 **Time Trial**:
 A run against the clock, or for drift points, through the gates of a marked circuit, started by stopping at its start line.

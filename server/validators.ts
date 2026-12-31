@@ -16,6 +16,8 @@ const MAX_BRIDGE_IDS = 16;
 const MAX_DOOR_HOLD_SEC = 60;
 const MAX_HEIST_HITS = 32;
 const MAX_LOCKDOWN_SEC = 600;
+const MAX_CAMERA_MARKS = 96;
+const MAX_TOWN_SEC = 1e11;
 const MAX_LOOT_VALUE = 100_000_000;
 const MAX_TILLS = 64;
 const MAX_TILL_SEC = 86_400;
@@ -212,11 +214,16 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   const maskUp = p.maskUp as Record<string, unknown> | null | undefined;
   if (maskUp && typeof maskUp.to === 'boolean' && isFiniteNum(maskUp.sec) && maskUp.sec >= 0 && maskUp.sec <= MAX_MASK_UP_SEC) out.maskUp = { to: maskUp.to, sec: maskUp.sec };
   if (p.holdingUse === true) out.holdingUse = true;
+  if (p.pickingLock === true) out.pickingLock = true;
   if (p.atWires === true) out.atWires = true;
   if (isValidId(p.heist)) out.heist = p.heist;
   if (p.heistHits && typeof p.heistHits === 'object') {
     const hits = Object.entries(p.heistHits).slice(0, MAX_HEIST_HITS).filter(([id, sec]) => isValidId(id) && isFiniteNum(sec) && sec > 0 && sec <= MAX_LOCKDOWN_SEC);
     if (hits.length) out.heistHits = Object.fromEntries(hits);
+  }
+  if (p.cctv && typeof p.cctv === 'object') {
+    const marks = Object.entries(p.cctv).slice(0, MAX_CAMERA_MARKS).filter(([id, until]) => isValidId(id) && isFiniteNum(until) && until > 0 && until < MAX_TOWN_SEC);
+    if (marks.length) out.cctv = Object.fromEntries(marks);
   }
   if (Array.isArray(p.fallen) && p.fallen.length === FALLEN_JOINTS * 3 && p.fallen.every((v) => Number.isInteger(v) && Math.abs(v) <= MAX_FALLEN_CM)) {
     out.fallen = [...p.fallen];
@@ -698,6 +705,12 @@ export function validateClientMessage(
     case 'help_up': {
       if (!isValidId(m.to)) return { ok: false, error: 'invalid_help_up' };
       return { ok: true, msg: { type: 'help_up', to: m.to } };
+    }
+    case 'lock_noise':
+      return m.kind === 'scrape' || m.kind === 'clatter' ? { ok: true, msg: { type: 'lock_noise', kind: m.kind } } : { ok: false, error: 'invalid_lock_noise' };
+    case 'spotted': {
+      if (!isValidId(m.to) || typeof m.level !== 'number' || !Number.isInteger(m.level) || m.level < 1 || m.level > 5) return { ok: false, error: 'invalid_spotted' };
+      return { ok: true, msg: { type: 'spotted', to: m.to, level: m.level } };
     }
     case 'break_out': {
       if (!isValidId(m.to)) return { ok: false, error: 'invalid_break_out' };

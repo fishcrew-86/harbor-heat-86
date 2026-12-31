@@ -1,3 +1,4 @@
+import { registerAt } from '../data/shopRegisters';
 import { HOLD_UP, CIVILIAN_TUNING } from '../data/civilianConfig';
 import { CLERK_MOODS, STICK_UP, type ClerkMood } from '../data/shopPeople';
 import type { Site } from '../data/sites';
@@ -5,6 +6,7 @@ import type { BuildingDef, CityConfig, Vec3 } from '../data/types';
 import { castRay } from './ballistics';
 import { bagHeistLoot, createQuickStopHeist, stepHeistBreach, triggerHeistDetection, type HeistRunState } from './heistEngine';
 import { distXZ, type SolidBox } from './math';
+import type { LockSpot } from './lockPick';
 import type { Pedestrian } from './pedestrians';
 import { createSimRng } from './simClock';
 
@@ -92,6 +94,9 @@ export function readTills(raw: unknown): Tills {
   return out;
 }
 
+/** From the middle of a cash register's foot to the lock in the side that faces the clerk (m) */
+const REGISTER_BACK = 0.22, LOCK_UP = 0.16;
+
 /** At the till on the clerk's side of the counter, never across it (#882) */
 function behind({ till, clerk }: Shop, pos: Vec3, slack = 0): boolean {
   const x = clerk.x - till.x, z = clerk.z - till.z;
@@ -103,6 +108,8 @@ export class StickUps {
   private readonly shops = new Map<string, Shop>();
   private readonly scenes = new Map<string, Scene>();
   private hold: Scene | null = null;
+  /** Levering started from the lock, which nobody has to hold */
+  private prying = false;
   private pending: { scene: Scene; sinceAsked: number; age: number } | null = null;
 
   constructor(city: CityConfig, private readonly hooks: StickUpHooks) {
@@ -200,26 +207,68 @@ export class StickUps {
         this.hooks.say('Register locked — need a Lockpick (silent) or Crowbar (fast, loud) to force it.', 'alert');
         return true;
       }
-      if (!tools.hasLockpick && tools.hasCrowbar) {
-        // Crowbar is fast (1.2s) and loud enough for bystanders outside to hear (#712)
-        scene.run.breachSec = 1.2;
-        scene.mine = true;
-        this.raiseAlarm(scene, false);
-        this.hooks.heat(2, 'Prying open a shop register with a crowbar!');
-        this.hooks.say('Crowbar pry — loud alarm triggered!', 'alert');
-      } else {
-        // Lockpick is silent (3.5s)
-        scene.run.breachSec = 3.5;
-      }
+      if (!tools.hasCrowbar) return false; // a lockpick opens it another way: see lockedTill
+      this.pryLoud(scene);
     }
     scene.run.breachProgress = 0;
     this.hold = scene;
+    this.prying = false;
     return true;
+  }
+
+  /** Crowbar is fast (1.2s) and loud enough for bystanders outside to hear (#712) */
+  private pryLoud(scene: Scene): void {
+    scene.run.breachSec = 1.2;
+    scene.mine = true;
+    this.raiseAlarm(scene, false);
+    this.hooks.heat(2, 'Prying open a shop register with a crowbar!');
+    this.hooks.say('Crowbar pry — loud alarm triggered!', 'alert');
+  }
+
+  tillAt(shopId: string): Vec3 | null { return this.shops.get(shopId)?.till ?? null; }
+
+  /** The cash register's lock, on the side that faces the clerk */
+  tillLock(shopId: string): LockSpot | null {
+    const shop = this.shops.get(shopId);
+    if (!shop) return null;
+    const { till, clerk, building } = shop, far = Math.hypot(till.x - clerk.x, till.z - clerk.z) || 1;
+    const into = { x: (till.x - clerk.x) / far, z: (till.z - clerk.z) / far };
+    const { x, y, z } = registerAt(building, into) ?? { ...till, y: clerk.baseY + 1.11 };
+    return { at: { x: x - into.x * REGISTER_BACK, y: y + LOCK_UP, z: z - into.z * REGISTER_BACK }, into, kind: 'till' };
+  }
+
+  /** The locked till you stand at, if its clerk is dead and it is still full (#885) */
+  lockedTill(gunmen: readonly Gunman[], tills: Tills, slack = 0): string | null {
+    const scene = this.pending ? null : this.atTill(gunmen, slack);
+    return scene && this.full(scene, tills) && scene.people[0].body.state === 'dead' ? scene.shop.building.id : null;
+  }
+
+  /** Its lock has been picked: the till is yours, without a sound */
+  unlock(gunmen: readonly Gunman[], tills: Tills): void {
+    const scene = this.lockedTill(gunmen, tills, 0.4) ? this.atTill(gunmen, 0.4) : null;
+    if (scene) this.take(scene);
+  }
+
+  /** Give up on the lock and lever it open. It finishes by itself: nothing has to be held. */
+  pry(gunmen: readonly Gunman[], tills: Tills): void {
+    const scene = this.lockedTill(gunmen, tills, 0.4) ? this.atTill(gunmen, 0.4) : null;
+    if (!scene) return;
+    this.pryLoud(scene);
+    scene.run.breachProgress = 0;
+    this.hold = scene;
+    this.prying = true;
+  }
+
+  private take(scene: Scene): void {
+    this.hold = null;
+    // picked open, it was never worked through as a hold
+    stepHeistBreach(scene.run, scene.run.breachSec);
+    this.pending = { scene, sinceAsked: CLAIM_EVERY, age: 0 };
   }
 
   /** `loot`: something lies in reach that [E] is about once the till is empty, such as its cash when your hands were full */
   prompt(gunmen: readonly Gunman[], tills: Tills, loot = false, tools?: StickUpTools): string | null {
-    if (this.hold) return this.hold.people[0].body.state === 'dead' ? 'Forcing the register… keep holding [E]' : 'Emptying the till… keep holding [E]';
+    if (this.hold) return this.hold.people[0].body.state === 'dead' ? this.prying ? 'Levering the register open…' : 'Forcing the register… keep holding [E]' : 'Emptying the till… keep holding [E]';
     const me = gunmen.find((g) => g.isLocal);
     if (!me) return null;
     const scene = [...this.scenes.values()].find((s) => inside(s.shop.building, me.pos));
@@ -228,7 +277,7 @@ export class StickUps {
     if (clerkState === 'dead') {
       if (!this.full(scene, tills)) return loot ? null : 'This till is empty · let it fill up again';
       if (!behind(scene.shop, me.pos)) return 'Clerk is dead · get behind the counter to force the till';
-      if (tools?.hasLockpick) return '[E] Hold to lockpick the register (silent)';
+      if (tools?.hasLockpick) return '[E] Pick the register lock (silent)';
       if (tools?.hasCrowbar) return '[E] Hold to pry register with Crowbar (fast, LOUD)';
       return 'Clerk is dead · need a Lockpick (silent) or Crowbar (loud)';
     }
@@ -353,14 +402,12 @@ export class StickUps {
   private stepHold(dt: number, { gunmen, interactHeld, tills }: StickUpWorld): void {
     const scene = this.hold;
     if (!scene) return;
-    if (!interactHeld || !this.full(scene, tills) || this.atTill(gunmen, 0.4) !== scene) {
+    if (!(interactHeld || this.prying) || !this.full(scene, tills) || this.atTill(gunmen, 0.4) !== scene) {
       scene.run.breachProgress = 0;
       this.hold = null;
       return;
     }
-    if (!stepHeistBreach(scene.run, dt).opened) return;
-    this.hold = null;
-    this.pending = { scene, sinceAsked: CLAIM_EVERY, age: 0 };
+    if (stepHeistBreach(scene.run, dt).opened) this.take(scene);
   }
 
   /** The host decides who emptied it, so two friends at one till are never both paid */

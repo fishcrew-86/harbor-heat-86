@@ -8,8 +8,10 @@ import { createDeadDrop } from './render/deadDrop';
 import { StreetOrderMeshes } from './render/streetOrders';
 import { createWirePanelRig } from './render/wirePanelRig';
 import { createTrialGates } from './render/trialGates';
+import { skipHidden } from './render/hiddenWalk';
 import { createTrialHud } from './render/trialHud';
 import { createCanvasHud, createCanvasPractice, createCanvasRig } from './render/canvasRig';
+import { LockPickView } from './render/lockPickView';
 import { createFishingHud, createFishingRig } from './render/fishingRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
@@ -43,6 +45,7 @@ import {
   type VehicleRig,
   moveVehicleParts,
 } from './render/entityMeshes';
+import { castShadows } from './render/interiorCuller';
 import { sitInCar } from './render/carCrew';
 import { CABIN_RANGE } from './render/roadVehicles';
 import { createRemotePeerVisual, updateRemotePeerVisual, type RemotePeerVisual } from './render/remotePeerRig';
@@ -59,6 +62,7 @@ import { FeedbackFx } from './render/feedbackFx';
 import { GunFx } from './render/gunFx';
 import { isGun } from './data/gunConfig';
 import { FpsGun } from './render/fpsGun';
+import { dropGuidebook, FpsGuidebook, holdGuidebook } from './render/guidebookHold';
 import { showsFpsGun } from './render/fpsGunView';
 import { HoldRing } from './render/holdRing';
 import { CriticalHud } from './render/criticalHud';
@@ -89,6 +93,7 @@ import { createLabStationFx } from './render/labStationFx';
 import { createElevatorMeshes } from './render/elevatorMeshes';
 import { GlassFx } from './render/glassFx';
 import { StoreHeistFx } from './render/storeHeistFx';
+import { CctvFx } from './render/cctvFx';
 import { createVaultHeistFx } from './render/vaultHeistFx';
 import { createInteriorLightPool } from './render/interiorLightPool';
 import { createPostFx, createSkyDome, createTimeOfDayLighting, drawCityFirst, sampleHarborLighting } from './render/atmosphere';
@@ -130,6 +135,7 @@ import { runCommand, type CommandResponse, type HarnessCommand } from './harness
 import { PoseInterpolator } from './render/poseInterpolation';
 import { buildCanvasAtlases } from './render/canvasAtlas';
 import { packCity } from './render/cityPack';
+import { prizeShown } from './render/prizeModels';
 import { uploadPictures } from './render/pictureSheets';
 import { batchStaticMeshes, collectAtlasTextures, freezeStaticSubtree } from './render/staticBatcher';
 import { crewMarkers } from './render/crewMarkers';
@@ -316,6 +322,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
+  skipHidden(scene);
   const environment = createHarborEnvironment(renderer);
   scene.environment = environment.texture;
   const syncDeadDrop = createDeadDrop(scene, sim.city);
@@ -325,6 +332,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const trialGates = createTrialGates(scene, sim.city);
   const trialHud = createTrialHud(container);
   const canvasRig = createCanvasRig(scene, sim.canvases);
+  const lockView = new LockPickView(scene, sim.locks);
   const wireRig = createWirePanelRig(scene, sim.wires);
   const canvasHud = createCanvasHud(container, sim.canvases);
   const canvasPractice = params.has('canvas') ? createCanvasPractice(canvasRig, sim.canvases, scene) : null;
@@ -465,6 +473,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   scene.add(labFx.root);
   const heistFx = new StoreHeistFx(sim.robbery.store, sim.doors, playGameSfx);
   scene.add(heistFx.root);
+  const cctvFx = new CctvFx(sim.cameras, playGameSfx);
+  scene.add(cctvFx.root);
   const vaultFx = createVaultHeistFx(sim.vaults, sim.doors, playGameSfx, container);
   scene.add(vaultFx.root);
   const scopeRim = document.createElement('div');
@@ -579,7 +589,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const gunFx = new GunFx(scene, container, (radians) => cameraRig.kick(radians), (pos) => throughEarth(pos));
   // the gun and hands you see in first person, where your own body is hidden (#650)
   const fpsGun = new FpsGun();
-  scene.add(fpsGun.root);
+  const fpsBook = new FpsGuidebook();
+  scene.add(fpsGun.root, fpsBook.root);
   gunFx.localMuzzle = (out) => fpsGun.muzzle(out);
   let fpsGunSimSec = sim.elapsedSec;
   const updateFpsGun = (frameDt?: number) => {
@@ -595,8 +606,22 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       carryingBulk: cameraRig.carryingBulk, freeCamera: Boolean(cameraRig.debugPreset || cameraRig.freePose), gunPose: pose,
     }, me);
     fpsGun.update({ camera: cameraRig.camera, show, agent: me, gun: held, shotEvents: sim.shotEvents, simSec: sim.elapsedSec, dt, bay: sim.career.bayIndex });
+    const free = cameraRig.isFirstPersonInterior && cameraRig.hidesLocalBody && !cameraRig.viewPose && !cameraRig.debugPreset && !cameraRig.freePose && me.alive && !handsBusy(me);
+    const manual = free && heldId !== null && sim.items.some((i) => i.id === heldId && i.kind === 'security_manual') && sim.screens.view()?.id !== 'security_manual';
+    fpsBook.update({ camera: cameraRig.camera, show: manual, agent: me, bay: sim.career.bayIndex, simSec: sim.elapsedSec, dt });
     gunFx.sightsUp = fpsGun.onIronSights;
     gunFx.scopedUp = fpsGun.scoped;
+  };
+  let lockClock = 0;
+  const leanToLock = (me: { yaw: number; pitch: number }, dt: number) => {
+    if (!cameraRig.freePose && !cameraRig.debugPreset && lockView.lean(cameraRig.camera, me, dt)) cameraRig.hidesLocalBody = true;
+  };
+  const updateLock = (dt: number) => {
+    if (sim.getLocalAgent().utilityBelt.lockpick) lockView.load();
+    lockClock += dt;
+    cameraRig.shiver(lockView.tremble, lockClock);
+    cameraRig.camera.updateMatrixWorld();
+    lockView.update(overlaysVisible && !menuOpen(), dt);
   };
   const maskUpFx = new MaskUpFx(scene);
   const holdRing = new HoldRing(container);
@@ -1188,7 +1213,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position, throughEarth)) playGameSfx(sound.id, sound.volume);
     for (const id of sim.drainSfx()) playGameSfx(id, 0.75);
     witnesses.visible = overlaysVisible;
-    if (witnesses.visible) witnesses.update(sim.perception, snap.pedestrians, snap.agents, cameraRig.camera.position);
+    if (witnesses.visible) witnesses.update(sim.perception, snap.pedestrians, snap.agents, cameraRig.camera.position, sim.cameras.alerts);
     if (traffic && sim.traffic) traffic.root.visible = trafficReady;
     _m('witnesses');
 
@@ -1235,7 +1260,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }, makeAgentRig);
 
     // Sync agents, and the officers on foot chasing friends (#768), where their games have them
-    const drawnAgents = sim.friendOfficers.people.length ? [...snap.agents, ...sim.friendOfficers.people] : snap.agents;
+    const others = [...sim.friendOfficers.people, ...sim.cameras.people];
+    const drawnAgents = others.length ? [...snap.agents, ...others] : snap.agents;
     const cuffing = gunFx.holstered = cuffingOfficers(snap.critical, snap.peers, sim.friendOfficers.people);
     activeAgentIds.clear();
     for (let i = 0; i < drawnAgents.length; i++) activeAgentIds.add(drawnAgents[i].id);
@@ -1279,6 +1305,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       syncAgentRig(rig, drawn, cameraRig.hidesLocalBody, bulk, gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
       // the store around them is too far off to be drawn; within a rifle's reach they stay, as they can still be shot
       if (a.storeCrew && rig.root.position.distanceTo(cameraRig.camera.position) > CREW_RANGE && cityScene.inHiddenInterior(a.pos)) rig.root.visible = false;
+      if (a.storeCrew) castShadows(rig.root, !cityScene.shadedIndoors(a.pos, cameraRig.camera.position));
       // Apply visible seated posture when using Inn / tower sit furniture (#713)
       if (a.isLocal && sim.tower.pose?.kind === 'sit' && !a.vehicleId && !cameraRig.hidesLocalBody) {
         rig.body.position.y = -0.38;
@@ -1316,6 +1343,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const camPos = cameraRig.camera.position;
     for (const item of snap.items) {
       let rig = itemRigs.get(item.id);
+      if (rig && (rig.prize ?? null) !== prizeShown(item)) { // a crate's prize has just got its name, or its model has loaded
+        removeRig(rig.root);
+        rig = undefined;
+      }
       if (!rig) {
         const haul = snap.career.activeFreightJob; // the player's own pallets show what they carry
         rig = createItemRig({ ...item, freightCargo: haul && item.freightJobId === haul.id ? FREIGHT_JOBS[haul.offerIndex ?? 0]?.cargo : undefined });
@@ -1366,6 +1397,16 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       had.rig.root.visible = Math.hypot(item.pos.x - camPos.x, item.pos.y - camPos.y, item.pos.z - camPos.z) <= 130;
     }
     gunFx.placeHeldGuns(snap, sim.elapsedSec, itemRigs, agentRigs);
+    for (const a of snap.agents) {
+      const rig = agentRigs.get(a.id), heldId = a.vehicleId ? null : a.slots[a.activeSlot];
+      if (!rig) continue;
+      dropGuidebook(rig);
+      const book = heldId === null ? undefined : snap.items.find((i) => i.id === heldId && i.kind === 'security_manual' && i.holderId === a.id);
+      const bookRig = book && itemRigs.get(book.id);
+      if (!bookRig) continue;
+      bookRig.root.visible = rig.root.visible && !handsBusy(a) && !(a.isLocal && snap.knockdown);
+      if (bookRig.root.visible) holdGuidebook(rig, bookRig.root, poses.agent(a, a.isLocal), sim.elapsedSec);
+    }
     // Carry / trunk placement, pickup + load cues, payout popup, exhaust and tyre puffs
     // Cargo, carried loads and effects are placed from the same interpolated poses the rigs are drawn with,
     // so a carried pallet stays in the player's hands instead of trailing the body by a sim step.
@@ -1443,6 +1484,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const curHour = townHours(sim.townClock);
     const watchLight = curfewLight(curHour);
     const nightAmt = curHour >= 21 || curHour < 5 ? 1 : curHour >= 18 ? (curHour - 18) / 3 : curHour < 7 ? 1 - (curHour - 5) / 2 : 0;
+    cctvFx.update(sim.elapsedSec, sim.getLocalAgent(), nightAmt);
     coastGuard.update(sim.elapsedSec, inCurfew(curHour), nightAmt, sim.patrolClock, cameraRig.camera.position);
     heatLadder.update(sim.policeResponse.all, [sim.helicopter, ...sim.friendHelicopters.flying.values()], sim.elapsedSec, nightAmt, cameraRig.camera.position);
     for (const [bridgeId, handle] of cityScene.bridgeHandles) {
@@ -1461,11 +1503,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       }
     }
 
-    // Animated ASCII billboards (#224)
     for (const [id, { panel, closed }] of roomPanels) {
       panel.position.x = closed + (id === sim.roomDoor.home ? sim.roomDoor.open * ROOM_SLIDE : 0);
     }
-    cityScene.updateBillboards(sim.elapsedSec, camPos);
     cityScene.updateProps(sim.props.bodies);
     placementPreviewMesh.update(sim.placementPreview);
     cityScene.updateLitter(snap.collectedLitterIds);
@@ -1554,6 +1594,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const updateStreetLife = () => {
     const { camera } = cameraRig, people = (cachedSnap ?? sim.getSnapshot()).pedestrians;
     crowd.update(people, camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha, camera);
+    cityScene.updateBillboards(sim.elapsedSec, camera);
     if (traffic?.root.visible && sim.traffic)
       traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, townHours(sim.townClock), camera);
   };
@@ -1566,6 +1607,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     updateCameraFocus(camSteps / 60);
     for (let i = 1; i < camSteps; i++) cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle() ?? rideView(), sim.vehicles[0], 1 / 60);
     cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle() ?? rideView(), sim.vehicles[0], 1 / 60);
+    leanToLock(sim.getLocalAgent(), 1 / 60);
     updateStreetLife();
     skyDome.position.copy(cameraRig.camera.position);
     hud.updateObjectiveMarker(cameraRig.camera);
@@ -1576,6 +1618,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     lightRooms();
     nearDetail(cameraRig.camera.position);
     updateFpsGun();
+    updateLock(0);
     if (shouldUpdateShadowMap(shadowSync, 1, lighting.sun.target.position.x, lighting.sun.target.position.z, true)) {
       renderer.shadowMap.needsUpdate = true;
     }
@@ -1828,7 +1871,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
     let steps = 0;
     while (accumulator >= FIXED_DT) {
-      poses.capture([...sim.vehicles, ...sim.friendCruisers.cars], [...sim.agents, ...sim.friendOfficers.people]);
+      poses.capture([...sim.vehicles, ...sim.friendCruisers.cars], [...sim.agents, ...sim.friendOfficers.people, ...sim.cameras.people]);
       sim.step(readInput(), FIXED_DT);
       accumulator -= FIXED_DT;
       steps++;
@@ -1846,11 +1889,12 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const simVeh = sim.getLocalVehicle();
     const localVeh = simVeh ? poses.vehicle(simVeh) : rideView();
     const viewAgent =
-      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && !sim.canvases.active && !sim.wires.box && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
+      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && !sim.canvases.active && (!sim.locks.active || aimHeld) && !sim.wires.box && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
         ? { ...me, yaw: me.yaw - mouseLookX * LOOK_SENS_X, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, me.pitch - mouseLookY * LOOK_SENS_Y)) }
         : me;
     cameraRig.knockedDown = sim.knockdown.down;
     cameraRig.update(viewAgent, localVeh, sim.vehicles[0] && poses.vehicle(sim.vehicles[0]), frameDt);
+    leanToLock(viewAgent, frameDt);
     updateStreetLife();
     const tCam = prof ? performance.now() : 0;
     const { camera } = cameraRig;
@@ -1876,6 +1920,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec, cameraRig.insideVehicleId !== null);
     updateMaskUp();
     updateFpsGun(frameDt);
+    updateLock(frameDt);
     const tHud = prof ? performance.now() : 0;
     updateLighting();
     cityScene.updateInteriors(cameraRig.camera.position, QUALITY_PRESETS[activeQuality].interiorCullDistance);
@@ -1979,6 +2024,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     trialGates.dispose();
     trialHud.dispose();
     canvasRig.dispose();
+    lockView.dispose();
     wireRig.dispose();
     canvasHud.dispose();
     taxiMeshes.dispose();
