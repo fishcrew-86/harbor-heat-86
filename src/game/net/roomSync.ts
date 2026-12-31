@@ -97,6 +97,12 @@ export interface PeerCar {
   damaged: boolean;
   /** True while a plane holds at least one unconsumed smuggling crate (#733) */
   hasCrate?: boolean;
+  /** How it sounds besides its speed (#782): sim/carNoise.ts. Older games leave these out. */
+  revs?: number;
+  throttle?: number;
+  skid?: number;
+  horn?: boolean;
+  bump?: { n: number; power: number };
 }
 
 export type RoomSyncMessage =
