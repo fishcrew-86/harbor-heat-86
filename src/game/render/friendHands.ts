@@ -4,6 +4,7 @@ import type { AgentState } from '../data/types';
 import type { PeerStatePacket } from '../net/roomSync';
 import { handsBusy } from '../sim/maskUp';
 import { lightItemPos, stridePhase, walkBob } from './crewPose';
+import { prizeShown } from './prizeModels';
 import { createItemRig, itemHold, syncAgentRig, type AgentRig, type ItemRig } from './entityMeshes';
 import { gunModelKind } from './gunMeshes';
 import { clearLongGunPose, cycleSlide, foldBipod, holdPistol, poseLongGun, RAISED_AFTER_SHOT_SEC } from './gunPoses';
@@ -41,7 +42,7 @@ export class FriendHands {
     this.hide();
     if (peer.tow?.mode === 'held' && !peer.inVehicle) agent = { ...agent, slots: ['tow_hook'], activeSlot: 0 }; // held like any small thing
     const kind = peer.heldKind, gun = !!kind && isGun(kind), bulk = Boolean(peer.carryingBulk);
-    const item = kind && (bulk || !handsBusy(agent)) ? this.rigFor(kind, Boolean(peer.heldSuppressed)) : null;
+    const item = kind && (bulk || !handsBusy(agent)) ? this.rigFor(kind, Boolean(peer.heldSuppressed), peer.heldItemLabel ?? undefined) : null;
     const age = time - this.firedSec;
     const stance = peer.aiming || (gun && item && age >= 0 && age < RAISED_AFTER_SHOT_SEC) ? 'aim' : gun && item ? 'low' : 'none';
     clearLongGunPose(rig);
@@ -74,11 +75,12 @@ export class FriendHands {
   }
 
   /** Null for something only a newer game knows */
-  private rigFor(kind: NonNullable<PeerStatePacket['heldKind']>, suppressed: boolean): ItemRig | null {
-    const key = `${kind}${suppressed ? ' suppressed' : ''}`;
+  private rigFor(kind: NonNullable<PeerStatePacket['heldKind']>, suppressed: boolean, label?: string): ItemRig | null {
+    const key = `${prizeShown({ kind, label }) ?? kind}${suppressed ? ' suppressed' : ''}`;
     let rig = this.rigs.get(key);
     if (!rig) {
-      rig = createItemRig({ kind, suppressor: suppressed ? 'fitted' : undefined });
+      rig = createItemRig({ kind, label, suppressor: suppressed ? 'fitted' : undefined });
+      rig.syncHeld?.(true);
       if (kind === 'machine_gun' && rig.gun) foldBipod(rig.gun);
       rig.root.visible = false;
       this.rigs.set(key, rig);
