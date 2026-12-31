@@ -4,6 +4,8 @@ import { findPlacement } from '../data/sites';
 import type { AgentState, ItemEntity, PlayerInput } from '../data/types';
 import type { RoomSyncMessage } from '../net/roomSync';
 import type { Pedestrian } from '../sim/pedestrians';
+import { AGENT_RADIUS } from '../sim/agentPhysics';
+import { resolveHorizontalCollisions } from '../sim/math';
 import { shopVisit, type ShopVisit } from '../sim/stickUp';
 import { journal } from '../render/burnerPhone';
 import { validateClientMessage } from '../../../server/validators';
@@ -58,6 +60,44 @@ function visitLike(h: AgentHarness, shop: string, like: (v: ShopVisit) => boolea
   throw new Error(`no such visit at ${shop}`);
 }
 
+/** Beside the clerk, where you can reach the till */
+function staffSpot(h: AgentHarness, shop: string): { x: number; y: number; z: number } {
+  const t = node(h, shop, 'till'), { yaw } = node(h, shop, 'counter');
+  const at = (right: number) => ({ x: t.x + 1.4 * Math.sin(yaw) - right * Math.cos(yaw), y: t.baseY, z: t.z + 1.4 * Math.cos(yaw) + right * Math.sin(yaw) });
+  const spot = [1, -1].map(at).find((p) => free(h, p));
+  expect(spot, `${shop}: there should be room beside the clerk`);
+  return spot;
+}
+const free = (h: AgentHarness, p: { x: number; y: number; z: number }, solids = h.sim.staticColliders): boolean =>
+  !resolveHorizontalCollisions({ ...p }, AGENT_RADIUS, 1.75, solids).hit;
+function standBehind(h: AgentHarness, shop: string): void {
+  const { x, y, z } = staffSpot(h, shop);
+  h.cheatTeleport(x, z, y);
+}
+
+/** The way round the furniture on a 0.1 m grid, or null when there is none */
+function wayTo(h: AgentHarness, shop: string, to: { x: number; z: number }): { x: number; z: number }[] | null {
+  const b = h.sim.city.buildings.find((x) => x.id === shop)!, from = { ...me(h).pos }, G = 0.1;
+  const at = (i: number, j: number) => ({ x: from.x + i * G, y: b.baseY, z: from.z + j * G });
+  const near = h.sim.staticColliders.filter((s) => s.maxX > b.x - b.width && s.minX < b.x + b.width && s.maxZ > b.z - b.depth && s.minZ < b.z + b.depth);
+  const back = new Map<string, string>([['0,0', '']]);
+  for (const queue = [[0, 0]]; queue.length;) {
+    const [i, j] = queue.shift()!;
+    if (gap(at(i, j), to) < 0.1) {
+      const way = [];
+      for (let key = `${i},${j}`; key; key = back.get(key)!) { const [x, z] = key.split(',').map(Number); way.unshift(at(x, z)); }
+      return way;
+    }
+    for (const [x, z] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) {
+      const p = at(x, z), key = `${x},${z}`;
+      if (back.has(key) || Math.abs(p.x - b.x) > b.width / 2 || Math.abs(p.z - b.z) > b.depth / 2 || !free(h, p, near)) continue;
+      back.set(key, `${i},${j}`);
+      queue.push([x, z]);
+    }
+  }
+  return null;
+}
+
 function stand(h: AgentHarness, shop: string, nodeId: string): void {
   const { x, z, baseY } = node(h, shop, nodeId);
   h.cheatTeleport(x, z, baseY);
@@ -75,6 +115,18 @@ function walk(h: AgentHarness, to: { x: number; z: number }, input: Partial<Play
     h.wait(1 / 60, { ...input, throttle: 1 });
   }
   expect(gap(me(h).pos, to) <= 0.35, `something is in the way: still ${gap(me(h).pos, to).toFixed(1)} m off`);
+}
+
+/** Sidesteps along the way with the gun on the clerk */
+function edge(h: AgentHarness, shop: string, way: { x: number; z: number }[]): void {
+  for (const to of way) {
+    for (let t = 0; t < 4 && gap(me(h).pos, to) > 0.15; t += 1 / 60) {
+      face(h, node(h, shop, 'clerk'));
+      const { pos, yaw } = me(h), dx = to.x - pos.x, dz = to.z - pos.z, far = Math.hypot(dx, dz) || 1;
+      h.wait(1 / 60, { ...AIM, throttle: (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / far, strafe: (dz * Math.sin(yaw) - dx * Math.cos(yaw)) / far });
+    }
+    expect(gap(me(h).pos, to) <= 0.15, `${shop}: something is in the way behind the counter`);
+  }
 }
 
 /** The people of the shop you are in: the clerk, then a customer if there is one */
@@ -129,8 +181,13 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
         h.wait(0.2, AIM);
         const clerk = clerkOf(h, shop);
         expect(clerk?.state === 'heldUp', `${shop}: aiming from the door should put the clerk's hands up, but they are ${clerk?.state}`);
-        expect(h.observe().prompt?.includes('get to the till'), `${shop}: the prompt should send you to the till: ${h.observe().prompt}`);
+        expect(h.observe().prompt?.includes('get behind the counter'), `${shop}: the prompt should send you behind the counter: ${h.observe().prompt}`);
         walk(h, counter);
+        holdTill(h, shop, 0.3);
+        expect(h.sim.stickUps.progress === null && h.observe().prompt?.includes('get behind the counter'), `${shop}: nothing starts across the counter, got ${h.observe().prompt}`);
+        const way = wayTo(h, shop, staffSpot(h, shop));
+        expect(way, `${shop}: there is no way round the counter`);
+        edge(h, shop, way);
         expect(h.observe().prompt === '[E] Hold to empty the till', `${shop}: the till prompt, got ${h.observe().prompt}`);
         holdTill(h, shop, CLERK_MOODS[v.mood].tillSec + 0.1);
 
@@ -138,6 +195,7 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
         expect(got === v.cash, `${shop}: the till holds $${v.cash}, got $${got}`);
         expect(heatOf(h) === STICK_UP.heat, `${shop}: covered all along it costs ${STICK_UP.heat} Heat, got ${h.sim.career.heat}`);
         expect((till(h, shop)?.readyIn ?? 0) > STICK_UP.refillSec - 2, `${shop}: the till should need a day to fill up`);
+        for (const p of [...way].reverse()) walk(h, p);
         walk(h, door);
       }
       expect(moods.size === 3 && takes.size > 5, `the shops should differ: ${[...moods]} ${[...takes]}`);
@@ -150,7 +208,7 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
       armed(h);
       const shop = shopsOf(h)[0];
       const first = visitLike(h, shop, (v) => !v.customer);
-      stand(h, shop, 'counter');
+      standBehind(h, shop);
       holdTill(h, shop, CLERK_MOODS[first.mood].tillSec + 0.1);
       expect(cashIn(h)[0]?.value === first.cash, 'the first time pays');
       const visit = till(h, shop)!.visit;
@@ -167,7 +225,7 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
 
       stand(h, shopsOf(h)[4], 'front_entry');
       h.wait(0.1);
-      stand(h, shop, 'counter');
+      standBehind(h, shop);
       const next = shopVisit(0, visit);
       holdTill(h, shop, CLERK_MOODS[next.mood].tillSec + 0.1);
       expect(cashIn(h)[0].value === first.cash + next.cash, 'a full till pays again');
@@ -191,7 +249,7 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
         h.wait(1, { ...AIM, interactHeld: true });
         expect(!cashIn(h).length && !(till(h, shop)!.readyIn > 0) && heatOf(h) === 0, why);
       };
-      stand(h, shop, 'counter');
+      standBehind(h, shop);
       holdTill(h, shop, nearlySec);
       h.wait(0.1, AIM);
       nothing('letting go of [E] should start over');
@@ -204,7 +262,7 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
       stand(h, shop, 'customer');
       face(h, node(h, shop, 'clerk'));
       nothing('walking off should start over');
-      stand(h, shop, 'counter');
+      standBehind(h, shop);
       holdTill(h, shop, CLERK_MOODS.steady.tillSec + 0.1);
       expect(cashIn(h).length === 1, 'and the full hold pays');
     },
@@ -246,6 +304,9 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
       expect(prompt() === `[${gun + 1}] Take out your gun to rob the till`, `mask on, gun put away: ${prompt()}`);
       h.press(`slot_${gun + 1}` as 'slot_1');
       h.wait(0.1);
+      expect(prompt().includes('get behind the counter'), `then round the counter: ${prompt()}`);
+      standBehind(h, shop);
+      h.wait(0.1);
       expect(prompt() === '[E] Hold to empty the till', `doing what the hints say should get you there: ${prompt()}`);
       const id = a.slots[gun];
       a.slots[gun] = null;
@@ -263,7 +324,7 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
       const shop = shopsOf(h)[0], v = visitLike(h, shop, (x) => !x.customer);
       const entry = () => journal(h.sim.getSnapshot(), h.sim.city).find((e) => e.title === 'Dirty Cash');
       expect(!entry(), 'nothing to stash yet');
-      stand(h, shop, 'counter');
+      standBehind(h, shop);
       holdTill(h, shop, CLERK_MOODS[v.mood].tillSec + 0.1);
       expect(said(h, 'Cash Stash at home'), `the message should say what to do with it: ${h.sim.sandbox.eventLog[0].text}`);
       expect(entry()?.detail.includes(`$${v.cash.toLocaleString()}`) && entry()?.point, `and the Journal keeps it: ${entry()?.detail}`);
@@ -293,7 +354,7 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
       h.wait(3);
       expect(heatOf(h) === STICK_UP.alarmHeat, 'the alarm only rings once');
 
-      stand(h, shop, 'counter');
+      standBehind(h, shop);
       holdTill(h, shop, CLERK_MOODS.steady.tillSec + 0.1);
       expect(cashIn(h).length === 1 && heatOf(h) === STICK_UP.alarmHeat + STICK_UP.heat, `the till still pays, for more Heat: ${h.sim.career.heat}`);
     },
@@ -331,7 +392,7 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
         h.sim.items.push(junk);
         return junk.id;
       }) as AgentState['slots'];
-      stand(h, shop, 'counter');
+      standBehind(h, shop);
       holdTill(h, shop, CLERK_MOODS[v.mood].tillSec + 0.1);
       h.wait(1);
       const loose = h.sim.items.find((i) => i.kind === 'cash_dirty' && !i.consumed && !i.holderId);
@@ -354,7 +415,7 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
       [a, b].forEach(armed);
       const v = visitLike(a, shop, (x) => x.mood === 'steady' && !x.customer);
       visitLike(b, shop, (x) => x.mood === 'steady' && !x.customer);
-      [b, a].forEach((h) => { stand(h, shop, 'counter'); face(h, node(h, shop, 'clerk')); });
+      [b, a].forEach((h) => { standBehind(h, shop); face(h, node(h, shop, 'clerk')); });
       both(0.3, AIM);
       expect(a.sim.roomSync.isHost && !b.sim.roomSync.isHost, 'one host');
       both(1 / 60, { ...AIM, interact: true, interactHeld: true });
@@ -375,7 +436,7 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
       b.sim.getLocalAgent().yaw += Math.PI;
       for (let t = 0; t < HOLD_UP.coverSec + CLERK_MOODS.brave.alarmSec + 1; t += 1 / 60) { a.wait(1 / 60, AIM); b.wait(1 / 60); }
       expect([a, b].every((h) => heatOf(h) === 0 && clerkOf(h, next).state === 'heldUp'), 'one friend covering the clerk is enough for both');
-      stand(b, next, 'counter');
+      standBehind(b, next);
       face(b, node(b, next, 'clerk'));
       both(0.2, AIM);
       both(1 / 60, { ...AIM, interact: true, interactHeld: true });
@@ -395,7 +456,7 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
       armed(c);
       const v = visitLike(c, shop, (x) => !x.customer);
       visitLike(b, shop, (x) => !x.customer);
-      stand(c, shop, 'counter');
+      standBehind(c, shop);
       expect(b.sim.roomSync.isHost && !c.sim.roomSync.isHost, 'the robber is not the host');
       holdTill(c, shop, CLERK_MOODS[v.mood].tillSec + 0.1);
       room.tick(1);
@@ -422,7 +483,7 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
       const shop = shopsOf(z)[0];
       armed(z);
       const v = visitLike(z, shop, (x) => !x.customer);
-      stand(z, shop, 'counter');
+      standBehind(z, shop);
       holdTill(z, shop, CLERK_MOODS[v.mood].tillSec + 0.1);
       expect(till(z, shop)!.readyIn > 300, 'robbed before they join');
       a.wait(0.2);
@@ -445,7 +506,7 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
       const shop = shopsOf(h)[0];
       armed(h);
       const v = visitLike(h, shop, (x) => !x.customer);
-      stand(h, shop, 'counter');
+      standBehind(h, shop);
       holdTill(h, shop, CLERK_MOODS[v.mood].tillSec + 0.1);
       h.dispose();
       const again = new AgentHarness();
@@ -456,5 +517,36 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
       expect(clerkOf(again, shop), 'a save from before stick-ups has a clerk at work');
       again.dispose();
     }),
+  },
+  {
+    name: 'stick-ups (#882): a till opens only from behind the counter, with the clerk alive or dead, and leaning back across it stops you',
+    run: (h) => {
+      const a = armed(h);
+      const shop = shopsOf(h)[0];
+      visitLike(h, shop, (v) => v.mood === 'steady' && !v.customer);
+      const prompt = () => String(h.observe().prompt ?? '');
+      const nothing = (why: string) => expect(!cashIn(h).length && !((till(h, shop)?.readyIn ?? 0) > 0), why);
+      stand(h, shop, 'counter');
+      holdTill(h, shop, CLERK_MOODS.steady.tillSec + 1);
+      nothing('across the counter nothing opens');
+      standBehind(h, shop);
+      holdTill(h, shop, CLERK_MOODS.steady.tillSec - 0.5);
+      stand(h, shop, 'counter');
+      h.wait(1.5, { ...AIM, interactHeld: true });
+      nothing('going back to the front stops it');
+
+      h.sim.stickUps.hitPerson(clerkOf(h, shop).id, 999);
+      a.utilityBelt.lockpick = false;
+      a.utilityBelt.crowbar = true;
+      h.wait(0.1, AIM);
+      expect(prompt().includes('get behind the counter'), `a dead clerk changes nothing at the front: ${prompt()}`);
+      holdTill(h, shop, 8);
+      nothing('nor can you force it from there');
+      standBehind(h, shop);
+      h.wait(0.1, AIM);
+      expect(prompt().includes('Crowbar'), `behind the counter you can: ${prompt()}`);
+      holdTill(h, shop, 4);
+      expect(cashIn(h).length === 1, 'and it pays');
+    },
   },
 ];
