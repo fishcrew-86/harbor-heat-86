@@ -262,7 +262,7 @@ export class VaultHeistFx {
       this.keys.rotation.set(-Math.PI / 2, 0, keeper.yaw);
     }
     const box = places.alarms[plan.alarm];
-    this.alarm.update(time, dt, { ...box, x: box.x + Math.sin(box.yaw) * 0.04, z: box.z + Math.cos(box.yaw) * 0.04 }, s.seed, s.alarm, store.ringing || store.stage === 'alarm_delay', (id, loud) => play(id, box, 12, loud));
+    this.alarm.update(time, dt, { ...box, x: box.x + Math.sin(box.yaw) * 0.04, z: box.z + Math.cos(box.yaw) * 0.04 }, s.seed, store.def.id, s.alarm, store.ringing || store.stage === 'alarm_delay', (id, loud) => play(id, box, 12, loud));
 
     const chained = store.def.chains[plan.chained].doorId, way = chained && this.signs.find((d) => d.door.def.id === chained)?.door;
     this.chain.visible = Boolean(store.chainOn && way && Math.abs(way.open) < 0.2);

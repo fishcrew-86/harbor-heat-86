@@ -30,7 +30,8 @@ export interface AsciiBillboardSpec {
 export interface AsciiBillboardHandle {
   group: THREE.Group;
   screens: THREE.Mesh[];
-  update: (elapsedSec: number, cameraPos?: THREE.Vector3) => void;
+  /** Redraws the boards the camera can see */
+  update: (elapsedSec: number, camera: THREE.Camera) => void;
 }
 
 const SCALE_RAMP = '.:;+=*%#';
@@ -301,6 +302,7 @@ class AsciiBillboardAnimator implements BillboardAnimator {
   public update(elapsedSec: number): void {
     const since = this.lastStepSec === null ? Infinity : elapsedSec - this.lastStepSec;
     if (since >= 0 && since < 1 / BOARD_FPS) return; // a clock that went back (session reset) starts over from here
+    if (since > 1) this.trail.fill(0); // nobody was looking: these were shed by creatures long gone from there
     this.lastStepSec = elapsedSec;
     this.renderFrame(elapsedSec);
   }
@@ -638,6 +640,8 @@ class KoiPondAnimator implements BillboardAnimator {
   }
 }
 
+const seenFrom = new THREE.Vector3(), toEye = new THREE.Vector3(), toView = new THREE.Matrix4(), view = new THREE.Frustum();
+
 /**
  * Builds all 3D steel-framed animated ASCII billboards mounted onto Harbor City buildings (#224).
  * Headless-safe (returns an empty group + no-op updater when `document` is unavailable).
@@ -645,7 +649,7 @@ class KoiPondAnimator implements BillboardAnimator {
 export function buildAsciiBillboards(buildings: BuildingDef[]): AsciiBillboardHandle {
   const group = new THREE.Group();
   const screens: THREE.Mesh[] = [];
-  const entries: { anim: BillboardAnimator; x: number; y: number; z: number; lastTickSec: number; phase: number }[] = [];
+  const entries: { anim: BillboardAnimator; face: THREE.Sphere; out: THREE.Vector3; lastTickSec: number; phase: number }[] = [];
   if (typeof document === 'undefined') {
     return { group, screens, update: () => {} };
   }
@@ -755,9 +759,8 @@ export function buildAsciiBillboards(buildings: BuildingDef[]): AsciiBillboardHa
     group.add(rig);
     entries.push({
       anim,
-      x: rig.position.x,
-      y: rig.position.y,
-      z: rig.position.z,
+      face: new THREE.Sphere(rig.position.clone(), Math.hypot(w, h) / 2 + 1),
+      out: new THREE.Vector3(Math.sin(rig.rotation.y), 0, Math.cos(rig.rotation.y)),
       lastTickSec: -Infinity,
       phase: (i / Math.max(1, HARBOR_ASCII_BILLBOARDS.length)) * (1 / BOARD_FPS),
     });
@@ -766,10 +769,14 @@ export function buildAsciiBillboards(buildings: BuildingDef[]): AsciiBillboardHa
   return {
     group,
     screens,
-    update: (elapsedSec: number, cameraPos?: THREE.Vector3) => {
+    update: (elapsedSec, camera) => {
       const interval = 1 / BOARD_FPS;
+      camera.updateMatrixWorld();
+      const eye = seenFrom.setFromMatrixPosition(camera.matrixWorld);
+      view.setFromProjectionMatrix(toView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       for (const e of entries) {
-        if (cameraPos && Math.hypot(cameraPos.x - e.x, cameraPos.y - e.y, cameraPos.z - e.z) > 220) continue;
+        // too far off to follow, seen from behind, or out of the picture
+        if (eye.distanceTo(e.face.center) > 220 || toEye.subVectors(eye, e.face.center).dot(e.out) < 0 || !view.intersectsSphere(e.face)) continue;
         // Stagger redraw gates across frames while passing true elapsedSec into anim.update()
         const since = elapsedSec - e.lastTickSec;
         if (since >= 0 && since < interval) continue;
@@ -777,7 +784,8 @@ export function buildAsciiBillboards(buildings: BuildingDef[]): AsciiBillboardHa
           e.lastTickSec = elapsedSec - interval + e.phase;
           continue;
         }
-        e.lastTickSec = elapsedSec;
+        // keeps its own beat, so boards that come into view together don't all redraw on the same frames from then on
+        e.lastTickSec = since < interval * 2 ? elapsedSec : elapsedSec - ((((elapsedSec - e.phase) % interval) + interval) % interval);
         e.anim.update(elapsedSec);
       }
     },

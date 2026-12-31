@@ -1,3 +1,4 @@
+import { registerAt } from '../data/shopRegisters';
 import { HOLD_UP, CIVILIAN_TUNING } from '../data/civilianConfig';
 import { CLERK_MOODS, STICK_UP, type ClerkMood } from '../data/shopPeople';
 import type { Site } from '../data/sites';
@@ -5,6 +6,7 @@ import type { BuildingDef, CityConfig, Vec3 } from '../data/types';
 import { castRay } from './ballistics';
 import { bagHeistLoot, createQuickStopHeist, stepHeistBreach, triggerHeistDetection, type HeistRunState } from './heistEngine';
 import { distXZ, type SolidBox } from './math';
+import type { LockSpot } from './lockPick';
 import type { Pedestrian } from './pedestrians';
 import { createSimRng } from './simClock';
 
@@ -91,6 +93,9 @@ export function readTills(raw: unknown): Tills {
   }
   return out;
 }
+
+/** From the middle of a cash register's foot to the lock in the side that faces the clerk (m) */
+const REGISTER_BACK = 0.22, LOCK_UP = 0.16;
 
 /** At the till on the clerk's side of the counter, never across it (#882) */
 function behind({ till, clerk }: Shop, pos: Vec3, slack = 0): boolean {
@@ -221,6 +226,16 @@ export class StickUps {
   }
 
   tillAt(shopId: string): Vec3 | null { return this.shops.get(shopId)?.till ?? null; }
+
+  /** The cash register's lock, on the side that faces the clerk */
+  tillLock(shopId: string): LockSpot | null {
+    const shop = this.shops.get(shopId);
+    if (!shop) return null;
+    const { till, clerk, building } = shop, far = Math.hypot(till.x - clerk.x, till.z - clerk.z) || 1;
+    const into = { x: (till.x - clerk.x) / far, z: (till.z - clerk.z) / far };
+    const { x, y, z } = registerAt(building, into) ?? { ...till, y: clerk.baseY + 1.11 };
+    return { at: { x: x - into.x * REGISTER_BACK, y: y + LOCK_UP, z: z - into.z * REGISTER_BACK }, into, kind: 'till' };
+  }
 
   /** The locked till you stand at, if its clerk is dead and it is still full (#885) */
   lockedTill(gunmen: readonly Gunman[], tills: Tills, slack = 0): string | null {

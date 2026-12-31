@@ -9,6 +9,7 @@ import type { PrizeId } from '../sim/lockedCrates';
 import { createPrizeRig, prizeShown } from './prizeModels';
 import { createSeizedDuffel } from './bustMeshes';
 import { createArtItem, type FreightCargo } from './itemMeshes';
+import { createGuidebook } from './guidebookMesh';
 import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
@@ -632,7 +633,8 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.body.rotation.x += 0.22 * Math.sin(t * Math.PI);
   }
   if (a.pose === 'cuffing') poseCuffing(rig, time);
-  else if (a.pose) poseBeaten(rig, a.pose);
+  else if (a.pose && a.pose !== 'calling') poseBeaten(rig, a.pose);
+  poseCalling(rig, a.pose === 'calling', time);
   showZipTie(rig, a.pose === 'tied');
   showCuffs(rig, a.pose === 'cuffing');
 }
@@ -714,6 +716,30 @@ function poseBeaten(rig: AgentRig, pose: 'handsUp' | 'tied' | 'down'): void {
   for (const leg of [rig.leftLeg, rig.rightLeg]) (leg.userData.knee as THREE.Group | undefined)?.rotation.set(2.5, 0, 0);
   rig.body.position.y = -0.5; // sat back on their heels
   rig.body.rotation.x = 0.12;
+}
+
+/** Talking into a radio held up to the mouth, raised and lowered over a moment (#801) */
+function poseCalling(rig: AgentRig, on: boolean, time: number): void {
+  let radio = rig.body.userData.radio as { set: THREE.Group; up: number; at: number } | undefined;
+  if (!radio) {
+    if (!on) return;
+    const set = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ color: 0x1c2026, roughness: 0.7 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.15, 0.045), mat), aerial = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.12, 0.014), mat);
+    aerial.position.set(0.022, 0.13, 0);
+    set.add(body, aerial);
+    (rig.rightArm.userData.wrist as THREE.Object3D | undefined ?? rig.rightArm).add(set);
+    set.position.set(0, -0.04, 0.05);
+    set.rotation.x = 2.7; // upright once the arm is raised
+    radio = rig.body.userData.radio = { set, up: 0, at: time };
+  }
+  const step = Math.min(0.1, Math.max(0, time - radio.at)) * 2.8;
+  radio.at = time;
+  radio.up = Math.min(1, Math.max(0, radio.up + (on ? step : -step)));
+  radio.set.visible = radio.up > 0.55; // lower down it would look like a pistol
+  if (!radio.up) return;
+  const k = radio.up * radio.up * (3 - 2 * radio.up), arm = rig.rightArm, elbow = arm.userData.elbow as THREE.Group;
+  arm.rotation.set(THREE.MathUtils.lerp(arm.rotation.x, -0.8, k), THREE.MathUtils.lerp(arm.rotation.y, 0.75, k), THREE.MathUtils.lerp(arm.rotation.z, -0.4, k));
+  bendElbow(arm, THREE.MathUtils.lerp(elbow.rotation.x, -2.1, k));
 }
 
 /** What a crew member's stance carries over from one drawn frame to the next */
@@ -915,6 +941,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
   if (item.kind === 'fleet_screen') return createFleetScreen();
   if (item.kind === 'key_rack') return createKeyRack();
   if (item.kind === 'corkboard') return createCorkboard();
+  if (item.kind === 'security_manual') return createGuidebook();
   if (item.kind === 'power_cooler') return createCooler();
   if (item.kind === 'battery_bank') return createBatteryBank();
   if (item.kind === 'vent_filter') return createVentFilter();
@@ -1143,6 +1170,10 @@ export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEnti
   rig.root.position.set(item.pos.x, item.pos.y, item.pos.z);
   rig.root.rotation.y = item.yaw;
   rig.syncPrinter?.(item.printer, Boolean(item.placedHideoutItemId));
+  if (rig.root.userData.grip) {
+    rig.root.userData.grip.visible = false; // its holder shows the hand again (guidebookHold.ts)
+    if (!item.holderId) rig.root.position.y -= 0.1; // flat on the ground, which is this much below a dropped item's middle
+  }
   const hangs = rig.root.getObjectByName('hangs');
   // carried, its handle is in the fist, just past the wrist; put down, it stands on its base
   if (hangs) hangs.position.set(0, item.holderId ? -0.172 : -0.045, item.holderId ? 0.05 : 0);
