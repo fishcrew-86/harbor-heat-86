@@ -29,7 +29,7 @@ export interface RobberyWorld {
   seen: () => void;
   shotDown: (a: AgentState, from: Vec3) => void;
   /** Arrested on the spot, with nobody shot (the vault's flashbang) */
-  arrest: (a: AgentState) => void;
+  arrested: (a: AgentState) => void;
   shot: (e: Omit<ShotEvent, 'seq'>) => void;
   /** Your one drill is already on a door or a safe somewhere */
   drillInUse?: () => boolean;

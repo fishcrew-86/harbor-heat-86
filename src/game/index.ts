@@ -1462,6 +1462,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);
     });
 
+    trialGates.sync(snap.trial, cameraRig.camera.position, dt);
+    trialHud.sync(snap.trial, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
     criticalHud.update(overlaysVisible && !gps.open ? snap.critical : null, snap.peers.length > 0);
     trialGates.sync(snap.trial, cameraRig.camera.position, dt);
     trialHud.sync(snap.trial, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());

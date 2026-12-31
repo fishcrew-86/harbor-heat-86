@@ -930,7 +930,7 @@ export class GameSimulation {
       doors: this.doors, shotBoxes: this.shotColliders, walls: this.staticColliders, doorBoxes: () => this.doorColliders,
       random: () => dice.next(), say: (text, tone) => this.sandbox.pushEvent(text, tone), armed: (a) => this.armedOnFoot(a),
       bell: (at) => this.perception.alarm(at), seen: () => this.addHeat(1, 'You were seen robbing the store'),
-      shotDown: (a, from) => this.injure(a, 'police', { from }), arrest: (a) => this.triggerBusted(a), shot: (e) => this.storeCrewShot(e), air: () => this.air, drillInUse: () => this.robbery.drillOut || this.vaults.drillOut,
+      shotDown: (a, from) => this.injure(a, 'police', { from }), arrested: (a) => this.triggerBusted(a), shot: (e) => this.storeCrewShot(e), air: () => this.air, drillInUse: () => this.robbery.drillOut || this.vaults.drillOut,
       clock: () => ({ hour: townHours(this.townClock), day: this.townClock.day }),
     };
     this.robbery = new StoreRobbery(world);
