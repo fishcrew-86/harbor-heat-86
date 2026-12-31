@@ -941,6 +941,10 @@ export interface CareerEconomyState {
   streetOrders?: import('../sim/streetOrders').StreetOrderInbox;
   /** Getaway driver (#810): tonight's jobs and the one you are on */
   getaway?: import('../sim/getaway').GetawayLog;
+  /** Your records on the time trials, by circuit (#810) */
+  trials?: import('../sim/timeTrials').TrialRecords;
+  /** The text about the circuits (#810): missing until it has come */
+  racerText?: import('../sim/racerTexts').RacerText;
   /** Motor Town-style daily stocked supply hubs (#732) */
   townSupply?: import('../sim/townSupply').TownSupplyState;
   /** Lightweight world memory & radio dispatch stings (#735) */
