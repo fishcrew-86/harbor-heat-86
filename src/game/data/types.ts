@@ -687,7 +687,7 @@ export interface AgentState {
   botHostileToLocal?: boolean;
   walkPhase: number;
   /** A guard or officer in the Gem Exchange (#558): surrendered, tied up or shot down */
-  pose?: 'handsUp' | 'tied' | 'down' | 'cuffing';
+  pose?: 'handsUp' | 'tied' | 'down' | 'calling' | 'cuffing';
   /** Belongs to the Gem Exchange's crew (sim/storeCrew.ts), not to the street police */
   storeCrew?: 'guard' | 'officer';
   /** Seconds left of an arm swing at a pane of glass */

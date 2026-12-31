@@ -91,6 +91,7 @@ import { createLabStationFx } from './render/labStationFx';
 import { createElevatorMeshes } from './render/elevatorMeshes';
 import { GlassFx } from './render/glassFx';
 import { StoreHeistFx } from './render/storeHeistFx';
+import { CctvFx } from './render/cctvFx';
 import { createVaultHeistFx } from './render/vaultHeistFx';
 import { createInteriorLightPool } from './render/interiorLightPool';
 import { createPostFx, createSkyDome, createTimeOfDayLighting, drawCityFirst, sampleHarborLighting } from './render/atmosphere';
@@ -467,6 +468,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   scene.add(labFx.root);
   const heistFx = new StoreHeistFx(sim.robbery.store, sim.doors, playGameSfx);
   scene.add(heistFx.root);
+  const cctvFx = new CctvFx(sim.cameras, playGameSfx);
+  scene.add(cctvFx.root);
   const vaultFx = createVaultHeistFx(sim.vaults, sim.doors, playGameSfx, container);
   scene.add(vaultFx.root);
   const scopeRim = document.createElement('div');
@@ -1193,7 +1196,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position, throughEarth)) playGameSfx(sound.id, sound.volume);
     for (const id of sim.drainSfx()) playGameSfx(id, 0.75);
     witnesses.visible = overlaysVisible;
-    if (witnesses.visible) witnesses.update(sim.perception, snap.pedestrians, snap.agents, cameraRig.camera.position);
+    if (witnesses.visible) witnesses.update(sim.perception, snap.pedestrians, snap.agents, cameraRig.camera.position, sim.cameras.alerts);
     if (traffic && sim.traffic) traffic.root.visible = trafficReady;
     _m('witnesses');
 
@@ -1240,7 +1243,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }, makeAgentRig);
 
     // Sync agents, and the officers on foot chasing friends (#768), where their games have them
-    const drawnAgents = sim.friendOfficers.people.length ? [...snap.agents, ...sim.friendOfficers.people] : snap.agents;
+    const others = [...sim.friendOfficers.people, ...sim.cameras.people];
+    const drawnAgents = others.length ? [...snap.agents, ...others] : snap.agents;
     const cuffing = gunFx.holstered = cuffingOfficers(snap.critical, snap.peers, sim.friendOfficers.people);
     activeAgentIds.clear();
     for (let i = 0; i < drawnAgents.length; i++) activeAgentIds.add(drawnAgents[i].id);
@@ -1462,6 +1466,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const curHour = townHours(sim.townClock);
     const watchLight = curfewLight(curHour);
     const nightAmt = curHour >= 21 || curHour < 5 ? 1 : curHour >= 18 ? (curHour - 18) / 3 : curHour < 7 ? 1 - (curHour - 5) / 2 : 0;
+    cctvFx.update(sim.elapsedSec, sim.getLocalAgent(), nightAmt);
     coastGuard.update(sim.elapsedSec, inCurfew(curHour), nightAmt, sim.patrolClock, cameraRig.camera.position);
     heatLadder.update(sim.policeResponse.all, [sim.helicopter, ...sim.friendHelicopters.flying.values()], sim.elapsedSec, nightAmt, cameraRig.camera.position);
     for (const [bridgeId, handle] of cityScene.bridgeHandles) {
@@ -1852,7 +1857,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
     let steps = 0;
     while (accumulator >= FIXED_DT) {
-      poses.capture([...sim.vehicles, ...sim.friendCruisers.cars], [...sim.agents, ...sim.friendOfficers.people]);
+      poses.capture([...sim.vehicles, ...sim.friendCruisers.cars], [...sim.agents, ...sim.friendOfficers.people, ...sim.cameras.people]);
       sim.step(readInput(), FIXED_DT);
       accumulator -= FIXED_DT;
       steps++;

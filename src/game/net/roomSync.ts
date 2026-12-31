@@ -20,6 +20,8 @@ const RETRY_MS = 3000;
 export type ParkedCar = Omit<ParkedWire, 'radio'> & { archetype: VehicleArchetypeId; radio?: { setting: RadioSetting; sec: number } };
 
 export interface PeerStatePacket extends HeistNews {
+  /** What was done to security cameras, and the town time until which it holds (sim/securityCameras.ts) */
+  cctv?: Record<string, number>;
   peerId: string;
   name: string;
   archetype: VehicleArchetypeId;
