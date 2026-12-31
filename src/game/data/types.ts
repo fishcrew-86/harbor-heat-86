@@ -798,6 +798,8 @@ export interface CareerEconomyState {
   maskOn?: boolean;
   /** Lying at 0 health (#47), so a reload is no way out of it */
   critical?: import('../sim/critical').CriticalInjury;
+  /** Carrying a free loaner rod from a bait shop's rack (#811) */
+  loanerRod?: boolean;
   /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
   paidSecretIds?: string[];
   /** Secret ways found so far, which the map may show: tunnel ways in and bends, and the canal jump (#803) */

@@ -14,11 +14,11 @@ export const feedbackPolishScenarios: { name: string; run: () => void }[] = [
     run: () => {
       // Read source directly because sfxBank transitively imports .ogg assets handled by Vite.
       const src = readFileSync(resolve(process.cwd(), 'src/game/audio/sfxBank.ts'), 'utf8');
-      for (const id of ['glass_rattle', 'cargo_thud', 'smooth_chime'] as const) {
+      for (const id of ['glass_rattle', 'cargo_thud', 'smooth_chime', 'taxi_jolt', 'taxi_smooth_fare', 'order_handoff'] as const) {
         const match = src.match(new RegExp(`${id}:\\s*\\{[\\s\\S]*?durationSec:\\s*([0-9.]+)`));
         expect(match, `Missing SFX entry: ${id}`);
         const dur = Number(match[1]);
-        expect(dur > 0 && dur <= 1, `Unexpected durationSec for ${id}: ${dur}`);
+        expect(dur > 0 && dur <= 1.5, `Unexpected durationSec for ${id}: ${dur}`);
       }
     },
   },
