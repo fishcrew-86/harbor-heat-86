@@ -110,6 +110,8 @@ export interface PeerStateWire {
   crack?: { kind: string; seed: number; sec: number };
   /** Putting the Mask on or taking it off, and the seconds since they started */
   maskUp?: { to: boolean; sec: number };
+  /** Holding [E] on something with both hands, so their gun is away */
+  holdingUse?: boolean;
   /** The place they are robbing, and those they finished with the seconds each stays shut */
   heist?: string;
   heistHits?: Record<string, number>;

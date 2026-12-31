@@ -1,3 +1,4 @@
+import { canvasQuality, cutProgress } from '../sim/canvasCut';
 import { AGENT_STANDING } from '../sim/botBodies';
 import { COMMUNITY_SERVICE } from '../data/cityHall';
 import type { FleetOrder } from '../sim/fleetApp';
@@ -6,7 +7,7 @@ import { maskPull } from '../sim/maskUp';
 import { formatGameClock } from '../modes/economy';
 import { newFrontRaid } from '../modes/frontRaid';
 import { putInFrontSafe } from '../modes/frontSafe';
-import { getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
+import { getHideoutFuseBoxWorldPos, getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, ItemKind, PlayerInput, UtilityToolId, Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -74,6 +75,9 @@ export interface HoldInput {
   mask?: boolean;
   /** Turn on foot by this many degrees (positive = clockwise / to the right) */
   turnDeg?: number;
+  /** Raw mouse movement, in pixels a second: right and down. For what the mouse steers besides the view. */
+  mouseX?: number;
+  mouseY?: number;
 }
 
 /** Burner phone actions (the HUD buttons). Usable items and counters have screens: see use() and screen(). */
@@ -310,6 +314,14 @@ export class AgentHarness {
     }) };
   }
 
+  /** The canvas being cut (#859): which side the blade is on, how far off its line in centimetres (+ is into the paint) */
+  private describeCutting() {
+    const a = this.sim.canvases.active;
+    if (!a) return null;
+    const { cut } = a;
+    return { side: (['top', 'right', 'bottom', 'left'] as const)[Math.min(3, Math.floor(cut.along))], offCm: round1(cut.off * 100), push: round1(cut.push), percent: Math.round(cutProgress(cut) * 100), scraping: cut.scraping, taut: a.taut, quality: canvasQuality(cut), done: cut.done };
+  }
+
   /** Hold continuous input (driving / walking) for a duration */
   public hold(input: HoldInput, seconds: number): void {
     const ticks = Math.max(1, Math.round(seconds / TICK_DT));
@@ -331,6 +343,8 @@ export class AgentHarness {
       if (input.pitch !== undefined) inp.flightPitch = input.pitch;
       // On foot, yaw -= lookDeltaX * 0.0026 (mouse look). Clockwise = yaw decreasing.
       if (turnPerTick) inp.lookDeltaX = turnPerTick / 0.0026;
+      inp.lookDeltaX += (input.mouseX ?? 0) * TICK_DT;
+      inp.lookDeltaY += (input.mouseY ?? 0) * TICK_DT;
       this.sim.step(inp, TICK_DT);
     }
   }
@@ -822,6 +836,7 @@ export class AgentHarness {
         knockedDown: this.sim.knockdown.down,
         fish: this.sim.career.catches.map((f) => ({ ...f })),
         fishing: this.describeFishing(),
+        cutting: this.describeCutting(),
         masked: me.masked,
         maskPull: maskPull(me.maskUp) ?? undefined,
         hands: me.slots.map((s, i) => (i === me.activeSlot ? `*${itemLabel(s) ?? 'empty'}` : itemLabel(s) ?? 'empty')),
@@ -837,7 +852,6 @@ export class AgentHarness {
         dirty: c.dirtyCash, // on you
         stash: c.hideoutDirtyCash, // at your hideout
         debt: c.loanSharkDebt,
-        rent: c.dailyRent,
         week: c.week,
         day: c.day,
         dayProgress: round1(c.dayTimeSec / c.dayLengthSec),
@@ -922,13 +936,16 @@ export class AgentHarness {
     const at = till ? { x: (till.till.x * 2 + till.customer.x) / 3, y: till.till.baseY, z: (till.till.z * 2 + till.customer.z) / 3 }
       : placed ? { x: placed.x, y: placed.y, z: placed.z }
       : id === 'hidden_safe' ? getHideoutStorageWorldPos(home)
+      : id === 'fuse_box' ? getHideoutFuseBoxWorldPos(home)
       : id === 'keypad' && sale ? getHideoutKeypadWorldPos(sale)
       : id === 'fence' ? resolveCityPlacementVec3(city, 'fence')
       : counter ? resolveCityPlacementVec3(city, counter)
       : front ? { x: front.x, y: front.baseY, z: front.z } : null;
     if (!at) throw new Error(`Nothing to use: ${id}. Place it in your hideout first.`);
     if (id !== 'auto_bay' && me.vehicleId) this.press('enter_exit');
-    this.cheatTeleport(at.x, at.z, at.y);
+    // a metre in front of the fuse box, which hangs on the wall itself
+    const back = id === 'fuse_box' ? 1 / Math.hypot(home.x - at.x, home.z - at.z) : 0;
+    this.cheatTeleport(at.x + (home.x - at.x) * back, at.z + (home.z - at.z) * back, at.y);
     // the Item Bench and the safe are solid, so you end up in front of them: face what you came for
     if (till) me.yaw = Math.atan2(till.till.x - me.pos.x, till.till.z - me.pos.z);
     else if (Math.hypot(at.x - me.pos.x, at.z - me.pos.z) > 0.1) me.yaw = Math.atan2(at.x - me.pos.x, at.z - me.pos.z);

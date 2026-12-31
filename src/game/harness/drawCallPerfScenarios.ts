@@ -6,7 +6,7 @@ import { packAtlasRects, remapUvToAtlas } from '../render/canvasAtlas';
 import { createDockDressing } from '../render/dockDressing';
 import { stepDistanceFlag } from '../render/farCar';
 import { buildGarbageBinGroups } from '../render/garbageBins';
-import { extractInteriorDetails, updateInteriorVisibility } from '../render/interiorCuller';
+import { extractInteriorDetails, inHiddenInterior, updateInteriorVisibility } from '../render/interiorCuller';
 import { buildPropMeshes, type PropMaterialKey } from '../render/propMeshes';
 import { batchStaticMeshes, freezeStaticSubtree } from '../render/staticBatcher';
 
@@ -159,10 +159,14 @@ export const drawCallPerfScenarios = [
 
       updateInteriorVisibility([vol], new THREE.Vector3(100, 2, 120), 95, 8); // synthetic fixture (d=110 > 103)
       expect(!vol.group.visible, 'hides beyond maxDistance + hysteresis');
+      expect(!door.visible, 'a sliding door in the room is hidden with it');
+      expect(inHiddenInterior([vol], { x: 100, y: 1, z: 0 }), 'whoever stands in the hidden room can be hidden too'); // synthetic fixture
+      expect(!inHiddenInterior([vol], { x: 100, y: 8, z: 0 }) && !inHiddenInterior([vol], { x: 130, y: 1, z: 0 }), 'but not someone on its roof or in the street'); // synthetic fixture
       updateInteriorVisibility([vol], new THREE.Vector3(100, 2, 109), 95, 8); // synthetic fixture (d=99, inside hysteresis band)
       expect(!vol.group.visible, 'stays hidden inside hysteresis band');
       updateInteriorVisibility([vol], new THREE.Vector3(100, 2, 100), 95, 8); // synthetic fixture (d=90 <= 95)
-      expect(vol.group.visible, 'shows again within maxDistance');
+      expect(vol.group.visible && door.visible, 'shows again within maxDistance, door and all');
+      expect(!inHiddenInterior([vol], { x: 100, y: 1, z: 0 }), 'and so does whoever is inside'); // synthetic fixture
       updateInteriorVisibility([vol], new THREE.Vector3(100, 2, 110), 95, 8); // synthetic fixture (d=100, inside hysteresis band)
       expect(vol.group.visible, 'stays visible inside hysteresis band');
     },

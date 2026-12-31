@@ -20,6 +20,7 @@ import { createFleetAppModule } from './fleetApp';
 import { fleetBay, fleetDriver, freeSlot } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
 import { dropOverSide, floatingInReach } from './afloat';
+import { CanvasCutting } from './canvasCut';
 import { Fishing } from './fishing';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { StreetOrderRuns } from './streetOrderRuns';
@@ -99,6 +100,7 @@ import type {
   UtilityToolId,
   VehicleArchetypeId,
   VehicleState,
+  HeistNodeDef,
 } from '../data/types';
 import { CIVILIAN_TUNING, HOLD_UP, walletCash } from '../data/civilianConfig';
 import { BotBodies, type BotBody } from './botBodies';
@@ -167,8 +169,9 @@ import { TunnelHunt } from './tunnelHunt';
 import { CarRadio, type RadioNow } from './carRadio';
 import { coopDeliverySplit, nearbyFishingBuddies, passengersAboard } from './coopLoops';
 import { recordCleanTake, recordHeatEscape, recordReturnLoad, recordScoreMemory, recordStuntMemory } from './worldMemory';
+import { GEAR_RANGE, isPowerGear } from '../data/powerGear';
 import { isWallItem, passesOver, wallSpot } from './wallPlacement';
-import { handsOnMask, startMaskUp, stepMaskUp } from './maskUp';
+import { handsBusy, startMaskUp, stepMaskUp } from './maskUp';
 import { RideAlong } from './rideAlong';
 import { CrewChat } from './crewChat';
 import { CAR_THEFT, CHOP_PIN, carsToTow, chopPay, chopPinDone, civilianCarName, isTrafficTheft, stolenCarId, trafficInReach } from './carTheft';
@@ -230,7 +233,7 @@ import {
 import { sameLevel } from './belowGround';
 import { CHOP_ID } from '../data/chopShop';
 import { ChopLift } from './chopLift';
-import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, reachAhead, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
+import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, reachAhead, stepDoors, takesCard, type DoorBody, type DoorState, type DoorUser } from './doors';
 import { cashAdvice, LootAdvice } from './lootAdvice';
 import { emptyStash, restock, stashTips } from './secretStash';
 import { findShortcuts } from './shortcutDiscovery';
@@ -246,6 +249,7 @@ import {
   SMOKES_BELOW,
 } from './vehiclePhysics';
 import { computeCargoMassKg } from './cargoWeight';
+import { canVehicleSleep, isVehicleMoving } from './vehicleSleep';
 
 export interface PrinterCard {
   name: string;
@@ -315,7 +319,6 @@ export interface SimSnapshot {
   /** The item screen that's open (#542) */
   screen: ScreenView | null;
   /** 0..1 while [E] is held to take a held-up person's wallet (#380); null otherwise */
-  robProgress: number | null;
   /** The Gem Exchange robbery (#558), its warning's countdown when you are near, and whether your drill is on the safe */
   store: StoreState;
   storeAlarmSec: number | null;
@@ -443,6 +446,8 @@ const FRIEND_FIRE = {
 
 export class GameSimulation {
   public readonly fishing: Fishing;
+  /** Paintings that can be cut out of their frames (#859) */
+  public readonly canvases = new CanvasCutting();
   public readonly city: CityConfig;
   public elevators: Elevators;
   public readonly tower = new TowerStations(() => this.solidColliders);
@@ -1343,7 +1348,7 @@ export class GameSimulation {
   private syncLoosePrinters(): boolean {
     const before = this.career.loosePrinters;
     this.career.loosePrinters = this.items.flatMap(({ kind, value, printer, consumed, placedHideoutItemId, holderId }) =>
-      (printer || kind === 'power_cooler') && !consumed && !placedHideoutItemId && (!holderId || holderId === LOCAL_AGENT_ID) ? [{ kind, value, printer }] : []);
+      (printer || isPowerGear(kind)) && !consumed && !placedHideoutItemId && (!holderId || holderId === LOCAL_AGENT_ID) ? [{ kind, value, printer }] : []);
     return before.length !== this.career.loosePrinters.length || before.some((x, i) => x.printer !== this.career.loosePrinters[i].printer);
   }
 
@@ -1505,6 +1510,13 @@ export class GameSimulation {
   private victimInReach(local: AgentState): Pedestrian | null {
     if ((!this.armedOnFoot(local) && !this.holdingBat(local)) || !local.masked) return null;
     return this.population?.people.find((p) => p.state === 'heldUp' && this.apart(p.pos, local.pos) <= HOLD_UP.reach) ?? null;
+  }
+
+  /** The [E] hold under way, for the ring: a wallet, a till, a store heist's job or a friend you are helping up */
+  public holdView(): { part: number; left: number; label: string } | null {
+    const rob = this.robHold && { sec: this.robHold.sec, need: HOLD_UP.takeSec, label: 'Taking the wallet' };
+    const hold = rob || this.robbery.holding || this.stickUps.holding;
+    return hold ? { part: Math.min(1, hold.sec / hold.need), left: hold.need - hold.sec, label: hold.label.toUpperCase() } : this.helpUp.view();
   }
 
   /**
@@ -2660,7 +2672,7 @@ export class GameSimulation {
 
   /** Only Hideout furniture & equipment (never illicit loot crates/duffels) may be stowed in Placeable Inventory (#220 review). */
   private isPlaceableEquipment(kind: ItemKind): boolean {
-    return kind === 'power_cooler' || isPrinter(kind);
+    return isPowerGear(kind) || isPrinter(kind);
   }
 
   /** Stow the active held Hideout equipment item into the Hideout's Placeable Inventory (#220, ADR-022). */
@@ -2778,7 +2790,7 @@ export class GameSimulation {
       valid: true,
       snappedSlotLabel: null,
       snapEnabled: this.placementSnapEnabled,
-      rangeRadiusM: kind === 'power_cooler' ? 3.0 : null,
+      rangeRadiusM: GEAR_RANGE[kind] ?? null,
     };
     this.updatePlacementPreview(local);
     return true;
@@ -2916,7 +2928,7 @@ export class GameSimulation {
     } else if (this.placementSnapEnabled) {
       const slots = getHideoutPlacementSlots(hideout);
       let bestDist = 1.35;
-      const floorOnly = p.kind === 'fleet_screen' || p.kind === 'key_rack' || isBed(p.kind) || p.kind === 'laptop' || p.kind === 'tool_locker' || p.kind === 'rat_pen' || isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
+      const floorOnly = p.kind === 'fleet_screen' || p.kind === 'key_rack' || isBed(p.kind) || p.kind === 'laptop' || p.kind === 'tool_locker' || p.kind === 'rat_pen' || p.kind === 'battery_bank' || isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
       for (const s of slots) {
         if (floorOnly && s.id.startsWith('bench')) continue;
         if (this.placementTaken(p, s.x, s.z, s.yaw + this.placementYawOffset)) continue;
@@ -3507,7 +3519,17 @@ export class GameSimulation {
   /** Writes the running game into its save (savedSession.ts); only the browser and its tests have one */
   public session?: SavedSession;
 
+  /** Opt-in sub-phase CPU profiler for step() (null = zero overhead). */
+  public stepProfile: Record<string, number> | null = null;
   public step(input: PlayerInput, dt: number): void {
+    const _prof = this.stepProfile;
+    let _t0 = _prof ? performance.now() : 0;
+    const _mark = (key: string) => {
+      if (!_prof) return;
+      const now = performance.now();
+      _prof[key] = (_prof[key] ?? 0) + (now - _t0);
+      _t0 = now;
+    };
     this.session?.beginStep();
     this.elapsedSec += dt;
     this.sandbox.tick(dt);
@@ -3544,7 +3566,10 @@ export class GameSimulation {
       return { pos: v.pos, vel: v.vel, yaw: v.yaw, width: spec.width, length: spec.length, height: spec.height, mass: spec.mass * VEHICLE_KG,
         unshared: !!v.driverId && unshared.has(v.driverId) && !this.sharedPolice.chasing(v.id) };
     };
-    this.props.knockByVehicles(this.vehicles.map(carBody), this.elapsedSec, dt);
+    const movingCars = this.vehicles.filter((v) => !v.impounded && isVehicleMoving(v));
+    if (movingCars.length > 0) {
+      this.props.knockByVehicles(movingCars.map(carBody), this.elapsedSec, dt);
+    }
     // vehicles meet props through their footprint (blockVehicles below); people on foot hit every standing prop
     this.stepWorldDoors(local, dt);
     const activeColliders = barricadeColliders.length > 0 ? [...this.solidColliders, ...barricadeColliders] : this.solidColliders;
@@ -3582,7 +3607,7 @@ export class GameSimulation {
         local.masked ? 'gold' : 'info'
       );
     }
-    if (handsOnMask(local)) local.reload = undefined;
+    if (handsBusy(local)) local.reload = undefined;
     if (!local.masked && !local.maskUp && (input.aim || input.fireSidearm) && this.armedOnFoot(local)
         && !this.placementPreview?.active && this.elapsedSec - this.maskHintSec > 6) {
       this.maskHintSec = this.elapsedSec;
@@ -3615,11 +3640,14 @@ export class GameSimulation {
       if (input.drop) this.hideoutTogglePlacementSnap();
       if (input.interact || input.fireSidearm) this.hideoutConfirmPlacement();
     } else {
-      if (input.recover && local.masked && !local.vehicleId && !handsOnMask(local)) this.startReload(local);
+      if (input.recover && local.masked && !local.vehicleId && !handsBusy(local)) this.startReload(local);
       if (input.recover && this.wreckedBoat()) this.liftFromWreck(local);
       if (input.recover) this.towWreckedPlane();
       const flying = local.vehicleId ? this.vehicles.find((v) => v.id === local.vehicleId && VEHICLE_ARCHETYPES[v.archetype].air) : undefined;
       const onScreen = this.screens.open !== null;
+      const friendFirst = !this.canvases.active && this.downedFriend(local) !== null;
+      const cutting = this.canvases.step(local, onScreen || friendFirst ? this.canvases.steer(input) : input, dt, this.sandbox.pushEvent, this.roomSync.peers.values());
+      if (cutting) input = this.canvases.steer(input);
       const fishing = this.fishing.step(local, this.career, townHours(this.townClock), dt, onScreen ? { ...input, interact: false } : input, this.sandbox.pushEvent, nearbyFishingBuddies(this.roomSync.peers, local.pos));
       if (fishing) input = this.fishing.steer(local, input);
       if (input.drop && flying) {
@@ -3658,6 +3686,8 @@ export class GameSimulation {
       this.stickUps.step(dt, { pos: local.pos, gunmen: this.gunmen(local), interactHeld: input.interactHeld, walls: this.staticColliders, tills: this.tills, tools: { hasLockpick: local.utilityBelt.lockpick, hasCrowbar: local.utilityBelt.crowbar } });
     }
 
+    local.holdingUse = this.holdView() !== null || undefined;
+
     if (input.trade) {
       this.handleLocalHandOff(local);
     }
@@ -3694,14 +3724,14 @@ export class GameSimulation {
       }
     }
 
-    if (input.toggleSuppressor && local.masked && !local.vehicleId && !handsOnMask(local)) this.toggleSuppressor(local);
+    if (input.toggleSuppressor && local.masked && !local.vehicleId && !handsBusy(local)) this.toggleSuppressor(local);
     this.stepReload(local, dt);
     const inHand = getActiveItem(local, this.items);
     if (input.fireSidearm && inHand && isBat(inHand.kind) && !local.vehicleId && !this.placementPreview?.active && local.shootCooldown <= 0) {
       this.handleSwingBat(local);
     }
     const holdingFire = Boolean(input.fireHeld && inHand?.ammo && isGun(inHand.kind) && GUNS[inHand.kind].fire === 'auto');
-    if (!local.masked || handsOnMask(local) || local.vehicleId || this.placementPreview?.active || local.reload) {
+    if (!local.masked || handsBusy(local) || local.vehicleId || this.placementPreview?.active || local.reload) {
       this.fireBufferSec = 0;
     } else if (input.fireSidearm || holdingFire) {
       // a click is remembered for a moment; a held trigger stops with the button
@@ -3724,6 +3754,7 @@ export class GameSimulation {
     }
 
     // 2. Step all vehicles
+    _mark('prepAndInput');
     const canFreeRecover = this.career.heat === 0;
     // Economy ticks later in the frame. Use the same zone snapshot for dispatch.
     this.career.clockPausedInOutskirts = inOutskirts;
@@ -3794,9 +3825,10 @@ export class GameSimulation {
       const patrol = solo && driver && driver.alive && driver.isBot && !driver.isFleetDriver &&
         !v.disabled && !v.impounded ? fleet : undefined;
       if (!patrol) fleet?.releasePatrol(v);
+      const sleeping = canVehicleSleep(v);
       // everyone's own cars break windows, but only the host's traffic does: friends can't see yours
-      if ((this.roomSync.isHost || !(driver && driver.isBot)) && !v.impounded) this.glass.ram(v, dt);
-      v.cargoMassKg = computeCargoMassKg(v, this.items);
+      if (!sleeping && (this.roomSync.isHost || !(driver && driver.isBot)) && !v.impounded) this.glass.ram(v, dt);
+      v.cargoMassKg = v.trunkSlots.length > 0 ? computeCargoMassKg(v, this.items) : 0;
       if (v.driverId === local.id) {
         stepVehiclePhysics(v, input, this.city, activeColliders, dt, canFreeRecover, callbacks);
       } else if (v.driverId) {
@@ -3833,10 +3865,11 @@ export class GameSimulation {
           // a cruiser boxing the player in keeps pushing; anywhere else a wedged bot backs out
           if (cmd && this.apart(v.pos, local.pos) > 10) cmd = unwedge(v, cmd, dt);
           this.noCarBoxes ??= closedToCars(this.city);
-          const walls = bot.isFleetDriver ? activeColliders : [...activeColliders, ...closedTo(v, this.noCarBoxes)];
+          const extraWalls = bot.isFleetDriver ? [] : closedTo(v, this.noCarBoxes);
+          const walls = extraWalls.length > 0 ? [...activeColliders, ...extraWalls] : activeColliders;
           if (cmd) stepVehiclePhysics(v, cmd, this.city, walls, dt, false);
         }
-      } else {
+      } else if (!sleeping) {
         stepVehiclePhysics(
           v,
           // an empty plane shuts its engine down: its power otherwise stays where the pilot left it
@@ -3856,6 +3889,7 @@ export class GameSimulation {
     this.roomSync.sendProps(this.props.takeOutgoing(this.elapsedSec));
 
     // 3. Vehicle-to-vehicle collisions (ram damage, item spill, freight integrity)
+    _mark('vehicles');
     const carHits = resolveVehicleToVehicleCollisions(this.vehicles);
     this.friendCars.block(this.getLocalVehicle(), input.throttle, dt);
     for (const { hit, news } of this.friendCruisers.ram(this.getLocalVehicle())) {
@@ -3912,6 +3946,7 @@ export class GameSimulation {
     this.strikeLocal(local, dt);
 
     // 4. Sync agent positions / step on-foot WASD + Mouse-Look (update insideBuildingId even when driving into Hideout Bay 1!)
+    _mark('carCollisions');
     const holdingBulk = local.slots.some((sid) => sid && this.items.find((i) => i.id === sid)?.category === 'bulk');
     for (const a of this.agents) {
       if (a.vehicleId) {
@@ -3980,6 +4015,7 @@ export class GameSimulation {
     this.policeFleet.step(dt, this.policeWorld(local));
 
     // 5. Step world items
+    _mark('agents');
     this.items = this.usedItems.sweep(this.items, dt);
     stepWorldItems(this.items, this.agents, this.city, dt);
     this.sharedLoot.step(this.items, local.id, dt);
@@ -4046,6 +4082,7 @@ export class GameSimulation {
     this.botBodies.step(dt, [...this.agents, ...this.friendOfficers.people], () => this.ragdollWorld(footColliders), this.seenFrom([local.pos, ...[...this.roomSync.peers.values()].map((p) => p.pos)]));
 
     // 6. Step active timed Heist (Lockpick / Keycard / Bank Vault Drill)
+    _mark('items');
     this.stepActiveHeist(local, dt);
     this.robbery.step(local, input.interactHeld, dt);
 
@@ -4098,6 +4135,7 @@ export class GameSimulation {
     }
 
     // 7. Chop shop cooldown
+    _mark('perception');
     this.chopLift.step(dt, this.chopShopCooldownSec);
     if (this.chopShopCooldownSec > 0) this.chopShopCooldownSec = Math.max(0, this.chopShopCooldownSec - dt);
 
@@ -4175,7 +4213,8 @@ export class GameSimulation {
         heat: this.career.heat,
         masked: local.masked,
         maskUp: local.maskUp && { ...local.maskUp },
-        aiming: Boolean(!lv && input?.aim && shown && isGun(shown.kind)),
+        holdingUse: local.holdingUse,
+        aiming: Boolean(!lv && input?.aim && shown && isGun(shown.kind) && !handsBusy(local)),
         carryingBulk: Boolean(!lv && activeItem && activeItem.category === 'bulk'),
         heldKind: (!lv && shown?.kind) || undefined,
         heldSuppressed: (!lv && shown?.suppressor === 'fitted') || undefined,
@@ -4196,6 +4235,7 @@ export class GameSimulation {
       this.career.blockedBridgeIds,
       dt
     );
+    _mark('tailAndNet');
     this.session?.endStep();
     this.sharedLoot.confirm();
   }
@@ -4810,9 +4850,13 @@ export class GameSimulation {
       ?? (this.nearFriendsDoor(local) ? this.rideAlong.offer(local, this.carsInReach(local)) : null);
     // at home a car is often parked right beside the furniture: whatever you look at wins
     if (car && !(station.home && station.aim > 0.75 && station.d < distXZ(local.pos, car))) return null;
-    const heist = !this.activeHeist && !this.looseLoot(local) && this.city.heistNodes.some((hn) =>
-      Math.abs(local.pos.y - hn.baseY) < 2 && Math.hypot(local.pos.x - hn.x, local.pos.z - hn.z) < 4.5);
+    const heist = !this.activeHeist && !this.looseLoot(local) && this.city.heistNodes.some((hn) => this.atHeist(local, hn));
     return heist ? null : station;
+  }
+
+  /** Close enough to rob it, and not with a wall in between */
+  private atHeist(local: AgentState, hn: HeistNodeDef): boolean {
+    return Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5 && !walledOff(local.pos, hn, this.solidColliders);
   }
 
   /** Why the home at this For Sale Keypad can't be bought, or null when it can */
@@ -5124,7 +5168,7 @@ export class GameSimulation {
     // Loot you can carry comes first, or the heist spot would keep it out of reach (#483)
     if (!local.vehicleId && !this.activeHeist && !this.looseLoot(local)) {
       for (const hn of this.city.heistNodes) {
-        if (Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
+        if (this.atHeist(local, hn)) {
           if (!local.masked) {
             this.sandbox.pushEvent('Hold [X] to put on your mask and start a heist.', 'info');
             return;
@@ -5433,7 +5477,7 @@ export class GameSimulation {
       this.sandbox.pushEvent(duffel.holderId
         ? 'BANK VAULT CRACKED! Grabbed HEAVY BULK Gold Duffel—load it into a pickup, van or truck!'
         : 'BANK VAULT CRACKED! Your hands are full: the Gold Duffel is at your feet.', 'success');
-    } else if (node.rewardKind === 'cyber_stash') {
+    } else {
       const crate = createItem('cyber_stash', { x: node.x, y: node.baseY + 0.5, z: node.z });
       crate.value = node.rewardValue;
       this.items.push(crate);
@@ -5448,16 +5492,11 @@ export class GameSimulation {
       this.sandbox.pushEvent(carried
         ? 'LAB VAULT BREACHED! Acquired high-value Tech Stash Crate!'
         : 'LAB VAULT BREACHED! Your hands are full: the Tech Stash Crate is at your feet.', 'success');
-    } else {
-      this.career.dirtyCash += node.rewardValue;
-      this.sandbox.pushEvent(`${node.name.toUpperCase()} COMPLETE! +$${node.rewardValue.toLocaleString()} Dirty Cash!`, 'success');
     }
 
     // The loot is what you hold now, like anything you pick up: [E] at a trunk must load it, not your gun
-    if (node.rewardKind !== 'dirty_cash') {
-      if (freeHand >= 0) local.activeSlot = freeHand;
-      else this.items[this.items.length - 1].grounded = false; // no hand for it: it falls to the floor
-    }
+    if (freeHand >= 0) local.activeSlot = freeHand;
+    else this.items[this.items.length - 1].grounded = false; // no hand for it: it falls to the floor
     const heatAdd = this.activeHeist.jammed ? Math.max(1, node.heatGain - 1) : node.heatGain;
     const mem = recordScoreMemory(this.career.notoriety, node.rewardValue, node.name, this.career.day);
     this.career.notoriety = this.activeHeist.jammed && node.id === 'heist_bank_vault' ? recordCleanTake(mem.next, 'bank', node.rewardValue) : mem.next;
@@ -5841,6 +5880,11 @@ export class GameSimulation {
   private freightLastIntegrity: Map<string, number> = new Map();
   private lastSpotterPinKey = '';
 
+  /** Queues a one-shot sound for a job module, such as a taxi fare or a street order (#792) */
+  public cue(id: string): void {
+    this.pendingSfx.push(id);
+  }
+
   /** Drain one-shot SFX ids queued during simulation steps (played by the render loop). */
   public drainSfx(): string[] {
     if (!this.pendingSfx.length) return [];
@@ -6096,8 +6140,11 @@ export class GameSimulation {
       return `EXECUTING ${this.activeHeist.label}: ${Math.round(this.activeHeist.progress * 100)}%${this.activeHeist.jammed ? ' [JAMMED]' : ''}`;
     }
 
+    const canvas = this.canvases.prompt(local);
+    if (canvas && this.canvases.active) return canvas;
     const helping = this.helpUp.prompt(this.downedFriend(local));
     if (helping) return helping;
+    if (canvas) return canvas;
     const fishing = this.fishing.prompt(local, this.career, nearbyFishingBuddies(this.roomSync.peers, local.pos));
     if (fishing) return fishing;
     const till = this.stickUps.prompt(this.gunmen(local), this.tills, Boolean(this.nearestLoose(local)), { hasLockpick: local.utilityBelt.lockpick, hasCrowbar: local.utilityBelt.crowbar });
@@ -6114,7 +6161,7 @@ export class GameSimulation {
     const lab = this.lab.prompt(local, this.career, this.elapsedSec);
     if (lab) return lab;
     const locked = lockedDoorAhead(this.doors, this.localDoorUser(local));
-    if (locked && !locked.def.vault) return `LOCKED: the ${locked.def.label} needs a staff badge or a Cloned Keycard, sold on your laptop`;
+    if (locked && takesCard(locked.def)) return `LOCKED: the ${locked.def.label} needs a staff badge or a Cloned Keycard, sold on your laptop`;
 
     if (this.atRoomPanel(local)) return '[E] Open secret panel · closes in 10s';
     const station = !local.vehicleId && this.usableStation(local);
@@ -6251,7 +6298,7 @@ export class GameSimulation {
         }
       }
       for (const hn of this.city.heistNodes) {
-        if (!this.activeHeist && Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
+        if (!this.activeHeist && this.atHeist(local, hn)) {
           const robber = this.sharedHeists.robber(hn.id);
           if (robber) return `${robber} is robbing ${hn.name}`;
           const cd = this.sharedHeists.lockdown(hn.id);
@@ -6354,7 +6401,6 @@ export class GameSimulation {
       currentDistrict: getDistrictAt(this.city, local.pos.x, local.pos.z),
       inOutskirts: isInOutskirts(this.city, local.pos.z),
       contextPrompt: this.computeContextPrompt(local),
-      robProgress: this.robHold ? Math.min(1, this.robHold.sec / HOLD_UP.takeSec) : (this.robbery.progress ?? this.stickUps.progress),
       store: this.robbery.state,
       storeAlarmSec: this.robbery.countdown(local),
       drillOut: this.robbery.drillOut,
