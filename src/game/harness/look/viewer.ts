@@ -104,7 +104,7 @@ function measure(id: string, model: THREE.Object3D): ModelStats {
     if (!m.isMesh || !m.visible) return;
     meshes++;
     const g = m.geometry as THREE.BufferGeometry;
-    triangles += (g.index ? g.index.count : g.attributes.position.count) / 3;
+    triangles += ((g.index ? g.index.count : g.attributes.position.count) / 3) * (g instanceof THREE.InstancedBufferGeometry ? g.instanceCount : 1);
     for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
       mats.add(mat);
       const std = mat as THREE.MeshStandardMaterial;

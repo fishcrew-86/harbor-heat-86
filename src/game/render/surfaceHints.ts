@@ -18,6 +18,15 @@ export interface SurfaceHint {
   /** ...multiplied by its own colour once more, and held back like its glow */
   dimLamps?: boolean;
 }
+/**
+ * Marks a see-through picture as paint on a surface: it lies flat on something solid and never overlaps another, so
+ * it needs no sorting and `cityPack.ts` can join it with the rest.
+ */
+export function paintedOn<T extends THREE.Material>(m: T): T {
+  m.userData.paintedOn = true;
+  return m;
+}
+
 const hints = new WeakMap<THREE.Material, { made: THREE.Material['onBeforeCompile']; hint: SurfaceHint }>();
 const PLAIN = THREE.Material.prototype.onBeforeCompile;
 

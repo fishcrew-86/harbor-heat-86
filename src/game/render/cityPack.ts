@@ -58,13 +58,13 @@ interface Look {
 /** What a material looks like in numbers, or null if it does something this file doesn't know about */
 export function readLook(m: THREE.Material): Look | null {
   if (m instanceof THREE.MeshBasicMaterial) {
-    if (m.transparent || m.wireframe || !m.visible || m.alphaMap || m.aoMap || m.lightMap || m.specularMap || m.envMap) return null;
+    if ((m.transparent && !m.userData.paintedOn) || m.wireframe || !m.visible || m.alphaMap || m.aoMap || m.lightMap || m.specularMap || m.envMap) return null;
     if (m.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile || nightGlowOf(m).length || Math.max(m.color.r, m.color.g, m.color.b) > 1) return null;
     return { color: m.color, rough: 1, metal: 0, glow: BLACK, day: 0, night: 0, corners: m.vertexColors, marks: false, glowsOwn: false, soft: false, lamps: 0, dimLamps: false, unlit: true, layer: 0, shows: 0 };
   }
   if (!(m instanceof THREE.MeshStandardMaterial) || m instanceof THREE.MeshPhysicalMaterial) return null;
   // see-through things sort by where they are, which plain faint glass can do without
-  if (m.transparent && (m.map || m.emissiveMap || m.depthWrite || m.premultipliedAlpha || m.alphaTest || m.opacity > 0.6)) return null;
+  if (m.transparent && !(m.userData.paintedOn && !m.alphaTest && !m.premultipliedAlpha) && (m.map || m.emissiveMap || m.depthWrite || m.premultipliedAlpha || m.alphaTest || m.opacity > 0.6)) return null;
   if (m.wireframe || !m.visible || m.alphaMap || m.normalMap || m.aoMap || m.lightMap || m.metalnessMap || m.displacementMap) return null;
   const hint = surfaceHints(m);
   if (!hint) return null;
@@ -118,7 +118,7 @@ function materialKey(m: THREE.MeshStandardMaterial, sheet?: PictureSheet): strin
 function pictureOf(m: THREE.MeshStandardMaterial): { sheet: PictureSheet; layer: number; shows: number } | null {
   const [map, glow, rough, bump] = mapsOf(m);
   const t = map ?? glow;
-  if (!t || rough || bump || m.alphaTest || m.transparent || (map && glow && (map.source !== glow.source || map.colorSpace !== glow.colorSpace))) return null;
+  if (!t || rough || bump || m.alphaTest || (m.transparent && !m.userData.paintedOn) || (map && glow && (map.source !== glow.source || map.colorSpace !== glow.colorSpace))) return null;
   const at = sheetFor(t);
   return at && { ...at, shows: (map ? 1 : 0) + (glow ? 2 : 0) };
 }
@@ -254,7 +254,9 @@ export function packCity(root: THREE.Object3D, keep: unknown[], { skip = [], sin
     const look = `${read.key}#${mesh.castShadow}${mesh.receiveShadow}#${mesh.renderOrder}#${near}`;
     const key = `${look}#${cell}`;
     let p = packs.get(key);
-    if (!p) packs.set(key, (p = { material: packMaterial(read.key, m as THREE.MeshStandardMaterial, read.sheet), cast: mesh.castShadow, receive: mesh.receiveShadow, order: mesh.renderOrder, near, key: look, items: [], corners: 0 }));
+    // joined, they sort by the city's middle instead of by where they are: paint goes on just before whatever may hang in front of it
+    const order = m.userData.paintedOn && m.transparent ? mesh.renderOrder - 0.1 : mesh.renderOrder;
+    if (!p) packs.set(key, (p = { material: packMaterial(read.key, m as THREE.MeshStandardMaterial, read.sheet), cast: mesh.castShadow, receive: mesh.receiveShadow, order, near, key: look, items: [], corners: 0 }));
     p.items.push({ mesh, look: read.look, at });
     p.corners += copies * cornersOf(g);
     meshes++;

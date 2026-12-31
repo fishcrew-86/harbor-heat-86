@@ -42,7 +42,7 @@ export const townTimeScenarios: { name: string; run: () => void }[] = [
     if (link === 'server') serverTown(room, 7, 22);
     const m = room.join('m');
     ownTime(m, 7, 22);
-    const rent = m.sim.career.dayTimeSec;
+    const hers = m.sim.career.dayTimeSec;
     room.tick(5);
     const before = at(m);
     const a = room.join('a', { delayMs: 40 }); // a lower id: from now on theirs is the game that hosts
@@ -57,7 +57,7 @@ export const townTimeScenarios: { name: string; run: () => void }[] = [
     room.tick(2);
     same(z, m, 'a third player');
     near(m, before + 4, 'still their town');
-    for (const [h, was] of [[m, rent], [a, mine]] as const) expect(h.sim.career.dayTimeSec - was < 10 && h.sim.career.day === 1, 'rent runs on your own clock');
+    for (const [h, was] of [[m, hers], [a, mine]] as const) expect(h.sim.career.dayTimeSec - was < 10 && h.sim.career.day === 1, 'your day runs on your own clock');
   }),
   ...on(LINKS, 'the host leaves and time goes on; alone at home it carries on from there', (room, link) => {
     if (link === 'server') serverTown(room, 3, 20);

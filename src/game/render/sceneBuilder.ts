@@ -45,7 +45,7 @@ import { addConstructionSiteArt, drawsWorks } from './constructionSiteArt';
 import { buildGarbageBinGroups } from './garbageBins';
 import { buildAsciiBillboards } from './asciiBillboard';
 import { clearOfNeighbours } from './facadeSigns';
-import { extractInteriorDetails, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
+import { extractInteriorDetails, inHiddenInterior, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
 import { STAIR_RAIL_HEIGHT, STAIR_RAIL_INSET } from '../sim/rampSides';
 import { applyWorldTopUVs, getAsphaltMaps, getPavingMap, getSoilMap, getWaterMaps, GROUND_UV } from './surfaceTextures';
 import { bakeLinearAO, bakeVerticalAO } from './vertexAO';
@@ -92,6 +92,8 @@ export interface BuiltCityScene {
   interiorGroups: THREE.Group[];
   /** Toggle interior detail groups based on distance from the camera to each building AABB */
   updateInteriors: (cameraPos: THREE.Vector3, maxDistance: number) => void;
+  /** Whether somebody at `pos` is in a room hidden by `updateInteriors` */
+  inHiddenInterior: (pos: { x: number; y: number; z: number }) => boolean;
 }
 
 function flatMat(color: number, roughness = 0.82, metalness = 0.08): THREE.MeshStandardMaterial {
@@ -1764,6 +1766,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     updateGarbageBins,
     interiorGroups: interiorVolumes.map((v) => v.group),
     updateInteriors: (cameraPos, maxDistance) => updateInteriorVisibility(interiorVolumes, cameraPos, maxDistance),
+    inHiddenInterior: (pos) => inHiddenInterior(interiorVolumes, pos),
     hideoutBooms: hideoutDressing.booms,
     tunnels,
     updateHideoutBooms: hideoutDressing.updateBooms,
