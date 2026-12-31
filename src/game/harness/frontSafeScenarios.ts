@@ -104,8 +104,13 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       const { c, city } = owner(h, 6000);
       const f = city.frontBusinesses.find((b) => b.id === ID)!;
       h.press('enter_exit');
-      h.cheatTeleport(f.x, f.z + 1);
+      const safe = city.sites.find(s => s.id === f.buildingId)!.nodes.raid_safe;
+      h.cheatTeleport(safe.x, safe.z, safe.baseY);
       h.use();
+      h.wait(1.22);
+      h.screen('close');
+      h.cheatTeleport(f.x, f.z + 1);
+      h.press('interact');
       const shown = () => h.sim.getSnapshot().screen?.front;
       expect(shown()?.inSafe === 6000 && shown()!.secLeft > 205 && shown()!.secLeft < 220, `it should show the time left: ${JSON.stringify(shown())}`);
       c.activeRaid = { frontId: ID, frontName: f.name, x: f.x, z: f.z, timeRemainingSec: 50, active: true };

@@ -46,7 +46,6 @@ import { holdUpScenarios } from './holdUpScenarios';
 import { onFootAIScenarios } from './onFootAIScenarios';
 import { HARBOR_CITY } from '../data/harborCity';
 import { purchaseHideout, tickCareerEconomy } from '../modes/economy';
-import { SETTLE_SEC } from '../sim/itemScreens';
 import { GameSimulation } from '../sim/simulation';
 import { buildSolidColliders, querySupportSurface } from '../sim/math';
 import { createNorthExchange } from '../data/northExchange';
@@ -4163,7 +4162,7 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'launder: fronts require clean cash (#729), then drops at its counter go in the safe, capped per day',
+    name: 'launder: fronts require clean cash (#729), then back safe deposits are accepted, capped per day',
     run: (h) => {
       const c = h.sim.career;
       const dirty = () => c.dirtyCash;
@@ -4181,17 +4180,22 @@ const scenarios: Scenario[] = [
       const pawn = h.sim.city.frontBusinesses.find((f) => f.id === 'front_pawn')!;
       expect(!buyFrontBusiness({ ...c, dirtyCash: 10 ** 6, cleanCash: 0, bankCash: 0 }, h.sim.city, pawn.id).ok, 'fronts cannot be bought with dirty cash');
 
-      expect(h.observe().screen?.main?.label === 'Launder $7,500', `the Front should offer to launder: ${JSON.stringify(h.observe().screen)}`);
-      h.wait(SETTLE_SEC); // a press right after buying counts as a double press
-      h.press('interact');
+      expect(h.observe().screen?.main?.action === 'done', 'register only directs owners to the safe');
+      h.screen('close');
+      const safe = h.sim.city.sites.find(s => s.id === front.buildingId)!.nodes.raid_safe;
+      h.cheatTeleport(safe.x, safe.z, safe.baseY);
+      h.use();
+      h.wait(1.22);
       expect(dirty() === 0 && bank() === 0 && c.frontSafes[front.id].dirty === 7500, `the drop should sit in the safe first: bank ${bank()}`);
-      // the daily cap: only what's left of $10,000 goes through, then the counter refuses
+      // the daily cap: only what's left of $10,000 goes through, then the safe refuses
       h.cheatCash(undefined, 5000);
       h.press('interact');
+      h.wait(1.22);
       expect(dirty() === 5000 - (FRONT_DAILY_LAUNDER_CAP - 7500), `only $${FRONT_DAILY_LAUNDER_CAP - 7500} more should wash today, dirty left ${dirty()}`);
-      const before = bank();
-      h.press('interact');
-      expect(bank() === before && h.observe().events.at(-1)?.includes('Come back tomorrow'), `cap reached: ${h.observe().events.at(-1)}`);
+      const remaining = dirty();
+      h.screen('launder');
+      h.wait(1.25);
+      expect(dirty() === remaining && h.sim.screens.view()?.front?.left === 0, 'a third deposit cannot exceed the daily limit');
       // a new day resets the cap
       rollClock(h);
       expect((c.launderedTodayByFront[front.id] ?? 0) === 0, 'the cap should reset each day');
