@@ -625,6 +625,8 @@ export interface AgentState {
   vehicleId: string | null;
   /** 3 physical holdable slots [1][2][3] */
   slots: (string | null)[];
+  packed?: import('../sim/inventory').Placement[];
+  backpack?: boolean;
   activeSlot: number;
   /** Utility belt (Mask + contextual heist tools) */
   utilityBelt: Record<UtilityToolId, boolean>;

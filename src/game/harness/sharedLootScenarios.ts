@@ -3,6 +3,7 @@ import { MAX_LOOT } from '../../../server/townLoot';
 import { HARBOR_CITY } from '../data/harborCity';
 import { ITEM_TEMPLATES } from '../data/itemConfig';
 import type { ItemEntity, ItemKind } from '../data/types';
+import { stow } from '../sim/inventory';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import type { AgentHarness } from './agentHarness';
 import { coop, type CoopRoom } from './coopRoom';
@@ -81,6 +82,28 @@ export const sharedLootScenarios: { name: string; run: () => void }[] = [
     expect(held(b, 'cyber_stash')[0]?.value === 7777 && !inTown(a).length && !inTown(b).length, 'b has it, and it is gone for a');
     earned(b, 0, ['cyber_stash']);
     expect(!onServer(room).ground.length && !onServer(room).hands.length, 'the server is done with it');
+  }),
+  scenario('inventory (#896): packed goods stay private until dropped, only the server winner can stow them', (room, earned) => {
+    const [a, b, c] = street(room, ['a', 'b', 'c'], 120);
+    const goods = give(c, 'cyber_stash', { value: 7777 });
+    expect(stow(me(c), c.sim.items, goods.id), 'stow before drop');
+    room.tick(1);
+    expect(inTown(a).length === 0, 'packed items are not shared loot');
+    c.sim.dropInventoryItem(goods.id);
+    room.tick(2);
+    const { x, z } = inTown(a)[0].pos;
+    a.cheatTeleport(x + 0.8, z, 0, 0);
+    b.cheatTeleport(x - 0.8, z, 0, 0);
+    room.tick(0.1);
+    room.together([[a, { interact: true }], [b, { interact: true }]]);
+    room.tick(1);
+    const winners = [a, b].filter(h => held(h, 'cyber_stash').length);
+    expect(winners.length === 1, 'server must award exactly one crate');
+    const winner = winners[0], item = held(winner, 'cyber_stash')[0];
+    expect(item.value === 7777 && stow(me(winner), winner.sim.items, item.id), 'identity and value survive transfer');
+    room.tick(1);
+    expect(!onServer(room).ground.length && !onServer(room).hands.length && !me(c).packed?.length, 'no duplicate remains');
+    earned(winner, 0, ['cyber_stash']);
   }),
   scenario('two friends grab the same bag at once and one of them has it', (room, earned) => {
     const [a, b, c] = street(room, ['a', 'b', 'c'], 120);

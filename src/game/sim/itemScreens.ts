@@ -115,7 +115,8 @@ export class ItemScreens {
     const found: Station[] = [];
     const add = (id: StationId, ref: string, at: { x: number; z: number }, home: boolean, name = NAMES[id]) => {
       const dx = at.x - me.pos.x, dz = at.z - me.pos.z, d = Math.hypot(dx, dz);
-      const aim = d < 0.5 ? 1 : (dx * Math.sin(me.yaw) + dz * Math.cos(me.yaw)) / d;
+      // what you stand on has no direction: it gives way to anything you face
+      const aim = d < 0.5 ? 0.4 : (dx * Math.sin(me.yaw) + dz * Math.cos(me.yaw)) / d;
       found.push({ id, ref, name, d, aim, home });
     };
     const car = sim.getLocalVehicle();

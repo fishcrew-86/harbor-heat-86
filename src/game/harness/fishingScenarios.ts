@@ -87,6 +87,24 @@ function reelIn(h: AgentHarness) {
 
 export const fishingScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
+    name: 'fishing: critically injured or knocked over, you let go of the rod and the fish is gone',
+    run: (h) => {
+      atPier(h);
+      const me = h.sim.getLocalAgent();
+      h.press('interact');
+      expect(lineOf(h)?.phase === 'wait', 'the line is out first');
+      h.sim.knockdown.knock(me, { ...me.pos, y: me.pos.y + 1.2 }, { x: 0, y: 0, z: 0 }, false);
+      h.wait(0.1);
+      expect(!lineOf(h), 'knocked over: the line is gone');
+      while (h.sim.knockdown.down) h.wait(0.1);
+      atPier(h);
+      hook(h, 'bass', 14);
+      h.cheatInjured('police');
+      h.wait(0.1);
+      expect(h.sim.career.critical && !lineOf(h), 'critically injured: no fight goes on');
+    },
+  },
+  {
     name: 'fishing (#811): a free loaner rod from the rack outside a bait shop is enough to fish, and the Harbor Rod is still the better one',
     run: (h) => {
       const { sim } = h, me = sim.getLocalAgent(), c = sim.career;
