@@ -630,7 +630,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
 function poseAtWires(rig: AgentRig, time: number): void {
   const work = Math.sin(time * 2.3) * 0.5 + Math.sin(time * 5.1) * 0.5;
   rig.rightArm.rotation.set(-1.42 + work * 0.07, 0, -0.16 + work * 0.05);
-  rig.leftArm.rotation.set(-1.5, 0, 0.2);
+  rig.leftArm.rotation.set(-1.28, 0, -0.34);
   rig.body.rotation.x += 0.1;
 }
 
