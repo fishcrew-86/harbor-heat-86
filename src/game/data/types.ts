@@ -40,6 +40,8 @@ export type ItemKind =
   | 'moving_box'
   | 'moving_crate'
   | 'power_cooler'
+  | 'battery_bank'
+  | 'vent_filter'
   | 'rat_pen'
   | 'smuggle_crate'
   | 'lab_sample'
@@ -70,7 +72,9 @@ export interface InteriorDef {
   dockSide?: DoorSide;
   detailedBank?: boolean;
   /** A hand-dressed hero interior (ADR-020): its roof is walkable decks and its detail comes from a dressing function */
-  dressing?: 'jewelry_exchange' | 'art_gallery' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat' | 'fence' | 'synchem_lab' | 'credit_tower' | 'credit_tower_top' | 'tower' | 'tower_top' | 'walk_in';
+  dressing?: 'jewelry_exchange' | 'art_gallery' | 'art_gallery_first' | 'art_gallery_second' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat' | 'fence' | 'synchem_lab' | 'credit_tower' | 'credit_tower_top' | 'tower' | 'tower_top' | 'walk_in';
+  /** Another storey's building stands on this one and its stairs go on up into it, so the whole height is indoors */
+  openAbove?: boolean;
   doorWidth: number;
   doorHeight: number;
   wallThickness: number;
@@ -225,14 +229,14 @@ export interface HeistNodeDef {
   name: string;
   district: string;
   tier: 1 | 2 | 3;
-  kind: 'apartment_breach' | 'lab_vault' | 'bank_vault';
+  kind: 'lab_vault' | 'bank_vault';
   x: number;
   baseY: number;
   z: number;
   requiredTool: UtilityToolId | null;
   jammerSupported: boolean;
   durationSec: number;
-  rewardKind: 'dirty_cash' | 'vault_duffel' | 'cyber_stash';
+  rewardKind: 'vault_duffel' | 'cyber_stash';
   rewardValue: number;
   heatGain: number;
 }
@@ -351,6 +355,8 @@ export interface SecurityDoorDef {
   height: number;
   /** Opens only when its heist cracks it, not for a keycard */
   vault: boolean;
+  /** A vault door that a keycard opens too */
+  card?: boolean;
 }
 
 /** An OTIS elevator (ADR-023): one shaft with a cab at each stop, all at the same x and z */
@@ -713,6 +719,8 @@ export interface PlacedHideoutItem {
   ratPen?: RatPenState;
   /** Litter in a Community Service bag */
   trashCount?: number;
+  /** Its breaker is switched off at the fuse box (#806) */
+  powerOff?: true;
 }
 
 /** Owned item stored in a Hideout's Placeable Inventory, ready to place via Placement Mode (#220, ADR-022). */
@@ -741,11 +749,11 @@ export interface PlacementPreviewState {
   valid: boolean;
   snappedSlotLabel: string | null;
   snapEnabled: boolean;
-  /** Non-null when placing a Power Cooler (shows 3 m radius range ring) */
+  /** Non-null when placing something that works on what's around it: the radius of its ring */
   rangeRadiusM: number | null;
 }
 
-export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'tool_locker' | 'rat_pen' | 'corkboard'
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'battery_bank' | 'vent_filter' | 'tool_locker' | 'rat_pen' | 'corkboard'
   | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
 
 export interface StoreOrder {
@@ -805,6 +813,8 @@ export interface CareerEconomyState {
   order?: StoreOrder;
   laptopGranted?: boolean;
   maskOn?: boolean;
+  /** Carrying a free loaner rod from a bait shop's rack (#811) */
+  loanerRod?: boolean;
   /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
   paidSecretIds?: string[];
   /** Secret ways found so far, which the map may show: tunnel ways in and bends, and the canal jump (#803) */
@@ -819,7 +829,7 @@ export interface CareerEconomyState {
   lastWeekSummary: string | null;
   dayTimeSec: number;
   dayLengthSec: number;
-  /** The Town Clock when this was saved. The rent clock above stops in the Outskirts, so it can't stand in for it. */
+  /** The Town Clock when this was saved. Your own day clock above stops in the Outskirts, so it can't stand in for it. */
   townClock?: { timeSec: number; day: number };
   clockPausedInOutskirts: boolean;
   /** Wallet: clean cash on you (can be robbed) */
@@ -843,7 +853,6 @@ export interface CareerEconomyState {
   /** What this player has done at the SynChem lab today: sample cases taken, the spare badge found */
   labVisit?: { day: number; taken: string[]; badge: boolean };
   loanSharkDebt: number;
-  dailyRent: number;
   realEstateTier: 1 | 2 | 3; // 1=Outskirts Garage, 2=Waterfront Depot, 3=Hillside Estate
   /** IDs of `role: 'hideout'` buildings owned by this crew (#217) */
   ownedHideoutIds: string[];
@@ -941,8 +950,6 @@ export interface PlayerInput {
   drop: boolean;
   /** [F] on foot: gives what you hold to someone close, or opens the give-cash prompt beside a friend with an empty hand (#778) */
   give: boolean;
-  /** [T] while fighting a fish: shows or hides the tension meter */
-  tensionMeter?: boolean;
   toggleMask: boolean;
   /** [X] is still down: the hold runs only while it is */
   maskHeld: boolean;
@@ -951,7 +958,7 @@ export interface PlayerInput {
   /** The trigger is down: automatic guns keep firing */
   fireHeld?: boolean;
   /** Fit or remove the held gun's suppressor */
-  toggleSuppressor?: boolean;
+  toggleSuppressor?: boolean; // [Q]: the suppressor, or the tension meter while a fish is on
   /** Jump on foot (Space) */
   jump: boolean;
   /** Aim on foot (hold right mouse) */
@@ -966,6 +973,8 @@ export interface PlayerInput {
   wheel?: number;
   recover: boolean;
   lockCar: boolean;
+  /** [F] held in a vehicle: the horn (#782) */
+  horn?: boolean;
   /** Turn the radio's dial: -1 back, +1 on (#404) */
   tuneRadio?: number;
   selectSlot: number | null;

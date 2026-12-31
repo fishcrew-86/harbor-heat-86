@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAFE_STOOL_Z, CAFE_WINDOW_STOOL_X } from '../data/oldTownShops';
+import { CAFE_STOOL_Z, CAFE_WINDOW_STOOL_X, counterX } from '../data/oldTownShops';
 import type { BuildingDef } from '../data/types';
 import type { Draw } from './interiorKit';
 import { CEIL, goods, LABELS, neonText, pick, poster, rand, shopKit } from './shopInteriorKit';
@@ -750,7 +750,8 @@ export const bottles = (seed: number, cols: number, rows: number, back: string):
 };
 
 export function dressLiquor(group: THREE.Group, b: BuildingDef): void {
-  const k = shopKit(group, b, STOCK_Z, COUNTER_X);
+  const counter = counterX(b.id);
+  const k = shopKit(group, b, STOCK_Z, counter);
   const { std, glow, box, cyl, light, mural, sign, fixture } = k;
   const wood = std(0x7a5236, 0.75);
   const dark = std(0x4a3226, 0.75);
@@ -778,8 +779,8 @@ export function dressLiquor(group: THREE.Group, b: BuildingDef): void {
 
   // the counter, with the good stuff lit on the wall behind it
   k.counter(COUNTER_Z, 3.4, wood, dark, brass);
-  for (const z of [-0.2, 0.7, 1.6, 2.5]) box(dark, 0.03, 0.6, 0.6, COUNTER_X - 0.66, 0.52, z);
-  k.register(COUNTER_X + 0.15, 1.11, COUNTER_Z + 0.9);
+  for (const z of [-0.2, 0.7, 1.6, 2.5]) box(dark, 0.03, 0.6, 0.6, counter - 0.66, 0.52, z);
+  k.register(counter + 0.15, 1.11, COUNTER_Z + 0.9);
   if (!k.display({ x: 4.47, z: COUNTER_Z, len: 3.2, deep: 0.3, h: 1.7, y: 1.3, yaw: -Math.PI / 2, kinds: ['bottle', 'bottle', 'bottle', 'bottle'], color: k.hex(wood), trim: k.hex(brass), seed: 1 })) {
     box(wood, 0.24, 1.7, 3.2, 4.5, 2.15, COUNTER_Z);
     mural(bottles(17, 24, 4, '#c98f3c'), 1536, 3.08, 1.58, 4.37, 2.15, COUNTER_Z, -Math.PI / 2, true);
@@ -790,14 +791,14 @@ export function dressLiquor(group: THREE.Group, b: BuildingDef): void {
   // miniatures, a tip jar, a bell
   for (let i = 0; i < 8; i++) {
     const z = COUNTER_Z - 1.45 + (i % 4) * 0.12;
-    const x = COUNTER_X - 0.35 + Math.floor(i / 4) * 0.13;
+    const x = counter - 0.35 + Math.floor(i / 4) * 0.13;
     cyl([red, blue, yellow, brass][i % 4], 0.035, 0.12, x, 1.17, z, 'y', 8);
     cyl([red, blue, yellow, brass][i % 4], 0.014, 0.06, x, 1.26, z, 'y', 6);
   }
-  cyl(clear(), 0.08, 0.2, COUNTER_X - 0.3, 1.21, COUNTER_Z - 0.3, 'y', 14);
-  cyl(brass, 0.07, 0.05, COUNTER_X - 0.3, 1.14, COUNTER_Z - 0.3, 'y', 14);
-  cyl(steel, 0.07, 0.05, COUNTER_X - 0.38, 1.13, COUNTER_Z + 0.25, 'y', 14);
-  cyl(brass, 0.02, 0.03, COUNTER_X - 0.38, 1.17, COUNTER_Z + 0.25, 'y', 8);
+  cyl(clear(), 0.08, 0.2, counter - 0.3, 1.21, COUNTER_Z - 0.3, 'y', 14);
+  cyl(brass, 0.07, 0.05, counter - 0.3, 1.14, COUNTER_Z - 0.3, 'y', 14);
+  cyl(steel, 0.07, 0.05, counter - 0.38, 1.13, COUNTER_Z + 0.25, 'y', 14);
+  cyl(brass, 0.02, 0.03, counter - 0.38, 1.17, COUNTER_Z + 0.25, 'y', 8);
 
   // wine in tilted racks under the left window
   const wine = fixture('wine_bin');

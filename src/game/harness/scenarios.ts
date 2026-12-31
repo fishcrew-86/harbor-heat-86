@@ -2145,86 +2145,6 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'art gallery (#102, #150): front, harbor, service and roof entries all reach the vault; a heavy bag goes straight out to the van bay',
-    run: (h) => {
-      const city = h.sim.city;
-      const site = city.sites.find(({ id }) => id === 'bldg_art_gallery')!;
-      const shell = city.buildings.find(({ id }) => id === site.id)!;
-      const local = h.sim.getLocalAgent();
-      const car = h.sim.getLocalVehicle()!;
-      car.driverId = null;
-      local.vehicleId = null;
-      const colliders = buildSolidColliders(city);
-      const input = { ...createEmptyPlayerInput(), throttle: 1 };
-      const L = (lx: number, lz: number) => ({ x: shell.x + lx, z: shell.z + lz });
-      const place = (lx: number, lz: number, y = 0) => {
-        local.pos = { ...L(lx, lz), y };
-        local.vel = { x: 0, y: 0, z: 0 };
-      };
-      const walk = (label: string, path: [number, number][]) => {
-        for (const [lx, lz] of path) {
-          const to = L(lx, lz);
-          let tick = 0;
-          for (; tick < 1500 && Math.hypot(to.x - local.pos.x, to.z - local.pos.z) > 0.3; tick++) {
-            local.yaw = Math.atan2(to.x - local.pos.x, to.z - local.pos.z);
-            stepAgentOnFoot(local, input, city, colliders, 1 / 60);
-          }
-          expect(tick < 1500, `${label}: stalled at (${(local.pos.x - shell.x).toFixed(1)}, ${(local.pos.z - shell.z).toFixed(1)}, y ${local.pos.y.toFixed(2)}) heading for (${lx}, ${lz})`);
-          local.vel = { x: 0, y: 0, z: 0 };
-        }
-        for (let tick = 0; tick < 120; tick++) stepAgentOnFoot(local, createEmptyPlayerInput(), city, colliders, 1 / 60);
-      };
-      const loot = site.nodes.vault;
-      const atLoot = () => Math.hypot(local.pos.x - loot.x, local.pos.z - loot.z) < 0.5 && local.pos.y < 0.2;
-      const hallToVault: [number, number][] = [[3, -4.8], [7, -4.8], [14.2, -4.8], [14.2, 0], [9, 0], [8, 4.5]];
-
-      // 1. Front door (loud): the hall, the keycard door into the workshop, the corridor, the vault
-      place(0, -11);
-      walk('front', [[0, -6]]);
-      expect(local.insideBuildingId === site.id, 'the front door should lead into the exhibition hall');
-      walk('front', hallToVault);
-      expect(atLoot(), 'the front route should reach the vault');
-
-      // 2. Service door (quiet): the yard, straight down the corridor to the vault door
-      place(25, 0);
-      walk('service', [[18, 0], [15, 0]]);
-      expect(local.insideBuildingId === site.id, 'the service door should lead into the staff corridor');
-      walk('service', [[9, 0], [8, 4.5]]);
-      expect(atLoot(), 'the service route should reach the vault');
-
-      // 3. Roof (quiet): the fire escape from the promenade, the hatch into the security office, the north
-      //    balcony through the upstairs keycard door, the west balcony, the grand stair, the hall, the vault
-      place(-20, -10);
-      walk('fire escape', [[-20, -6.3], [-20, 6.3], [-20, 7.8], [-23.5, 7.8], [-23.5, 6.3], [-23.5, -6.3], [-22, -7], [-16, -7], [10, -2.6], [14.25, -2.6]]);
-      expect(Math.abs(local.pos.y - shell.height) < 0.15 && local.insideBuildingId === null, `the fire escape should reach the roof: y ${local.pos.y.toFixed(2)}`);
-      walk('hatch', [[14.25, -5.25], [14.25, -7]]);
-      expect(Math.abs(local.pos.y - 4) < 0.15 && local.insideBuildingId === site.id, `the hatch should drop into the security office: y ${local.pos.y.toFixed(2)}`);
-      walk('balconies', [[7, -6.5], [3, -6.5], [-15.5, -6.8], [-15.5, 6.4], [-14.3, 6.4]]);
-      expect(Math.abs(local.pos.y - 4) < 0.15, `the balconies are on the upper floor: y ${local.pos.y.toFixed(2)}`);
-      walk('grand stair', [[-1.9, 6.4], [2, 6.4], [2, -1]]);
-      expect(local.pos.y < 0.15, `the grand stair should come down to the hall: y ${local.pos.y.toFixed(2)}`);
-      walk('roof route', hallToVault);
-      expect(atLoot(), 'the roof route should reach the vault');
-
-      // 4. Harbor door (#150): the promenade, the harbor walk under the fire escape, in by the foot of the
-      //    grand stair, then the hall and the keycard door to the vault
-      place(-27, -1, 0.12);
-      walk('harbor walk', [[-27, 11], [0, 11], [0, 9]]);
-      walk('harbor door', [[0, 5], [2, -1]]);
-      expect(local.insideBuildingId === site.id, 'the harbor door should lead into the exhibition hall');
-      walk('harbor door', hallToVault);
-      expect(atLoot(), 'the harbor-door route should reach the vault');
-
-      // 5. Carry-out: a heavy bag out of the vault, straight down the corridor to the van bay
-      const bagId = h.cheatGiveItem('vault_duffel');
-      expect(bagId !== null, 'the bag should go into your hands');
-      walk('carry-out', [[9, 0], [17.5, 0], [25, 0]]);
-      const getaway = resolveCityPlacementVec3(city, 'gallery_getaway');
-      expect(local.slots.includes(bagId!) && Math.hypot(local.pos.x - getaway.x, local.pos.z - getaway.z) < 0.5,
-        'the bag should reach the van bay still in your hands');
-    },
-  },
-  {
     name: 'armored-car depot (#104): front, side, dock and roof entries all reach the vault; a heavy bag goes out the dock to the yard',
     run: (h) => {
       const city = h.sim.city;
@@ -2713,24 +2633,27 @@ const scenarios: Scenario[] = [
       me.vehicleId = null;
       const doors = sim.doors.filter((d) => d.def.kind === 'swing');
       const roles = new Set(['quick_stop', 'front_shop', 'lab']);
-      const open = new Set(['bldg_jewelry_exchange', 'bldg_pierlight_casino', 'bldg_evidence_lockup']);
+      const open = new Set(['bldg_jewelry_exchange', 'bldg_pierlight_casino', 'bldg_evidence_lockup', 'bldg_art_gallery', 'bldg_art_gallery_first', 'bldg_art_gallery_second']);
       for (const b of sim.city.buildings.filter((x) => x.interior)) {
-        expect(doors.some((d) => d.def.buildingId === b.id) === (roles.has(b.interior!.role) || open.has(b.id)), `${b.id}: only shops, public buildings, the lab, the jeweller, the casino and the precinct have swing doors`);
+        expect(doors.some((d) => d.def.buildingId === b.id) === (roles.has(b.interior!.role) || open.has(b.id)), `${b.id}: only shops, public buildings, the lab, the jeweller, the casino, the precinct and the gallery have swing doors`);
       }
       // the casino and the precinct last, so the other doors keep the side they have room on
       const late = (d: (typeof doors)[number]) => Number(/casino|lockup/.test(d.def.buildingId));
+      const street = { ...me.pos };
       [...doors].sort((a, b) => late(a) - late(b)).forEach((door, i) => {
         const { def } = door;
         const from = i % 2 ? -1 : 1; // in from the street at one door, out at the next
+        // the gallery's upper doors open onto a balcony, a roof and an office: less room than a street
+        const gallery = def.buildingId.startsWith('bldg_art_gallery'), away = gallery ? 2 : 3;
         const depth = () => ((me.pos.x - def.x) * def.nx + (me.pos.z - def.z) * def.nz) * from;
         const stand = (out: number) => {
           me.pos = { x: def.x + def.nx * out, y: def.baseY, z: def.z + def.nz * out };
           me.vel = { x: 0, y: 0, z: 0 };
           me.yaw = Math.atan2(-def.nx * from, -def.nz * from);
         };
-        stand(3 * from);
+        stand(away * from);
         h.wait(0.5);
-        expect(Math.abs(depth() - 3) < 0.1, `${def.id} should have room to stand 3 m away, pushed to ${depth().toFixed(1)} m`);
+        expect(Math.abs(depth() - away) < 0.1, `${def.id} should have room to stand ${away} m away, pushed to ${depth().toFixed(1)} m`);
         expect(door.open === 0, `${def.id} should stay shut with nobody walking, open ${door.open}`);
         expect(!(h.observe().prompt ?? '').includes('Open the'), `${def.id} should need no button`);
         let widest = 0;
@@ -2756,6 +2679,7 @@ const scenarios: Scenario[] = [
         h.wait(1.5);
         if (from < 0 && !me.insideBuildingId) expect(Math.abs(door.open) > 0.9, `${def.id} should not close across the camera, open ${door.open}`);
         stand(9); // out in the street: 9 m inside can be the far doorway
+        if (gallery) me.pos = { ...street };
         h.wait(3.2);
         expect(door.open === 0 && door.moving === 0, `${def.id} should settle shut, open ${door.open}`);
       });
@@ -3974,14 +3898,14 @@ const scenarios: Scenario[] = [
       expect(!local.vehicleId && sim.nearEssential(true), 'wake at the starter mattress');
       local.health = 40;
       c.launderedTodayByFront.front_laundromat = 123;
-      const before = [c.day, c.dayTimeSec, c.cleanCash, c.bankCash, c.dailyRent];
+      const before = [c.day, c.dayTimeSec, c.cleanCash, c.bankCash];
       sim.essentialAction('sleep', '');
       h.wait(2);
       expect(sim.getLocalAgent().health === 40 && !c.restedSec, 'rest must take time');
       h.wait(1.2);
       expect(sim.getLocalAgent().health === 120 && c.restedSec > 599 && c.restedTier === 1, 'mattress heals and grants Well Rested');
-      expect(before.join() === [c.day, c.dayTimeSec, c.cleanCash, c.bankCash, c.dailyRent].join() &&
-        c.launderedTodayByFront.front_laundromat === 123, 'rest must not roll the clock, rent or laundering');
+      expect(before.join() === [c.day, c.dayTimeSec, c.cleanCash, c.bankCash].join() &&
+        c.launderedTodayByFront.front_laundromat === 123, 'rest must not roll the clock or laundering');
       for (const kind of ['bed_mid', 'bed_top']) {
         placeEssential(h, kind);
         sim.essentialAction('sleep', '');

@@ -6,6 +6,9 @@ import type { ShopFixture } from './exchangeShops';
  */
 const f = (id: string, x: number, z: number, w: number, d: number, h: number): ShopFixture => ({ id, kind: 'counter', x, z, w, d, h });
 
+/** How far right of a shop's middle its counter stands. Last Call Liquors is narrow: a metre out from the wall, so there is room behind it (#882) */
+export const counterX = (shop: string): number => (shop === 'old_town_liquor' ? 2.55 : 3.6);
+
 /** The middle of the cafe counter stays open, so there is room to stand at it */
 export const CAFE_STOOL_Z = [-0.2, 2.1, 2.7] as const;
 export const CAFE_WINDOW_STOOL_X = [-6.4, -5.1, -3.8] as const;
