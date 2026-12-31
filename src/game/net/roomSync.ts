@@ -36,6 +36,8 @@ export interface PeerStatePacket extends HeistNews {
   masked?: boolean;
   /** Putting the mask on or taking it off (#545) */
   maskUp?: MaskUpState;
+  /** Holding [E] on something, so what they carry is put away (#869) */
+  holdingUse?: boolean;
   aiming?: boolean;
   carryingBulk?: boolean;
   /** What to draw in their hands (#581). Missing for empty hands, a gun under a coat and older games. */
@@ -91,6 +93,12 @@ export interface PeerCar {
   damaged: boolean;
   /** True while a plane holds at least one unconsumed smuggling crate (#733) */
   hasCrate?: boolean;
+  /** How it sounds besides its speed (#782): sim/carNoise.ts. Older games leave these out. */
+  revs?: number;
+  throttle?: number;
+  skid?: number;
+  horn?: boolean;
+  bump?: { n: number; power: number };
 }
 
 export type RoomSyncMessage =

@@ -101,13 +101,19 @@ export interface PeerStateWire {
   /** The radio in the vehicle they drive: its setting and their broadcast clock */
   radio?: { setting: string; sec: number };
   /** How the vehicle they drive looks */
-  car?: { color: number; accent: number; ram: boolean; steer: number; damaged: boolean; hasCrate?: boolean };
+  car?: {
+    color: number; accent: number; ram: boolean; steer: number; damaged: boolean; hasCrate?: boolean;
+    /** How it sounds: revs 0..1, throttle -1..1, skid 0..1, the horn held, and a count of crashes with the last one's strength */
+    revs?: number; throttle?: number; skid?: number; horn?: boolean; bump?: { n: number; power: number };
+  };
   /** A spot they marked on the map for the crew */
   pin?: { x: number; z: number };
   /** The vehicle they got out of, and where it stands */
   parked?: ParkedWire;
   /** Putting the Mask on or taking it off, and the seconds since they started */
   maskUp?: { to: boolean; sec: number };
+  /** Holding [E] on something with both hands, so their gun is away */
+  holdingUse?: boolean;
   /** The place they are robbing, and those they finished with the seconds each stays shut */
   heist?: string;
   heistHits?: Record<string, number>;

@@ -1,16 +1,11 @@
-/** Harbor Heat unified Sandbox — static title text + economy tables (rent, real estate, freight jobs). */
+/** Harbor Heat unified Sandbox — static title text + economy tables (real estate, freight jobs). */
 export const SANDBOX_INFO = {
   title: "HARBOR HEAT '86",
   subtitle: 'Build your hideout, haul freight, drive a cab, clean up the streets, or pull a heist.',
 };
 
-export const WORK_WEEK_RENT: Record<number, number> = {
-  1: 3000,
-  2: 5500,
-  3: 8500,
-  4: 12500,
-  5: 18000,
-};
+/** Days in the career's week. The audit comes after the last one. */
+export const WEEK_DAYS = 7;
 
 export const REAL_ESTATE_TIERS: Record<
   1 | 2 | 3,

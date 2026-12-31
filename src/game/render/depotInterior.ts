@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { paintedOn } from './surfaceHints';
 import { eraGrade, glowsAtNight } from './atmosphere';
 
 /** Harborline Armored Transport (#104) dressing, in the building's local metres (see data/armoredDepot.ts). */
@@ -98,7 +99,7 @@ export function dressArmoredDepot(group: THREE.Group): void {
     draw(canvas.getContext('2d')!);
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, transparent, depthWrite: !transparent }));
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), paintedOn(new THREE.MeshBasicMaterial({ map, transparent, depthWrite: !transparent })));
     face.position.set(x, y, z);
     face.rotation.y = yaw;
     group.add(face);
@@ -179,7 +180,7 @@ export function dressArmoredDepot(group: THREE.Group): void {
     ctx.fillText(text, 256, c.height / 2, 490);
     const map = new THREE.CanvasTexture(c);
     map.colorSpace = THREE.SRGBColorSpace;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), paintedOn(new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false })));
     m.rotation.set(-Math.PI / 2, 0, yaw);
     m.position.set(x, 0.09, z);
     group.add(m);

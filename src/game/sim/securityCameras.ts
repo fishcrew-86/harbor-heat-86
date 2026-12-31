@@ -58,7 +58,7 @@ export interface CameraHooks {
   /** What each friend's packet says about cameras */
   friends: () => Iterable<{ cctv?: Record<string, number> }>;
   armed: (a: AgentState) => boolean;
-  /** Something else here wants [E], such as the door below a camera */
+  /** Something else here wants [E], such as the door below a camera. A vault waits: it gets [E] once its camera is looped. */
   busy: (a: AgentState) => boolean;
   /** Other things a camera should not see, near `at`: a drill at work, someone tied up or on the floor */
   evidence: (at: Vec3, radius: number) => readonly Vec3[];
@@ -493,9 +493,6 @@ export class SecurityCameras {
     const kind = this.hold?.key.split(':')[0];
     return this.hold && { sec: this.hold.sec, need: this.hold.need, label: kind === 'tie' ? 'Tying up' : kind === 'cut' ? 'Cutting the feeds' : 'Looping the camera' };
   }
-
-  /** 0..1 while [E] is held on a job */
-  get progress(): number | null { return this.hold && Math.min(1, this.hold.sec / this.hold.need); }
 
   private stepHold(me: AgentState, held: boolean, dt: number): void {
     if (!this.hold) return;

@@ -2,7 +2,6 @@ import {
   IDLE_OBJ_HIDE_SEC,
   formatBannerHeadline,
   formatMinimalPrompt,
-  formatRentFooter,
   formatSlotLabel,
   shouldShowCornerMinimap,
   shouldShowIdleObjective,
@@ -54,7 +53,7 @@ export const minimalHudScenarios: { name: string; run: (h: AgentHarness) => void
     },
   },
   {
-    name: 'minimal-hud: banner, prompt, rent footer and slot formatting remove duplicate/contradictory text',
+    name: 'minimal-hud: banner, prompt and slot formatting remove duplicate/contradictory text',
     run: () => {
       expect(formatBannerHeadline('BRIDGES LOCKED 2/3') === '2 BRIDGES CLOSED', 'bridge banner rewritten cleanly');
       expect(formatBannerHeadline('RAID ON Laundromat') === 'RAID ON Laundromat', 'other banners unchanged');
@@ -75,11 +74,6 @@ export const minimalHudScenarios: { name: string; run: (h: AgentHarness) => void
         formatMinimalPrompt('[E] Cast · Harbor Rod', false) === '[E] Cast · Harbor Rod',
         'fishing cast prompt with [E] is unchanged',
       );
-
-      expect(formatRentFooter(3000, true, true) === 'RENT PAUSED', 'paused wallet never also shows daily rent');
-      expect(formatRentFooter(3000, true, false) === 'RENT PAUSED', 'paused compact wallet shows RENT PAUSED');
-      expect(formatRentFooter(3000, false, true) === 'RENT $3,000/DAY', 'expanded active wallet shows daily rent');
-      expect(formatRentFooter(3000, false, false) === null, 'compact active wallet omits daily rent');
 
       expect(formatSlotLabel('Hidden · Hold [X]') === 'Concealed', 'unmasked gun slot avoids cryptic Hidden · Hold [X]');
       expect(formatSlotLabel('12/36 · Pistol') === '12/36 · Pistol', 'visible weapon slot unchanged');

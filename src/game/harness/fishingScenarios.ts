@@ -1,4 +1,5 @@
-import { FISH, fightFish, fishPrice, type CaughtFish, type FishId } from '../data/fishConfig';
+import { FISH, FISH_IDS, fightFish, fishPrice, LOANER_ROD, rollWeight, type CaughtFish, type FishId } from '../data/fishConfig';
+import { BAIT_SHOPS } from '../sim/baitShop';
 import { migrateCareerSave } from '../modes/economy';
 import { FishFight, ROAM_M, TELL_SEC, WRAP_CLEAR_M, type FightInput, type FishMove } from '../sim/fishFight';
 import { saleValue } from '../sim/fishing';
@@ -84,6 +85,54 @@ function reelIn(h: AgentHarness) {
 }
 
 export const fishingScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
+  {
+    name: 'fishing (#811): a free loaner rod from the rack outside a bait shop is enough to fish, and the Harbor Rod is still the better one',
+    run: (h) => {
+      const { sim } = h, me = sim.getLocalAgent(), c = sim.career;
+      const spot = sim.fishing.spots[0];
+      h.press('enter_exit');
+      me.slots = [null, null, null];
+      c.cleanCash = c.dirtyCash = c.bankCash = 0;
+      const toSpot = () => h.cheatTeleport(spot.x, spot.z, spot.y, 0);
+      const carrying = () => Boolean(c.loanerRod);
+      toSpot();
+      h.press('interact');
+      expect(!me.utilityBelt.rod && !sim.fishing.line, 'with no rod there is nothing to cast');
+      expect(sim.fishing.racks.length === BAIT_SHOPS.length, `one rack for each bait shop, not ${sim.fishing.racks.length}`);
+      for (const id of BAIT_SHOPS) {
+        const door = sim.city.sites.find((s) => s.id === id)!.nodes.front_entry;
+        const rack = sim.fishing.racks.find((r) => r.id === `rod_rack_${id}`);
+        expect(rack && Math.hypot(rack.x - door.x, rack.z - door.z) < 5 && sim.city.props.some((p) => p.id.includes(rack.id) && p.solid), `${id}: a rack should stand by its front door`);
+        // from the street side, facing it
+        h.cheatTeleport(rack.x + Math.sin(rack.yaw) * 1.2, rack.z + Math.cos(rack.yaw) * 1.2, rack.baseY, rack.yaw + Math.PI);
+        expect(!me.insideBuildingId && h.observe().prompt?.includes('Take a free Loaner Rod'), `${id}: the rack should offer it: ${h.observe().prompt}`);
+        h.press('interact');
+        expect(carrying() && h.observe().prompt?.includes('Put the Loaner Rod back'), `${id}: [E] takes one: ${h.observe().prompt}`);
+        h.press('interact');
+        expect(!carrying(), `${id}: and [E] puts it back`);
+      }
+      h.press('interact');
+      expect(migrateCareerSave(JSON.parse(JSON.stringify(c)))?.loanerRod, 'a reload keeps it');
+      toSpot();
+      expect(h.observe().prompt?.includes('Hold to cast · Loaner Rod'), `the spot should let you cast it: ${h.observe().prompt}`);
+      const fight = hook(h, 'mullet', 2);
+      reelIn(h);
+      expect(fight.end === 'landed' && c.catches.length === 1, `a mullet comes in on the loaner: ${fight.end}`);
+      expect(!me.utilityBelt.rod && c.cleanCash === 0, 'it costs nothing and takes no belt slot');
+
+      const reelSec = (reel: number) => {
+        const f = new FishFight({ power: 0.3, stamina: 4, moves: [], softMouth: 1 }, 20, () => 0.5, reel);
+        while (!f.end) f.step({ reel: true, swing: 0, drag: 0, walked: 0 }, DT);
+        return f.age;
+      };
+      expect(reelSec(LOANER_ROD.reel) > reelSec(1) * 1.3, `it should reel clearly slower: ${reelSec(LOANER_ROD.reel).toFixed(1)} s against ${reelSec(1).toFixed(1)} s`);
+      for (const fish of FISH_IDS) {
+        const weights = Array.from({ length: 200 }, (_, i) => rollWeight(fish, () => (i + 0.5) / 200, LOANER_ROD.maxLb));
+        expect(Math.max(...weights) <= LOANER_ROD.maxLb && Math.min(...weights) >= FISH[fish].lb[0], `${fish}: ${Math.min(...weights)} to ${Math.max(...weights)} lb`);
+      }
+      expect(Math.max(...Array.from({ length: 200 }, (_, i) => rollWeight('bass', () => (i + 0.5) / 200))) > 40, 'the giants still need the Harbor Rod');
+    },
+  },
   {
     name: 'fishing (#556): each move has a right answer, and ignoring it costs you',
     run: () => {
@@ -200,6 +249,13 @@ export const fishingScenarios: { name: string; run: (h: AgentHarness) => void }[
       const { yaw, drag, z } = { yaw: me.yaw, drag: f.drag, z: me.pos.z };
       h.hold({ turnDeg: 40, throttle: 1 }, 0.3);
       expect(me.yaw === yaw && Math.abs(f.rod) > 0.3 && f.drag > drag + 0.1 && Math.abs(me.pos.z - z) < 0.2, 'mouse swings the rod and W tightens the drag, feet planted');
+      h.press('hand_off');
+      expect(!sim.fishing.showTension, '[T] is not for fishing (#893)');
+      const said = sim.sandbox.eventLog.length;
+      h.press('suppressor');
+      expect(sim.fishing.showTension && sim.sandbox.eventLog.length === said, '[Q] shows the tension meter and does nothing else');
+      h.press('suppressor');
+      expect(!sim.fishing.showTension, 'and hides it again');
       const x = me.pos.x;
       h.hold({ strafe: 1 }, 0.5);
       expect(Math.abs(me.pos.x - x) > 0.5 && sim.fishing.line, 'A and D still walk the dock');

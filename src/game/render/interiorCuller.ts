@@ -14,6 +14,8 @@ export interface InteriorCullVolume {
   id: string;
   group: THREE.Group;
   box: THREE.Box3;
+  /** Things in the room that move, so they stay out of `group`, but are shown and hidden with it */
+  movers: THREE.Object3D[];
 }
 
 function hasProtectedUserData(obj: THREE.Object3D): boolean {
@@ -47,7 +49,9 @@ export function extractInteriorDetails(
   const maxY = b.height - 0.35;
 
   const candidates: THREE.Mesh[] = [];
+  const movers: THREE.Object3D[] = [];
   const visit = (obj: THREE.Object3D): void => {
+    if (obj.userData?.secretDoor) movers.push(obj);
     if (!obj.visible || hasProtectedUserData(obj)) return;
     const mesh = obj as THREE.Mesh;
     if (mesh.isMesh) {
@@ -113,7 +117,7 @@ export function extractInteriorDetails(
     new THREE.Vector3(b.x - b.width * 0.5, b.baseY, b.z - b.depth * 0.5),
     new THREE.Vector3(b.x + b.width * 0.5, b.baseY + b.height, b.z + b.depth * 0.5),
   );
-  return { id: b.id, group: detail, box };
+  return { id: b.id, group: detail, box, movers };
 }
 
 /** Toggle visibility of each interior detail group by distance to its building AABB with hysteresis. */
@@ -131,5 +135,12 @@ export function updateInteriorVisibility(
     } else if (d <= maxDistance) {
       v.group.visible = true;
     }
+    for (const m of v.movers) m.visible = v.group.visible;
   }
+}
+
+/** Whether `pos` is in a room whose contents are hidden for being far off, so whoever stands there can be too */
+export function inHiddenInterior(volumes: readonly InteriorCullVolume[], pos: { x: number; y: number; z: number }): boolean {
+  return volumes.some((v) => !v.group.visible && pos.x > v.box.min.x && pos.x < v.box.max.x && pos.z > v.box.min.z && pos.z < v.box.max.z
+    && pos.y > v.box.min.y - 0.5 && pos.y < v.box.max.y - 0.5); // not on its roof
 }

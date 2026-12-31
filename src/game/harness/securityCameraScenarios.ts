@@ -13,7 +13,7 @@ function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
 }
 
-const CASINO = 'bldg_pierlight_casino', DEPOT = 'bldg_armored_depot', LOCKUP = 'bldg_evidence_lockup';
+const CASINO = 'bldg_pierlight_casino', DEPOT = 'bldg_armored_depot', LOCKUP = 'bldg_evidence_lockup', GALLERY = 'bldg_art_gallery';
 const OPEN_FLOOR = `${CASINO}:camera_floor`, DOCK = `${DEPOT}:camera_dock`;
 
 function visitor(h: AgentHarness, masked = false, /** Keep the guards on their rounds: they are left out of tests about something else */ guards = false) {
@@ -157,6 +157,44 @@ export const securityCameraScenarios: { name: string; run: (h: AgentHarness) => 
       v.pass(CCTV.loopSec);
       h.wait(CCTV.fillSec + 0.5);
       expect(v.zones() === 1, 'then it is live again');
+    },
+  },
+  {
+    name: 'cameras (#801): below every camera the game offers the loop, and a vault gets [E] back once it is looped',
+    run: (h) => {
+      const v = visitor(h, true), bad: string[] = [];
+      for (const net of v.cams.networks) {
+        for (const c of net.cameras) {
+          const floor = c.pos.y > 4.5 && c.pos.y - net.centre.y > 4.5 ? c.pos.y - 3.2 : net.centre.y;
+          const offered = Array.from({ length: 48 }, (_, i) => ({ a: (i % 16) * Math.PI / 8, r: [0.6, 1.1, 1.5][Math.floor(i / 16)] })).filter(({ a, r }) => {
+            const p = { x: c.pos.x + Math.sin(a) * r, y: floor, z: c.pos.z + Math.cos(a) * r };
+            return !net.solids.some((b) => p.x > b.minX - 0.35 && p.x < b.maxX + 0.35 && p.z > b.minZ - 0.35 && p.z < b.maxZ + 0.35 && b.minY < floor + 1.7 && b.maxY > floor + 0.35)
+              && v.cams.prompt({ ...v.me, pos: p })?.includes('loop this camera');
+          });
+          if (offered.length < 2) bad.push(`${c.id}: ${offered.length} places`);
+        }
+      }
+      expect(!bad.length, bad.join('; '));
+      v.before(`${DEPOT}:camera_vault_door`, 1.2);
+      expect(v.prompt().includes('loop this camera'), `beside the vault: ${v.prompt()}`);
+      v.hold(CCTV.loopHoldSec + 0.2);
+      expect(v.prompt().includes('Start'), `once looped, the vault: ${v.prompt()}`);
+    },
+  },
+  {
+    name: 'cameras (#801): looping fills the ring, and letting go empties it (#869)',
+    run: (h) => {
+      const v = visitor(h, true);
+      v.before(DOCK, 1.2);
+      expect(v.sim.holdView() === null, 'no ring before the hold');
+      v.hold(CCTV.loopHoldSec / 2);
+      const ring = v.sim.holdView();
+      expect(ring?.label === 'LOOPING THE CAMERA' && Math.abs(ring.part - 0.5) < 0.06, `half way: ${JSON.stringify(ring)}`);
+      expect(v.me.holdingUse, 'both hands are on it');
+      h.wait(0.1);
+      expect(v.sim.holdView() === null && !v.me.holdingUse, 'letting go should empty it');
+      v.hold(CCTV.loopHoldSec + 0.2);
+      expect(v.cams.status(v.cam(DOCK)) === 'looped' && v.sim.holdView() === null, 'done: looped, and no ring left');
     },
   },
   {
@@ -315,14 +353,14 @@ export const securityCameraScenarios: { name: string; run: (h: AgentHarness) => 
     name: 'cameras (#801): every camera watches its own building, not the wall or the street behind it',
     run: (h) => {
       const v = visitor(h), bad: string[] = [];
-      for (const siteId of [CASINO, DEPOT, LOCKUP]) {
+      for (const siteId of [CASINO, DEPOT, LOCKUP, GALLERY]) {
         const net = v.net(siteId), b = v.sim.city.buildings.find((q) => q.id === siteId)!;
         const inside = (p: Vec3, by = 0) => Math.abs(p.x - b.x) < b.width / 2 + by && Math.abs(p.z - b.z) < b.depth / 2 + by;
         for (const cam of net.cameras) {
           const rays = { colliders: [...net.walls], vehicles: [], agents: [], ignoreAgentId: null };
           let seen = 0;
           for (let x = -12; x <= 12; x++) for (let z = -12; z <= 12; z++) {
-            const p = { x: cam.pos.x + x, y: cam.pos.y > 4.5 ? 5.8 : 1.3, z: cam.pos.z + z };
+            const p = { x: cam.pos.x + x, y: cam.pos.y > 4.5 ? cam.pos.y - 1.9 : 1.3, z: cam.pos.z + z };
             if (inside(p) === inside(cam.pos) && v.cams.sees(cam, p, rays)) seen++;
           }
           const away = Math.sin(cam.yaw) * (b.x - cam.pos.x) + Math.cos(cam.yaw) * (b.z - cam.pos.z) < 0;
