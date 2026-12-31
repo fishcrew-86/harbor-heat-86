@@ -34,6 +34,7 @@ import { shopWindows } from '../sim/shopGlass';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { keepCockpitsDry } from './boatMesh';
+import { goldenWater } from './goldenHour';
 import { tunnelFootprints } from '../sim/belowGround';
 import { addTunnelArt, drawsTunnel } from './tunnelArt';
 import { buildTunnels, holesInPaint, openingEdges, roundOpenings } from './tunnelMeshes';
@@ -49,7 +50,7 @@ import { extractInteriorDetails, inHiddenInterior, updateInteriorVisibility, typ
 import { STAIR_RAIL_HEIGHT, STAIR_RAIL_INSET } from '../sim/rampSides';
 import { applyWorldTopUVs, getAsphaltMaps, getPavingMap, getSoilMap, getWaterMaps, GROUND_UV } from './surfaceTextures';
 import { bakeLinearAO, bakeVerticalAO } from './vertexAO';
-import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, getSharedWindowMaterial, glowsAtNight, neonMaterial, eraGrade, radialTexture } from './atmosphere';
+import { PALETTE, applyWindowUVs, atmoTime, createDistantSkyline, createNeonSign, createStreetLighting, getSharedWindowMaterial, glowsAtNight, neonMaterial, eraGrade, radialTexture } from './atmosphere';
 import { HALL_COLUMN_ID } from '../data/cityHall';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import { ROOM_SOLID_ID } from '../data/roomSolids';
@@ -1247,6 +1248,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   );
   canalWater.position.set(0, city.waterY - 0.3, canalZ);
   keepCockpitsDry(canalWater.material, tunnelFootprints(city.tunnels ?? []));
+  goldenWater(canalWater.material, atmoTime);
   root.add(canalWater);
 
   // Canal Landing Apron stripe on South Outskirts Shore opposite Secret Canal Stunt Crossing (x=62, z=104..116)
