@@ -201,6 +201,25 @@ export const canvasCutScenarios: { name: string; run: (h: AgentHarness) => void 
     },
   },
   {
+    name: 'canvas cutting (#859): shot down or knocked over, you drop away from the painting, and the cut waits for you',
+    run: (h) => {
+      if (h.sim.getLocalVehicle()) h.press('enter_exit');
+      h.wait(0.5);
+      const me = h.sim.getLocalAgent(), { canvases, knockdown } = h.sim;
+      canvases.hang({ id: 'here', x: me.pos.x + Math.sin(me.yaw) * 1.4, y: me.pos.y + 1.55, z: me.pos.z + Math.cos(me.yaw) * 1.4, yaw: me.yaw + Math.PI, w: 1.6, h: 1.1 });
+      const start = () => { h.press('interact'); h.hold({ fire: true, throttle: 1 }, 2); expect(canvases.active, 'cutting first'); return cutProgress(canvases.cutOf('here')!); };
+      const before = start();
+      knockdown.knock(me, { ...me.pos, y: me.pos.y + 1.2 }, { x: 0.5, y: 0, z: 0 }, false);
+      h.wait(0.1);
+      expect(!canvases.active && cutProgress(canvases.cutOf('here')!) === before, 'knocked over: off the painting, the cut kept');
+      while (knockdown.down) h.wait(0.1);
+      start();
+      h.cheatInjured('police');
+      h.wait(0.1);
+      expect(h.sim.career.critical && !canvases.active, 'critically injured: off the painting');
+    },
+  },
+  {
     name: 'canvas cutting (#859): a slashed canvas has a slash across the picture, and it stays where it was made',
     run: () => {
       for (const seed of SEEDS) {
