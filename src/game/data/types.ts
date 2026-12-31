@@ -49,7 +49,11 @@ export type ItemKind =
   | 'bat'
   | 'street_package'
   | 'order_parcel'
-  | 'order_parcel_illicit';
+  | 'order_parcel_illicit'
+  | LockedCrateKind;
+
+/** Locked Smuggled Crates (#15): the Cracker opens one for a fee, for a seeded roll */
+export type LockedCrateKind = 'crate_dockside' | 'crate_syndicate' | 'crate_vault';
 
 export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod' | 'cutters' | 'crowbar';
 
@@ -831,9 +835,11 @@ export interface CareerEconomyState {
   loanerRod?: boolean;
   /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
   paidSecretIds?: string[];
-  /** Secret ways found so far, which the map may show: tunnel ways in and bends, and the canal jump (#803) */
+  /** Secret ways found so far, which the map may show: tunnel ways in and bends, and the canal jump (#803); and the Cracker, once you've met him (#15) */
   foundShortcutIds?: string[];
   takenSecretCrateIds?: string[];
+  /** Locked crate spots (#15) still waiting to restock: seconds of play left, by Placement id. Saved, so a reload can't restock them early. */
+  lockedCrateWaitSec?: Record<string, number>;
   /** The work day each secret stash was last emptied, counted from the start of the career (#23) */
   secretEmptied?: Record<string, number>;
   /** Quick Stop tills you know were emptied, and how long until each can be robbed again (#564) */

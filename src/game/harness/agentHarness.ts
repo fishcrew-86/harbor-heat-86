@@ -449,6 +449,8 @@ export class AgentHarness {
 
     if (city.placements.loan_shark) pois.push({ id: 'loan_shark', name: 'Loan Shark', kind: 'loan_shark', ...resolveCityPlacementVec3(city, 'loan_shark') });
 
+    if (city.placements.cracker_counter) pois.push({ id: 'cracker', name: 'The Cracker', kind: 'cracker', ...resolveCityPlacementVec3(city, 'cracker_counter') });
+
     // Spots that sit inside a walk-in interior (e.g. bank vault / lab heists) inherit its doorway
     const interiors = pois.filter((p) => p.kind.startsWith('interior:'));
     for (const p of pois) {
@@ -948,7 +950,7 @@ export class AgentHarness {
     };
     const placed = c.placedHideoutItems.find((p) => p.hideoutId === home.id && (kinds[id] ?? ((k) => k === id))(p.kind));
     const front = city.frontBusinesses.find((f) => f.id === (id === 'front' ? 'front_laundromat' : id === 'auto_bay' ? 'front_respray' : id));
-    const counter = { bank: 'bank_counter', precinct: 'impound_counter', loan_shark: 'loan_shark' }[id];
+    const counter = { bank: 'bank_counter', precinct: 'impound_counter', loan_shark: 'loan_shark', cracker: 'cracker_counter' }[id];
     const sale = city.buildings.find((b) => b.id !== home.id && sim.whyNotForSale(b.id) === null && getHideoutListing(b));
     const till = city.sites.find((s) => s.id === (id === 'bait_shop' ? BAIT_SHOPS[0] : BAIT_SHOPS.find((b) => b === id)))?.nodes;
     const at = till ? { x: (till.till.x * 2 + till.customer.x) / 3, y: till.till.baseY, z: (till.till.z * 2 + till.customer.z) / 3 }

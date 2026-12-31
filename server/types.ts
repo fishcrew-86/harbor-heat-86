@@ -142,6 +142,8 @@ export interface PeerStateWire {
   pin?: { x: number; z: number };
   /** The vehicle they got out of, and where it stands */
   parked?: ParkedWire;
+  /** The crate the Cracker is opening for them: its kind, its roll and the seconds since he began (#15) */
+  crack?: { kind: string; seed: number; sec: number };
   /** The hurt ones among the cars that belong to nobody */
   townCars?: TownCarWire[];
   /** Putting the Mask on or taking it off, and the seconds since they started */
