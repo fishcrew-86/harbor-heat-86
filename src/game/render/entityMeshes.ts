@@ -7,6 +7,7 @@ import { createBatteryBank, createVentFilter } from './powerGearMesh';
 import { createJewelryBag } from './storeHeistFx';
 import { createSeizedDuffel } from './bustMeshes';
 import { createArtItem, type FreightCargo } from './itemMeshes';
+import { createGuidebook } from './guidebookMesh';
 import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
@@ -899,25 +900,6 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
   (arm.userData.elbow as THREE.Group).quaternion.setFromUnitVectors(down, fore.applyQuaternion(arm.quaternion.clone().invert()));
 }
 
-/** The Security Panel Guidebook: a wire-bound manual, with a tab for each building and three wires on its cover label */
-function createGuidebook(): ItemRig {
-  const root = new THREE.Group();
-  const part = (w: number, h: number, d: number, color: number, x = 0, y = 0, z = 0, geometry: THREE.BufferGeometry = new THREE.BoxGeometry(w, h, d)) => {
-    const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ color }));
-    mesh.position.set(x, y, z);
-    mesh.castShadow = true;
-    root.add(mesh);
-  };
-  const cover = 0x2a3a5e, paper = 0xebe1c8, ink = 0x22304f, red = 0xb3392b;
-  for (const y of [-0.018, 0.018]) part(0.24, 0.007, 0.32, cover, 0, y);
-  part(0.226, 0.029, 0.304, paper, 0.002);
-  [red, 0xc9b98f, 0xc9b98f].forEach((color, i) => part(0.03, 0.005, 0.05, color, 0.128, 0.009 - i * 0.009, -0.1 + i * 0.062));
-  for (let i = 0; i < 11; i++) part(0, 0, 0, 0xc3c9d2, -0.112, 0, -0.14 + i * 0.028, new THREE.TorusGeometry(0.025, 0.0032, 6, 14));
-  part(0.14, 0.002, 0.13, paper, 0.012, 0.0225, -0.03);
-  for (const [i, color] of [ink, red, ink].entries()) part(0.1, 0.002, 0.012, color, 0.012, 0.0238, -0.062 + i * 0.032);
-  return { root, bounds: new THREE.Box3().setFromObject(root) };
-}
-
 export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { category?: ItemEntity['category']; freightCargo?: FreightCargo }): ItemRig {
   if (item.kind === 'street_package' || isParcel(item)) return createParcel(item.category === 'bulk');
   if (item.kind === 'laptop') return createLaptop();
@@ -1152,6 +1134,10 @@ export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEnti
   rig.root.position.set(item.pos.x, item.pos.y, item.pos.z);
   rig.root.rotation.y = item.yaw;
   rig.syncPrinter?.(item.printer, Boolean(item.placedHideoutItemId));
+  if (rig.root.userData.grip) {
+    rig.root.userData.grip.visible = false; // its holder shows the hand again (guidebookHold.ts)
+    if (!item.holderId) rig.root.position.y -= 0.1; // flat on the ground, which is this much below a dropped item's middle
+  }
   const hangs = rig.root.getObjectByName('hangs');
   // carried, its handle is in the fist, just past the wrist; put down, it stands on its base
   if (hangs) hangs.position.set(0, item.holderId ? -0.172 : -0.045, item.holderId ? 0.05 : 0);

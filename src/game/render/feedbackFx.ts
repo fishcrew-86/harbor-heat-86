@@ -626,7 +626,8 @@ export class FeedbackFx {
       let placed = false;
       let glow = 0;
       const holder = item.holderId ? agents.get(item.holderId) : undefined;
-      const inHand = isGun(item.kind) && holder?.slots[holder.activeSlot] === item.id && !holder.vehicleId && visible;
+      const posed = isGun(item.kind) || item.kind === 'security_manual'; // the hand it is in was worked out with the arm
+      const inHand = posed && holder?.slots[holder.activeSlot] === item.id && !holder.vehicleId && visible;
       if (item.inVehicleTrunkId) {
         const vrig = vehicleRigs.get(item.inVehicleTrunkId);
         const veh = vehicles.get(item.inVehicleTrunkId);
@@ -648,6 +649,8 @@ export class FeedbackFx {
         } else if (inHand) {
           // GunFx already supplied the live hand pose for the end of the pickup animation.
           placed = true;
+        } else if (item.kind === 'security_manual') {
+          placed = true; // in first person it has a model of its own
         } else if (item.category === 'bulk') {
           // Held in front of the body where both hands take its sides (itemHold, shared with the arm pose in
           // syncAgentRig, #377); the load rides the same walk bob as the body so the hands stay on it.
@@ -671,8 +674,8 @@ export class FeedbackFx {
       const tween = this.tweens.get(item.id);
       if (tween) {
         const t = (simSec - tween.t0) / tween.dur;
-        const hiddenHeldPistol = isGun(item.kind) && !!holder && !visible;
-        if (t >= 1 || t < 0 || hiddenHeldPistol || (tween.fromRotation && !inHand)) {
+        const noFlight = posed && !!holder && (!visible || item.kind === 'security_manual'); // the book's hand comes with it, so it can't fly there alone
+        if (t >= 1 || t < 0 || noFlight || (tween.fromRotation && !inHand)) {
           this.tweens.delete(item.id);
           rig.root.scale.set(1, 1, 1);
         } else if (tween.fromRotation) {
@@ -714,7 +717,7 @@ export class FeedbackFx {
         memo.rotation?.copy(rig.root.quaternion);
         memo.rig = rig;
       } else {
-        this.items.set(item.id, { holderId: item.holderId, trunkId: item.inVehicleTrunkId, world: rig.root.position.clone(), rotation: isGun(item.kind) ? rig.root.quaternion.clone() : undefined, rig });
+        this.items.set(item.id, { holderId: item.holderId, trunkId: item.inVehicleTrunkId, world: rig.root.position.clone(), rotation: posed ? rig.root.quaternion.clone() : undefined, rig });
       }
     }
     for (const [id, memo] of this.items) {

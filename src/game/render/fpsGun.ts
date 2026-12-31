@@ -113,7 +113,7 @@ const hump = (a: number, b: number, c: number, d: number, t: number) => step(a, 
 const DEPTH_SQUEEZE = `#include <project_vertex>
 	gl_Position.z = (-0.985 + 0.012 * clamp(gl_Position.z / gl_Position.w, -1.0, 1.0)) * gl_Position.w;`;
 const squeezed = new Map<THREE.Material, THREE.Material>();
-function squeeze(source: THREE.Material): THREE.Material {
+export function squeeze(source: THREE.Material): THREE.Material {
   let mat = squeezed.get(source);
   if (mat) return mat;
   mat = copyNightGlow(source, source.clone());
@@ -509,7 +509,7 @@ export class FpsGun {
 }
 
 /** A shoulder with an elbow and a wrist, as on the third-person body, holding plain sleeves and a hand until the crew's load */
-function makeArm(): THREE.Group {
+export function makeArm(): THREE.Group {
   const sleeve = new THREE.MeshStandardMaterial({ color: 0x3a4150, roughness: 0.8, flatShading: true });
   const skin = new THREE.MeshStandardMaterial({ color: 0xd9a27e, roughness: 0.8, flatShading: true });
   const shoulder = new THREE.Group();
