@@ -365,6 +365,7 @@ export const custodyScenarios: { name: string; run: (h: AgentHarness) => void }[
         room.tick(0.5);
         expect(!a.sim.career.custody && a.sim.career.cleanCash === 100, `${tag}: free, with no bond and no service`);
         expect(a.sim.career.heat >= BREAK_OUT.heat && b.sim.career.heat >= BREAK_OUT.heat, `${tag}: both wanted: ${a.sim.career.heat}, ${b.sim.career.heat}`);
+        expect(!b.sim.career.pinnedWaypoint, `${tag}: the pin on the cell is gone`);
         expect(!a.sim.quickCab.cab, `${tag}: no cab waits for a fugitive`);
         for (const h of [a, b]) expect(door(h).open > 0.9, `${tag}: the door stands open for both`);
         walkOut(a);

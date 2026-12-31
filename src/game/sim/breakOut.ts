@@ -22,6 +22,8 @@ export const BREAK_OUT = {
 /** How long the door stands open on your screen before their game says they are free */
 const OPEN_SEC = 3;
 
+const cellPin = (p: PeerStatePacket): string => `${p.name}'S CELL`.toUpperCase();
+
 const cellDoor = (doors: readonly DoorState[], n: number): DoorState | undefined => doors.find((d) => d.def.id === cellDoorId(n));
 
 /** On the free side of the bars, close to the door */
@@ -36,12 +38,15 @@ export class BreakOut {
   private hold: { n: number; sec: number; need: number } | null = null;
   /** Friends whose call has been passed on */
   private readonly heard = new Set<string>();
+  /** The pin this put on your map */
+  private pin: string | null = null;
 
   constructor(private readonly sim: GameSimulation, private readonly cellAt: (p: PeerStatePacket) => number | null) {}
 
   reset(): void {
     this.hold = null;
     this.heard.clear();
+    this.pin = null;
   }
 
   private jailedIn(n: number): PeerStatePacket[] {
@@ -58,15 +63,21 @@ export class BreakOut {
     return null;
   }
 
-  /** Passes on a friend's call from the cell, once, and marks the precinct if you have nothing else pinned */
+  /** Passes on a friend's call from the cell, once, and marks it while they are in there if you have nothing else pinned */
   private listen(): void {
     const { peers } = this.sim.roomSync;
+    if (this.pin && ![...peers.values()].some((p) => p.jailed && cellPin(p) === this.pin)) {
+      if (this.sim.career.pinnedWaypoint?.label === this.pin) this.sim.setPinnedWaypoint(null);
+      this.pin = null;
+    }
     for (const id of this.heard) if (!peers.get(id)?.wantsOut) this.heard.delete(id);
     for (const p of peers.values()) {
       if (!p.jailed || !p.wantsOut || this.heard.has(p.peerId)) continue;
       this.heard.add(p.peerId);
       this.sim.sandbox.pushEvent(`${p.name} is in a police cell and wants out. Bring a Lockpick or a Crowbar to the precinct.`, 'alert');
-      if (!this.sim.career.pinnedWaypoint) this.sim.setPinnedWaypoint({ label: `${p.name}'S CELL`.toUpperCase(), x: p.pos.x, z: p.pos.z });
+      if (this.sim.career.pinnedWaypoint) continue;
+      this.pin = cellPin(p);
+      this.sim.setPinnedWaypoint({ label: this.pin, x: p.pos.x, z: p.pos.z });
     }
   }
 
