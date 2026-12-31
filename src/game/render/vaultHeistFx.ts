@@ -5,7 +5,8 @@ import type { AgentState, Vec3 } from '../data/types';
 import type { DoorState } from '../sim/doors';
 import type { VaultRobberies, VaultRobbery } from '../sim/vaultRobbery';
 import { createItemRig } from './entityMeshes';
-import { AlarmRig, block, board, closedSigns, DrillRig, join, tinted } from './heistRigs';
+import { AlarmRig } from './alarmRig';
+import { block, board, closedSigns, DrillRig, join, tinted } from './heistRigs';
 import { holdStill } from './nearDetail';
 
 /**
@@ -105,7 +106,7 @@ export class VaultHeistFx {
   private readonly dots: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
   private readonly keys: THREE.Mesh;
   private readonly drillAt = new Map<DoorId, { x: number; y: number; z: number; yaw: number }>();
-  private readonly alarm = new AlarmRig(this.solid);
+  private readonly alarm = new AlarmRig();
   private readonly chain = new THREE.Group();
   private readonly grille = new THREE.Group();
   private readonly drill = new DrillRig();
@@ -220,7 +221,7 @@ export class VaultHeistFx {
   private facts() {
     const s = this.job.state;
     return { visit: s.visit, key: s.key, chain: s.chainOff, open: s.gate.open, way: s.outer?.way, slammed: s.outer ? s.outer.slam !== null : false, pulling: s.outer ? s.outer.release !== null : false, raided: Boolean(s.outer?.raided), taken: s.taken.filter(Boolean).length, bags: s.bags.length, drill: Boolean(s.drill), jammed: Boolean(s.drill?.jammed),
-      cut: s.alarm.cut, tied: s.crew.filter((n) => n.pose === 'tied').length };
+      tied: s.crew.filter((n) => n.pose === 'tied').length };
   }
 
   update(time: number, me: AgentState, agents: readonly AgentState[]): void {
@@ -230,7 +231,8 @@ export class VaultHeistFx {
     if (!places || !gate) return;
     const far = (p: Vec3) => Math.hypot(p.x - me.pos.x, (p.y - me.pos.y) * 1.5, p.z - me.pos.z);
     this.near = this.root.visible = far(places.center) < NEAR;
-    this.sounds(time, (id, at, reach = 30, loud = 1) => { const v = 1 - far(at) / reach; if (v > 0) this.playSfx(id, v * v * loud); });
+    const play = (id: string, at: Vec3, reach = 30, loud = 1) => { const v = 1 - far(at) / reach; if (v > 0) this.playSfx(id, v * v * loud); };
+    this.sounds(time, play);
     if (!this.near) return;
     const ease = 1 - Math.exp(-dt * 4), { plan, outer } = s, shut = s.closed > 0;
 
@@ -260,7 +262,7 @@ export class VaultHeistFx {
       this.keys.rotation.set(-Math.PI / 2, 0, keeper.yaw);
     }
     const box = places.alarms[plan.alarm];
-    this.alarm.update(time, ease, { ...box, x: box.x + Math.sin(box.yaw) * 0.04, z: box.z + Math.cos(box.yaw) * 0.04 }, s.alarm.cut, store.ringing || store.stage === 'alarm_delay');
+    this.alarm.update(time, dt, { ...box, x: box.x + Math.sin(box.yaw) * 0.04, z: box.z + Math.cos(box.yaw) * 0.04 }, s.seed, s.alarm, store.ringing || store.stage === 'alarm_delay', (id, loud) => play(id, box, 12, loud));
 
     const chained = store.def.chains[plan.chained].doorId, way = chained && this.signs.find((d) => d.door.def.id === chained)?.door;
     this.chain.visible = Boolean(store.chainOn && way && Math.abs(way.open) < 0.2);
@@ -315,7 +317,6 @@ export class VaultHeistFx {
       play('gem_glass', outer, 60, 1.4);
       play('cargo_thud', outer, 80, 1.6);
     }
-    if (now.cut && !was.cut) play('gem_snip', places.alarms[s.plan.alarm], 12);
     if (now.tied > was.tied) play('gem_tie', s.crew.find((n) => n.pose === 'tied')!.pos, 10);
     const every = (key: 'drill' | 'bell' | 'beep', sec: number, go: () => void) => {
       if (time < this.next[key] && this.next[key] - time <= sec) return;

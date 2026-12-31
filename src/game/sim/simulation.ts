@@ -22,6 +22,7 @@ import { fleetBay, fleetDriver, freeSlot } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
 import { dropOverSide, floatingInReach } from './afloat';
 import { CanvasCutting } from './canvasCut';
+import { WirePanel } from './wirePanel';
 import { Fishing } from './fishing';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { StreetOrderRuns } from './streetOrderRuns';
@@ -487,6 +488,8 @@ export class GameSimulation {
   public readonly fishing: Fishing;
   /** Paintings that can be cut out of their frames (#859) */
   public readonly canvases = new CanvasCutting();
+  /** The local player's hand in an alarm box (#888) */
+  public readonly wires = new WirePanel();
   public readonly city: CityConfig;
   public elevators: Elevators;
   public readonly tower = new TowerStations(() => this.solidColliders);
@@ -919,7 +922,7 @@ export class GameSimulation {
       doors: this.doors, shotBoxes: this.shotColliders, walls: this.staticColliders, doorBoxes: () => this.doorColliders,
       random: () => dice.next(), say: (text, tone) => this.sandbox.pushEvent(text, tone), armed: (a) => this.armedOnFoot(a),
       bell: (at) => this.perception.alarm(at), seen: () => this.addHeat(1, 'You were seen robbing the store'),
-      shotDown: (a, from) => this.injure(a, 'police', { from }), arrested: (a) => this.triggerBusted(a), shot: (e) => this.storeCrewShot(e), drillInUse: () => this.robbery.drillOut || this.vaults.drillOut,
+      shotDown: (a, from) => this.injure(a, 'police', { from }), arrested: (a) => this.triggerBusted(a), shot: (e) => this.storeCrewShot(e), drillInUse: () => this.robbery.drillOut || this.vaults.drillOut, panel: this.wires,
       clock: () => ({ hour: townHours(this.townClock), day: this.townClock.day }),
     };
     this.robbery = new StoreRobbery(world);
@@ -1052,6 +1055,7 @@ export class GameSimulation {
       this.career.pinnedWaypoint = { label: 'Your Hideout', x, z };
     }
     this.spawnWorldEntities();
+    this.wires.stop();
     this.robbery.reset();
     this.vaults.reset();
     const ctx = this.getModuleContext();
@@ -3674,6 +3678,7 @@ export class GameSimulation {
       input = onTheGround(input); // also on the step it ends: that [E] is used up
     }
     if (this.knockdown.down) {
+      this.wires.stop();
       input = onTheGround(input);
       this.tower.pose = null;
       this.locks.stop();
@@ -3795,6 +3800,11 @@ export class GameSimulation {
         input = this.locks.steer(input);
         this.stepLock(local, onScreen || friendFirst ? input : seen, dt);
       }
+      if (this.wires.box) {
+        const seen = input;
+        input = this.wires.steer(input);
+        this.wires.step(local, onScreen ? input : seen, dt);
+      }
       const fishing = this.fishing.step(local, this.career, townHours(this.townClock), dt, onScreen ? { ...input, interact: false } : input, this.sandbox.pushEvent, nearbyFishingBuddies(this.roomSync.peers, local.pos));
       if (fishing) input = this.fishing.steer(local, input);
       if (input.drop && flying) {
@@ -3836,7 +3846,8 @@ export class GameSimulation {
     }
 
     local.pickingLock = this.locks.active !== null || undefined;
-    local.holdingUse = this.holdView() !== null || local.pickingLock;
+    local.atWires = this.wires.box !== null || undefined;
+    local.holdingUse = this.holdView() !== null || local.pickingLock || local.atWires;
 
     if (input.give) this.handleGive(local);
 
@@ -4373,6 +4384,7 @@ export class GameSimulation {
         maskUp: local.maskUp && { ...local.maskUp },
         holdingUse: local.holdingUse,
         pickingLock: local.pickingLock,
+        atWires: local.atWires,
         aiming: Boolean(!lv && input?.aim && shown && isGun(shown.kind) && !handsBusy(local)),
         carryingBulk: Boolean(!lv && activeItem && activeItem.category === 'bulk'),
         heldKind: (!lv && shown?.kind) || undefined,
@@ -6627,6 +6639,8 @@ export class GameSimulation {
 
     const lock = this.locks.prompt(this.locks.active?.kind === 'car' ? 'Smash window' : local.utilityBelt.crowbar ? 'Pry open, loud' : null);
     if (lock) return lock;
+    const wires = this.wires.prompt();
+    if (wires) return wires;
     const canvas = this.canvases.prompt(local);
     if (canvas && this.canvases.active) return canvas;
     const helping = this.helpUp.prompt(this.downedFriend(local));
