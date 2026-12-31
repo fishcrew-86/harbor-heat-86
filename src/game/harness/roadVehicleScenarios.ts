@@ -60,7 +60,7 @@ export const roadVehicleScenarios: { name: string; run: () => void }[] = [
         const spec = VEHICLE_ARCHETYPES[kind];
         const bytes = readFileSync(new URL(`../../assets/models/${file}`, import.meta.url));
         const gear = kind === 'tow_truck'; // it carries a whole crane, and there are only ever a few
-        expect(bytes.length <= (gear ? 570 : 440) * 1024, `${file} is ${bytes.length >> 10} KB`);
+        expect(bytes.length <= (gear ? 580 : 440) * 1024, `${file} is ${bytes.length >> 10} KB`);
         const gltf: Gltf = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)));
         const node = (name: string) => {
           const n = gltf.nodes.find((o) => o.name === name);
@@ -83,7 +83,7 @@ export const roadVehicleScenarios: { name: string; run: () => void }[] = [
         expect(size('steer', 0)[0] > 0.05, `${file} is not left-hand drive`);
         for (const name of ['skin', 'accent', 'head', 'tail', 'turnL', 'turnR']) expect(gltf.materials.some((m) => m.name === name), `${file} has nothing painted "${name}"`);
         const triangles = gltf.meshes.flatMap((m) => m.primitives).reduce((n, p) => n + gltf.accessors[p.indices].count / 3, 0);
-        expect(triangles <= (gear ? 10000 : 9000), `${file} has ${triangles} triangles`);
+        expect(triangles <= (gear ? 10500 : 9000), `${file} has ${triangles} triangles`);
       }
     },
   },

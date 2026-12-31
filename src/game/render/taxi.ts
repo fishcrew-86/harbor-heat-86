@@ -22,25 +22,17 @@ function taxiPanel(checks: boolean) {
   return new THREE.MeshBasicMaterial({ map });
 }
 
-/** A single local shift owns the removable cab kit and the passenger at its pinned stand. */
-export class TaxiMeshes {
-  /** Who waves at the stand: a VIP wears a dark suit */
-  readonly traveler = createAgentRig(0xffb322, 0x167777);
-  readonly vip = createAgentRig(0x1b1d2b, 0x14151f);
-  private kit = new THREE.Group();
-  private yellow = new THREE.MeshStandardMaterial({ color: 0xffb900 });
-  private checks = taxiPanel(true);
-  private sign = taxiPanel(false);
-  private stripes: THREE.Mesh[] = [];
-  private lamp = new THREE.Group();
+/** The roof sign and chequered stripes that make a sedan a cab: your own on a shift, and the one after an arrest (#804) */
+export class CabKit {
+  readonly root = new THREE.Group();
+  readonly sign = taxiPanel(false);
+  private readonly checks = taxiPanel(true);
+  private readonly stripes: THREE.Mesh[] = [];
+  private readonly lamp = new THREE.Group();
 
   constructor() {
-    for (const rig of [this.traveler, this.vip]) {
-      rig.root.visible = false;
-      rig.maskMesh.visible = false;
-    }
-    this.kit.add(this.lamp);
-    this.lamp.add(new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.27, 0.3), this.yellow));
+    this.root.add(this.lamp);
+    this.lamp.add(new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.27, 0.3), new THREE.MeshStandardMaterial({ color: 0xffb900 })));
     for (const side of [-1, 1]) {
       const face = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.26), this.sign);
       face.rotation.y = side < 0 ? Math.PI : 0;
@@ -49,7 +41,35 @@ export class TaxiMeshes {
       const stripe = new THREE.Mesh(new THREE.PlaneGeometry(2.04, 0.23), this.checks);
       stripe.rotation.y = side * Math.PI / 2;
       this.stripes.push(stripe);
-      this.kit.add(stripe);
+      this.root.add(stripe);
+    }
+  }
+
+  fit(rig: VehicleRig): void {
+    rig.bodyGroup.add(this.root);
+    const [x, y] = rig.side ?? [0.97, 0.67];
+    this.lamp.position.set(0, (rig.roof ?? 1.42) + 0.12, -0.35);
+    this.stripes.forEach((stripe, i) => stripe.position.set((i ? 1 : -1) * (x + 0.02), y + 0.12, 0));
+  }
+
+  dispose(): void {
+    this.root.removeFromParent();
+    this.sign.map?.dispose();
+    this.checks.map?.dispose();
+  }
+}
+
+/** A single local shift owns the removable cab kit and the passenger at its pinned stand. */
+export class TaxiMeshes {
+  /** Who waves at the stand: a VIP wears a dark suit */
+  readonly traveler = createAgentRig(0xffb322, 0x167777);
+  readonly vip = createAgentRig(0x1b1d2b, 0x14151f);
+  private kit = new CabKit();
+
+  constructor() {
+    for (const rig of [this.traveler, this.vip]) {
+      rig.root.visible = false;
+      rig.maskMesh.visible = false;
     }
   }
 
@@ -60,19 +80,14 @@ export class TaxiMeshes {
     const vip = fare?.mode === 'vip', person = vip ? this.vip : this.traveler;
     this.traveler.root.visible = this.vip.root.visible = false;
     if (!fare || !rig || !v || v.id !== fare.carId) {
-      this.kit.removeFromParent();
+      this.kit.root.removeFromParent();
       return;
     }
     // a VIP rides in a private car: no sign on the roof, no checks down the side
-    if (vip) this.kit.removeFromParent();
-    else if (this.kit.parent !== rig.bodyGroup) {
-      rig.bodyGroup.add(this.kit);
-      const [x, y] = rig.side ?? [0.97, 0.67];
-      this.lamp.position.set(0, (rig.roof ?? 1.42) + 0.12, -0.35);
-      this.stripes.forEach((stripe, i) => stripe.position.set((i ? 1 : -1) * (x + 0.02), y + 0.12, 0));
-    }
+    if (vip) this.kit.root.removeFromParent();
+    else if (this.kit.root.parent !== rig.bodyGroup) this.kit.fit(rig);
     const occupied = s.career.activeFreightJob?.pickedUp;
-    this.sign.color.setHex(occupied ? 0x998877 : 0xffffff);
+    this.kit.sign.color.setHex(occupied ? 0x998877 : 0xffffff);
     if (occupied) return;
     const n = fare.pickup;
     person.root.visible = true;
@@ -83,10 +98,8 @@ export class TaxiMeshes {
   }
 
   dispose() {
-    this.kit.removeFromParent();
-    this.sign.map?.dispose();
-    this.checks.map?.dispose();
-    for (const root of [this.kit, this.traveler.root, this.vip.root]) root.traverse(o => {
+    this.kit.dispose();
+    for (const root of [this.kit.root, this.traveler.root, this.vip.root]) root.traverse(o => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();
         o.material.dispose();

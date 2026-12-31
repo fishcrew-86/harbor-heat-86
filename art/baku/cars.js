@@ -101,7 +101,7 @@ const { box: rawBox, prism, turned, rod: rawRod, loft, sheet, pivot, finish } = 
   skin: 0xb04030, accent: 0x00a8c0, trim: 0x24272e, chrome: 0xe2e7ec, rim: 0xc9ced4, tyre: 0x191a1e, well: 0x101114, grille: 0x15171c,
   glass: 0x1d3142, head: 0xfff2d0, tail: 0xd02020, turnL: 0xff9a20, turnR: 0xff9a20, plate: 0xf0ede2, white: 0xf0f0ec,
   sirenL: 0xef4444, sirenR: 0x3b82f6, wood: 0x7a5233, carpet: 0x1e1d20, head_liner: 0xb9b2a4, dial: 0x0c0d10, gauge: 0xf3efe4, needle: 0xff4a20,
-  lcd: 0x46ff9a, mirror: 0x9fb4c4, liner: 0x4a4f5c, floorboard: 0x2c2a2e, lamp: 0xfff1d0, slot: 0x9a7f22, hazRed: 0xd93829, hazWhite: 0xf3efe4, steel: 0x8b9199, dark: 0x3a3f46, chain: 0xb9a35a, beaconL: 0xf59e0b, beaconR: 0xf59e0b, dice: 0xf6f2ea, mark: 0xe0481c, grip: K === 'sedan' ? 0xc9975e : 0xcfc6b0, ...S.colors,
+  lcd: 0x46ff9a, mirror: 0x9fb4c4, liner: 0x4a4f5c, floorboard: 0x2c2a2e, lamp: 0xfff1d0, slot: 0x9a7f22, hazRed: 0xd93829, hazWhite: 0xf3efe4, steel: 0x8b9199, dark: 0x3a3f46, chain: 0xb9a35a, beaconL: 0xf59e0b, beaconR: 0xf59e0b, rust: 0x8f5a2a, mud: 0x8f7f66, worn: 0xb4b0a6, dice: 0xf6f2ea, mark: 0xe0481c, grip: K === 'sedan' ? 0xc9975e : 0xcfc6b0, ...S.colors,
 });
 // a bevel nobody could see is only triangles
 const box = (g, m, w, h, d, x, y, z, bevel = 0, tilt = 0) => rawBox(g, m, w, h, d, x, y, z, Math.min(w, h, d) < 0.045 ? 0 : bevel, tilt);
@@ -509,18 +509,38 @@ if (K === 'truck') {
 }
 
 if (K === 'tow_truck') {
-  const gy = 0.9, text = lettering(sheet);
+  const gy = 0.9, text = lettering(sheet, { W: 0.33, I: -0.3 });
   // nose: a heavy chrome bumper with a push plate, a wide grille and square lamps
-  bump(half, 0.6, 0.2, 0.14, 'chrome', 0.1); box('body', 'trim', 0.9, 0.34, 0.06, 0, 0.66, half + 0.14, 0.015); both((s) => box('body', 'grille', 0.07, 0.3, 0.04, s * 0.3, 0.66, half + 0.18, 0.008));
+  bump(half, 0.6, 0.2, 0.14, 'chrome', 0.1); box('body', 'trim', 0.9, 0.34, 0.06, 0, 0.66, half + 0.14, 0.015); both((s) => box('body', 'grille', 0.07, 0.3, 0.04, s * 0.39, 0.66, half + 0.18, 0.008));
   bars(1.14, 0.27, gy, 4, 'chrome', true); box('body', 'chrome', 1.72, 0.028, 0.035, 0, gy + 0.16, half + 0.01, 0.004);
   both((s) => { lampF(s * 0.7, gy + 0.035, 0.21, 0.16); lampF(s * 0.7, gy - 0.1, 0.21, 0.06, s > 0 ? 'turnL' : 'turnR');
     for (const [z0, z1] of [[-0.3, 1.42], [2.46, 2.76]]) { stripe('accent', s, z0, z1, 0.8, 0.12); stripe('white', s, z0, z1, 0.725, 0.03); }
     rod('body', 'chrome', [s * 0.97, 0.47, -0.2], [s * 0.97, 0.47, 1.36], 0.1, 0.07, [0, 1, 0], 0.02); // step
-    const at = (h) => (u, v) => onSide(s, 0.55 - s * u, h + v, 0.016); // the door leans in towards its top, and the word with it
-    text('white', 'TOWING', 0.24, at(0.905), [s, 0, 0]);
+    const at = (h) => (u, v) => onSide(s, 0.695 - s * u, h + v, 0.016); // the door leans in towards its top, and the word with it
+    text('white', 'TOWING', 0.205, at(0.905), [s, 0, 0]);
     turned('body', 'chrome', 'z', [s * 0.34, C.yr + 0.12, 0.2], [[0, 0.03], [0.34, 0.03], [0.42, 0.075]], 10); // twin air horns
   });
-  plate(0.66, half + 0.18);
+  const tag = (x, y, z, k) => { box('body', 'plate', 0.4, 0.16, 0.012, x, y, z); box('body', 'accent', 0.4, 0.022, 0.004, x, y + 0.063, z + k * 0.007); text('dark', 'TOW 86', 0.074, (u, v) => [x + k * u, y - 0.06 + v, z + k * 0.009], [0, 0, k]); };
+  tag(0, 0.66, half + 0.182, 1);
+  // honest wear on the cab: rust round the front arch and along the sill, road dirt, scrapes, and a push plate that has pushed
+  const JAG = [0.3, 0.55, 0.75, 0.68, 0.95, 0.8, 0.62, 0.7, 0.35];
+  /** a ragged patch round a wheel arch from angle a0 to a1, w across at its widest */
+  const archWear = (m, s, at, r, a0, a1, w) => { const v = JAG.flatMap((j, i) => { const t = i / (JAG.length - 1), a = a0 + (a1 - a0) * t, o = r + w * j * Math.sin(Math.PI * (0.06 + 0.88 * t)); return [at(Math.cos(a) * r, Math.sin(a) * r), at(Math.cos(a) * o, Math.sin(a) * o)]; }); sheet('body', m, v, JAG.slice(1).map((_, i) => [2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2]), () => [s, 0, 0]); };
+  /** and one creeping up from an edge at y0 */
+  const footWear = (m, s, at, z0, z1, y0, h) => { const v = JAG.flatMap((j, i) => { const z = z0 + (z1 - z0) * i / (JAG.length - 1); return [at(z, y0), at(z, y0 + h * j)]; }); sheet('body', m, v, JAG.slice(1).map((_, i) => [2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2]), () => [s, 0, 0]); };
+  const scrape = (m, s, at, z, y, w, t = 0.02) => sheet('body', m, [at(z - w / 2, y), at(z + w / 2, y + 0.025), at(z + w / 2 - 0.03, y + 0.025 + t), at(z - w / 2 + 0.05, y + t * 0.8)], [[0, 1, 2, 3]], () => [s, 0, 0]);
+  both((s) => {
+    const cab = (z, y) => onSide(s, z, y, 0.0045), arch = (dz, dy) => cab(S.ax[1] + dz, S.r + dy);
+    footWear('mud', s, cab, -0.28, 1.4, S.sill + 0.005, 0.1); footWear('mud', s, cab, 2.52, 2.84, S.sill + 0.005, 0.09);
+    archWear('rust', s, arch, R + 0.046, 2.25, 2.95, 0.11); archWear('rust', s, arch, R + 0.046, 0.2, 0.75, 0.08);
+    const over = (z, y) => onSide(s, z, y, 0.0065); footWear('rust', s, over, 1.24, 1.42, S.sill + 0.005, 0.1); footWear('rust', s, over, -0.3, -0.1, S.sill + 0.005, 0.09);
+    scrape('worn', s, cab, 0.72, 0.675, 0.46); scrape('worn', s, cab, 2.6, 1.0, 0.22, 0.014);
+    const nose = (x, y) => [s * x, y, half + 0.003]; // chips below the lamps, and a rusty corner
+    for (const [x, y, w] of [[0.66, 0.735, 0.1], [0.8, 0.75, 0.07]]) sheet('body', 'rust', [nose(x - w / 2, y), nose(x + w / 2, y + 0.01), nose(x + w * 0.3, y - 0.05), nose(x - w * 0.2, y - 0.035)], [[0, 1, 2, 3]], () => [0, 0, 1]);
+    for (let i = 0; i < 3; i++) { const x = 0.52 + i * 0.085, z = half + 0.1725; quad('body', 'hazRed', [s * x, 0.515, z], [s * (x + 0.04), 0.515, z], [s * (x + 0.075), 0.685, z], [s * (x + 0.035), 0.685, z], [0, 0, 1]); } // hazard bars on the bumper
+    const push = half + 0.171; for (const [x, y, w] of [[0.27, 0.76, 0.09], [0.24, 0.53, 0.12]]) quad('body', 'worn', [s * (x - w / 2), y, push], [s * (x + w / 2), y + 0.02, push], [s * (x + w / 2), y + 0.04, push], [s * (x - w / 2), y + 0.028, push], [0, 0, 1]);
+    const bar = half + 0.2015; quad('body', 'worn', [s * 0.355, 0.74, bar], [s * 0.425, 0.74, bar], [s * 0.425, 0.8, bar], [s * 0.355, 0.785, bar], [0, 0, 1]);
+  });
   // the light bar: named lamps, so each can turn
   box('body', 'trim', 1.16, 0.045, 0.2, 0, C.yr + 0.1, 0.62, 0.012); both((s) => box('body', 'trim', 0.06, 0.08, 0.14, s * 0.4, C.yr + 0.06, 0.62));
   both((s) => { const g = s > 0 ? 'beacon_l' : 'beacon_r', m = s > 0 ? 'beaconL' : 'beaconR'; pivot(g, s * 0.42, C.yr + 0.12, 0.62);
@@ -556,6 +576,11 @@ if (K === 'tow_truck') {
       box('body', 'chrome', 0.02, 0.05, 0.1, s * (xo + 0.022), y0 + h * 0.6, zc); for (const e of [z0 - 0.08, z1 + 0.08]) if (d > 0.5) box('body', 'steel', 0.016, 0.03, 0.08, s * (xo + 0.02), y0 + h - 0.012, e);
     }
     box('body', 'accent', 0.006, 0.12, 0.66, s * (xo + 0.021), 0.8, -0.82); box('body', 'white', 0.006, 0.03, 0.66, s * (xo + 0.021), 0.725, -0.82);
+    // the same life on the body: rust over the arch and at the foot, dirt, and scrapes across the lockers
+    { const bed = (z, y) => [s * (xo + 0.004), y, z], over = (z, y) => [s * (xo + 0.0205), y, z], arch2 = (dz, dy) => bed(X + dz, S.r + dy);
+      footWear('mud', s, bed, -1.2, -0.42, foot + 0.003, 0.075); footWear('mud', s, bed, END, -2.38, foot + 0.063, 0.07);
+      archWear('rust', s, arch2, ar + 0.03, 0.35, 1.0, 0.1); archWear('rust', s, arch2, ar + 0.03, 1.95, 2.75, 0.12);
+      footWear('rust', s, over, -0.72, -0.5, 0.672, 0.055); scrape('worn', s, over, -0.86, 1.06, 0.36); scrape('worn', s, over, -1.66, 1.09, 0.5, 0.016); scrape('worn', s, over, -2.6, 0.86, 0.2, 0.016); }
     // side markers, mudflap, tail lamps
     for (const z of [-0.5, -2.7]) box('body', s > 0 ? 'turnL' : 'turnR', 0.02, 0.04, 0.08, s * (xo + 0.03), top - 0.03, z);
     box('body', 'grille', 0.42, 0.36, 0.02, s * 0.84, 0.42, X - ar - 0.1); box('body', 'hazWhite', 0.36, 0.03, 0.006, s * 0.84, 0.27, X - ar - 0.113);
@@ -616,7 +641,7 @@ if (K === 'tow_truck') {
   box('lift', 'skin', 0.2, 0.13, 0.62, 0, 0.42, END - 0.33, 0.015); box('lift', 'steel', 0.14, 0.09, 0.26, 0, 0.42, END - 0.72);
   box('lift', 'dark', 1.5, 0.12, 0.12, 0, 0.42, END - 0.84, 0.015); for (let i = -3; i <= 3; i++) sheet('lift', i % 2 ? 'hazWhite' : 'hazRed', [[i * 0.2 - 0.1, 0.375, END - 0.9 - 0.004], [i * 0.2 + 0.1, 0.375, END - 0.904], [i * 0.2 + 0.1, 0.465, END - 0.904], [i * 0.2 - 0.1, 0.465, END - 0.904]], [[0, 1, 2, 3]], () => [0, 0, -1]);
   both((s) => { box('lift', 'steel', 0.1, 0.09, 0.62, s * 0.76, 0.42, END - 1.1); box('lift', 'steel', 0.34, 0.08, 0.09, s * 0.92, 0.42, END - 1.38); box('lift', 'steel', 0.34, 0.08, 0.09, s * 0.92, 0.42, END - 0.84); });
-  box('body', 'plate', 0.32, 0.15, 0.012, 0, 0.8, END - 0.012); box('body', 'grille', 0.24, 0.05, 0.004, 0, 0.785, END - 0.02);
+  tag(-0.37, 0.8, END - 0.012, -1); ['KEEP', 'BACK'].forEach((w, i) => text('white', w, 0.1, (u, v) => [0.37 - u, 0.815 - i * 0.125 + v, END - 0.004], [0, 0, -1]));
   turned('body', 'chrome', 'y', [-0.93, 0.7, -0.4], [[0, 0.045], [1.5, 0.045], [1.56, 0.05]], 8); turned('body', 'grille', 'y', [-0.93, 2.262, -0.4], [[0, 0.036], [0.004, 0.036]], 8); // exhaust stack
   turned('body', 'steel', 'y', [-0.93, 1.3, -0.4], [[0, 0.07], [0.5, 0.07]], 8);
 }
