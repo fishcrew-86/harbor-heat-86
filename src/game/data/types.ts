@@ -816,6 +816,17 @@ export interface MovingPackage {
   cash: number;
 }
 
+/** Cash on its way to a friend: out of the wallet, not yet theirs (#778) */
+export interface CashGiftOut {
+  id: string;
+  to: string;
+  toName: string;
+  amount: number;
+  dirty: boolean;
+  /** The crew code of the town it was asked in: no other server knows of it */
+  town: string;
+}
+
 export interface CareerEconomyState {
   /** The Gem Exchange robbery as it stood (#558), so a reload can't restock it, whether the drill on the safe is yours, and whether you took any of it (#793) */
   gemExchange?: { state: import('../sim/storeHeist').StoreState; drill: boolean; took?: boolean };
@@ -860,6 +871,8 @@ export interface CareerEconomyState {
   dirtyCash: number;
   /** Dirty cash left at your hideout */
   hideoutDirtyCash: number;
+  /** Cash given to friends that the crew server hasn't answered yet, and the gifts received lately (#778) */
+  cashGifts?: { out: CashGiftOut[]; got: string[] };
   safeDirtyCash: number;
   starterBedGranted: boolean;
   restedSec: number;
@@ -930,6 +943,10 @@ export interface CareerEconomyState {
   streetOrders?: import('../sim/streetOrders').StreetOrderInbox;
   /** Getaway driver (#810): tonight's jobs and the one you are on */
   getaway?: import('../sim/getaway').GetawayLog;
+  /** Your records on the time trials, by circuit (#810) */
+  trials?: import('../sim/timeTrials').TrialRecords;
+  /** The text about the circuits (#810): missing until it has come */
+  racerText?: import('../sim/racerTexts').RacerText;
   /** Motor Town-style daily stocked supply hubs (#732) */
   townSupply?: import('../sim/townSupply').TownSupplyState;
   /** Lightweight world memory & radio dispatch stings (#735) */
@@ -966,7 +983,8 @@ export interface PlayerInput {
   /** [E] is down: a printer is collected from on release and picked up after a hold (#287) */
   interactHeld: boolean;
   drop: boolean;
-  trade: boolean;
+  /** [F] on foot: gives what you hold to someone close, or opens the give-cash prompt beside a friend with an empty hand (#778) */
+  give: boolean;
   toggleMask: boolean;
   /** [X] is still down: the hold runs only while it is */
   maskHeld: boolean;

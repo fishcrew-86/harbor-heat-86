@@ -74,7 +74,7 @@ export const crewServerScenarios: { name: string; run: () => void }[] = [
       const log = console.error;
       console.error = (...what) => errors.push(what);
       const sim = new GameSimulation('news', {
-        peerId: 'b', bayIndex: 2, connected: true, send() {}, poll() {}, close() {},
+        peerId: 'b', crewCode: 'HARBOR-86', bayIndex: 2, connected: true, send() {}, poll() {}, close() {},
         start(tell) {
           tell({ type: 'host_world', hostId: 'server', blockedBridgeIds: [] });
           tell({ type: 'glass', peerId: 'server', forPeer: 'b', ids: [pane] });

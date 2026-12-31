@@ -173,7 +173,7 @@ export function ragdollFromPose(pose: readonly number[], yaw = 0): Ragdoll | nul
 export function onTheGround(input: PlayerInput): PlayerInput {
   return {
     ...input, lookDeltaX: 0, lookDeltaY: 0, throttle: 0, steer: 0, strafe: 0, handbrake: false, sprint: false, shiftUp: false, shiftDown: false,
-    enterExitVehicle: false, interact: false, interactHeld: false, drop: false, trade: false, toggleMask: false, maskHeld: false,
+    enterExitVehicle: false, interact: false, interactHeld: false, drop: false, give: false, toggleMask: false, maskHeld: false,
     fireSidearm: false, fireHeld: false, toggleSuppressor: false, jump: false, aim: false, aimOrigin: null, aimDir: null,
     wheel: 0, recover: false, lockCar: false, tuneRadio: 0, selectSlot: null, flightPitch: 0,
   };

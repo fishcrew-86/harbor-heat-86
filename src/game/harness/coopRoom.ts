@@ -92,6 +92,7 @@ export class CoopRoom {
   private readonly restore: () => void;
   /** The crew server, when they play through one */
   server: CrewHost | null = null;
+  private code = CODE;
   readonly store = new MemorySaveStore();
   private readonly links = new Map<Player, CrewLink>();
 
@@ -192,8 +193,10 @@ export class CoopRoom {
     Date.now = () => Math.floor(this.nowMs);
   }
 
-  startServer(): void {
-    this.server = new CrewHost(CODE, this.store, () => Math.floor(this.nowMs), (run, ms) => this.later(ms, run), nameOf);
+  /** Players who knock from now on use its code */
+  startServer(code = CODE): void {
+    this.code = code;
+    this.server = new CrewHost(code, this.store, () => Math.floor(this.nowMs), (run, ms) => this.later(ms, run), nameOf);
   }
 
   linkOf(h: AgentHarness): CrewLink {
@@ -208,7 +211,7 @@ export class CoopRoom {
   }
 
   /** What a browser gets for this code and name. `onTime` runs while it waits. */
-  knock(p: Player, code = CODE): CrewLink | JoinError {
+  knock(p: Player, code = this.code): CrewLink | JoinError {
     let answer: CrewLink | JoinError | null = null;
     this.as(p, () => CrewLink.knock({ url: RELAY, code, key: keyOf(p.name), name: p.name }, (a) => { answer = a; }));
     for (let i = 0; i < 600 && !answer; i++) this.step(new Map(), TICK_DT);

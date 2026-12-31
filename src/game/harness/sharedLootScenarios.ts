@@ -226,7 +226,7 @@ export const sharedLootScenarios: { name: string; run: () => void }[] = [
     expect(!held(b, 'cyber_stash').length && inTown(a).length === 1 && inTown(b).length === 1, 'it should lie there for everyone again');
     earned(b, 0, ['lab_sample', 'lab_sample']);
   }),
-  scenario('[T] beside a friend gives it to them, not to a gang driver who passes', (room, earned) => {
+  scenario('[F] beside a friend gives it to them, not to a gang driver who passes', (room, earned) => {
     const [a, b] = street(room, ['a', 'b']);
     const crate = give(a, 'cyber_stash', { value: 7777 });
     // a Pier Rats car stops closer to a than b is
@@ -238,7 +238,7 @@ export const sharedLootScenarios: { name: string; run: () => void }[] = [
     };
     h2h(a, b);
     pullUp();
-    a.press('hand_off');
+    a.press('give');
     room.tick(1);
     expect(!driver.slots.includes(crate.id), `the gang drove off with it: "${a.sim.sandbox.eventLog[0]?.text}"`);
     expect(said(a, 'They can take it with [E]'), `a should be told, got "${a.sim.sandbox.eventLog[0]?.text}"`);
@@ -251,18 +251,18 @@ export const sharedLootScenarios: { name: string; run: () => void }[] = [
     const printer = give(a, 'printer_small');
     h2h(a, b);
     pullUp();
-    a.press('hand_off');
+    a.press('give');
     expect(printer.holderId === me(a).id, 'a printer should stay in your hands');
     earned(a, 0, ['printer_small']);
   }),
-  scenario('the friend [T] is for hears about it, also where the crate is too far away to have a prompt', (room, earned) => {
+  scenario('the friend [F] is for hears about it, also where the crate is too far away to have a prompt', (room, earned) => {
     const [a, b] = street(room, ['a', 'b']);
     a.sim.setPlayerName('Vinnie');
     b.sim.setPlayerName('Marisol');
     b.cheatTeleport(me(a).pos.x + 6, me(a).pos.z, 0, 0);
     give(a, 'cyber_stash');
     room.tick(0.3);
-    a.press('hand_off');
+    a.press('give');
     room.tick(0.5);
     expect(!b.observe().prompt?.includes('Pick up'), 'it lies out of reach');
     expect(said(b, `Vinnie put the ${ITEM_TEMPLATES.cyber_stash.label} down for Marisol`), `b heard "${b.sim.sandbox.eventLog[0]?.text}"`);

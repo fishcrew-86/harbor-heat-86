@@ -36,6 +36,7 @@ const isRefusal = (code: string): boolean => (HELLO_ERRORS as readonly string[])
 export class CrewLink implements RoomTransport {
   readonly peerId: string;
   readonly bayIndex: number;
+  readonly crewCode: string;
   onMessage: ((msg: RoomSyncMessage) => void) | null = null;
   /** The same browser joined in another tab, or the server won't have us back. It never reconnects after this. */
   onEnd: ((message: string) => void) | null = null;
@@ -86,6 +87,7 @@ export class CrewLink implements RoomTransport {
   private constructor(private readonly request: JoinRequest, private socket: WebSocket | null, welcome: Welcome) {
     this.peerId = welcome.playerId;
     this.bayIndex = welcome.bayIndex;
+    this.crewCode = welcome.crewCode;
     this.listen(socket!);
     this.early.push(welcome);
   }
@@ -215,6 +217,9 @@ export class CrewLink implements RoomTransport {
       case 'loot_added':
       case 'loot_taken':
       case 'loot_refused':
+      case 'cash_sent':
+      case 'cash_refused':
+      case 'cash_gift':
       case 'hideout_updated':
         tell(msg as unknown as RoomSyncMessage);
         break;
@@ -314,6 +319,8 @@ export class CrewLink implements RoomTransport {
       case 'loot_drop':
       case 'loot_take':
       case 'loot_got':
+      case 'cash_give':
+      case 'cash_got':
       case 'claim_hideout':
       case 'release_hideout':
         return msg;
