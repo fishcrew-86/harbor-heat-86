@@ -354,7 +354,9 @@ export class CrewOnFoot {
       decision = this.arrest(bot, m, ctx, hour, zones, sight, dt) ?? still;
     } else {
       const target = { id: ctx.local.id, pos: ctx.local.pos, alive: ctx.local.alive && !ctx.down, hostile: !!bot.botHostileToLocal, heat: ctx.heat };
-      decision = stepOnFootGuard(m.guard, bot, [target], zones, hour, sight, dt);
+      // your own car doesn't hide you: they shoot it to a stop with you in it (#750)
+      const open = { ...sight, vehicles: sight.vehicles.filter((v) => v.id !== ctx.local.vehicleId) };
+      decision = stepOnFootGuard(m.guard, bot, [target], zones, hour, open, dt);
       steerTarget = m.guard.lastSeenPos ?? ctx.local.pos;
     }
     if (decision.moveDir.x !== 0 || decision.moveDir.z !== 0) {

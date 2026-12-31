@@ -15,6 +15,8 @@ const REQUEST_SECONDS = 10;
 const PATIENCE = 10; // s at the line, after which a driver asks for both crossings of a turn, without a break
 /** Nobody waits this long at a crossing or a junction: whoever does is stuck behind something */
 const JAM_SECONDS = 45;
+/** A car that was shot until it stopped is off the street this soon, once nobody is looking (#750) */
+const WRECK_SECONDS = 15;
 
 /** How many cars this game's traffic has. In a shared town one game runs it and the others show it (#764). */
 export function trafficCount(params: URLSearchParams): number {
@@ -80,6 +82,8 @@ interface Driver extends TrafficBody {
   room?: number;
   /** Following another game's traffic: where it last said this car was, and when that was heard (this fleet's clock) */
   told?: Place & { speed: number; room: number; at: number };
+  /** What is left of it once it has been shot (#750). At 0 it rolls to a stop and stands there. */
+  health?: number;
 }
 
 /** Where on the lanes a car is */
@@ -191,9 +195,10 @@ export class TrafficFleet {
   clearJams(dt: number, occupied: readonly Point[], seen: (p: Vec3) => boolean) {
     for (const car of this.cars) {
       car.stopped = car.speed < 0.1 ? (car.stopped ?? 0)+dt : 0;
-      if (car.stopped < JAM_SECONDS) continue;
+      const patience = car.health === 0 ? WRECK_SECONDS : JAM_SECONDS;
+      if (car.stopped < patience) continue;
       const moved = !seen(car.pos) && this.replace(car, { ...car.pos }, occupied, seen);
-      car.stopped = moved ? 0 : JAM_SECONDS-2; // look again in two seconds
+      car.stopped = moved ? 0 : patience-2; // look again in two seconds
     }
   }
 
@@ -249,7 +254,7 @@ export class TrafficFleet {
   }
 
   bodies() {
-    return this.cars.map(({ id, pos, yaw }) => ({ archetype: trafficKind(id), pos, yaw }));
+    return this.cars.map(({ id, pos, yaw }) => ({ id, archetype: trafficKind(id), pos, yaw }));
   }
 
   /** This traffic as this game tells the others (#764): a row of TRAFFIC_ROW whole numbers for each car */
@@ -263,6 +268,20 @@ export class TrafficFleet {
         car.change ? car.change.lane + 1 : 0, car.change ? cm(car.change.start) : 0, Math.min(99_999, Math.round(car.obstructed * 10)),
         crossing(car.reserved), crossing(car.alsoReserved), cm(car.room ?? ROOM_M)];
     });
+  }
+
+  /** The cars that have been shot, as this game tells the others (#750): id, and what is left in hundredths */
+  hurt(): number[][] {
+    return this.cars.flatMap((c) => (c.health === undefined ? [] : [[c.id, Math.round(c.health * 100)]]));
+  }
+
+  /** A bullet took this much off a car (#750) */
+  shoot(id: number, damage: number): void {
+    const car = this.cars.find((c) => c.id === id);
+    if (!car || car.health === 0 || !(damage > 0)) return;
+    const left = (car.health ?? VEHICLE_ARCHETYPES[trafficKind(id)].maxHealth) - damage;
+    car.health = left < 0.005 ? 0 : left; // as the others are told it, so nobody has it at 0 before it is
+    this.jolted = true;
   }
 
   /** Has a car stopped short since this was last asked? */
@@ -293,17 +312,20 @@ export class TrafficFleet {
    * starts where they are told, and whoever that game no longer has is gone. False, and nothing changes, if it doesn't fit
    * this town.
    */
-  follow(rows: readonly (readonly number[])[]): boolean {
+  follow(rows: readonly (readonly number[])[], hurt: readonly (readonly number[])[] = []): boolean {
     const read = rows.slice(0, this.capacity).map((row) => this.read(row));
     if (read.some((r) => !r) || new Set(read.map((r) => r!.id)).size !== read.length) return false;
     const old = new Map(this.cars.map((c) => [c.id, c]));
+    // tabs and relays pass on what any game says
+    const left = new Map(hurt.filter((h) => Array.isArray(h) && h.length === 2 && h.every((n) => Number.isInteger(n) && n >= 0)).map(([id, health]) => [id, health / 100]));
     this.cars.length = 0;
     this.owners.clear();
     for (const r of read) {
       const { id, place, speed, room, ...shown } = r!;
       const car = old.get(id) ?? this.newCar(id, place);
       const first = !car.told;
-      Object.assign(car, shown, { halt: undefined });
+      const max = VEHICLE_ARCHETYPES[trafficKind(id)].maxHealth;
+      Object.assign(car, shown, { halt: undefined, health: left.has(id) ? Math.min(max, left.get(id)!) : undefined });
       car.told = { ...place, speed, room, at: this.clock };
       if (first) {
         // first word of it: no sliding in from where this game had it
@@ -422,7 +444,7 @@ export class TrafficFleet {
     for (const [key, owner] of this.owners) if (owner === car) this.owners.delete(key);
     const path = this.choose(lane);
     Object.assign(car, { lane, path, s: path.length*0.4, speed: 0, ticket: 0, change: undefined, reserved: undefined,
-      lineWait: 0, blockedSeconds: 0, obstructed: 0, braking: false });
+      lineWait: 0, blockedSeconds: 0, obstructed: 0, braking: false, health: undefined });
     pose(car);
     Object.assign(car.previous, { x: car.pos.x, z: car.pos.z, yaw: car.yaw });
     return true;
@@ -527,6 +549,19 @@ export class TrafficFleet {
   step(dt: number, people: readonly Vec3[], obstacles: readonly TrafficBody[] = []) {
     this.clock += dt;
     this.drivers = this.patrols.size ? [...this.cars, ...this.patrols.values()] : this.cars;
+    const wrecks = this.cars.filter((c) => c.health === 0 && c.speed < 0.01);
+    if (wrecks.length) {
+      // a wreck is no longer a driver but something parked in the road: the others stop for it, or go round
+      this.drivers = this.drivers.filter((c) => !wrecks.includes(c));
+      for (const [key, owner] of this.owners) if (wrecks.includes(owner)) this.owners.delete(key);
+      for (const car of wrecks) {
+        Object.assign(car.previous, { x: car.pos.x, z: car.pos.z, yaw: car.yaw });
+        Object.assign(car, { speed: 0, room: 0, braking: false, obstructed: 0, ticket: 0, reserved: undefined, alsoReserved: undefined });
+        pose(car);
+      }
+      obstacles = [...obstacles, ...wrecks.map((c) => ({ pos: c.pos, vel: c.vel, radius: VEHICLE_ARCHETYPES[trafficKind(c.id)].length/2 + 0.35,
+        vehicle: { yaw: c.yaw, width: VEHICLE_ARCHETYPES[trafficKind(c.id)].width } }))];
+    }
     if (this.patrols.size) {
       const positions = new Set([...this.patrols.keys()].map(v => v.pos));
       obstacles = obstacles.filter(b => !positions.has(b.pos));
@@ -652,7 +687,7 @@ export class TrafficFleet {
       const decel = BRAKE * dt;
       // Straight movements can clear the shared junction faster than turns.
       const junctionSpeed = path.turn ? 6 : 8;
-      const target = Math.min(remaining < 12 ? junctionSpeed : 12,
+      const target = car.health === 0 ? 0 : Math.min(remaining < 12 ? junctionSpeed : 12,
         Math.sqrt(decel*decel + 2*BRAKE*Math.max(0, gap)) - decel);
       car.previous.x = car.pos.x;
       car.previous.z = car.pos.z;
@@ -682,7 +717,7 @@ export class TrafficFleet {
       car.travel += car.speed * dt;
       car.room = Math.min(ROOM_M, Math.max(0, emergencyBraking
         ? (car.speed * car.speed) / (2 * EMERGENCY_BRAKE)
-        : gap - car.speed*dt));
+        : Math.min(gap - car.speed*dt, car.health === 0 ? car.speed*car.speed/(2*BRAKE) : Infinity)));
       if (car.change && car.s >= car.change.start + MERGE) {
         car.lane = car.change.lane;
         car.path = this.choose(car.lane, car.district);

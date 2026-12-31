@@ -386,6 +386,24 @@ function projectedRadius(body: ReturnType<typeof roadBody>, x: number, z: number
     + body.halfWidth * Math.abs(body.fz * x - body.fx * z);
 }
 
+/** What a car rammed at this closing speed (m/s) loses, above `RAM_SPEED` */
+export const ramDamage = (impactSpeed: number): number => clamp((impactSpeed - 4.0) * 2.1, 4, 38);
+/** Slower than this (m/s), cars only bump */
+export const RAM_SPEED = 4.5;
+
+/** The car that was hit loses `dmg`, and is out at 0 */
+export function damageRammed(victim: VehicleState, dmg: number): void {
+  victim.health = Math.max(0, victim.health - dmg);
+  if (victim.health <= 0) victim.disabled = true;
+  victim.impactFlash = 1.0;
+}
+
+/** The car that rammed it loses a share: ramming alone never finishes off the rammer, and never mends a car already below that */
+export function damageRammer(attacker: VehicleState, dmg: number): void {
+  attacker.health = Math.min(attacker.health, Math.max(10, attacker.health - dmg * (attacker.hasRamBumper ? 0.15 : 0.35)));
+  attacker.impactFlash = 0.6;
+}
+
 export function vehicleContact(a: VehicleState, b: VehicleState) {
   const sa = VEHICLE_ARCHETYPES[a.archetype];
   const sb = VEHICLE_ARCHETYPES[b.archetype];
@@ -472,16 +490,12 @@ export function resolveVehicleToVehicleCollisions(vehicles: VehicleState[]): Veh
           }
           a.speed = a.vel.x * Math.sin(a.yaw) + a.vel.z * Math.cos(a.yaw);
           b.speed = b.vel.x * Math.sin(b.yaw) + b.vel.z * Math.cos(b.yaw);
-          if (impactSpeed > 4.5) {
+          if (impactSpeed > RAM_SPEED) {
             const attacker = intoB >= intoA ? a : b;
             const victim = attacker === a ? b : a;
-            const dmg = clamp((impactSpeed - 4.0) * 2.1, 4, 38);
-            victim.health = Math.max(0, victim.health - dmg);
-            // ramming alone never finishes off the rammer, and never mends a car already below that
-            attacker.health = Math.min(attacker.health, Math.max(10, attacker.health - dmg * (attacker.hasRamBumper ? 0.15 : 0.35)));
-            if (victim.health <= 0) victim.disabled = true;
-            victim.impactFlash = 1.0;
-            attacker.impactFlash = 0.6;
+            const dmg = ramDamage(impactSpeed);
+            damageRammed(victim, dmg);
+            damageRammer(attacker, dmg);
             events.push({
               attackerId: attacker.id,
               victimId: victim.id,
