@@ -7,6 +7,7 @@ import type { DoorState } from './doors';
 import type { SolidBox } from './math';
 import { crewBody, type CrewHome, type StoreCrew } from './storeCrew';
 import type { StoreGrant, StorePlayer } from './storeHeist';
+import type { AlarmWires, WirePanel } from './wirePanel';
 
 /** What the robbery needs from the simulation around it */
 export interface RobberyWorld {
@@ -29,6 +30,8 @@ export interface RobberyWorld {
   shot: (e: Omit<ShotEvent, 'seq'>) => void;
   /** Your one drill is already on a door or a safe somewhere */
   drillInUse?: () => boolean;
+  /** The player's hand in an alarm box */
+  panel: WirePanel;
   /** The town's hour and day */
   clock?: () => { hour: number; day: number };
 }
@@ -38,12 +41,12 @@ const RECOVER_AFTER_SEC = 6, RECOVER_PER_SEC = 12;
 const STRIDE_PER_M = 2.2;
 
 /** What everyone can ask of any robbery's crew */
-export type CrewAct = { do: 'cover' | 'tie'; npc: string } | { do: 'hurt'; npc: string; value: number };
+export type CrewAct = { do: 'snip'; i: number } | { do: 'cover' | 'tie'; npc: string } | { do: 'hurt'; npc: string; value: number };
 
 /** A robbery the host runs: its state is plain, and sent whole */
 export interface HostedHeist<S, A> extends CrewHome {
   readonly bounds: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
-  readonly state: S & CrewHome['state'];
+  readonly state: S & CrewHome['state'] & { epoch: number; visit: number; seed: number; alarm: AlarmWires };
   readonly crew: StoreCrew;
   act(from: string, act: A): boolean;
   takeUpdate(crewMoving: boolean): S | null;
@@ -55,6 +58,8 @@ export interface HeistJob<A> {
   label: string;
   sec: number;
   act?: A;
+  /** It opens this alarm box, to work on its wires by hand */
+  wires?: { at: Vec3 & { yaw: number }; byHand: boolean };
 }
 
 /**
@@ -104,8 +109,17 @@ export abstract class RobberyBase<S, A extends { do: string }, H extends HostedH
     else {
       this.pressed(me, job.act);
       this.ask(job.act);
+      if (job.wires) this.openBox(me, job.wires);
     }
     return true;
+  }
+
+  private openBox(me: AgentState, wires: NonNullable<HeistJob<A>['wires']>): void {
+    const { epoch, visit, seed } = this.state;
+    this.w.panel.open({
+      ...wires, seed, key: `${epoch}:${visit}:${seed}`, alarm: () => this.state.alarm, snip: (i) => this.ask({ do: 'snip', i }),
+      ok: () => this.state.seed === seed && Boolean(this.job(me)?.wires),
+    }, me);
   }
 
   /** The move your arms make for a job done at once */

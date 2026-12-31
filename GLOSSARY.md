@@ -256,6 +256,10 @@ _Avoid_: Keycard guard, manager
 A **Big Score** robbed from entry to getaway without its alarm ringing.
 _Avoid_: Ghost run, pure stealth
 
+**Alarm Box**:
+The box on a wall that rings a building's alarm out to the police. Behind its lid, five wires cross; cutting the telephone's one stops the call, and a wrong one costs time.
+_Avoid_: Fuse box, alarm panel
+
 **Security Shutter**:
 A door that drops inside a **Big Score** when its alarm rings, and can be pried or drilled open.
 _Avoid_: Lockdown door, blast door

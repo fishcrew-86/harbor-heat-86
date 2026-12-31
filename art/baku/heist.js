@@ -1,6 +1,7 @@
-// The Gem Exchange robbery's props (#558). Rebuild one (kind: drill, safe, alarmBox or jewelryBag) from the repo root:
+// The Gem Exchange robbery's props (#558). Rebuild one (kind: drill, safe, alarmBox, wireCutters or jewelryBag) from the repo root:
 //   ba --session heist script --params '{"kind":"drill","out":"<abs path>/src/assets/models/drill.glb"}' art/baku/heist.js
-// Fronts face +Z and bases stand on y = 0, except the alarm box, whose back is on z = 0 with its middle at y = 0.
+// Fronts face +Z and bases stand on y = 0, except the alarm box, whose back is on z = 0 with its middle at y = 0, and the
+// wire cutters (kind wireCutters): jaws meet at the origin, handles along +y, halves `left` and `right` turn about z at y = 0.045.
 // storeHeistFx.ts moves these by name: drill `bit` and `chuck` (about z), safe `door` (about y, hinged at its left edge) and
 // `dial` (about z), alarm box `lid` (about y).
 import { kit } from './kit.js';
@@ -81,13 +82,33 @@ const KINDS = {
     for (const x of [-0.2, 0.2]) b('cream', 0.02, 0.56, 0.14, x, 0, 0.07);
     for (const y of [-0.27, 0.27]) b('cream', 0.42, 0.02, 0.14, 0, y, 0.07);
     b('steel', 0.05, 0.5, 0.05, 0, 0.52, 0.03);                     // conduit up the wall
-    b('green', 0.3, 0.2, 0.02, 0, 0.12, 0.03);                      // board, terminals
-    for (let i = 0; i < 5; i++) b('brass', 0.03, 0.03, 0.03, -0.11 + i * 0.055, 0.0, 0.035);
+    b('green', 0.36, 0.36, 0.008, 0, 0.0, 0.024);                   // the board the wires cross in front of
+    b('dark', 0.36, 0.055, 0.05, 0, 0.222, 0.045, 0.004);           // sockets, one for each thing it feeds (#888)
+    b('black', 0.36, 0.045, 0.045, 0, -0.226, 0.043, 0.004);        // terminals: the wires end here, bare just above
+    for (let i = 0; i < 5; i++) {
+      const x = (i - 2) * 0.068;
+      turned('frame', 'bright', 'y', [x, 0.178, 0.05], [[0, 0.013], [0.018, 0.013]], 12);
+      b('brass', 0.034, 0.024, 0.012, x, -0.222, 0.069, 0.003);
+      turned('frame', 'dark', 'z', [x, -0.222, 0.075], [[0, 0.007], [0.002, 0.007]], 10);
+      turned('frame', 'bright', 'y', [x, -0.204, 0.05], [[0, 0.013], [0.01, 0.011]], 12);
+    }
     pivot('lid', -0.21, 0, 0.14);
     box('lid', 'cream', 0.42, 0.56, 0.018, 0, 0, 0.15, 0.005);
     box('lid', 'red', 0.34, 0.12, 0.006, 0, 0.17, 0.161);
     for (let i = 0; i < 4; i++) box('lid', 'dark', 0.2, 0.012, 0.006, 0, -0.06 - i * 0.04, 0.161);
     turned('lid', 'steel', 'z', [0.16, -0.02, 0.158], [[0, 0.022], [0.012, 0.022]], 10);
+  },
+  wireCutters() {
+    for (const [half, d] of [['left', -1], ['right', 1]]) {
+      pivot(half, 0, 0.045, 0);
+      const r = (mat, a, b, w, t) => rod(half, mat, a, b, w, t, [1, 0, 0], 0.002);
+      r('bright', [d * 0.004, 0, d * 0.002], [d * 0.013, 0.03, d * 0.002], 0.009, 0.012);
+      r('bright', [d * 0.013, 0.028, d * 0.002], [d * 0.005, 0.056, d * 0.002], 0.02, 0.012);
+      r('red', [d * 0.006, 0.054, 0], [d * 0.02, 0.09, 0], 0.014, 0.014);
+      r('red', [d * 0.02, 0.088, 0], [d * 0.021, 0.15, 0], 0.014, 0.014);
+      r('red', [d * 0.021, 0.148, 0], [d * 0.014, 0.19, 0], 0.013, 0.013);
+    }
+    turned('right', 'dark', 'z', [0, 0.045, -0.011], [[0, 0.009], [0.022, 0.009]], 12);
   },
   /** An open-topped holdall, 0.62 long, with trays and stones showing */
   jewelryBag() {

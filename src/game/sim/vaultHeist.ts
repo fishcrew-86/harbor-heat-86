@@ -1,10 +1,11 @@
 import { compareVaults } from '../../../server/vaultRank';
 import { DRILL, VAULT, VAULTS, WAYS_IN, vaultPlaces, type DoorId, type LootDef, type Spot, type VaultDef, type VaultId, type VaultPlaces, type WayIn } from '../data/vaultHeist';
 import type { CityConfig, Vec3 } from '../data/types';
-import { createBigScoreHeist, stepHeistEngine, triggerHeistDetection, type HeistRunState } from './heistEngine';
+import { createBigScoreHeist, stepHeistEngine, triggerHeistDetection } from './heistEngine';
 import type { HeistJob, HostedHeist } from './robberyBase';
 import { member, StoreCrew, type CrewMember, type CrewWorld } from './storeCrew';
 import { roll, type StoreGrant } from './storeHeist';
+import { snipWire, type AlarmWires } from './wirePanel';
 
 /**
  * Robbing a vault: the casino's and the precinct's evidence cage, both described in data/vaultHeist.ts. Like the Gem
@@ -48,7 +49,7 @@ export interface VaultState {
   outer: OuterDoor | null;
   gate: Bore & { open: boolean };
   drill: { by: string; on: DoorId; jammed: boolean } | null;
-  alarm: { run: HeistRunState; cut: boolean; jammed: boolean; /** Seconds the bell has rung */ rung: number; /** What gave you away */ why: VaultClue };
+  alarm: AlarmWires & { jammed: boolean; /** Seconds the bell has rung */ rung: number; /** What gave you away */ why: VaultClue };
   /** For each bag, whether it is off its shelf */
   taken: boolean[];
   /** Bags set down in the building or its yard */
@@ -80,12 +81,12 @@ export interface OuterDoor extends Bore {
   raided: boolean;
 }
 
-export type VaultClue = 'seen' | 'door' | 'drill' | 'noise' | 'called';
+export type VaultClue = 'seen' | 'door' | 'drill' | 'noise' | 'called' | 'wire';
 export type VaultGrant = StoreGrant | { seq: number; to: string; value: number; kind: 'loot' | 'told' | 'out' | 'flash' };
 
 export type VaultAct =
-  | { do: 'lift' | 'open' | 'fitOuter' | 'fitGate' | 'fix' | 'cut' | 'jam' | 'chain' | 'release' | 'called' }
-  | { do: 'take'; i: number }
+  | { do: 'lift' | 'open' | 'fitOuter' | 'fitGate' | 'fix' | 'lid' | 'jam' | 'chain' | 'release' | 'called' }
+  | { do: 'take' | 'snip'; i: number }
   | { do: 'drop'; i: number; pos: Vec3 }
   | { do: 'bag'; i: number }
   | { do: 'cover' | 'tie'; npc: string }
@@ -369,12 +370,10 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
         s.taken[act.i] = true;
         this.grant(from, { kind: 'loot', value: act.i });
         return true;
-      case 'cut':
-        if (s.alarm.cut || this.ringing) return false;
-        s.alarm.cut = true;
-        s.alarm.run.escalation = 'quiet';
-        s.alarm.run.alarmGraceSec = 0;
-        return true;
+      case 'lid':
+        if (s.alarm.lid) return false;
+        return s.alarm.lid = true;
+      case 'snip': return snipWire(s.alarm, s.seed, act.i, () => this.warn('wire')) !== null;
       case 'jam':
         if (s.alarm.jammed || this.stage !== 'alarm_delay') return false;
         s.alarm.jammed = true;
@@ -559,8 +558,7 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
     offer({ ...places.alarms[plan.alarm], y: places.alarms[plan.alarm].y - 1.5 }, 1.8, true, () => {
       if (s.alarm.cut) return null;
       if (this.ringing) return { key: 'late', label: 'Too late: the alarm has gone out', sec: 0 };
-      return masked(me.belt.cutters ? { key: 'cut', label: 'Hold to cut the alarm wires', sec: VAULT.cutSec, act: { do: 'cut' } }
-        : { key: 'cut', label: 'Hold to pull the alarm wires out by hand (faster with Wire Cutters)', sec: VAULT.handCutSec, act: { do: 'cut' } });
+      return masked({ key: 'wires', label: me.belt.cutters ? 'Open the alarm box' : 'Open the alarm box (no Wire Cutters: slower)', sec: 0, act: { do: 'lid' }, wires: { at: places.alarms[plan.alarm], byHand: !me.belt.cutters } });
     });
     if (this.chainOn) offer(places.chains[plan.chained], plan.chained === 'roof' ? 2.4 : 2, plan.chained !== 'roof', () => me.belt.cutters
       ? masked({ key: 'chain', label: 'Hold to cut the chain', sec: VAULT.chainSec, act: { do: 'chain' } })

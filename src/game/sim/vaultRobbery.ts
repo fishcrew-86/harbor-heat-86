@@ -6,11 +6,12 @@ import { createItem, giveItemToAgent } from './itemSystem';
 import type { SolidBox } from './math';
 import { RobberyBase, type RobberyWorld } from './robberyBase';
 import { clock12, newVault, VaultHeist, type HeistLoot, type VaultAct, type VaultClue, type VaultJob, type VaultState } from './vaultHeist';
+import { wrongSnips } from './wirePanel';
 
 const money = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 const CLUES: Record<VaultClue, string> = {
-  seen: 'You were seen', door: 'A guard found the open bar door', drill: 'A guard found the drill', noise: 'Someone heard a shot', called: 'Someone nearby called the police',
+  seen: 'You were seen', door: 'A guard found the open bar door', drill: 'A guard found the drill', noise: 'Someone heard a shot', called: 'Someone nearby called the police', wire: 'Wrong wire',
 };
 const KEEP_PAID = 60;
 const TOGETHER_SEC = 3;
@@ -72,7 +73,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
   /** What a reload must not undo */
   private stamp(): string {
     const s = this.state;
-    return JSON.stringify([s.epoch, s.visit, s.key, s.chainOff, s.gate.open, s.outer && [s.outer.way, s.outer.called, s.outer.slam !== null, s.outer.release !== null], s.taken, s.drill, s.alarm.cut, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
+    return JSON.stringify([s.epoch, s.visit, s.key, s.chainOff, s.gate.open, s.outer && [s.outer.way, s.outer.called, s.outer.slam !== null, s.outer.release !== null], s.taken, s.drill, s.alarm.cut, s.alarm.lid, s.alarm.snips, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
   }
 
   private save(dt: number): void {
@@ -293,7 +294,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
   private facts() {
     const s = this.state;
     return {
-      visit: s.visit, stage: this.store.stage as string, key: s.key, cut: s.alarm.cut, jam: s.alarm.jammed, drillJam: Boolean(s.drill?.jammed), open: s.gate.open,
+      visit: s.visit, stage: this.store.stage as string, key: s.key, cut: s.alarm.cut, wrong: wrongSnips(s.alarm), jam: s.alarm.jammed, drillJam: Boolean(s.drill?.jammed), open: s.gate.open,
       way: s.outer?.way, slammed: s.outer ? s.outer.slam !== null : false, broken: Boolean(s.outer?.broken), pulling: s.outer ? s.outer.release !== null : false, raided: Boolean(s.outer?.raided), closed: s.closed > 0, officers: s.crew.filter((n) => n.role === 'officer').map((n) => n.id).length, chain: s.chainOff, drilling: s.drill?.on,
     };
   }
@@ -304,7 +305,8 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
     this.told = now;
     if (now.visit !== was.visit || !this.store.nearby(me.pos, 70)) return;
     if (now.key && !was.key) say('You have the key to the bar door.', 'success');
-    if (now.stage !== was.stage && now.stage === 'alarm_delay') say(`${CLUES[this.state.alarm.why]}! ${VAULT.warningSec} s until the police are called`, 'alert');
+    if (now.wrong > was.wrong) say(`${CLUES.wire}! ${Math.ceil(this.state.alarm.run.alarmGraceSec)} s until the police are called`, 'alert');
+    else if (now.stage !== was.stage && now.stage === 'alarm_delay') say(`${CLUES[this.state.alarm.why]}! ${VAULT.warningSec} s until the police are called`, 'alert');
     if (now.stage !== was.stage && now.stage === 'loud') say(this.state.alarm.why === 'called' ? `${CLUES.called}! They are on their way. You can still finish the job.` : 'ALARM! The police are on their way. You can still finish the job.', 'alert');
     if (now.cut && !was.cut) say('Alarm wires cut. No call will go out.', 'success');
     if (now.jam && !was.jam) say(`Alarm Jammer: ${VAULT.jammerSec} s more before the call goes out`, 'gold');

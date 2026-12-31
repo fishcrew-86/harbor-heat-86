@@ -1,3 +1,4 @@
+import { cutPhone } from './alarmBox';
 import { FISH_IDS } from '../data/fishConfig';
 import { getHideoutListing, hideoutBackYaw } from '../data/hideoutCatalog';
 import { GEM_ID } from '../data/jewelryHeist';
@@ -205,7 +206,7 @@ export const corkboardScenarios: { name: string; run: (h: AgentHarness) => void 
       h.cheatTeleport(shell.x, shell.z, shell.baseY);
       store.state.crew = [];
       const who = how === 'watched' ? 'a_friend' : sim.roomSync.peerId;
-      if (how !== 'rung') store.act(who, { do: 'cut' });
+      if (how !== 'rung') store.act(who, cutPhone(store));
       const tray = store.state.cases.findIndex((c) => c.tray);
       for (const act of ['smash', 'small', 'tray'] as const) store.act(who, { do: act, i: tray });
       // a second big tray is dropped on the floor and stays behind

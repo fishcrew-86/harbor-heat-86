@@ -606,6 +606,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.leftArm.rotation.z = 0.06;
   }
   if (rig.stance) standEasy(rig, rig.stance, hands, speed < 0.2 && !a.maskUp, a.yaw, time, pose.breath);
+  if (a.atWires && !bulkCarry) poseAtWires(rig, time);
   if (a.maskUp && !bulkCarry) poseMaskUp(rig, a.maskUp);
   if (a.swingSec) {
     // an elbow-high blow down onto a display case (#558)
@@ -615,6 +616,14 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   }
   if (a.pose) poseBeaten(rig, a.pose);
   showZipTie(rig, a.pose === 'tied');
+}
+
+/** At an alarm box on a wall: one hand on its edge, the other working the cutters inside, face close to the wires */
+function poseAtWires(rig: AgentRig, time: number): void {
+  const work = Math.sin(time * 2.3) * 0.5 + Math.sin(time * 5.1) * 0.5;
+  rig.rightArm.rotation.set(-1.42 + work * 0.07, 0, -0.16 + work * 0.05);
+  rig.leftArm.rotation.set(-1.5, 0, 0.2);
+  rig.body.rotation.x += 0.1;
 }
 
 const ZIP_TIE = new THREE.BoxGeometry(0.27, 0.032, 0.14);
