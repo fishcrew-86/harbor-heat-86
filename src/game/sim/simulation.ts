@@ -7,6 +7,8 @@ import { CAR_ALARM_SEC, carLock, carLockSpot, LockPicking, SCRAPE_HEARD_M, TILL_
 import { TownTime } from './townTime';
 import type { BotBulletWire, CopHitWire, LockNoise, OfficerHitWire, ShotWire } from '../../../server/types';
 import { RACK_CARS, wreckedCarPrompt } from './wreckedCar';
+import { parkOwnTowTruck, pressWreckerYard, wreckerYardPrompt } from './wreckerYard';
+import { Towing } from './towing';
 import type { PlayerSession } from './playerSession';
 import type { SavedSession } from './savedSession';
 import type { SimCommand, SimContext, SimFeatureModule } from './featureModule';
@@ -658,6 +660,8 @@ export class GameSimulation {
   public readonly botBodies = new BotBodies();
   /** What friends placed in their Hideouts (#721) */
   public readonly sharedPlaced = new SharedPlaced();
+  /** The tow truck's winch and what is on it (#865) */
+  public readonly towing = new Towing();
   /** Thrown off your feet by a vehicle (#719) */
   public readonly knockdown = new PlayerKnockdown();
   /** Holding [E] over a friend on the ground (#753) */
@@ -1030,9 +1034,18 @@ export class GameSimulation {
   /** The car the auto shop works on: the one just done, one that needs a repair, one a bumper still fits, then the nearest */
   public shopCar(): VehicleState | null {
     const done = this.screens.open?.carId;
+    const towed = this.towedForRepair();
+    if (towed && (done ? towed.id === done : needsRepair(towed))) return towed;
     return (done ? this.getServiceVehicle((v) => v.id === done) : null)
       ?? this.getServiceVehicle(needsRepair)
       ?? this.getServiceVehicle((v) => this.takesBumper(v) && !v.hasRamBumper) ?? this.getServiceVehicle();
+  }
+
+  /** Your own car up on the lift of the tow truck you are driving (#865) */
+  public towedForRepair(): VehicleState | null {
+    const truck = this.getLocalVehicle();
+    const car = truck?.winch?.mode === 'lifted' && truck.driverId === LOCAL_AGENT_ID ? this.towing.load(truck, this.vehicles)?.car : null;
+    return car?.isPersonalOwned && car.ownerId === LOCAL_AGENT_ID ? car : null;
   }
 
   /** The hand slot with a litter bag from City Hall in it, or -1: they give you one at a time */
@@ -3555,6 +3568,7 @@ export class GameSimulation {
     this.items = [];
 
     for (const sp of this.city.spawns) this.spawnVehicle(sp);
+    parkOwnTowTruck(this);
 
     // Local player spawned inside their sedan at assigned Outskirts Garage Bay
     const playerCar = this.vehicles[0];
@@ -3603,7 +3617,7 @@ export class GameSimulation {
     this.agents.push(localAgent);
 
     for (const id of Object.keys(this.career.storedRoadCars)) {
-      if (id !== 'spawn_player_sedan' && id !== 'spawn_freight_truck') continue;
+      if (!RACK_CARS.includes(id)) continue;
       const stored = this.savedFleet.get(id);
       if (!stored || this.career.impoundedVehicleIds.includes(id)) continue;
       if (localAgent.vehicleId === id) {
@@ -3865,7 +3879,9 @@ export class GameSimulation {
       }
       const fishing = this.fishing.step(local, this.career, townHours(this.townClock), dt, onScreen ? { ...input, interact: false } : input, this.sandbox.pushEvent, nearbyFishingBuddies(this.roomSync.peers, local.pos));
       if (fishing) input = this.fishing.steer(local, input);
-      if (input.drop && flying) {
+      const letGo = input.drop && !fishing ? this.towing.drop(local, this.vehicles) : null;
+      if (letGo) this.sandbox.pushEvent(letGo.text, letGo.tone);
+      else if (input.drop && flying) {
         // in a plane, [G] kicks a smuggling crate out of the hold (#257)
         this.tryKickOutCrate(local, flying);
       } else if (input.drop && this.rideAlong.ride && this.rideAlong.car && VEHICLE_ARCHETYPES[this.rideAlong.car.archetype].air && !this.rideAlong.car.grounded) {
@@ -3879,7 +3895,8 @@ export class GameSimulation {
         this.setDownHeld(local, 'Dropped');
       }
 
-      if (input.interact && !onScreen && !fishing && !this.streetOrders.interact(local) && !this.interactOrder()) {
+      if (input.interact && !onScreen && !fishing && this.towing.carrying(local, this.vehicles)) this.workWinch(local);
+      else if (input.interact && !onScreen && !fishing && !this.streetOrders.interact(local) && !this.interactOrder()) {
         const victim = this.victimInReach(local);
         if (this.helpUp.press(this.downedFriend(local))) { /* helping a friend up */ }
         else if (this.robbery.press(local) || this.vaults.press(local) || this.cameras.press(local)) { /* a store, camera or vault took it */ }
@@ -3905,9 +3922,9 @@ export class GameSimulation {
 
     local.pickingLock = this.locks.active !== null || undefined;
     local.atWires = this.wires.box !== null || undefined;
-    local.holdingUse = this.holdView() !== null || local.pickingLock || local.atWires;
+    local.holdingUse = this.holdView() !== null || local.pickingLock || local.atWires || this.towing.carrying(local, this.vehicles) !== null || undefined;
 
-    if (input.give) this.handleGive(local);
+    if (input.give && !this.towing.prompt(local, this.vehicles, false)) this.handleGive(local);
 
     // Step car alarm countdowns (#723)
     for (const v of this.vehicles) {
@@ -3960,6 +3977,7 @@ export class GameSimulation {
       .map((v) => ({ id: v.id, pos: v.pos, vel: v.vel, radius: VEHICLE_ARCHETYPES[v.archetype].length / 2 }));
     const solo = this.population && this.roomSync.isHost && !this.roomSync.peers.size;
     const walkers = fleet && this.population ? this.population.people.map(p => p.pos) : [];
+    this.towing.before(this.vehicles);
     for (const v of this.vehicles) {
       const callbacks = {
         onStuntLanding: (ev: { vehicleId: string; distanceMeters: number; airTime: number; surfaceId: string; clearedCanal: boolean }) => {
@@ -4018,11 +4036,14 @@ export class GameSimulation {
       const patrol = solo && driver && driver.alive && driver.isBot && !driver.isFleetDriver &&
         !v.disabled && !v.impounded ? fleet : undefined;
       if (!patrol) fleet?.releasePatrol(v);
-      const sleeping = canVehicleSleep(v);
+      const tow = this.towing.role(v, this.vehicles);
+      const sleeping = !tow && canVehicleSleep(v);
       // everyone's own cars break windows, but only the host's traffic does: friends can't see yours
       if (!sleeping && (this.roomSync.isHost || !(driver && driver.isBot)) && !v.impounded) this.glass.ram(v, dt);
       v.cargoMassKg = v.trunkSlots.length > 0 ? computeCargoMassKg(v, this.items) : 0;
-      if (v.driverId === local.id) {
+      if (tow === 'lifted') {
+        // it rides on the truck, which moves it below
+      } else if (v.driverId === local.id) {
         stepVehiclePhysics(v, input, this.city, activeColliders, dt, canFreeRecover, callbacks);
       } else if (v.driverId) {
         const bot = driver;
@@ -4067,7 +4088,7 @@ export class GameSimulation {
         stepVehiclePhysics(
           v,
           // an empty plane shuts its engine down: its power otherwise stays where the pilot left it
-          { throttle: VEHICLE_ARCHETYPES[v.archetype].air ? -1 : 0, steer: 0, handbrake: true, shiftUp: false, shiftDown: false, recover: false },
+          { throttle: VEHICLE_ARCHETYPES[v.archetype].air ? -1 : 0, steer: 0, handbrake: tow !== 'hooked', towed: tow === 'hooked', shiftUp: false, shiftDown: false, recover: false },
           this.city,
           activeColliders,
           dt,
@@ -4079,13 +4100,16 @@ export class GameSimulation {
       if (v.trunkOpen && v.driverId && Math.abs(v.speed) > 2.5) v.trunkOpen = false;
     }
 
+    const winch = this.towing.step(local, input, this.vehicles, this.city, activeColliders, dt);
+    if (winch) this.sandbox.pushEvent(winch.text, winch.tone);
+
     this.props.blockVehicles(this.vehicles.map(carBody));
     this.props.stepDebris(this.city, activeColliders, dt);
     this.roomSync.sendProps(this.props.takeOutgoing(this.elapsedSec));
 
     // 3. Vehicle-to-vehicle collisions (ram damage, item spill, freight integrity)
     _mark('vehicles');
-    const carHits = resolveVehicleToVehicleCollisions(this.vehicles);
+    const carHits = resolveVehicleToVehicleCollisions(this.vehicles, this.towing.joined);
     for (const ram of this.friendCarHits.rams(this.getLocalVehicle(), this.friendCarTargets(), this.elapsedSec)) this.roomSync.sendCarRam(ram);
     this.friendCars.block(this.getLocalVehicle(), input.throttle, dt);
     for (const { hit, news } of this.friendCruisers.ram(this.getLocalVehicle())) {
@@ -5400,14 +5424,15 @@ export class GameSimulation {
       return;
     }
     if (this.useTower(local) || this.useLabStation(local)) return;
+    if (!local.vehicleId && this.workWinch(local)) return;
     // the bait shop's counter comes before litter lying within reach through its wall (#648)
     const counter = this.usableStation(local);
     if (counter?.id === 'bait_shop') return this.screens.openStation(counter);
     // 1. Outskirts Chop Shop Carjacking Delivery (eject player AT Outskirts BEFORE relocating burner!)
     const lv = this.getLocalVehicle();
     if (lv) {
-      const chop = this.city.freightNodes.find((n) => n.kind === 'chop_shop');
-      if (chop && this.canChop(lv) && this.apart(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2) {
+      const sold = this.forChopShop(local);
+      if (sold) {
         if (this.chopShopCooldownSec > 0) {
           this.sandbox.pushEvent(`Chop shop is busy stripping the last car—come back in ${Math.ceil(this.chopShopCooldownSec)}s.`, 'info');
           return;
@@ -5416,26 +5441,28 @@ export class GameSimulation {
           this.sandbox.pushEvent('Chop shop: "Not with the cops behind you." Lose them first.', 'info');
           return;
         }
-        const pay = chopPay(lv);
+        const pay = chopPay(sold);
         this.chopShopCooldownSec = CAR_THEFT.cooldownSec;
-        this.chopLift.take(lv);
+        this.chopLift.take(sold);
         this.career.cleanCash += pay;
         // Eject player right here at Outskirts Chop Shop FIRST
-        this.exitOrEnter(local);
-        this.standBack(local);
-        const unloaded = this.unloadOntoGround(lv);
-        if (isTrafficTheft(lv)) this.vehicles = this.vehicles.filter((v) => v !== lv);
+        if (sold === lv) {
+          this.exitOrEnter(local);
+          this.standBack(local);
+        } else this.towing.free(sold, this.vehicles);
+        const unloaded = this.unloadOntoGround(sold);
+        if (isTrafficTheft(sold)) this.vehicles = this.vehicles.filter((v) => v !== sold);
         // A marked burner goes back to where it started, still stolen (repeatable, gated by the cooldown)
-        const start = this.city.spawns.find((s) => s.id === lv.id);
-        lv.pos = start ? { x: start.x, y: start.baseY, z: start.z } : resolveCityPlacementVec3(this.city, 'spawn_burner_1');
-        if (start) lv.yaw = start.yaw;
-        lv.vel = { x: 0, y: 0, z: 0 };
-        lv.health = lv.maxHealth;
-        lv.disabled = false;
-        newTyres(lv);
-        lv.isStolen = lv.id.startsWith('spawn_burner_');
+        const start = this.city.spawns.find((s) => s.id === sold.id);
+        sold.pos = start ? { x: start.x, y: start.baseY, z: start.z } : resolveCityPlacementVec3(this.city, 'spawn_burner_1');
+        if (start) sold.yaw = start.yaw;
+        sold.vel = { x: 0, y: 0, z: 0 };
+        sold.health = sold.maxHealth;
+        sold.disabled = false;
+        newTyres(sold);
+        sold.isStolen = sold.id.startsWith('spawn_burner_');
         saveCareerToStorage(this.career);
-        this.sandbox.pushEvent(`CHOP SHOP: ${lv.label} for +$${pay.toLocaleString()} Clean Cash.`, 'success');
+        this.sandbox.pushEvent(`CHOP SHOP: ${sold.label} for +$${pay.toLocaleString()} Clean Cash.`, 'success');
         // a line of its own: the screen shows a sale as the payout, not as text
         if (unloaded) this.sandbox.pushEvent('They left your trunk loot on the ground.', 'info');
         return;
@@ -5501,6 +5528,9 @@ export class GameSimulation {
         return;
       }
     }
+
+    // 1d. The tow truck counter (#865)
+    if (pressWreckerYard(this, local)) return;
 
     // 3. Community Service counter in City Hall (#648)
     if (!this.looseLoot(local) && pressServiceDesk(this, local)) return;
@@ -5821,7 +5851,7 @@ export class GameSimulation {
     const people = this.population?.people.map((p) => p.pos) ?? [];
     const seen = (p: Vec3) => this.inPlayerView(local, p), friendSees = this.friendSees();
     if (!this.traffic!.replace(car, pos, [...this.vehicles.map((v) => v.pos), ...people], (p) => seen(p) || friendSees(p))) return false;
-    const towed = carsToTow(this.vehicles, this.items, local.pos, seen);
+    const towed = carsToTow(this.vehicles.filter((v) => !this.towing.towedBy(v, this.vehicles)), this.items, local.pos, seen);
     this.vehicles = this.vehicles.filter((v) => !towed.includes(v));
     // a resumed session (#565) can bring back stolen cars from before the count started
     do this.carsStolen++; while (this.vehicles.some((v) => v.id === stolenCarId(this.carsStolen)));
@@ -5894,6 +5924,39 @@ export class GameSimulation {
       const theirs = this.friendCars.prompt(local, this.roomSync.peers);
       if (theirs) this.sandbox.pushEvent(`${theirs}.`, 'info');
     }
+  }
+
+  /** [E] at a tow truck's winch or with its hook in hand. Someone else's car on the hook is a stolen one (#865). */
+  private workWinch(local: AgentState): boolean {
+    const did = this.towing.press(local, this.vehicles, this.handsFull(local));
+    if (!did) return false;
+    if (did.news) this.sandbox.pushEvent(did.news.text, did.news.tone);
+    if (this.towing.carrying(local, this.vehicles) && local.slots.includes(null)) local.activeSlot = local.slots.indexOf(null);
+    const car = did.hooked;
+    if (!car || car.isPersonalOwned || car.isStolen || car.ownerId === local.id || isGetawayCar(car)) return true;
+    this.addCrimeHeat(1, 'You were seen hooking up someone else’s car', 'witness');
+    if (car.driverId || car.archetype === 'police') return true;
+    Object.assign(car, { isStolen: true, ownerId: local.id });
+    if (this.canChop(car)) this.pinChopShop();
+    return true;
+  }
+
+  /** No hand for the tow hook. A gun under your jacket doesn't count, nor does what you can put away. */
+  private handsFull(a: AgentState): boolean {
+    const held = getActiveItem(a, this.items);
+    return (held !== null && !a.slots.includes(null) && !(isGun(held.kind) && !a.masked)) || handsBusy(a)
+      || this.items.some((it) => it.category === 'bulk' && a.slots.includes(it.id));
+  }
+
+  /** The car the Chop Shop would take off you here: the one you drive, or the one on your tow truck */
+  private forChopShop(local: AgentState): VehicleState | null {
+    const lv = this.getLocalVehicle();
+    const chop = this.city.freightNodes.find((n) => n.kind === 'chop_shop');
+    if (!lv || !chop || lv.driverId !== local.id) return null;
+    const near = (v: VehicleState) => this.apart(v.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2;
+    const load = this.towing.load(lv, this.vehicles)?.car;
+    if (load && !load.driverId && this.canChop(load) && (near(load) || near(lv))) return load;
+    return this.canChop(lv) && near(lv) ? lv : null;
   }
 
   /** The boat you're sitting in, if it's wrecked: it can't sail, recover or reach a landing (#480) */
@@ -6750,6 +6813,8 @@ export class GameSimulation {
     const locked = lockedDoorAhead(this.doors, this.localDoorUser(local));
     if (locked && takesCard(locked.def)) return `LOCKED: the ${locked.def.label} needs a staff badge or a Cloned Keycard, sold on your laptop`;
 
+    const winch = this.towing.prompt(local, this.vehicles, this.handsFull(local));
+    if (winch && !local.vehicleId) return winch;
     if (this.atRoomPanel(local)) return '[E] Open secret panel · closes in 10s';
     const station = !local.vehicleId && this.usableStation(local);
     if (station) return this.screens.prompt(station);
@@ -6783,11 +6848,12 @@ export class GameSimulation {
           : `${lv.label} is wrecked · [E] Get a lift to the mainland`;
       }
       const chop = this.city.freightNodes.find((n) => n.kind === 'chop_shop');
-      if (chop && this.canChop(lv) && this.apart(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2) {
+      const sold = this.forChopShop(local);
+      if (sold) {
         return this.chopShopCooldownSec > 0
           ? `Chop shop busy (${Math.ceil(this.chopShopCooldownSec)}s)`
           : this.career.heat >= CAR_THEFT.refusesAtHeat ? 'Chop shop: too hot. Lose the cops first'
-            : `[E] Sell ${lv.label} to the Chop Shop (+$${chopPay(lv).toLocaleString()} Clean Cash)`;
+            : `[E] Sell ${sold.label} to the Chop Shop (+$${chopPay(sold).toLocaleString()} Clean Cash)`;
       }
       const [bay] = this.screens.stations(local);
       if (bay) return this.screens.prompt(bay);
@@ -6816,10 +6882,12 @@ export class GameSimulation {
           }
         }
       }
-      const cab = cabStandPrompt(this, local);
+      const cab = cabStandPrompt(this, local) ?? winch;
       if (cab) return cab;
     }
 
+    const yard = wreckerYardPrompt(this, local);
+    if (yard) return yard;
     const desk = !this.looseLoot(local) && serviceDeskPrompt(this, local, this.collectedLitterIds);
     if (desk) return desk;
 

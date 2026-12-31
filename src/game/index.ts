@@ -87,6 +87,7 @@ import { LimpRigs } from './render/limpRigs';
 import { removeRig } from './render/disposeRig';
 import { createTillCard } from './render/apexPawnArt';
 import { createChopLift } from './render/chopLiftMesh';
+import { TowCables } from './render/towCables';
 import { createDoorMeshes } from './render/doorMeshes';
 import { lampLitWalls } from './render/exteriorArt';
 import { createLabStationFx } from './render/labStationFx';
@@ -471,6 +472,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   scene.add(labFx.root);
   const heistFx = new StoreHeistFx(sim.robbery.store, sim.doors, playGameSfx);
   scene.add(heistFx.root);
+  const towCables = new TowCables(sim.towing, playGameSfx);
+  scene.add(towCables.root);
   const cctvFx = new CctvFx(sim.cameras, playGameSfx);
   scene.add(cctvFx.root);
   const vaultFx = createVaultHeistFx(sim.vaults, sim.doors, playGameSfx, container);
@@ -1008,6 +1011,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       if (keys.has('KeyD') || keys.has('ArrowRight')) inp.steer += 1;
       inp.handbrake = keys.has('Space');
       inp.horn = keys.has('KeyF');
+      inp.winch = keys.has('KeyQ') ? 1 : keys.has('KeyZ') ? -1 : 0;
       if (flying) {
         // the mouse is a stick that springs back to centre
         flightStick = Math.max(-1, Math.min(1, flightStick - mouseLookY * 0.012));
@@ -1224,6 +1228,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       }
       const pose = poses.vehicle(v);
       syncVehicleRig(rig, pose, sim.elapsedSec);
+      if (sim.towing.role(v, snap.vehicles) === 'lifted') rig.smokeMesh.visible = false; // its engine is off, and it would hide the road from the truck
       rig.setInside?.(v.id === cameraRig.insideVehicleId);
       rig.far?.(rig.root.position.distanceTo(cameraRig.camera.position) * Math.min(1, cameraRig.camera.fov / 60), !v.trunkOpen && Math.abs(rig.trunkPivot.rotation.x) < 0.02 && rig.rearDoors.every((d) => Math.abs(d.rotation.y) < 0.02) && v.impactFlash <= 0.1);
       const ghost = cameraRig.occludingVehicleIds.has(v.id) && v.id !== cameraRig.trunkShotVehicleId;
@@ -1288,7 +1293,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         const body = cuffed === null ? snap.knockdown?.ragdoll : peerMeshes.get(cuffed)?.fallen?.body;
         drawn = { ...drawn, vel: { x: 0, y: 0, z: 0 }, pose: 'cuffing', ...(body ? kneelBeside(body, drawn.pos) : {}) };
       }
-      syncAgentRig(rig, drawn, cameraRig.hidesLocalBody, bulk, gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
+      const towHook = a.isLocal && sim.towing.carrying(a, snap.vehicles) !== null;
+      if (towHook) drawn = { ...drawn, slots: drawn.slots.map((s, i) => i === drawn.activeSlot ? 'tow_hook' : s) }; // held like any small thing
+      syncAgentRig(rig, drawn, cameraRig.hidesLocalBody, bulk, towHook ? 'none' : gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
       // the store around them is too far off to be drawn; within a rifle's reach they stay, as they can still be shot
       if (a.storeCrew && rig.root.position.distanceTo(cameraRig.camera.position) > CREW_RANGE && cityScene.inHiddenInterior(a.pos)) rig.root.visible = false;
       if (a.storeCrew) castShadows(rig.root, !cityScene.shadedIndoors(a.pos, cameraRig.camera.position));
@@ -1414,6 +1421,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     glassFx.update(sim.glass, sim.elapsedSec, snap.localAgent.pos, camPos);
     heistFx.update(sim.elapsedSec, snap.localAgent);
     vaultFx.update(sim.elapsedSec, snap.localAgent, drawnSnap.agents);
+    towCables.update(drawnSnap.vehicles, vehicleRigs, drawnSnap.agents, sim.towing.target(snap.localAgent, snap.vehicles), sim.elapsedSec, cameraRig.camera);
     feedbackFx.update(drawnSnap, sim.elapsedSec, itemRigs, vehicleRigs, camPos);
     // what you carry is put away while both hands are busy
     const inHand = snap.localAgent.slots[snap.localAgent.activeSlot];
@@ -1882,6 +1890,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         ? { ...me, yaw: me.yaw - mouseLookX * LOOK_SENS_X, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, me.pitch - mouseLookY * LOOK_SENS_Y)) }
         : me;
     cameraRig.knockedDown = sim.knockdown.down;
+    const onLift = simVeh?.winch?.mode === 'lifted' ? sim.towing.load(simVeh, sim.vehicles)?.car : undefined;
+    cameraRig.towed = onLift ? { id: onLift.id, length: VEHICLE_ARCHETYPES[onLift.archetype].length } : null;
     cameraRig.update(viewAgent, localVeh, sim.vehicles[0] && poses.vehicle(sim.vehicles[0]), frameDt);
     leanToLock(viewAgent, frameDt);
     updateStreetLife();

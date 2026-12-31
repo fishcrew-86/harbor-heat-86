@@ -1,3 +1,4 @@
+import { beforeWreckerYard, WRECKER_YARD_AREA } from './wreckerYard';
 import { ROOM_SOLID_ID } from './roomSolids';
 import { WAYFINDING_POST_ID } from './wayfindingPosts';
 import type { BuildingDef, CityConfig, RoadDef } from './types';
@@ -562,6 +563,12 @@ function buildLayout(city: CityConfig): StreetLayout {
   const keep = { inRoad, inCanal, inWorld, buildingRects, blockers, circles };
   // Only bake and validation consumers need crossing geometry during this phase.
   let crossings: Crosswalk[] | undefined;
+  const before = beforeWreckerYard(city), yard = WRECKER_YARD_AREA;
+  if (before) {
+    const all = buildLayout(before).props;
+    props.splice(0, props.length, ...all.filter((p) => p.x < yard.x0 || p.x > yard.x1 || p.z < yard.z0 || p.z > yard.z1 + 1));
+  }
+
   return {
     keep, sidewalkRuns, entrances, doorways, props,
     get crosswalks() { return crossings ??= generateCrosswalks(city, sidewalkRuns, keep, props); },

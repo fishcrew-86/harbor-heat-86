@@ -1,3 +1,4 @@
+import { WRECKER_YARD_NAME } from '../data/wreckerYard';
 import { TUNNEL_COLOR } from './gpsTunnels';
 import type { CityConfig } from '../data/types';
 import { HIDEOUT_AREAS } from '../data/hideoutAreas';
@@ -37,6 +38,7 @@ export function morePlaces(city: CityConfig): GpsPlace[] {
   at('casino_counter', 'heist', 'Pierlight Casino');
   at('depot_counter', 'heist', 'Harborline Armored Transport');
   at('lockup_counter', 'heist', 'Evidence Lockup');
+  at('wrecker_yard_counter', 'freight', WRECKER_YARD_NAME);
   at('police_hq_front', 'civic', 'Metro Police Precinct');
   at('prison_front', 'civic', 'Harbor County Prison');
   at('works_kicker', 'stunt', 'Ring Street Kicker');
