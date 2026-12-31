@@ -11,7 +11,7 @@ export const VAULT_IDS: readonly VaultId[] = ['casino', 'lockup'];
 
 export const VAULT = {
   /** The quiet jobs */
-  liftSec: 1.5, openSec: 2, cutSec: 3, handCutSec: 8, chainSec: 3,
+  liftSec: 1.5, openSec: 2, chainSec: 3,
   /** The loud ones */
   fitSec: 1.5, fixSec: 3,
   lightSec: 1.5, heavySec: 3, looseSec: 0.8,

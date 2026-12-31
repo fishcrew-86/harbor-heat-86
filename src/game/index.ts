@@ -7,6 +7,7 @@ import { coolerPowered, powerLimit, ventBusy } from './modes/coolerPower';
 import { createDockDressing } from './render/dockDressing';
 import { createDeadDrop } from './render/deadDrop';
 import { StreetOrderMeshes } from './render/streetOrders';
+import { createWirePanelRig } from './render/wirePanelRig';
 import { createTrialGates } from './render/trialGates';
 import { createTrialHud } from './render/trialHud';
 import { createCanvasHud, createCanvasPractice, createCanvasRig } from './render/canvasRig';
@@ -324,6 +325,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const trialGates = createTrialGates(scene, sim.city);
   const trialHud = createTrialHud(container);
   const canvasRig = createCanvasRig(scene, sim.canvases);
+  const wireRig = createWirePanelRig(scene, sim.wires);
   const canvasHud = createCanvasHud(container, sim.canvases);
   const canvasPractice = params.has('canvas') ? createCanvasPractice(canvasRig, sim.canvases, scene) : null;
   let traffic: TrafficMeshes | undefined;
@@ -1534,7 +1536,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     cameraRig.waterPoint = fishingRig.watch;
     cameraRig.showingCatch = fishingRig.showing;
     canvasPractice?.sync(sim.getLocalAgent(), dt);
-    cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt) ?? deals.sync();
+    const offerCamera = deals.sync();
+    cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt) ?? wireRig.sync(cameraRig.camera, dt, sim.getLocalAgent().utilityBelt.cutters) ?? offerCamera;
   };
   // Cull against the final camera for this frame, including debug camera jumps.
   const updateStreetLife = () => {
@@ -1835,7 +1838,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const simVeh = sim.getLocalVehicle();
     const localVeh = simVeh ? poses.vehicle(simVeh) : rideView();
     const viewAgent =
-      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && !sim.canvases.active && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
+      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && !sim.canvases.active && !sim.wires.box && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
         ? { ...me, yaw: me.yaw - mouseLookX * LOOK_SENS_X, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, me.pitch - mouseLookY * LOOK_SENS_Y)) }
         : me;
     cameraRig.knockedDown = sim.knockdown.down;
@@ -1969,6 +1972,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     trialGates.dispose();
     trialHud.dispose();
     canvasRig.dispose();
+    wireRig.dispose();
     canvasHud.dispose();
     taxiMeshes.dispose();
     crowd.dispose();
