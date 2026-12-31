@@ -1,4 +1,5 @@
 import { canvasQuality, cutProgress } from '../sim/canvasCut';
+import { feel, pinSet } from '../sim/lockPick';
 import { AGENT_STANDING } from '../sim/botBodies';
 import { COMMUNITY_SERVICE } from '../data/cityHall';
 import type { FleetOrder } from '../sim/fleetApp';
@@ -312,6 +313,14 @@ export class AgentHarness {
     return { phase: l.phase, biting: this.sim.fishing.biting, ...(f && {
       move: f.move?.kind ?? null, side: f.move?.side ?? 0, tension: round1(f.tension), drag: round1(f.drag), lineOut: round1(f.lineOut), slipping: f.slipping,
     }) };
+  }
+
+  /** The lock being picked (#885), as it feels: which pin the pick is under, and whether that one is loose, stiff or level */
+  private describeLock() {
+    const s = this.sim.locks.active;
+    if (!s) return null;
+    const { at, near } = feel(s);
+    return { kind: s.kind, label: s.label, pin: s.on + 1, pins: s.order.length, set: s.order.map((_, i) => pinSet(s, i)), feel: at, near: round1(near) };
   }
 
   /** The canvas being cut (#859): which side the blade is on, how far off its line in centimetres (+ is into the paint) */
@@ -835,6 +844,7 @@ export class AgentHarness {
         fish: this.sim.career.catches.map((f) => ({ ...f })),
         fishing: this.describeFishing(),
         cutting: this.describeCutting(),
+        lock: this.describeLock(),
         masked: me.masked,
         maskPull: maskPull(me.maskUp) ?? undefined,
         hands: me.slots.map((s, i) => (i === me.activeSlot ? `*${itemLabel(s) ?? 'empty'}` : itemLabel(s) ?? 'empty')),

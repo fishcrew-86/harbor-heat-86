@@ -606,6 +606,8 @@ export interface AgentState {
   maskUp?: MaskUpState;
   /** Holding [E] on something, which takes both hands (#869) */
   holdingUse?: boolean;
+  /** Bent over a lock with a pick in it (#885) */
+  pickingLock?: boolean;
   insideBuildingId: string | null;
   health: number;
   alive: boolean;
