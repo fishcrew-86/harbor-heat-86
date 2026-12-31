@@ -49,7 +49,11 @@ export type ItemKind =
   | 'bat'
   | 'street_package'
   | 'order_parcel'
-  | 'order_parcel_illicit';
+  | 'order_parcel_illicit'
+  | LockedCrateKind;
+
+/** Locked Smuggled Crates (#15): the Cracker opens one for a fee, for a seeded roll */
+export type LockedCrateKind = 'crate_dockside' | 'crate_syndicate' | 'crate_vault';
 
 export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod' | 'cutters' | 'crowbar';
 
@@ -368,6 +372,8 @@ export interface SecurityDoorDef {
   height: number;
   /** Opens only when its heist cracks it, not for a keycard */
   vault: boolean;
+  /** Drawn with its heist instead of with the other doors */
+  drawnBy?: 'vaultHeistFx';
   /** A vault door that a keycard opens too */
   card?: boolean;
 }
@@ -528,6 +534,8 @@ export interface ItemEntity {
   consumed: boolean;
   /** Lies in the town for anybody: the crew server's name for it (sim/sharedLoot.ts). It isn't this player's. */
   townLootId?: string;
+  /** A bag from a vault heist (sim/vaultHeist.ts): which robbery and shelf it is from, and whether that robbery's alarm went out */
+  heistLoot?: import('../sim/vaultHeist').HeistLoot;
   /** Dropped for the town under this name, and the crew server hasn't answered. A reload asks again with the same name. */
   lootOffer?: string;
 }
@@ -809,6 +817,8 @@ export interface MovingPackage {
 export interface CareerEconomyState {
   /** The Gem Exchange robbery as it stood (#558), so a reload can't restock it, whether the drill on the safe is yours, and whether you took any of it (#793) */
   gemExchange?: { state: import('../sim/storeHeist').StoreState; drill: boolean; took?: boolean };
+  /** The casino and precinct robberies, and the bags from them already cashed in */
+  vaultHeists?: import('../sim/vaultHeist').VaultSave;
   schemaVersion?: number;
   nextIdSeq?: number;
   /** What another version of the game saved and this one doesn't know, by where it was (modes/saveGuard.ts) */
@@ -823,9 +833,11 @@ export interface CareerEconomyState {
   loanerRod?: boolean;
   /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
   paidSecretIds?: string[];
-  /** Secret ways found so far, which the map may show: tunnel ways in and bends, and the canal jump (#803) */
+  /** Secret ways found so far, which the map may show: tunnel ways in and bends, and the canal jump (#803); and the Cracker, once you've met him (#15) */
   foundShortcutIds?: string[];
   takenSecretCrateIds?: string[];
+  /** Locked crate spots (#15) still waiting to restock: seconds of play left, by Placement id. Saved, so a reload can't restock them early. */
+  lockedCrateWaitSec?: Record<string, number>;
   /** The work day each secret stash was last emptied, counted from the start of the career (#23) */
   secretEmptied?: Record<string, number>;
   /** Quick Stop tills you know were emptied, and how long until each can be robbed again (#564) */

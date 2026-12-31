@@ -1,6 +1,7 @@
 import type { OfficerHitWire, OfficerWire } from './types';
 import { CREW_CALLS, CREW_SAY_MAX, PROPS_A_MESSAGE } from './types';
-import type { BotBulletWire, CarRamWire, ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, HelicopterWire, LootWire, PeerStateWire, PlacedWire, PropWire, RoadblockWire, ShotWire, StoreActWire, StoreWire, TillsWire, TownCarWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
+import type { BotBulletWire, CarRamWire, ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, HelicopterWire, LootWire, PeerStateWire, PlacedWire, PropWire, RoadblockWire, ShotWire, StoreActWire, StoreWire, TillsWire, TownCarWire, TrafficBumpWire, TrafficWire, VaultWire, Vec3Wire } from './types';
+import { VAULT_BAGS } from './vaultRank';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -201,6 +202,10 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (pin && isFiniteNum(pin.x) && isFiniteNum(pin.z) && Math.abs(pin.x) <= 10_000 && Math.abs(pin.z) <= 10_000) out.pin = { x: pin.x, z: pin.z };
   const parked = validateParked(p.parked);
   if (parked) out.parked = parked;
+  const crack = p.crack as Record<string, unknown> | null | undefined;
+  if (crack && isValidId(crack.kind) && Number.isInteger(crack.seed) && (crack.seed as number) >= 0 && (crack.seed as number) < 2 ** 32 && isFiniteNum(crack.sec) && crack.sec >= 0 && crack.sec < 60) {
+    out.crack = { kind: crack.kind, seed: crack.seed as number, sec: crack.sec };
+  }
   const townCars = validateTownCars(p.townCars);
   if (townCars.length) out.townCars = townCars;
   const maskUp = p.maskUp as Record<string, unknown> | null | undefined;
@@ -476,6 +481,9 @@ function validateTills(raw: unknown): TillsWire | null {
 }
 
 const STORE_ACTS = new Set(['smash', 'small', 'tray', 'fit', 'fix', 'safe', 'cut', 'jam', 'drop', 'bag', 'cover', 'tie', 'hurt', 'noise']);
+const VAULT_ACTS = new Set(['lift', 'open', 'fitOuter', 'fitGate', 'fix', 'cut', 'jam', 'chain', 'release', 'called', 'take', 'drop', 'bag', 'cover', 'tie', 'hurt', 'noise']);
+const VAULTS = new Set(['casino', 'lockup']);
+
 /** Faster than any vehicle closes on another (m/s) */
 export const MAX_RAM_SPEED = 150;
 
@@ -502,9 +510,9 @@ const MAX_STORE_BYTES = 16_000;
 const MAX_LOOT = 50_000;
 const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
 
-function validateStoreAct(raw: unknown): StoreActWire | null {
+function validateStoreAct(raw: unknown, known = STORE_ACTS): StoreActWire | null {
   const a = raw as Record<string, unknown> | null;
-  if (!a || typeof a !== 'object' || typeof a.do !== 'string' || !STORE_ACTS.has(a.do)) return null;
+  if (!a || typeof a !== 'object' || typeof a.do !== 'string' || !known.has(a.do)) return null;
   const out: StoreActWire = { do: a.do };
   if (a.i !== undefined) {
     if (!isCount(a.i)) return null;
@@ -526,7 +534,22 @@ function validateStoreAct(raw: unknown): StoreActWire | null {
   return out;
 }
 
+const DOOR_WAYS = new Set(['open', 'shut', 'ajar']);
+const isBore = (raw: unknown): raw is Record<string, unknown> => {
+  const d = raw as Record<string, unknown> | null;
+  return d !== null && typeof d === 'object' && isFiniteNum(d.drilled) && Array.isArray(d.jams);
+};
+const isDrill = (raw: unknown) => raw === null || ['outer', 'gate'].includes((raw as { on?: string } | undefined)?.on ?? '');
+
 /** The lists every game reads, so a bad state can't crash the friends it is passed on to */
+function isVaultState(raw: unknown): raw is VaultWire {
+  const s = raw as Record<string, unknown> | null;
+  if (!s || typeof s !== 'object' || typeof s.id !== 'string' || !VAULTS.has(s.id) || !isCount(s.epoch) || !isCount(s.visit) || !isCount(s.rev) || !isFiniteNum(s.closed)) return false;
+  const alarm = s.alarm as Record<string, unknown> | null, plan = s.plan as Record<string, unknown> | null;
+  return Array.isArray(s.taken) && s.taken.length === VAULT_BAGS && Array.isArray(plan?.shelves) && Array.isArray(s.bags) && Array.isArray(s.crew) && Array.isArray(s.grants)
+    && Boolean(alarm?.run) && isBore(s.gate) && (s.outer === null || (isBore(s.outer) && DOOR_WAYS.has(s.outer.way as string))) && isDrill(s.drill) && JSON.stringify(s).length <= MAX_STORE_BYTES;
+}
+
 function isStoreState(raw: unknown): raw is StoreWire {
   const s = raw as Record<string, unknown> | null;
   if (!s || typeof s !== 'object' || !isCount(s.epoch) || !isCount(s.visit) || !isCount(s.rev) || !isFiniteNum(s.closed)) return false;
@@ -669,6 +692,15 @@ export function validateClientMessage(
     case 'store_act': {
       const act = validateStoreAct(m.act);
       return act ? { ok: true, msg: { type: 'store_act', act } } : { ok: false, error: 'invalid_store_act' };
+    }
+    case 'vault_act': {
+      const act = validateStoreAct(m.act, VAULT_ACTS);
+      return act && typeof m.heist === 'string' && VAULTS.has(m.heist) ? { ok: true, msg: { type: 'vault_act', heist: m.heist, act } } : { ok: false, error: 'invalid_vault_act' };
+    }
+    case 'vault': {
+      if (!isVaultState(m.state)) return { ok: false, error: 'invalid_vault' };
+      if (m.forPeer !== undefined && !isValidId(m.forPeer)) return { ok: false, error: 'invalid_peer_id' };
+      return { ok: true, msg: { type: 'vault', state: m.state, ...(m.forPeer === undefined ? {} : { forPeer: m.forPeer }) } };
     }
     case 'store': {
       if (!isStoreState(m.state)) return { ok: false, error: 'invalid_store' };

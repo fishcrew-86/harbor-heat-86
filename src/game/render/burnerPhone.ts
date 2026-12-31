@@ -122,6 +122,7 @@ export function journal(s: SimSnapshot, city: CityConfig) {
       point: { label: node.name, x: node.x, z: node.z },
     });
   }
+  if (s.heistStep) entries.push({ title: 'Heist', detail: `${s.heistStep.title}: ${s.heistStep.main}` });
   entries.push(...lootEntries(city, s.localAgent, s.vehicles, s.items));
   const bundle = s.items.find(i => i.kind === 'cash_dirty' && !i.consumed && i.holderId === s.localAgent.id);
   if (bundle) {
