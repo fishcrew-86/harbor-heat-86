@@ -8,13 +8,71 @@ import { stepDistanceFlag } from '../render/farCar';
 import { buildGarbageBinGroups } from '../render/garbageBins';
 import { extractInteriorDetails, inHiddenInterior, updateInteriorVisibility } from '../render/interiorCuller';
 import { buildPropMeshes, type PropMaterialKey } from '../render/propMeshes';
+import { shareShadowMaterials } from '../render/shadowMaterials';
 import { batchStaticMeshes, freezeStaticSubtree } from '../render/staticBatcher';
+import { placeOnlyVisible } from '../render/visibleWalk';
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
 }
 
 export const drawCallPerfScenarios = [
+  {
+    name: 'visible walk (#922): only visible things are placed, and hidden ones are right again the moment they are shown',
+    run: () => {
+      const build = (fast: boolean) => {
+        const scene = new THREE.Scene(), car = new THREE.Group(), door = new THREE.Group(), handle = new THREE.Mesh(), camera = new THREE.PerspectiveCamera();
+        const fixed = new THREE.Mesh();
+        door.position.set(1, 0, 0);
+        handle.position.set(0, 1, 0);
+        fixed.position.set(0, 0, 2);
+        fixed.updateMatrix();
+        fixed.matrixAutoUpdate = false;
+        door.add(handle, fixed);
+        car.add(door, camera);
+        scene.add(car);
+        if (fast) placeOnlyVisible(scene);
+        return { scene, car, door, handle, camera, fixed };
+      };
+      const ours = build(true), theirs = build(false);
+      const same = (when: string, ...names: ('car' | 'door' | 'handle' | 'camera' | 'fixed')[]) => {
+        for (const n of names) expect(ours[n].matrixWorld.equals(theirs[n].matrixWorld), `${when}: ${n} is at ${ours[n].matrixWorld.elements.slice(12, 15)}, three.js has ${theirs[n].matrixWorld.elements.slice(12, 15)}`);
+        expect(ours.camera.matrixWorldInverse.equals(theirs.camera.matrixWorldInverse), `${when}: the camera looks from the same place`);
+      };
+      const both = (change: (w: ReturnType<typeof build>) => void) => { for (const w of [ours, theirs]) { change(w); w.scene.updateMatrixWorld(); } };
+      both(() => {});
+      same('at first', 'car', 'door', 'handle', 'camera', 'fixed');
+      both((w) => { w.door.visible = false; w.car.position.x = 50; });
+      same('driven off with the door hidden', 'car', 'camera');
+      expect(ours.handle.matrixWorld.elements[12] === 1, 'nothing inside the hidden door was placed');
+      both((w) => { w.handle.position.y = 3; });
+      both((w) => { w.door.visible = true; });
+      same('shown again', 'car', 'door', 'handle', 'camera', 'fixed');
+      both((w) => { w.car.rotation.y = 1; });
+      same('turned', 'car', 'door', 'handle', 'camera', 'fixed');
+    },
+  },
+  {
+    name: 'shadow materials (#922): instanced, tinted and batched shadows each keep one of their own; cut-outs and single meshes keep the usual one',
+    run: () => {
+      const box = new THREE.BoxGeometry(), solid = new THREE.MeshStandardMaterial(), root = new THREE.Group();
+      const inst = (mat = solid, tint = false, cast = true) => {
+        const m = new THREE.InstancedMesh(box, mat, 2);
+        if (tint) m.setColorAt(0, new THREE.Color(1, 0, 0));
+        m.castShadow = cast;
+        root.add(m);
+        return m;
+      };
+      const [a, b, tinted, cutOut, unlit] = [inst(), inst(), inst(solid, true), inst(new THREE.MeshStandardMaterial({ alphaTest: 0.5 })), inst(solid, false, false)];
+      const batch = new THREE.BatchedMesh(1, 24, 36, solid), single = new THREE.Mesh(box, solid);
+      batch.castShadow = single.castShadow = true;
+      root.add(batch, single);
+      shareShadowMaterials(root);
+      expect(a.customDepthMaterial && a.customDepthMaterial === b.customDepthMaterial, 'instanced meshes share one');
+      expect(new Set([a, tinted, batch].map((m) => m.customDepthMaterial)).size === 3, 'one for each kind');
+      expect(!cutOut.customDepthMaterial && !unlit.customDepthMaterial && !single.customDepthMaterial, 'the others keep three.js\'s');
+    },
+  },
   {
     name: 'canvas atlas: packs rects with padding across pages without overlap',
     run: () => {
