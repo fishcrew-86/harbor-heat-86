@@ -1,5 +1,6 @@
 import type { BuildingDef, CityConfig, DeckSlabDef, InteriorDef, PropDef, RampDef, RoadGraphNode } from './types';
 import type { Site } from './sites';
+import { counterX } from './oldTownShops';
 import { dressedShopProps } from './exchangeShops';
 
 const DISTRICT = 'Old Town';
@@ -85,7 +86,7 @@ const shopSites: Site[] = shops.map(({ id, x, z, width, depth }) => {
         approach: { roadNodeId: exitRoadNode, via: [
           { x: outsideX, y: 0, z: returnRoad }, { x: outsideX, y: 0, z: rearZ - 1.5 }, { x, y: 0, z: rearZ - 1.5 },
         ] } },
-      counter: { x: x + 2, z: z + 1.2, baseY: 0, yaw: Math.PI / 2 },
+      counter: { x: x + counterX(id) - 1.6, z: z + 1.2, baseY: 0, yaw: Math.PI / 2 },
       back_room: { x, z: z - 4, baseY: 0, yaw: Math.PI },
     },
   };
@@ -94,7 +95,7 @@ const liquorShelves: PropDef[] = [
   { id: 'last_call_bench', kind: 'table', x: -379.6, z: -52.6, baseY: 0, width: 2.4, depth: 0.65, height: 0.58, yaw: 0, color: 0x8a5a3a, solid: true },
 ];
 const shopFixtures = shops.flatMap(({ id, x, z, width }): PropDef[] => [
-  { id: `${id}_counter`, kind: 'counter', x: x + 3.6, z: z + 1.2, baseY: 0, width: 1.3, depth: 3.4,
+  { id: `${id}_counter`, kind: 'counter', x: x + counterX(id), z: z + 1.2, baseY: 0, width: 1.3, depth: 3.4,
     height: 1.08, yaw: 0, color: 0x927053, solid: true },
   { id: `${id}_shelf`, kind: 'crate', x: x - width / 2 + 1.2, z: z - 3.7, baseY: 0, width: 1, depth: 2.4,
     height: 1.6, yaw: 0, color: 0x796650, solid: true },
