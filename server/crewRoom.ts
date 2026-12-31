@@ -71,7 +71,7 @@ export class CrewRoom {
     this.store = store;
     this.now = now;
     this.saveState = createEmptyCrewSave(this.crewCode, this.now());
-    this.loot = new TownLoot(this.saveState.loot ??= emptyLoot());
+    this.loot = new TownLoot(this.saveState.loot ??= emptyLoot(), this.now);
     this.cash = new TownCash(this.saveState.cash ??= emptyCash());
     this.time = new TownTime(this.saveState, this.now);
   }
@@ -83,7 +83,7 @@ export class CrewRoom {
     } else {
       this.saveState = createEmptyCrewSave(this.crewCode, this.now());
     }
-    this.loot = new TownLoot(this.saveState.loot ??= emptyLoot());
+    this.loot = new TownLoot(this.saveState.loot ??= emptyLoot(), this.now);
     this.cash = new TownCash(this.saveState.cash ??= emptyCash());
     this.time = new TownTime(this.saveState, this.now);
     if (!existing) this.persist();
@@ -253,6 +253,14 @@ export class CrewRoom {
         this.broadcast({ type: 'help_up', peerId: session.playerId, to: msg.to }, client.sessionId);
         break;
       }
+      case 'break_out': {
+        this.broadcast({ type: 'break_out', peerId: session.playerId, to: msg.to }, client.sessionId);
+        break;
+      }
+      case 'litter_help': {
+        this.broadcast({ type: 'litter_help', peerId: session.playerId, to: msg.to, litter: msg.litter }, client.sessionId);
+        break;
+      }
       case 'placed': {
         this.broadcast({ type: 'placed', peerId: session.playerId, items: msg.items }, client.sessionId);
         break;
@@ -340,7 +348,7 @@ export class CrewRoom {
         else if (result === 'added') {
           this.persist();
           this.broadcast({ type: 'loot_added', item });
-        } else if (this.loot.has(item.id)) client.send({ type: 'loot_added', item });
+        } else if (this.loot.has(item.id)) client.send({ type: 'loot_added', item: this.loot.live(item) });
         else client.send({ type: 'loot_taken', id: item.id, by: '' });
         break;
       }
@@ -446,7 +454,7 @@ export class CrewRoom {
       delete save.hideoutReservations[hideoutId];
       this.broadcast({ type: 'hideout_updated', hideoutId, ownerId: null });
     }
-    for (const item of this.loot.giveUp(playerId)) this.broadcast({ type: 'loot_added', item });
+    for (const item of this.loot.giveUp(playerId)) this.broadcast({ type: 'loot_added', item: this.loot.live(item) });
     this.persist();
     return true;
   }

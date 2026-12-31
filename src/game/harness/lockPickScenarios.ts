@@ -343,6 +343,18 @@ export const lockPickScenarios: { name: string; run: (h: AgentHarness) => void |
     },
   },
   {
+    name: 'lock (#885): an arrest in the middle of a lock ends it, and the cell has the choice, not the lock',
+    run: (h) => {
+      const me = atCar(h, cars(h)[0]);
+      h.sim.career.heat = 2;
+      (h.sim as unknown as { triggerBusted(a: AgentState): void }).triggerBusted(me);
+      h.wait(0.2);
+      expect(me.insideBuildingId === 'bldg_police_hq', `in ${me.insideBuildingId}`);
+      expect(!h.sim.locks.active && !me.pickingLock, 'no lock in a cell');
+      expect(!h.sim.getSnapshot().contextPrompt, `prompt: ${h.sim.getSnapshot().contextPrompt}`);
+    },
+  },
+  {
     name: 'lock (#885): a skidding pick turns the heads of those near enough, and nobody phones that in',
     run: (h) => {
       const me = atCar(h, cars(h)[0]);

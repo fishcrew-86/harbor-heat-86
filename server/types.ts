@@ -131,6 +131,12 @@ export interface PeerStateWire {
   heldSuppressed?: boolean;
   keycard?: boolean;
   labBadge?: boolean;
+  /** On community service, and whether their litter bag is full */
+  serviceVest?: boolean;
+  serviceFull?: boolean;
+  /** Locked in a police cell, and asking to be broken out */
+  jailed?: boolean;
+  wantsOut?: boolean;
   /** Whose vehicle they ride in, and which passenger seat they have */
   riding?: { driverId: string; seat: number };
   /** The radio in the vehicle they drive: its setting and their broadcast clock */
@@ -360,6 +366,18 @@ export interface LootWire {
   spareAmmo?: number;
   suppressor?: 'fitted' | 'off';
   trashCount?: number;
+  /** A duffel with what the police took off `by` (#804). It is gone when `leftSec` runs out. */
+  bag?: SeizedBagWire;
+}
+
+/** Which vault robbery and shelf a bag is from */
+export interface HeistLootWire { heist: string; epoch: number; visit: number; loot: number; rang?: boolean }
+
+export interface SeizedBagWire {
+  leftSec: number;
+  by: string;
+  byName: string;
+  goods: { kind: string; label: string; value: number; ammo?: number; spareAmmo?: number; suppressor?: 'fitted' | 'off'; heistLoot?: HeistLootWire }[];
 }
 
 /** See TownLoot */
@@ -367,6 +385,8 @@ export interface LootSave {
   ground: LootWire[];
   hands: { to: string; item: LootWire }[];
   seen: string[];
+  /** When a seized duffel is gone (server time, ms), by loot id. Missing in older towns. */
+  until?: Record<string, number>;
 }
 
 /** No limit on a gift of cash (#778) but what a wallet can hold: a save keeps no more than this */
@@ -437,6 +457,9 @@ export type ClientMessage =
   | { type: 'lock_noise'; kind: LockNoise }
   /** The host's witnesses saw the friend `to` picking a lock: how wanted that makes them, 1 to 5 */
   | { type: 'spotted'; to: string; level: number }
+  | { type: 'litter_help'; to: string; litter: string }
+  /** Opened the cell of the friend `to`: their game decides whether it counts */
+  | { type: 'break_out'; to: string }
   | { type: 'glass'; ids: string[] }
   /** Street props this player knocked, kicked or saw settle, and ones the host stood back up (#141) */
   | { type: 'props'; props: PropWire[] }
@@ -510,6 +533,8 @@ export type ServerMessage =
   | { type: 'help_up'; peerId: string; to: string }
   | { type: 'lock_noise'; peerId: string; kind: LockNoise }
   | { type: 'spotted'; peerId: string; to: string; level: number }
+  | { type: 'litter_help'; peerId: string; to: string; litter: string }
+  | { type: 'break_out'; peerId: string; to: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'props'; peerId: string; props: PropWire[] }
   | { type: 'props_up'; peerId: string; ids: string[] }

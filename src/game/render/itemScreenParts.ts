@@ -1,3 +1,4 @@
+import { bankFrozen } from '../modes/economy';
 import type { ScreenView } from '../sim/itemScreens';
 import type { SimSnapshot } from '../sim/simulation';
 
@@ -17,4 +18,4 @@ export function mainBtn({ main }: ScreenView): string {
 }
 
 export const cashChips = ({ career: c }: SimSnapshot) =>
-  `<div class="is-cash"><span class="is-clean">CLEAN <b>${usd(c.cleanCash)}</b></span><span class="is-clean">BANK <b>${usd(c.bankCash)}</b></span><span class="is-dirty">DIRTY <b>${usd(c.dirtyCash)}</b></span></div>`;
+  `<div class="is-cash"><span class="is-clean">CLEAN <b>${usd(c.cleanCash)}</b></span><span class="is-clean">${bankFrozen(c) ? 'BANK FROZEN' : 'BANK'} <b>${usd(c.bankCash)}</b></span><span class="is-dirty">DIRTY <b>${usd(c.dirtyCash)}</b></span></div>`;
