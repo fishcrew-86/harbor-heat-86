@@ -1,3 +1,4 @@
+import { fits, spaces } from './inventory';
 import { CRACKER_FEE } from '../data/cracker';
 import { ALL_FLAT } from './flatTyres';
 import { FISH } from '../data/fishConfig';
@@ -53,7 +54,7 @@ interface Session {
   tab: string;
   /** An older build keeps this session but moves the career on; then the two clocks differ and the session is void */
   clock: { timeSec: number; day: number } | null;
-  me: Pick<AgentState, 'pos' | 'yaw' | 'pitch' | 'health' | 'slots' | 'activeSlot' | 'vehicleId'>;
+  me: Pick<AgentState, 'pos' | 'yaw' | 'pitch' | 'health' | 'slots' | 'packed' | 'backpack' | 'activeSlot' | 'vehicleId'>;
   /** The friend whose passenger they were. Older saves only say that there was one. */
   riding: string | boolean;
   cars: SavedCar[];
@@ -109,7 +110,7 @@ function save(sim: GameSimulation, at: number, tab: string, robbedBefore: number
   return {
     v: VERSION, at, tab,
     clock: sim.career.townClock ?? null,
-    me: { pos: me.pos, yaw: me.yaw, pitch: me.pitch, health: me.health, slots: me.slots, activeSlot: me.activeSlot, vehicleId: me.vehicleId },
+    me: { pos: me.pos, yaw: me.yaw, pitch: me.pitch, health: me.health, slots: me.slots, packed: me.packed, backpack: me.backpack, activeSlot: me.activeSlot, vehicleId: me.vehicleId },
     riding: sim.rideAlong.ride?.driverId ?? false,
     cars: saveCars(sim, bots),
     bots: bots.map(({ id, pos, yaw, vehicleId, alive, health, botState, botHostileToLocal }) =>
@@ -282,6 +283,15 @@ function restoreItems(sim: GameSimulation, session: Session, cars: Map<string, V
     if (item) Object.assign(item, { holderId: me.id, grounded: false });
     return item?.id ?? null;
   });
+  me.backpack = session.me.backpack === true;
+  me.packed = [];
+  for (const p of session.me.packed ?? []) {
+    const item = byOldId.get(p.id);
+    if (!item || !free.has(item) || !Object.hasOwn(spaces, p.space) || !fits(me, sim.items, item, p)) continue;
+    free.delete(item);
+    Object.assign(item, { holderId: me.id, grounded: false });
+    me.packed.push({ ...p, id: item.id });
+  }
   me.activeSlot = clamp(Math.round(num(session.me.activeSlot)), 0, 2);
   for (const s of session.cars) {
     const car = cars.get(s.id);
@@ -346,7 +356,7 @@ function restore(sim: GameSimulation, saved: NonNullable<ReturnType<typeof readS
   me.yaw = me.vehicleId ? car!.yaw : num(session.me.yaw);
   Object.assign(me, { vel: { x: 0, y: 0, z: 0 }, pitch: clamp(num(session.me.pitch), -PITCH_LIMIT, PITCH_LIMIT), grounded: true, lastGroundY: me.pos.y,
     health: clamp(num(session.me.health), 1, 120), insideBuildingId: getContainingInteriorBuilding(sim.city, me.pos)?.id ?? null });
-  for (const id of me.slots) {
+  for (const id of [...me.slots, ...(me.packed ?? []).map(p => p.id)]) {
     const item = sim.items.find((i) => i.id === id);
     if (item) item.pos = { ...me.pos };
   }
