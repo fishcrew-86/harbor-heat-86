@@ -232,7 +232,7 @@ const played: { name: string; run: ReturnType<typeof coop> | (() => void) }[] = 
       room.tick(4.2);
       expect(seenBy(a) === '' && seenBy(b) === '', 'both should play on alone');
       expect(a.sim.roomSync.isHost && b.sim.roomSync.isHost, 'and each run their own town');
-      const node = heistAt(a, 'heist_shop_extort');
+      const node = heistAt(a, 'heist_apt_breach');
       a.press('interact');
       room.tick(node.durationSec + 0.3);
       earned(a, node.rewardValue);
@@ -321,7 +321,7 @@ const played: { name: string; run: ReturnType<typeof coop> | (() => void) }[] = 
     const a = room.join('a', { delayMs: 40 }), b = room.join('b', { delayMs: 40 });
     room.tick(0.3);
     b.sim.setPlayerName('Vinnie');
-    const node = heistAt(b, 'heist_shop_extort');
+    const node = heistAt(b, 'heist_apt_breach');
     heistAt(a, node.id);
     b.press('interact');
     room.tick(0.3);
@@ -398,7 +398,7 @@ const played: { name: string; run: ReturnType<typeof coop> | (() => void) }[] = 
     run: coop('relay', (room) => {
       const a = room.join('a', { delayMs: 40 }), b = room.join('b', { delayMs: 40 });
       room.tick(0.3);
-      const crime = a.sim.city.heistNodes.find((n) => n.id === 'heist_shop_extort')!;
+      const crime = a.sim.city.heistNodes.find((n) => n.id === 'heist_apt_breach')!;
       const hideaway = [...a.sim.city.heistNodes].sort((m, n) => gap(n, crime) - gap(m, crime))[0];
       const at = (n: typeof crime) => ({ x: n.x, y: n.baseY, z: n.z });
       expect(gap(crime, hideaway) > 100, 'the hideaway should be far from the crime');
@@ -425,7 +425,7 @@ const played: { name: string; run: ReturnType<typeof coop> | (() => void) }[] = 
     run: coop('relay', (room) => {
       const b = room.join('b');
       room.tick(0.3);
-      const node = b.sim.city.heistNodes.find((n) => n.id === 'heist_shop_extort')!;
+      const node = b.sim.city.heistNodes.find((n) => n.id === 'heist_apt_breach')!;
       stand(b, { x: node.x, y: node.baseY, z: node.z });
       // nothing on them for the officer to find
       b.sim.career.dirtyCash = 0;
@@ -510,7 +510,7 @@ const played: { name: string; run: ReturnType<typeof coop> | (() => void) }[] = 
       const homeOf = (h: AgentHarness) => h.sim.city.placements.hideout.siteId;
       expect(homeOf(a) !== homeOf(b), 'they live in different bays');
       expect(!b.sim.isOwnedHideout(homeOf(a)) && b.sim.whyNotForSale(homeOf(a))?.includes('owned by'), "a's bay is not b's to use or buy");
-      const node = heistAt(b, 'heist_shop_extort');
+      const node = heistAt(b, 'heist_apt_breach');
       b.press('interact');
       room.tick(node.durationSec + 0.3);
       earned(b, node.rewardValue);
@@ -528,7 +528,7 @@ const played: { name: string; run: ReturnType<typeof coop> | (() => void) }[] = 
     run: coop('tabs', (room, earned) => {
       const a = room.join('a', { bay: 1 }), b = room.join('b', { bay: 2 });
       room.tick(0.3);
-      const node = heistAt(a, 'heist_shop_extort');
+      const node = heistAt(a, 'heist_apt_breach');
       a.press('interact');
       room.tick(node.durationSec + 0.3);
       earned(a, node.rewardValue);

@@ -225,7 +225,7 @@ export interface HeistNodeDef {
   name: string;
   district: string;
   tier: 1 | 2 | 3;
-  kind: 'apartment_breach' | 'shop_extort' | 'lab_vault' | 'bank_vault';
+  kind: 'apartment_breach' | 'lab_vault' | 'bank_vault';
   x: number;
   baseY: number;
   z: number;
@@ -602,6 +602,8 @@ export interface AgentState {
   masked: boolean;
   /** Putting the mask on or taking it off right now (sim/maskUp.ts) */
   maskUp?: MaskUpState;
+  /** Holding [E] on something, which takes both hands (#869) */
+  holdingUse?: boolean;
   insideBuildingId: string | null;
   health: number;
   alive: boolean;
