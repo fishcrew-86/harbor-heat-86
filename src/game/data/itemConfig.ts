@@ -198,6 +198,8 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     bustFine: 200,
     shortLabel: 'Street Package',
   },
+  // left behind by an arrest (#804): [E] takes the goods out, so nobody ever carries the bag itself
+  seized_duffel: { kind: 'seized_duffel', category: 'compact', label: 'Seized Goods', shortLabel: 'Seized Goods', value: 0, colorHex: 0x2b3a55 },
   // a laptop order on its way home (#672): named after what is in it, and bulk when that is
   order_parcel: { kind: 'order_parcel', category: 'compact', label: 'Parcel', value: 0, colorHex: 0xb47846 },
   order_parcel_illicit: { kind: 'order_parcel_illicit', category: 'compact', label: 'Parcel', value: 0, colorHex: 0xb47846, illicit: true },

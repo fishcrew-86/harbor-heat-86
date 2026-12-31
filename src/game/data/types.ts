@@ -48,6 +48,8 @@ export type ItemKind =
   | 'organ_cooler'
   | 'bat'
   | 'street_package'
+  /** What the police took off somebody, for a few minutes after the arrest (#804) */
+  | 'seized_duffel'
   | 'order_parcel'
   | 'order_parcel_illicit'
   | LockedCrateKind;
@@ -372,6 +374,8 @@ export interface SecurityDoorDef {
   height: number;
   /** Opens only when its heist cracks it, not for a keycard */
   vault: boolean;
+  /** A barred cell door: it opens for nobody but the player the police let out (#804) */
+  cell?: boolean;
   /** Drawn with its heist instead of with the other doors */
   drawnBy?: 'vaultHeistFx';
   /** A vault door that a keycard opens too */
@@ -492,7 +496,29 @@ export interface SavedGun {
   suppressor?: 'fitted' | 'off';
 }
 
+/** One of the things in a seized duffel */
+export interface SeizedGood {
+  kind: ItemKind;
+  label: string;
+  value: number;
+  ammo?: number;
+  spareAmmo?: number;
+  suppressor?: 'fitted' | 'off';
+  /** A vault bag stays the bag it was: paid once, and worth more after a quiet run (#836) */
+  heistLoot?: ItemEntity['heistLoot'];
+}
+/** The duffel left behind by an arrest (sim/bustPenalty.ts): goods only, never cash */
+export interface SeizedBag {
+  leftSec: number;
+  /** The player who was arrested */
+  by: string;
+  byName: string;
+  goods: SeizedGood[];
+}
+
 export interface ItemEntity {
+  /** For a seized duffel: what is in it and how long it lies there */
+  bag?: SeizedBag;
   movingOwner?: string;
   movingOrigin?: string;
   /** What it weighs, when that isn't up to its kind: a parcel is as heavy as what is in it */
@@ -631,6 +657,8 @@ export interface AgentState {
   /** Utility belt (Mask + contextual heist tools) */
   utilityBelt: Record<UtilityToolId, boolean>;
   masked: boolean;
+  /** In the orange vest of community service (#804) */
+  serviceVest?: boolean;
   /** Putting the mask on or taking it off right now (sim/maskUp.ts) */
   maskUp?: MaskUpState;
   /** Holding [E] on something, which takes both hands (#869) */
@@ -958,10 +986,21 @@ export interface CareerEconomyState {
   /** Street litter already scooped today, so a reload doesn't put it back (#482) */
   scoopedLitter?: { week: number; day: number; ids: string[] };
   emptiedBins?: { week: number; day: number; ids: string[] };
+  /** Under arrest, or working it off (#804). Missing when you're free. */
+  custody?: CustodyState;
+  /** Own vehicles driven while wanted, until the police lose you (#804) */
+  crimeCarIds?: string[];
   pinnedWaypoint: { label: string; x: number; z: number } | null;
   bayIndex: number;
   /** Your cars held at the precinct impound lot (#44); saved so a reload doesn't release them for free (#82) */
   impoundedVehicleIds: string[];
+}
+
+export interface CustodyState {
+  /** Locked up until you pay the bond or choose community service */
+  cell?: { n: number; bond: number; caughtAt: Vec3 };
+  /** Vehicle keys and the Bank are held until the bag is full and in a bin */
+  service?: { picked: number };
 }
 
 export interface SandboxHUDState {
