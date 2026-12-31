@@ -33,7 +33,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       const spot = h.sim.fishing.spots[0];
       h.cheatTeleport(spot.x, spot.z, spot.y);
       const prompt = h.observe().prompt ?? '';
-      expect(prompt.includes('Harbor Rod on your laptop'), `the spot should name the rod: ${prompt}`);
+      expect(prompt.includes('free rod outside a bait shop') && prompt.includes('Harbor Rod'), `the spot should name both rods: ${prompt}`);
       const shown = formatMinimalPrompt(prompt, false);
       expect(!/Reel|Cancel/.test(shown), `no line is out, so nothing to reel in: ${shown}`);
     },

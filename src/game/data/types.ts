@@ -35,6 +35,7 @@ export type ItemKind =
   | 'fleet_screen'
   | 'key_rack'
   | 'tool_locker'
+  | 'corkboard'
   | 'laptop'
   | 'moving_box'
   | 'moving_crate'
@@ -224,7 +225,7 @@ export interface HeistNodeDef {
   name: string;
   district: string;
   tier: 1 | 2 | 3;
-  kind: 'apartment_breach' | 'shop_extort' | 'lab_vault' | 'bank_vault';
+  kind: 'apartment_breach' | 'lab_vault' | 'bank_vault';
   x: number;
   baseY: number;
   z: number;
@@ -240,7 +241,7 @@ export interface FreightNodeDef {
   id: string;
   name: string;
   district: string;
-  kind: 'pickup' | 'dropoff' | 'chop_shop' | 'recycling' | 'taxi_stand';
+  kind: 'pickup' | 'dropoff' | 'chop_shop' | 'recycling' | 'community_service' | 'taxi_stand';
   x: number;
   baseY: number;
   z: number;
@@ -491,7 +492,7 @@ export interface ItemEntity {
   ammo?: number;
   spareAmmo?: number;
   suppressor?: 'fitted' | 'off';
-  /** For garbage bag: collected litter pieces (0..5) */
+  /** For garbage bag: collected litter pieces (0..LITTER_BAG) */
   trashCount?: number;
   /** For freight pallet: destination freight node ID & integrity 0..100 */
   freightTargetNodeId?: string;
@@ -601,6 +602,8 @@ export interface AgentState {
   masked: boolean;
   /** Putting the mask on or taking it off right now (sim/maskUp.ts) */
   maskUp?: MaskUpState;
+  /** Holding [E] on something, which takes both hands (#869) */
+  holdingUse?: boolean;
   insideBuildingId: string | null;
   health: number;
   alive: boolean;
@@ -652,10 +655,21 @@ export interface ActiveRaidState {
   frontName: string;
   x: number;
   z: number;
+  /** Seconds an officer still needs at the safe (#517): it only runs while one is working on it */
   timeRemainingSec: number;
   active: boolean;
   /** Brought on by a laundering drop: if it succeeds, the counter also shuts for the day */
   fromDrop?: boolean;
+  /** How far the police have got (#517): driving there, walking in, or at the safe */
+  stage?: 'coming' | 'inside' | 'at_safe';
+  /** An officer is at the safe right now, so the time is running */
+  working?: boolean;
+  /** The player emptied the safe first: getting away with the cash beats the raid */
+  emptied?: boolean;
+  /** About how many seconds the police still need to reach the safe, for the time the owner is out of the game */
+  toSafeSec?: number;
+  /** Officers still standing, when one is down */
+  officersLeft?: number;
 }
 
 /** A smuggling run by air (#256): crates flown from a private hangar to an island drop, paid in Clean Cash per crate */
@@ -731,7 +745,7 @@ export interface PlacementPreviewState {
   rangeRadiusM: number | null;
 }
 
-export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'tool_locker' | 'rat_pen'
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'tool_locker' | 'rat_pen' | 'corkboard'
   | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
 
 export interface StoreOrder {
@@ -752,6 +766,8 @@ export interface StoreOrder {
 export type FleetRoute = 'east' | 'pier' | 'rats' | 'fronts';
 export interface FleetContract {
   assignment: FleetRoute | 'park';
+  /** Which van this is: letting one go leaves the others their numbers. Missing in older saves, which number them in order. */
+  slot?: number;
   deliveries: number;
   earnings: number;
   expenses: number;
@@ -768,8 +784,8 @@ export interface MovingPackage {
 }
 
 export interface CareerEconomyState {
-  /** The Gem Exchange robbery as it stood (#558), so a reload can't restock it, and whether the drill on the safe is yours */
-  gemExchange?: { state: import('../sim/storeHeist').StoreState; drill: boolean };
+  /** The Gem Exchange robbery as it stood (#558), so a reload can't restock it, whether the drill on the safe is yours, and whether you took any of it (#793) */
+  gemExchange?: { state: import('../sim/storeHeist').StoreState; drill: boolean; took?: boolean };
   schemaVersion?: number;
   nextIdSeq?: number;
   /** What another version of the game saved and this one doesn't know, by where it was (modes/saveGuard.ts) */
@@ -778,6 +794,8 @@ export interface CareerEconomyState {
   order?: StoreOrder;
   laptopGranted?: boolean;
   maskOn?: boolean;
+  /** Carrying a free loaner rod from a bait shop's rack (#811) */
+  loanerRod?: boolean;
   /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
   paidSecretIds?: string[];
   /** Secret ways found so far, which the map may show: tunnel ways in and bends, and the canal jump (#803) */
@@ -845,6 +863,8 @@ export interface CareerEconomyState {
   powerUsed: number;
   aiFleetCount: number;
   fleetContracts: FleetContract[];
+  /** Apps downloaded on the burner phone (#648) */
+  phoneApps: string[];
   heat: number; // 0..5
   /** How much the police can tie crimes to you personally: seizures raise it (#362; decay and raids in #45) */
   exposure: number;
@@ -870,6 +890,8 @@ export interface CareerEconomyState {
   activeSmuggleRun?: SmuggleRunState | null;
   /** Texts and open street orders on the burner phone (#3) */
   streetOrders?: import('../sim/streetOrders').StreetOrderInbox;
+  /** Getaway driver (#810): tonight's jobs and the one you are on */
+  getaway?: import('../sim/getaway').GetawayLog;
   /** Motor Town-style daily stocked supply hubs (#732) */
   townSupply?: import('../sim/townSupply').TownSupplyState;
   /** Lightweight world memory & radio dispatch stings (#735) */

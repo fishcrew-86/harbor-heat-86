@@ -2,7 +2,7 @@ import { MAINLAND } from '../data/exchangeTerrain';
 import { resolveRampSides, resolveStairRails } from './rampSides';
 import type { AgentState, CityConfig, ItemEntity, PlayerInput, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { handsOnMask } from './maskUp';
+import { handsBusy } from './maskUp';
 import { duckUnderCeiling } from './belowGround';
 import {
   clamp,
@@ -58,7 +58,7 @@ export function stepAgentOnFoot(
     agent.yaw -= input.steer * 2.5 * dt;
   }
 
-  agent.aiming = Boolean(input.aim && (!agent.isLocal || (agent.masked && !handsOnMask(agent))));
+  agent.aiming = Boolean(input.aim && (!agent.isLocal || (agent.masked && !handsBusy(agent))));
   const grounded = agent.grounded ?? true;
   const baseSpeed = agent.aiming ? WALK_SPEED * AIM_SPEED_K : input.sprint ? SPRINT_SPEED : WALK_SPEED;
   const speed = baseSpeed * carryWeightPenalty;
@@ -216,7 +216,11 @@ export function pushAgentOutOfVehicles(agent: AgentState, vehicles: readonly Car
       agent.pos.z += fz * penZ * s;
     }
   }
-  // A car never shoves anyone into or through a wall (#485): stop at the last clear step
+  stopAtWalls(agent, from, r, walls);
+}
+
+/** Nothing ever shoves anyone into or through a wall (#485): on the way from `from`, they stop at the last clear step */
+export function stopAtWalls(agent: AgentState, from: Vec3, r: number, walls: SolidBox[]): void {
   const dx = agent.pos.x - from.x;
   const dz = agent.pos.z - from.z;
   const steps = Math.ceil(Math.hypot(dx, dz) / 0.1);
