@@ -11,7 +11,7 @@ import type {
 } from '../data/types';
 import { isBelowGround, sameLevel } from './belowGround';
 import { clamp, distXZ, isInOutskirts, normalizeAngle } from './math';
-import { findRoadPath } from './pathfinding';
+import { findRoadPath, roadNodesById } from './pathfinding';
 import type { HuntGoal } from './tunnelHunt';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { TrafficBody } from './pedestrians';
@@ -65,10 +65,11 @@ interface Street { a: RoadGraphNode; b: RoadGraphNode; tunnel: boolean }
 const streets = new WeakMap<CityConfig['roadGraph'], { nodes: number; list: Street[] }>();
 
 /** Every stretch of street a car can use, once from each end */
-function streetsOf({ roadGraph }: CityConfig): Street[] {
+function streetsOf(city: CityConfig): Street[] {
+  const { roadGraph } = city;
   const known = streets.get(roadGraph);
   if (known?.nodes === roadGraph.length) return known.list;
-  const byId = new Map(roadGraph.map((n) => [n.id, n]));
+  const byId = roadNodesById(city);
   const list = roadGraph.flatMap((a) => a.neighbors.flatMap((id) => {
     const b = byId.get(id);
     return b && !a.footOnly && !b.footOnly ? [{ a, b, tunnel: a.zone === 'tunnel' || b.zone === 'tunnel' }] : [];

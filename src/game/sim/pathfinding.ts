@@ -42,6 +42,14 @@ export function findRoadPath(
   return findConnectedRoadPath(city, startPos, goalPos, avoidBridgeIds, options) ?? [findNearestRoadNode(city, goalPos, options.onFoot)];
 }
 
+const byId = new WeakMap<CityConfig['roadGraph'], Map<string, RoadGraphNode>>();
+
+export function roadNodesById({ roadGraph }: CityConfig): ReadonlyMap<string, RoadGraphNode> {
+  let nodes = byId.get(roadGraph);
+  if (nodes?.size !== roadGraph.length) byId.set(roadGraph, nodes = new Map(roadGraph.map((n) => [n.id, n])));
+  return nodes!;
+}
+
 export function findConnectedRoadPath(
   city: CityConfig,
   startPos: Vec3,
@@ -51,7 +59,7 @@ export function findConnectedRoadPath(
 ): RoadGraphNode[] | undefined {
   if (city.roadGraph.length === 0) return undefined;
   const { avoidTunnels = false, avoidNodeIds, tunnelCost = 1, onFoot = false } = options;
-  const nodeMap = new Map<string, RoadGraphNode>(city.roadGraph.map((n) => [n.id, n]));
+  const nodeMap = roadNodesById(city);
   const start = findNearestRoadNode(city, startPos, onFoot);
   const goal = findNearestRoadNode(city, goalPos, onFoot);
   if (start.id === goal.id) return [goal];

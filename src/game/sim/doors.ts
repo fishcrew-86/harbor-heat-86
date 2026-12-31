@@ -305,14 +305,24 @@ function stepSwing(door: DoorState, bodies: readonly DoorBody[], dt: number): vo
 /** A swing door blocks nobody unless it is locked, and then not while someone leaves by it */
 const swingBlocks = (d: DoorState) => Boolean(d.locked && !d.leaving);
 
+/** Further than this past its own width and the body's size, nobody can push a swing door or be in its way (m) */
+const SWING_REACH = 3;
+
 /** Steps every door; true when any that can block something moved, so the caller knows to rebuild the colliders. */
 export function stepDoors(doors: readonly DoorState[], users: readonly DoorUser[], bodies: readonly DoorBody[], dt: number): boolean {
   let moved = false;
+  const xs = Float64Array.from(bodies, (b) => b.pos.x), zs = Float64Array.from(bodies, (b) => b.pos.z), sizes = Float64Array.from(bodies, (b) => b.radius);
   for (const door of doors) {
     const { def } = door;
     if (def.kind === 'swing') {
-      door.leaving = Boolean(door.locked) && leaving(def, bodies);
-      stepSwing(door, bodies, dt);
+      // hardly anyone is ever near a given door
+      const near: DoorBody[] = [];
+      for (let i = 0; i < xs.length; i++) {
+        const far = def.width + SWING_REACH + sizes[i];
+        if (Math.abs(xs[i] - def.x) <= far && Math.abs(zs[i] - def.z) <= far) near.push(bodies[i]);
+      }
+      door.leaving = Boolean(door.locked) && leaving(def, near);
+      stepSwing(door, near, dt);
       const blocking = swingBlocks(door);
       moved ||= blocking !== Boolean(door.blocking);
       door.blocking = blocking;
