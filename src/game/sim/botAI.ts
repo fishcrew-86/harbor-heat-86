@@ -61,19 +61,34 @@ export function steerToward(vehicle: VehicleState, target: Pick<Vec3, 'x' | 'z'>
   };
 }
 
+interface Street { a: RoadGraphNode; b: RoadGraphNode; tunnel: boolean }
+const streets = new WeakMap<CityConfig['roadGraph'], { nodes: number; list: Street[] }>();
+
+/** Every stretch of street a car can use, once from each end */
+function streetsOf({ roadGraph }: CityConfig): Street[] {
+  const known = streets.get(roadGraph);
+  if (known?.nodes === roadGraph.length) return known.list;
+  const byId = new Map(roadGraph.map((n) => [n.id, n]));
+  const list = roadGraph.flatMap((a) => a.neighbors.flatMap((id) => {
+    const b = byId.get(id);
+    return b && !a.footOnly && !b.footOnly ? [{ a, b, tunnel: a.zone === 'tunnel' || b.zone === 'tunnel' }] : [];
+  }));
+  streets.set(roadGraph, { nodes: roadGraph.length, list });
+  return list;
+}
+
 /** The nearest point on any street to `pos`, with the ends of that street (nearer one first) */
 export function nearestStreet(city: CityConfig, pos: Point & { y?: number }) {
   const below = pos.y !== undefined && isBelowGround(city, pos as Vec3);
-  const nodes = new Map(city.roadGraph.map((n) => [n.id, n]));
   let best: { point: Point; near: RoadGraphNode; far: RoadGraphNode } | undefined, bestD = Infinity;
-  for (const a of city.roadGraph) for (const id of a.neighbors) {
-    const b = nodes.get(id);
-    if (!b || a.footOnly || b.footOnly || (a.zone === 'tunnel' || b.zone === 'tunnel') !== below) continue;
+  for (const { a, b, tunnel } of streetsOf(city)) {
+    if (tunnel !== below) continue;
     const t = along(a, b, pos);
     if (t > 0.5) continue; // found again from the other end
-    const point = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
-    const d = Math.hypot(point.x - pos.x, point.z - pos.z);
-    if (d < bestD) [bestD, best] = [d, { point, near: a, far: b }];
+    const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+    if (Math.abs(x - pos.x) > bestD || Math.abs(z - pos.z) > bestD) continue;
+    const d = Math.hypot(x - pos.x, z - pos.z);
+    if (d < bestD) [bestD, best] = [d, { point: { x, z }, near: a, far: b }];
   }
   return best;
 }
