@@ -165,7 +165,7 @@ export class StoreHeistFx {
     this.loot.visible = s.safe.loot;
     this.drill.update(time, dt, s.drill, Math.max(0, Math.ceil(GEM.drillSec - s.safe.drilled)));
 
-    this.alarm.update(time, dt, places.boxes[s.box], s.seed, s.alarm, store.ringing || store.stage === 'alarm_delay', (id, loud) => play(id, places.boxes[s.box], 12, loud));
+    this.alarm.update(time, dt, places.boxes[s.box], s.seed, 'gem', s.alarm, store.ringing || store.stage === 'alarm_delay', (id, loud) => play(id, places.boxes[s.box], 12, loud));
 
     for (const [id, g] of this.bags) if (!s.bags.some((b) => b.id === id)) { this.root.remove(g); this.bags.delete(id); }
     for (const b of s.bags) {

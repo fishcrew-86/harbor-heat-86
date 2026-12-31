@@ -1,4 +1,5 @@
 import { flatCount, needsRepair } from './flatTyres';
+import { getActiveItem } from './itemSystem';
 import { ESSENTIALS, activeEssential, isEssential, stashRoom } from '../data/essentials';
 import { inFenceBackRoom } from '../data/fenceShop';
 import { getHideoutFuseBoxWorldPos, getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos, type HideoutListing } from '../data/hideoutCatalog';
@@ -25,7 +26,7 @@ import { CASINO_BETS, gambleDirtyCash } from '../modes/casinoGamble';
  * main action, Esc closes it, and so does walking away. The game keeps running behind it. Only one is open at a time.
  */
 export type StationId =
-  | 'laptop' | 'tool_locker' | 'key_rack' | 'corkboard' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer' | 'rat_pen' | 'fuse_box'
+  | 'laptop' | 'tool_locker' | 'key_rack' | 'corkboard' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer' | 'rat_pen' | 'fuse_box' | 'security_manual'
   | 'front' | 'auto_bay' | 'bank' | 'fence' | 'casino' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk' | 'bait_shop' | 'cracker';
 
 export interface Station {
@@ -92,7 +93,7 @@ const NAMES: Record<StationId, string> = {
   laptop: 'Laptop', tool_locker: 'Tool Locker', key_rack: 'Key Rack', corkboard: 'Corkboard', cash_stash: 'Cash Stash', hidden_safe: 'Hidden Safe', bed: 'Bed',
   fleet_screen: 'Fleet Screen', printer: 'Money Printer', rat_pen: 'Rat Pen', fuse_box: 'Fuse Box', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Harbor Credit Bank',
   fence: 'Fence', casino: 'Casino Table', precinct: 'Impound window', keypad: 'For Sale Keypad', loan_shark: 'Loan Shark', trunk: 'Vehicle Trunk',
-  bait_shop: 'Bait Shop', cracker: 'The Cracker',
+  bait_shop: 'Bait Shop', cracker: 'The Cracker', security_manual: 'Security Panel Guidebook',
 };
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
@@ -198,6 +199,9 @@ export class ItemScreens {
         add('casino', 'casino', at, false, 'Pierlight Casino Table');
       }
     }
+    // the book in your hand, only when there is nothing else to use
+    const held = getActiveItem(me, sim.items);
+    if (!found.length && held?.kind === 'security_manual') add('security_manual', held.id, me.pos, false);
     const score = (s: Station) => s.aim * 1.5 - s.d / 3;
     return found.sort((a, b) => score(b) - score(a));
   }
@@ -272,6 +276,7 @@ export class ItemScreens {
       case 'loan_shark': return `[E] ${s.name}${c.loanSharkDebt > 0 ? ` · you owe ${usd(c.loanSharkDebt)}` : ''}`;
       case 'bait_shop': return `[E] Shop at ${s.name}${baitShopNote(sim, me)}`;
       case 'cracker': return sim.lockedCrates.benchPrompt(me) ?? '';
+      case 'security_manual': return '[E] Read the Guidebook';
       case 'fence': return this.goods(me).length ? '[E] Show the Fence your goods' : '[E] Talk to the Fence';
       default: return `[E] ${s.name}`;
     }
@@ -315,6 +320,9 @@ export class ItemScreens {
         else if (last && !this.put) main('take_item', `Take the ${ITEM_TEMPLATES[last.kind]?.shortLabel ?? last.kind}`, false, String(c.hiddenItems.length - 1));
         break;
       }
+      case 'security_manual':
+        main('close', 'Shut the book');
+        break;
       case 'fuse_box':
         main('close', 'Done');
         break;

@@ -36,6 +36,7 @@ export type ItemKind =
   | 'key_rack'
   | 'tool_locker'
   | 'corkboard'
+  | 'security_manual'
   | 'laptop'
   | 'moving_box'
   | 'moving_crate'
@@ -808,7 +809,7 @@ export interface PlacementPreviewState {
   rangeRadiusM: number | null;
 }
 
-export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'battery_bank' | 'vent_filter' | 'tool_locker' | 'rat_pen' | 'corkboard'
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'battery_bank' | 'vent_filter' | 'tool_locker' | 'rat_pen' | 'corkboard' | 'security_manual'
   | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
 
 export interface StoreOrder {

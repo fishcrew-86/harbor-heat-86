@@ -328,7 +328,7 @@ export class AgentHarness {
   private describeAlarmBox() {
     const { box, place } = this.sim.wires;
     if (!box) return null;
-    const p = panelLayout(box.seed), cut = box.alarm().snips ?? [];
+    const p = panelLayout(box.seed, box.site), cut = box.alarm().snips ?? [];
     return { handAt: place, wires: p.sockets.map((to, i) => ({ to, at: p.paths[i][ROWS] })).sort((a, b) => a.at - b.at).map((w) => ({ ...w, cut: cut.includes(w.at) })) };
   }
 

@@ -51,7 +51,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
   /** What a reload must not undo: loot taken, doors shut, bags about */
   private stamp(): string {
     const s = this.state;
-    return JSON.stringify([s.epoch, s.visit, s.cases, s.safe.open, s.safe.loot, s.drill, s.alarm.cut, s.alarm.lid, s.alarm.snips, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
+    return JSON.stringify([s.epoch, s.visit, s.cases, s.safe.open, s.safe.loot, s.drill, s.alarm.cut, s.alarm.lid, s.alarm.snips, s.alarm.wrong, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
   }
 
   /** Saves the robbery with the career on every such change, and now and then for its clocks */

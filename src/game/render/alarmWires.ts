@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { panelLayout, ROWS, WIRES, type AlarmWires, type PanelLayout, type Socket } from '../sim/wirePanel';
+import { PANELS, panelLayout, ROWS, WIRES, wrongSnips, type AlarmWires, type PanelLayout, type Site, type Socket } from '../sim/wirePanel';
 import { join } from './heistRigs';
 
 /** The wires in an open alarm box (#888): sockets marked along the top, wires crossing over and under each other, terminals along the bottom. In the box's own space, in metres. */
@@ -7,7 +7,6 @@ export const placeX = (place: number): number => (place - (WIRES - 1) / 2) * 0.0
 /** Where the cutters bite */
 export const CUT_Y = -0.145;
 const TOP = 0.18, TANGLE = 0.165, ROW = 0.0215, FOOT = -0.2, Z = 0.05;
-const COLORS = [0xe0402f, 0xf0c83c, 0x3f8fe0, 0xeee8d8, 0xa05ad8];
 const THICK = 0.0058, OVER = 0.013;
 
 type Pt = [number, number, number];
@@ -68,7 +67,58 @@ const icon: Record<Socket, (c: CanvasRenderingContext2D) => void> = {
     for (const turn of [0, 1, 2]) { c.save(); c.rotate(turn * Math.PI * 2 / 3); c.beginPath(); c.ellipse(8, -22, 13, 20, 0.5, 0, 7); c.fill(); c.restore(); }
     c.beginPath(); c.arc(0, 0, 8, 0, 7); c.fill();
   },
+  // the casino's
+  spade: (c) => {
+    c.beginPath(); c.moveTo(0, -40); c.bezierCurveTo(16, -18, 40, -8, 40, 10); c.bezierCurveTo(40, 30, 14, 34, 0, 16); c.bezierCurveTo(-14, 34, -40, 30, -40, 10); c.bezierCurveTo(-40, -8, -16, -18, 0, -40); c.fill();
+    c.beginPath(); c.moveTo(0, 8); c.lineTo(13, 40); c.lineTo(-13, 40); c.closePath(); c.fill();
+  },
+  heart: (c) => { c.beginPath(); c.moveTo(0, 38); c.bezierCurveTo(-58, 2, -38, -46, 0, -18); c.bezierCurveTo(38, -46, 58, 2, 0, 38); c.fill(); },
+  diamond: (c) => { c.beginPath(); c.moveTo(0, -42); c.lineTo(30, 0); c.lineTo(0, 42); c.lineTo(-30, 0); c.closePath(); c.fill(); },
+  club: (c) => {
+    for (const [x, y] of [[0, -20], [-20, 10], [20, 10]]) { c.beginPath(); c.arc(x, y, 18, 0, 7); c.fill(); }
+    c.beginPath(); c.moveTo(0, 0); c.lineTo(13, 40); c.lineTo(-13, 40); c.closePath(); c.fill();
+  },
+  dice: (c) => {
+    c.lineWidth = 8; c.strokeRect(-34, -34, 68, 68);
+    for (const [x, y] of [[-17, -17], [17, -17], [0, 0], [-17, 17], [17, 17]]) { c.beginPath(); c.arc(x, y, 6.5, 0, 7); c.fill(); }
+  },
+  chip: (c) => {
+    c.lineWidth = 12; c.beginPath(); c.arc(0, 0, 33, 0, 7); c.stroke(); c.beginPath(); c.arc(0, 0, 11, 0, 7); c.fill();
+    c.lineWidth = 9; for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; c.beginPath(); c.moveTo(Math.cos(a) * 16, Math.sin(a) * 16); c.lineTo(Math.cos(a) * 30, Math.sin(a) * 30); c.stroke(); }
+  },
+  seven: (c) => { c.beginPath(); c.moveTo(-30, -38); c.lineTo(32, -38); c.lineTo(32, -24); c.lineTo(2, 40); c.lineTo(-18, 40); c.lineTo(12, -20); c.lineTo(-30, -20); c.closePath(); c.fill(); },
+  crown: (c) => { c.beginPath(); c.moveTo(-38, 30); c.lineTo(-42, -26); c.lineTo(-18, -4); c.lineTo(0, -38); c.lineTo(18, -4); c.lineTo(42, -26); c.lineTo(38, 30); c.closePath(); c.fill(); },
+  // the precinct's
+  badge: (c) => {
+    c.lineWidth = 8; c.beginPath(); c.moveTo(0, -40); c.lineTo(34, -28); c.quadraticCurveTo(34, 20, 0, 42); c.quadraticCurveTo(-34, 20, -34, -28); c.closePath(); c.stroke();
+    c.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, r = i % 2 ? 7 : 17; c.lineTo(Math.cos(a) * r, Math.sin(a) * r - 2); } c.closePath(); c.fill();
+  },
+  cuffs: (c) => { c.lineWidth = 9; for (const x of [-21, 21]) { c.beginPath(); c.arc(x, 10, 19, 0, 7); c.stroke(); } c.beginPath(); c.moveTo(-18, -10); c.quadraticCurveTo(0, -38, 18, -10); c.stroke(); },
+  radio: (c) => { c.fillRect(-22, -14, 44, 54); c.fillRect(8, -42, 8, 30); c.globalCompositeOperation = 'destination-out'; c.fillRect(-14, -6, 28, 14); for (const x of [-10, 2]) c.fillRect(x, 16, 8, 16); c.globalCompositeOperation = 'source-over'; },
+  siren: (c) => {
+    c.beginPath(); c.arc(0, 12, 24, Math.PI, 0); c.closePath(); c.fill(); c.fillRect(-34, 20, 68, 12);
+    c.lineWidth = 8; for (const a of [-2.55, -1.57, -0.59]) { c.beginPath(); c.moveTo(Math.cos(a) * 31, 12 + Math.sin(a) * 31); c.lineTo(Math.cos(a) * 45, 12 + Math.sin(a) * 45); c.stroke(); }
+  },
+  bars: (c) => { c.fillRect(-38, -38, 76, 9); c.fillRect(-38, 29, 76, 9); for (const x of [-28, -4, 20]) c.fillRect(x, -30, 9, 60); },
+  file: (c) => { c.beginPath(); c.moveTo(-38, -28); c.lineTo(-10, -28); c.lineTo(0, -16); c.lineTo(38, -16); c.lineTo(38, 32); c.lineTo(-38, 32); c.closePath(); c.fill(); },
+  eye: (c) => { c.lineWidth = 8; c.beginPath(); c.moveTo(-42, 0); c.quadraticCurveTo(0, -40, 42, 0); c.quadraticCurveTo(0, 40, -42, 0); c.stroke(); c.beginPath(); c.arc(0, 0, 12, 0, 7); c.fill(); },
+  bolt: (c) => { c.beginPath(); c.moveTo(6, -42); c.lineTo(-24, 6); c.lineTo(-4, 6); c.lineTo(-10, 42); c.lineTo(24, -10); c.lineTo(3, -10); c.closePath(); c.fill(); },
 };
+
+/** A socket's mark on its own, for the Guidebook's pages */
+export function socketPicture(label: Socket): string {
+  if (typeof document === 'undefined') return '';
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 120;
+  const c = canvas.getContext('2d')!;
+  c.fillStyle = c.strokeStyle = '#1a1c20';
+  c.lineJoin = 'round';
+  c.translate(60, 60);
+  c.scale(1.12, 1.12);
+  icon[label](c);
+  return canvas.toDataURL();
+}
+
 
 /** The plate over the sockets */
 function plate(): { mesh: THREE.Mesh; write: (sockets: readonly Socket[]) => void } {
@@ -114,30 +164,40 @@ export class WireRig {
   private readonly dummy = new THREE.Object3D();
   private shown = '';
   private snips = 0;
+  private wrong = 0;
   private spark = { t: 9, x: 0 };
 
   constructor() {
-    this.byColor = COLORS.map((color) => new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: 0.38 })));
+    this.byColor = PANELS.gem.colors.map((color) => new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: 0.38 })));
     this.edge.position.z = -0.0045; // only its rim shows, never a line across the wire's own bends
     this.sparks.visible = this.sparks.frustumCulled = false;
     this.root.add(...this.byColor, this.edge, this.ends, this.plate.mesh, this.sparks);
   }
 
   /** Already showing this layout, so what changes now is news */
-  known(seed: number): boolean { return this.shown.startsWith(`${seed}:`); }
+  known(seed: number, site: Site): boolean { return this.shown.startsWith(`${site}:${seed}:`); }
 
   /** Says which kind of wire was just cut, if one was */
-  update(dt: number, seed: number, alarm: AlarmWires): 'right' | 'wrong' | null {
-    const snips = alarm.snips ?? [], key = `${seed}:${snips}`;
+  update(dt: number, seed: number, site: Site, alarm: AlarmWires): 'right' | 'wrong' | null {
+    const snips = alarm.snips ?? [], wrong = wrongSnips(alarm), key = `${site}:${seed}:${snips}:${wrong}`;
     let news: 'right' | 'wrong' | null = null;
     if (key !== this.shown) {
-      const layout = panelLayout(seed), same = this.known(seed);
-      if (same && snips.length > this.snips) news = alarm.cut ? 'right' : 'wrong';
-      if (news === 'wrong') this.spark = { t: 0, x: placeX(snips[snips.length - 1]) };
-      if (!same) this.plate.write(layout.sockets);
+      const layout = panelLayout(seed, site), same = this.known(seed, site);
+      if (same && wrong > this.wrong) news = 'wrong';
+      else if (same && snips.length > this.snips) news = 'right';
+      if (news === 'wrong') this.spark = { t: 0, x: placeX(alarm.miss ?? 0) };
+      if (!same) {
+        this.plate.write(layout.sockets);
+        this.byColor.forEach((mesh, c) => {
+          const mat = mesh.material as THREE.MeshLambertMaterial;
+          mat.color.setHex(PANELS[site].colors[c]);
+          mat.emissive.setHex(PANELS[site].colors[c]);
+        });
+      }
       this.build(layout, snips);
       this.shown = key;
       this.snips = snips.length;
+      this.wrong = wrong;
     }
     this.spark.t += dt;
     const { t, x } = this.spark;

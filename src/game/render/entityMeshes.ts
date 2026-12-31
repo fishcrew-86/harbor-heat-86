@@ -899,6 +899,23 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
   (arm.userData.elbow as THREE.Group).quaternion.setFromUnitVectors(down, fore.applyQuaternion(arm.quaternion.clone().invert()));
 }
 
+/** The Security Panel Guidebook: a ring binder with a paper edge and a yellow warning label */
+function createGuidebook(): ItemRig {
+  const root = new THREE.Group();
+  const part = (w: number, h: number, d: number, color: number, x = 0, y = 0) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
+    mesh.position.set(x, y, 0);
+    mesh.castShadow = true;
+    root.add(mesh);
+  };
+  part(0.24, 0.012, 0.32, 0x2b4a6f, 0, -0.026);
+  part(0.22, 0.04, 0.3, 0xece5d2, 0.006);
+  part(0.24, 0.012, 0.32, 0x2b4a6f, 0, 0.026);
+  part(0.016, 0.064, 0.32, 0x22395a, -0.12);
+  part(0.12, 0.004, 0.08, 0xf0c83c, 0.01, 0.034);
+  return { root, bounds: new THREE.Box3().setFromObject(root) };
+}
+
 export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { category?: ItemEntity['category']; freightCargo?: FreightCargo }): ItemRig {
   if (item.kind === 'street_package' || isParcel(item)) return createParcel(item.category === 'bulk');
   if (item.kind === 'laptop') return createLaptop();
@@ -907,6 +924,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
   if (item.kind === 'fleet_screen') return createFleetScreen();
   if (item.kind === 'key_rack') return createKeyRack();
   if (item.kind === 'corkboard') return createCorkboard();
+  if (item.kind === 'security_manual') return createGuidebook();
   if (item.kind === 'power_cooler') return createCooler();
   if (item.kind === 'battery_bank') return createBatteryBank();
   if (item.kind === 'vent_filter') return createVentFilter();

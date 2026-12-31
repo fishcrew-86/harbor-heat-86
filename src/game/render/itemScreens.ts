@@ -19,6 +19,7 @@ import { parcelName, parcelStep, type ParcelAt } from '../sim/storeParcel';
 import { offers, type Offer } from '../sim/storefront';
 import { baitShopScreen } from './baitShopScreen';
 import { fuseBoxScreen } from './fuseBoxScreen';
+import { guidebookScreen } from './guidebookScreen';
 import { fitToWindow } from './fitToWindow';
 import { FleetBoard } from './fleetBoard';
 import { icon } from './itemScreenIcons';
@@ -29,6 +30,7 @@ import { facePicture, vehiclePicture } from './portraits';
 import './baitShopScreen.css';
 import './fleetBoard.css';
 import './fuseBoxScreen.css';
+import './guidebookScreen.css';
 
 /**
  * The pictures behind [E] (#542, ADR-026). Each usable item's screen is shaped like the item, with the Burner Phone's
@@ -201,6 +203,7 @@ export class ItemScreenUI {
       case 'printer': return this.printer(v);
       case 'rat_pen': return this.ratPen(v);
       case 'fuse_box': return fuseBoxScreen(s.career, v);
+      case 'security_manual': return guidebookScreen(v, mainBtn(v));
       case 'front': return this.register(s, v);
       case 'auto_bay': return this.workOrder(s, v);
       case 'bank': return this.teller(s, v);

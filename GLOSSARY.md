@@ -272,8 +272,12 @@ A **Big Score** robbed from entry to getaway without its alarm ringing.
 _Avoid_: Ghost run, pure stealth
 
 **Alarm Box**:
-The box on a wall that rings a building's alarm out to the police. Opening its lid starts a 15-second countdown. Behind it, eight wires cross; cutting the telephone's one stops the call, and a wrong one costs time.
+The box on a wall that rings a building's alarm out to the police. Opening its lid starts a 20-second countdown. Behind it, eight wires cross; three of them, cut in the building's own order, stop the call, and a wrong cut costs time.
 _Avoid_: Fuse box, alarm panel
+
+**Security Panel Guidebook**:
+A book you hold and read, giving for each building the three **Alarm Box** wires to cut and their order.
+_Avoid_: Manual, wire cheat sheet
 
 **Security Shutter**:
 A door that drops inside a **Big Score** when its alarm rings, and can be pried or drilled open.
