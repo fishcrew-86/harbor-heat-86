@@ -27,7 +27,7 @@ export function createTowGear(part: (name: string) => THREE.Object3D, lamps: Ret
   const [drum, pulley, hook, lift, beaconL, beaconR] = TOW_PARTS.map(part);
   drum.rotation.order = pulley.rotation.order = 'XYZ';
   lift.rotation.x = FOLDED;
-  let down = false, lastTurn = 0, lastElapsed = 0;
+  let fresh = true, down = false, lastTurn = 0, lastElapsed = 0;
   return {
     /** At work it shows from any distance */
     busy: false,
@@ -45,7 +45,8 @@ export function createTowGear(part: (name: string) => THREE.Object3D, lamps: Ret
       if (w?.mode !== 'hooked') down = false;
       else if (ready || out > READY_M + 1) down = ready;
       const angle = w?.mode === 'lifted' ? LADEN * w.raised : down ? 0 : FOLDED;
-      lift.rotation.x += (angle - lift.rotation.x) * (1 - Math.exp(-2.5 * dt));
+      lift.rotation.x += (angle - lift.rotation.x) * (fresh ? 1 : 1 - Math.exp(-2.5 * dt)); // a truck you first see at work is already set up for it
+      fresh = false;
       if (working) lastTurn += dt * 6;
       beaconL.rotation.y = lastTurn;
       beaconR.rotation.y = Math.PI - lastTurn;

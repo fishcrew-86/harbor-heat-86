@@ -1,4 +1,4 @@
-import type { BotBulletWire, CarRamWire, ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, PlacedWire, ServerMessage, ShotWire, TownCarWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
+import type { BotBulletWire, CarRamWire, ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, PlacedWire, ServerMessage, ShotWire, TownCarWire, TowWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
 import type { CrackNews } from '../sim/lockedCratesModule';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
@@ -69,6 +69,8 @@ export interface PeerStatePacket extends HeistNews {
   /** A spot they marked on the map for the crew (#398) */
   pin?: { x: number; z: number };
   parked?: ParkedCar;
+  /** What their tow truck's winch is doing (sim/friendTows.ts) */
+  tow?: TowWire;
   /** The crate the Cracker is opening for them, so the reel over his bench plays for everyone (#15) */
   crack?: CrackNews;
   /** The cars parked around town that are hurt in their game (sim/townCars.ts) */

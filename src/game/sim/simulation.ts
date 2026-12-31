@@ -58,6 +58,8 @@ import { SharedCrowd } from './sharedCrowd';
 import { SharedTraffic } from './sharedTraffic';
 import { CrewHomes } from './crewHomes';
 import { FriendCars } from './friendCars';
+import { FriendTows } from './friendTows';
+import { isGuest } from './winch';
 import { bulletDamage, shootCars, tellHealth } from './carBullets';
 import { botBulletOnCar, botBulletOnDriver, botBulletOnTraffic, botBulletOnYours } from './botBullets';
 import { driverAt } from './driverHit';
@@ -661,7 +663,16 @@ export class GameSimulation {
   /** What friends placed in their Hideouts (#721) */
   public readonly sharedPlaced = new SharedPlaced();
   /** The tow truck's winch and what is on it (#865) */
-  public readonly towing = new Towing(() => this.props);
+  public readonly towing: Towing = new Towing(() => this.props, {
+    cars: () => this.friendCars.cars,
+    taken: (what) => this.friendTows.holder(what) !== null,
+    adopt: (car) => {
+      const owner = car.ownerId && this.roomSync.peers.get(car.ownerId);
+      return owner && owner.parked?.id ? this.friendTows.adopt(car, owner.peerId, owner.parked.id, owner.name, this.vehicles) : null;
+    },
+  });
+  /** Friends' tow trucks, and friends' cars on yours */
+  public readonly friendTows: FriendTows = new FriendTows(this.towing, () => this.city, (id) => this.townCars.known(id));
   /** Thrown off your feet by a vehicle (#719) */
   public readonly knockdown = new PlayerKnockdown();
   /** Holding [E] over a friend on the ground (#753) */
@@ -3977,8 +3988,10 @@ export class GameSimulation {
       .map((v) => ({ id: v.id, pos: v.pos, vel: v.vel, radius: VEHICLE_ARCHETYPES[v.archetype].length / 2 }));
     const solo = this.population && this.roomSync.isHost && !this.roomSync.peers.size;
     const walkers = fleet && this.population ? this.population.people.map(p => p.pos) : [];
+    this.friendTows.step(this.roomSync.peers.values(), { id: this.roomSync.peerId, agent: local }, this.vehicles, this.props, this.elapsedSec, dt);
     this.towing.before(this.vehicles);
     for (const v of this.vehicles) {
+      if (this.friendTows.holds(v)) continue; // on a friend's hook
       const callbacks = {
         onStuntLanding: (ev: { vehicleId: string; distanceMeters: number; airTime: number; surfaceId: string; clearedCanal: boolean }) => {
           if (ev.vehicleId === local.vehicleId) {
@@ -4195,7 +4208,7 @@ export class GameSimulation {
         this.tower.step(a, input);
         if (a.insideBuildingId) blockPrinters(a, [...this.career.placedHideoutItems, ...this.sharedPlaced.placed()]);
         this.policeRamCooldownSec = Math.max(0, this.policeRamCooldownSec - dt);
-        pushAgentOutOfVehicles(a, [...this.solidCars(), ...this.friendCars.cars, ...this.friendCruisers.cars], footColliders, car => {
+        pushAgentOutOfVehicles(a, [...this.solidCars(), ...this.friendCars.cars, ...this.friendTows.cars, ...this.friendCruisers.cars], footColliders, car => {
           if (car.archetype !== 'police') return;
           const cruiser = this.vehicles.find(v => v === car);
           if (cruiser) this.policeRam(a, cruiser);
@@ -4219,7 +4232,8 @@ export class GameSimulation {
     this.frontRaid.step(this.raidWorld(local, footColliders), dt);
     this.rideAlong.step(local, dt, this.solidColliders);
     this.stepSpotterPin(local);
-    this.friendCars.step(this.roomSync.peers.values(), this.vehicles);
+    this.friendCars.step(this.roomSync.peers.values(), this.vehicles, (peerId, carId) => this.friendTows.tows(peerId, carId));
+    for (const car of this.friendCars.cars) if (car.archetype === 'tow_truck') car.winch = this.friendTows.of(car.ownerId!, this.props)?.winch;
     this.lockedCrates.hear(this.roomSync.peers.values());
     this.townCars.learn(this.roomSync.peers.values(), this.vehicles);
     this.friendCruisers.step(this.roomSync.peers.values(), dt, this.city);
@@ -4484,6 +4498,7 @@ export class GameSimulation {
         ...this.custody.news,
         pin: this.crewPin && this.crewPin === this.career.pinnedWaypoint ? { x: this.crewPin.x, z: this.crewPin.z } : undefined,
         parked: this.friendCars.news(local, this.vehicles, (car) => this.carRadio.playingIn(car)),
+        tow: this.friendTows.news(lv ?? this.vehicles.find((v) => v.id === this.friendCars.left) ?? null, this.vehicles, this.props),
         riding: this.rideAlong.ride ?? undefined,
         crack: this.lockedCrates.news(),
         ...this.townCars.news(this.vehicles),
@@ -5781,7 +5796,12 @@ export class GameSimulation {
   /** The vehicles without a wall or a shut door in between. In one, nothing is in the way of getting out. */
   private carsInReach(local: AgentState): VehicleState[] {
     if (local.vehicleId) return this.vehicles;
-    return this.vehicles.filter((v) => distXZ(local.pos, v.pos) < 12 && !carWalledOff(local.pos, v, this.solidColliders));
+    return this.vehicles.filter((v) => distXZ(local.pos, v.pos) < 12 && this.theirsToTake(v) && !carWalledOff(local.pos, v, this.solidColliders));
+  }
+
+  /** Not a friend's car on your hook, nor on a friend's hook unless it is your own */
+  private theirsToTake(v: VehicleState): boolean {
+    return !isGuest(v) && (!this.friendTows.holds(v) || v.ownerId === LOCAL_AGENT_ID);
   }
 
   private nearVehicleCabDoor(local: AgentState): VehicleState | null {

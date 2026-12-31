@@ -80,6 +80,10 @@ export interface WinchState {
 
 export type WinchEvent = 'lifted' | 'let_go' | 'home';
 
+/** A friend's car on this player's own hook is a copy (friendTows.ts): not theirs to drive, sell or save */
+export const GUEST = 'friend_';
+export const isGuest = (v: Pick<VehicleState, 'id'>): boolean => v.id.startsWith(GUEST);
+
 export const newWinch = (): WinchState => ({ mode: 'home', out: 0, reel: 0, pull: 0, strain: 0, raised: 0 });
 
 const spec = (v: VehicleState) => VEHICLE_ARCHETYPES[v.archetype];
