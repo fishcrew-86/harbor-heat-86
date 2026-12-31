@@ -1,5 +1,5 @@
 import { payRate } from '../data/essentials';
-import type { FreightNodeDef, VehicleState } from '../data/types';
+import type { AgentState, FreightNodeDef, VehicleState } from '../data/types';
 import { callFare, sortedCalls, type CabCall, type CabRider } from './cabBoard';
 import { cabStanding, FARES, fareBudget, fareMode, farePay, feelRide, LATE_SEC, rideComfort, standingAfter, vipRefusal, VIP_STANDING, type FareMode, type Jolt } from './fareModes';
 import { lowerExposure, payClean, saveCareerToStorage } from '../modes/economy';
@@ -43,6 +43,8 @@ export function isCab(v: VehicleState | null, mode: FareMode = 'comfort'): v is 
   return !!v && !v.disabled && (v.archetype === 'sedan' || v.archetype === 'coupe' || (mode === 'vip' && v.archetype === 'exotic'));
 }
 
+/** A fare this comfortable (0 to 1) ends on a chime */
+const SMOOTH_FARE = 0.9;
 const JOLT_TEXT: Record<Jolt, string> = { brake: 'Brake softer!', turn: 'Easy on the corners!', speed: 'Easy on the gas!' };
 
 const distance = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -99,6 +101,7 @@ export function taxiAction(sim: GameSimulation, action: TaxiAction) {
   if (c.activeFreightJob && !(action === 'skip' && sim.taxi && !c.activeFreightJob.pickedUp)) {
     return say('Finish your freight job first, or cancel it in the phone\'s Journal.');
   }
+  if (sim.getaway.run) return say('Finish your getaway job first, or cancel it in the phone.');
   if (c.activeSmuggleRun) return say('Finish your smuggling run first, or cancel it in the phone\'s Journal.');
   const budget = fareBudget(mode, call.meters);
   const payoutClean = callFare(call, townHours(sim.townClock));
@@ -114,6 +117,28 @@ export function taxiAction(sim: GameSimulation, action: TaxiAction) {
   c.pinnedWaypoint = { label: 'PICKUP: ' + pickup.name, x: pickup.x, z: pickup.z };
   saveCareerToStorage(c);
   say(`${rider === 'Wanted' ? 'WANTED RIDER' : `${FARES[mode].name.toUpperCase()} FARE`}: ${name}, ${pickup.name} to ${destination.name}, $${payoutClean.toLocaleString()}. ${FARES[mode].pitch}`);
+}
+
+/** Beside or parked at a cab stand, with no other job on */
+function atStand(sim: GameSimulation, me: AgentState) {
+  const c = sim.career, car = sim.getLocalVehicle();
+  if (c.activeFreightJob || c.activeSmuggleRun || (car && Math.hypot(car.vel.x, car.vel.z) > 1.5)) return false;
+  const at = car?.pos ?? me.pos;
+  return sim.city.freightNodes.some((n) => n.kind === 'taxi_stand' && distance(at, n) < n.radius && Math.abs(at.y - n.baseY) < 2);
+}
+
+/** What a cab stand says: how to get a license, what to bring, or [E] to start (#648) */
+export function cabStandPrompt(sim: GameSimulation, me: AgentState): string | null {
+  if (!atStand(sim, me)) return null;
+  if (!sim.career.taxiMedallion) return `Cab stand · Get a cab license in the Taxi app on your phone · $${MEDALLION_PRICE} Clean`;
+  return isCab(sim.getLocalVehicle()) ? '[E] Take the nearest cab fare' : 'Cab stand · Drive up in a sedan or coupe to pick up fares';
+}
+
+/** [E] in your car at a cab stand. True if it started a fare. */
+export function pressCabStand(sim: GameSimulation, me: AgentState): boolean {
+  if (!sim.career.taxiMedallion || !isCab(sim.getLocalVehicle()) || !atStand(sim, me)) return false;
+  taxiAction(sim, 'start');
+  return !!sim.taxi;
 }
 
 export function stepTaxi(sim: GameSimulation, dt: number) {
@@ -169,6 +194,7 @@ export function stepTaxi(sim: GameSimulation, dt: number) {
     if (jolt || dmgDelta >= 1) ride.smoothSec = 0;
     if ((dmgDelta >= 4 || jolt) && ride.roughWarnCooldown <= 0) {
       ride.roughWarnCooldown = 6;
+      sim.cue('taxi_jolt');
       sim.sandbox.pushEvent(`${dmgDelta >= 4 || !jolt ? 'Watch the car!' : JOLT_TEXT[jolt]} Your tip is shrinking.`, 'alert');
     } else if (speed >= 10 && !jolt && dmgDelta === 0) {
       ride.smoothSec = (ride.smoothSec ?? 0) + dt;
@@ -190,6 +216,7 @@ export function stepTaxi(sim: GameSimulation, dt: number) {
   c.taxiFares = (c.taxiFares ?? 0) + 1;
   const legit = ride.rider !== 'Wanted' && lowerExposure(c, 1) > 0;
   endShift(sim);
+  if (mode !== 'urgent' && rideComfort(ride) >= SMOOTH_FARE) sim.cue('taxi_smooth_fare');
   const how = mode !== 'urgent' ? `${Math.round(rideComfort(ride) * 100)}% comfort · $${tip.toLocaleString()} tip`
     : ride.patience >= 0 ? `${Math.ceil(ride.patience)}s to spare · $${tip.toLocaleString()} early bonus` : `${Math.ceil(-ride.patience)}s late`;
   sim.sandbox.pushEvent(`Fare complete +$${pay.toLocaleString()} clean · ${how}${supplied ? ' · supply boost' : ''}${legit ? ' · Exposure -1' : ''}`, 'success');

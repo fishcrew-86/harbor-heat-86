@@ -5,11 +5,10 @@ type SiteNode = Site['nodes'][string];
 
 /**
  * Harbor City Hall & Courthouse (#209): Outskirts Settlement's civic landmark, fronting Outskirts Highway
- * directly across from Community Service (`recycle_outskirts`). Authored in local metres around (CX, CZ)
- * (east = +x, south = +z, north = -z facing Outskirts Highway).
+ * authored in local metres around (CX, CZ) (east = +x, south = +z, north = -z facing Outskirts Highway).
  *
- * Ground floor: public rotunda lobby (north entrance) with the City Clerk / Community Service counter and
- * waiting benches, and a side entrance on the east face, opening through a wide central archway into the Harbor County Courtroom (raised judge's
+ * Ground floor: public rotunda lobby (north entrance) with the City Clerk on the west side, the Community Service
+ * counter that takes litter bags on the east side (#648), waiting benches, and a side entrance on the east face, opening through a wide central archway into the Harbor County Courtroom (raised judge's
  * bench, witness stand, counsel tables, jury box, public gallery pews).
  */
 const ID = 'bldg_city_hall';
@@ -21,6 +20,9 @@ const H = 9;
 const ROAD = 'n_ow';
 /** The middle of the side door, along the east wall: it opens into the lobby, clear of the courtroom's wall */
 export const SIDE_DOOR_Z = -6.5;
+
+/** The Community Service counter's middle, from the hall's own */
+const SERVICE_COUNTER = [8.6, -4.1] as const;
 
 const at = (lx: number, lz: number) => ({ x: CX + lx, z: CZ + lz });
 const p3 = (lx: number, lz: number, y = 0) => ({ ...at(lx, lz), y });
@@ -81,10 +83,11 @@ const props: PropDef[] = [
   solid('wall_court_w', 'partition', -8.57, -1.5, 12.14, 0.36, TO_ROOF, WALL),
   solid('wall_court_e', 'partition', 8.57, -1.5, 12.14, 0.36, TO_ROOF, WALL),
 
-  // Public Rotunda Lobby (north): City Clerk / Community Service counter + waiting benches
+  // Public Rotunda Lobby (north): City Clerk to the west, Community Service to the east, waiting benches along the street wall
   solid('clerk_counter', 'counter', -9.2, -5.8, 5.6, 1.0, 1.1, MAHOGANY),
-  solid('lobby_bench_n', 'counter', 8.5, -7.8, 3.2, 0.7, 0.55, MAHOGANY),
-  solid('lobby_bench_s', 'counter', 8.5, -4.4, 3.2, 0.7, 0.55, MAHOGANY),
+  solid('service_counter', 'counter', ...SERVICE_COUNTER, 5.6, 1.0, 1.1, MAHOGANY),
+  solid('lobby_bench_n', 'counter', 5.8, -10.15, 3.2, 0.7, 0.55, MAHOGANY),
+  solid('lobby_bench_s', 'counter', -5.8, -10.15, 3.2, 0.7, 0.55, MAHOGANY),
 
   // Harbor County Courtroom (south): Judge's bench, witness box, counsel tables, jury box, gallery pews
   solid('judge_bench', 'counter', 0, 7.8, 6.2, 1.8, 1.35, MAHOGANY),
@@ -126,6 +129,10 @@ const site: Site = {
       roadNodeId: ROAD,
       via: [...frontApproach, p3(0, -13), p3(0, -7.8)],
     }),
+    service_counter: node(SERVICE_COUNTER[0], SERVICE_COUNTER[1] - 1.5, 0, 0, {
+      roadNodeId: ROAD,
+      via: [...frontApproach, p3(0, -13), p3(0, -7.8)],
+    }),
     courtroom: node(0, 2.0, 0, 0, {
       roadNodeId: ROAD,
       via: [...frontApproach, p3(0, -13), p3(0, -1.5)],
@@ -136,6 +143,9 @@ const site: Site = {
     }),
   },
 };
+
+/** Where a full bag of litter is paid */
+export const COMMUNITY_SERVICE = 'community_service';
 
 export function addCityHall(city: CityConfig): CityConfig {
   return {
@@ -148,7 +158,15 @@ export function addCityHall(city: CityConfig): CityConfig {
       ...city.placements,
       city_hall_front: { siteId: ID, nodeId: 'front' },
       city_hall_clerk: { siteId: ID, nodeId: 'clerk_counter' },
+      [COMMUNITY_SERVICE]: { siteId: ID, nodeId: 'service_counter' },
       city_hall_courtroom: { siteId: ID, nodeId: 'courtroom' },
     },
+    freightNodes: [
+      ...city.freightNodes,
+      {
+        id: COMMUNITY_SERVICE, name: 'City Hall — Community Service', district: 'Outskirts Settlement', kind: 'community_service',
+        x: site.nodes.service_counter.x, baseY: 0, z: site.nodes.service_counter.z, radius: 3,
+      },
+    ],
   };
 }

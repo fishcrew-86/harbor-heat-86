@@ -1,15 +1,16 @@
 import './gpsMinimap.css';
+import { getawayCard } from './getawayCard';
+import type { GetawayAction } from '../sim/getaway';
 import { CONTROL_GROUPS, type ControlRow } from '../data/controls';
 import { ControlTooltipTracker, type ControlTipId } from './controlTooltips';
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
-import { formatSupplyHud } from '../sim/townSupply';
+import { formatSupplyHud, freightRate, suppliedOrderPay } from '../sim/townSupply';
 import { civilianCarName, isTrafficTheft } from '../sim/carTheft';
 import { coolerPayLeft } from '../sim/freight';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { saleValue } from '../sim/fishing';
 import { offers, type Offer } from '../sim/storefront';
-import { hirePrice, FLEET_ROUTES } from '../data/fleetConfig';
-import type { FleetContract } from '../data/types';
+import type { FleetOrder } from '../sim/fleetApp';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { cabRate, type TaxiAction } from '../sim/taxi';
 import { cabCard } from './cabCard';
@@ -38,6 +39,7 @@ import { cardShowsSmuggleRun } from '../sim/jobCard';
 import { STALL_SPEED } from '../sim/planePhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, hideoutRaidChance, stashInTheOpen } from '../modes/economy';
+import { raidStatus } from '../modes/frontRaid';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
 import { guidePoint, hasNewText, TRUCK_PIN } from '../sim/welcomeTexts';
@@ -57,7 +59,10 @@ export interface HudCallbacks {
   onProvokeChase: () => void;
   onSetDebugCamera: (target: DebugTargetId | null, angle: DebugAngleId) => void;
   onTaxi: (action: TaxiAction) => void;
+  /** The Fleet app (#648) */
+  onFleet: (order: FleetOrder) => void;
   onStreetOrder: (action: StreetOrderAction, id: string) => void;
+  onGetaway: (action: GetawayAction, id?: string) => void;
   /** False when the contract wasn't taken yet */
   onAcceptFreight: (index?: number) => boolean;
   onCancelJob: (kind: 'freight' | 'smuggle') => void;
@@ -546,7 +551,7 @@ export class GameHUD {
       this.toggleHelp(false);
       this.callbacks.onScreen('close', '');
     }
-    this.phoneModal.style.display = this.phoneOpen ? 'block' : 'none';
+    this.phoneModal.style.display = this.phoneOpen ? 'flex' : 'none';
     if (this.phoneOpen && this.latestSnap) this.phone.open(this.latestSnap);
   }
 
@@ -623,6 +628,7 @@ export class GameHUD {
     let objMain = '';
     let objSub = '';
     let objTone = 'idle';
+    let getawayAlert = false;
     // A new player's first card (#563)
     if (hasNewText(snap.career)) {
       objKicker = 'NEW TEXT';
@@ -633,11 +639,15 @@ export class GameHUD {
     const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
     const street = snap.streetOrder;
     const parcel = parcelIsPinned(snap.career) ? parcelStep(snap) : null;
-    if (street) {
+    const { getaway } = snap;
+    if (getaway) {
+      ({ kicker: objKicker, main: objMain, sub: objSub, alert: getawayAlert } = getawayCard(getaway));
+      objTone = getawayAlert ? 'alert' : 'job';
+    } else if (street) {
       objKicker = streetOrderJobKicker(street);
       objMain = !street.pickedUp ? `Collect at the <b>${esc(street.supplierLabel)} dead-drop</b>`
         : `${street.handoff === 'meet' ? `Meet ${esc(street.buyerName)} at` : `Leave ${esc(street.buyerName)}'s package at`} <b>${esc(street.dropLabel)}</b>`;
-      objSub = `${esc(street.itemLabel)} <span class="sr-obj-pay">$${streetOrderQuote(street, hour).toLocaleString()} CLEAN</span>`;
+      objSub = `${esc(street.itemLabel)} <span class="sr-obj-pay">$${suppliedOrderPay(streetOrderQuote(street, hour), snap.career).toLocaleString()} CLEAN</span>`;
       objTone = 'job';
     } else if (run && cardShowsSmuggleRun(this.city, snap.career, airborne)) {
       // a smuggling run by air (#256, #6 hazards)
@@ -682,7 +692,7 @@ export class GameHUD {
       }
       const coldShare = coolerPayLeft(fj, snap.items); // watch the pay melt away, by warmth and knocks
       objMain = `${verb} · <b>${esc(target || 'destination')}</b>`;
-      objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean * coldShare, hour) : fj.payoutClean).toLocaleString()}</span>${coldShare < 1 ? ` <s>$${deliveryPay(fj.payoutClean, hour).toLocaleString()}</s>` : ''}`;
+      objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean * coldShare * freightRate(fj, snap.career.townSupply, snap.career.day), hour) : fj.payoutClean).toLocaleString()}</span>${fj.returnLoadBonus ? ' return +15%' : ''}${coldShare < 1 ? ` <s>$${deliveryPay(fj.payoutClean, hour).toLocaleString()}</s>` : ''}`;
       if (snap.taxi) {
         const card = cabCard(snap.taxi, fj, cabRate(snap));
         objKicker = card.kicker;
@@ -726,12 +736,13 @@ export class GameHUD {
         <div class="sr-obj-main">${objMain}</div>
         ${objSub ? `<div class="sr-obj-sub">${objSub}</div>` : ''}
         ${run && fj ? `<div class="sr-obj-sub">Also open: ${objKicker !== 'SMUGGLING RUN' ? 'Smuggling run' : fj.kind === 'taxi' ? 'Cab fare' : 'Freight'} · see Journal on <kbd>P</kbd></div>` : ''}
-        ${raid ? `<div class="sr-obj-raid">RAID · ${esc(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : ''}
+        ${raid ? `<div class="sr-obj-raid">${esc(raidStatus(raid, snap.career))}</div>` : ''}
       `);
     }
     // A changed objective flashes the card itself instead of repeating it in the feed
     const objSig = fj?.kind === 'pallet' && objTone === 'job'
       ? `${fj.id}|${fj.pickedUp}|${objMain}`
+      : getaway ? `getaway|${getaway.stage}|${getaway.seen}`
       : street ? `${street.id}|${objMain}`
       : `${objKicker}|${objMain}`;
     if (objSig !== this.objSig) {
@@ -847,9 +858,8 @@ export class GameHUD {
     this.keyHints.classList.toggle('sr-hide-hints', isPlacement);
     this.promptEl.classList.toggle('sr-placement-bar', isPlacement);
     if (snap.contextPrompt && !modalBlocking) {
-      const bar = snap.robProgress === null ? '' : `<div class="sr-prn-hold"><div style="width:${Math.round(snap.robProgress * 100)}%"></div></div>`;
       const promptText = formatMinimalPrompt(snap.contextPrompt, Boolean(card));
-      setHtml(this.promptEl, promptHtml(promptText) + bar);
+      setHtml(this.promptEl, promptHtml(promptText));
       this.promptEl.style.opacity = '1';
     } else {
       this.promptEl.style.opacity = '0';
@@ -1290,8 +1300,6 @@ export class GameHUD {
       .sr-prompt-part { padding: 0 7px; border-left: 1px solid rgba(255,255,255,0.22); }
       .sr-prompt-part:first-child { border-left: none; padding-left: 0; }
       .sr-prompt-part:last-child { padding-right: 0; }
-      .sr-prn-hold { height: 3px; margin-top: 4px; flex: 0 0 100%; background: rgba(255,255,255,0.14); border-radius: 2px; overflow: hidden; }
-      .sr-prn-hold div { height: 100%; background: var(--hh-gold); }
 
       .sr-printer-card { position: absolute; top: 48%; left: calc(50% + 120px); width: 224px; background: var(--hh-panel); backdrop-filter: var(--hh-blur); border: 1px solid var(--hh-hairline); border-radius: 4px; padding: 6px 9px; transition: opacity 0.15s; box-shadow: 0 2px 10px rgba(0,0,0,0.28); pointer-events: none; }
       .sr-prn-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; font: 700 10.5px/1 var(--hh-ui); color: var(--hh-ink); text-transform: uppercase; letter-spacing: 0.05em; }

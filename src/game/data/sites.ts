@@ -179,11 +179,12 @@ export const SITES: Site[] = [
     },
   },
   {
-    id: 'city_hall',
+    id: 'city_hall_verge',
     district: 'Outskirts Settlement',
     tierHint: 'exterior',
     nodes: {
-      recycling: { x: -92, baseY: 0, z: 112, yaw: 0 },
+      // across the highway from City Hall, pointing to the Community Service counter inside
+      signboard: { x: -92, baseY: 0, z: 112, yaw: 0 },
     },
   },
   {
@@ -245,7 +246,6 @@ export const SITES: Site[] = [
     district: 'Chrome Alley',
     tierHint: 'quick_stop',
     nodes: {
-      shakedown: { x: -76, baseY: 0, z: 14, yaw: 0 },
       // indoors, on the customer's side of the desk in the pawn shop's back office (#317)
       loan_shark: { x: -92.8, baseY: 0, z: 14, yaw: -Math.PI / 2 },
       // the pavement outside the big window: kept clear of street furniture, so the display shows
@@ -254,6 +254,12 @@ export const SITES: Site[] = [
       counter: {
         x: -88, baseY: 0, z: 19.3, yaw: 0,
         approach: { roadNodeId: 'n_mw', via: [{ x: -75, y: 0, z: -44 }, { x: -75, y: 0, z: 14 }, { x: -83.5, y: 0, z: 14 }] },
+      },
+      // Front Raid (#517): round the end of the counter to the safe against the back wall
+      raid_curb: { x: -73, baseY: 0, z: 27, yaw: Math.PI, approach: { roadNodeId: 'n_ww', via: [{ x: -73, y: 0, z: 46 }] } },
+      raid_safe: {
+        x: -91.6, baseY: 0, z: 21.9, yaw: 0,
+        approach: { roadNodeId: 'n_ww', via: [{ x: -73, y: 0, z: 46 }, { x: -73, y: 0, z: 27 }, { x: -76.5, y: 0, z: 14 }, { x: -81.2, y: 0, z: 14 }, { x: -81.2, y: 0, z: 20.5 }, { x: -82.6, y: 0, z: 22.2 }, { x: -90.4, y: 0, z: 22.2 }] },
       },
     },
   },
@@ -302,6 +308,12 @@ export const SITES: Site[] = [
     tierHint: 'exterior',
     nodes: {
       service_bay: { x: -26, baseY: 0, z: 34, yaw: 0 },
+      // Front Raid (#517): no safe in the bay yet, so the officer works at the office desk at the back
+      raid_curb: { x: -24.5, baseY: 0, z: 37, yaw: Math.PI, approach: { roadNodeId: 'n_wc', via: [{ x: -24.5, y: 0, z: 46 }] } },
+      raid_safe: {
+        x: -27.4, baseY: 0, z: 16.2, yaw: Math.PI,
+        approach: { roadNodeId: 'n_wc', via: [{ x: -24.5, y: 0, z: 46 }, { x: -24.5, y: 0, z: 37 }, { x: -26, y: 0, z: 32.5 }, { x: -26, y: 0, z: 27.5 }, { x: -26, y: 0, z: 17.2 }] },
+      },
     },
   },
   {

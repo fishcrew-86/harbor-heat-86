@@ -115,9 +115,11 @@ export class StickUps {
     this.hold = this.pending = null;
   }
 
-  /** 0..1 while emptying a till */
-  get progress(): number | null {
-    return this.hold ? this.hold.run.breachProgress : null;
+  /** The till being emptied or forced, in seconds */
+  get holding(): { sec: number; need: number; label: string } | null {
+    if (!this.hold) return null;
+    const { run, people } = this.hold;
+    return { sec: run.breachProgress * run.breachSec, need: run.breachSec, label: people[0].body.state === 'dead' ? 'Forcing the register' : 'Emptying the till' };
   }
 
   /** Clerks and customers near enough to be seen, for drawing */
@@ -147,6 +149,11 @@ export class StickUps {
     }
     this.stepHold(dt, world);
     this.stepClaim(dt, world);
+  }
+
+  /** Whether a shop has someone to sell to you: not once its clerk is shot */
+  clerkAlive(buildingId: string): boolean {
+    return ![...this.scenes.values()].some((s) => s.shop.building.id === buildingId && s.people[0].body.state === 'dead');
   }
 
   /** 100_000+ IDs belong to shop clerks/customers so simulation routes gunshots here (#712) */

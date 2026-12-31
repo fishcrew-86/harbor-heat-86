@@ -1,3 +1,4 @@
+import type { PropWire } from '../../../server/types';
 import type { CityConfig } from '../data/types';
 import { PROP_ASSETS, propColliderBox, type PropAssetId } from '../data/propLibrary';
 import { streetLayout } from '../data/streetLayout';
@@ -21,6 +22,10 @@ const BUMPER_Y = 0.55;
 const STRIKE_COOLDOWN = 0.3; // s between strikes on the same piece of debris
 const DEFLECT = 0.45; // sideways share of a strike, away from the car's centreline
 export const RESPAWN_SEC = 90;
+/** Only the host stands props up. Its word can get lost, so the others wait this much longer before they do it themselves (s). */
+export const HOST_GRACE_SEC = 30;
+/** Two players' strikes on one prop this close together crossed on the way (s) */
+const SAME_MOMENT = 0.5;
 /** Rigid props big enough for the chase camera to keep its lens out of (thin bollards are left out) */
 const CAMERA_ASSETS: ReadonlySet<PropAssetId> = new Set(['phone_booth', 'planter', 'dumpster', 'pallet_stack']);
 
@@ -35,6 +40,8 @@ export interface PropBody {
   rigid: RigidProp | null;
   /** where it stands, to break it loose from: base position, yaw, collider size */
   rest: { x: number; y: number; z: number; yaw: number; w: number; h: number; d: number };
+  /** This player's car moved it last, so this player tells the others how it lands (#141) */
+  mine?: boolean;
 }
 
 interface Mover {
@@ -49,6 +56,16 @@ export interface CarBody extends Mover {
   length: number;
   height: number;
   mass: number;
+  /** A bot's car only this player's game has: light props are not its to knock over, so it passes through them (#141) */
+  unshared?: boolean;
+}
+
+/** A relay passes on anything, and one bad number would spread through the tumble */
+function usable(s: PropWire | null | undefined): s is PropWire {
+  if (!s?.pos || !s.vel || !s.q || !s.ang) return false;
+  const { pos, vel, q, ang } = s;
+  return [s.remainingSec, pos.x, pos.y, pos.z, vel.x, vel.y, vel.z, q.w, q.x, q.y, q.z, ang.x, ang.y, ang.z].every(Number.isFinite)
+    && Math.abs(Math.hypot(q.w, q.x, q.y, q.z) - 1) < 0.01;
 }
 
 export class PropField {
@@ -56,6 +73,8 @@ export class PropField {
   /** Rigid props for the chase camera's collision world */
   readonly cameraBoxes: SolidBox[];
   private solidCache: SolidBox[] | null = null;
+  /** Props this player knocked, kicked or saw come to rest since the last `takeOutgoing` */
+  private outgoing = new Set<string>();
 
   constructor(city: CityConfig) {
     this.bodies = [];
@@ -97,7 +116,7 @@ export class PropField {
     const knocked: string[] = [];
     for (const v of vehicles) {
       const speed = Math.hypot(v.vel.x, v.vel.z);
-      if (speed < KNOCK_SPEED) continue;
+      if (speed < KNOCK_SPEED || v.unshared) continue;
       const ahead = { ...v, pos: { x: v.pos.x + v.vel.x * dt, y: v.pos.y, z: v.pos.z + v.vel.z * dt } };
       for (const b of this.bodies) {
         if (!b.knockable) continue;
@@ -128,6 +147,8 @@ export class PropField {
         }
         b.knockedUntil = now + RESPAWN_SEC;
         b.rigid.awakeFor = 0;
+        b.mine = true;
+        this.outgoing.add(b.id);
         // bumper bounce, less what goes into shearing a bolted prop off when it first breaks loose
         const transfer = BOUNCE * (knocked.includes(b.id) ? (PROP_ASSETS[b.asset].anchored ?? 1) : 1);
         // a bumper glances things off to the side they were hit on, so nothing rides along in front of the car
@@ -156,7 +177,73 @@ export class PropField {
       if (!b.rigid || b.rigid.asleep) continue;
       all ??= [...walls, ...this.rigid()];
       stepRigidProp(b.rigid, city, all, dt);
+      if (b.rigid.asleep && b.mine) this.outgoing.add(b.id);
     }
+  }
+
+  private sync(b: PropBody, now: number): PropWire {
+    const r = b.rigid!;
+    return {
+      id: b.id,
+      remainingSec: Math.max(0, b.knockedUntil - now),
+      pos: { ...r.pos }, vel: { ...r.vel }, q: { ...r.q }, ang: { ...r.ang },
+      asleep: r.asleep,
+    };
+  }
+
+  /** What changed here for the other players: knocks, kicks and props coming to rest (#141) */
+  takeOutgoing(now: number): PropWire[] {
+    const out: PropWire[] = [];
+    for (const id of this.outgoing) {
+      const b = this.bodies.find((x) => x.id === id);
+      if (b?.rigid && b.knockedUntil > 0) out.push(this.sync(b, now));
+    }
+    this.outgoing.clear();
+    return out;
+  }
+
+  /** Every prop down right now, for a player joining the room (#141), or only those this player moved last */
+  snapshot(now: number, onlyMine = false): PropWire[] {
+    return this.bodies.filter((b) => b.rigid && b.knockedUntil > 0 && (b.mine || !onlyMine)).map((b) => this.sync(b, now));
+  }
+
+  /** This player hit it a moment ago, so what another player says of it now is from before that */
+  private justStruck(b: PropBody, now: number): boolean {
+    return !!b.mine && !!b.rigid && now - b.rigid.lastStruck < SAME_MOMENT;
+  }
+
+  /**
+   * Another player knocked, kicked or settled these props: take their state (#141). When both hit one at the same moment
+   * the `first` player's hit stands for everyone. `historical`: what lay about when the two met; `first` keeps its own.
+   */
+  receive(list: readonly PropWire[], now: number, first = false, historical = false): void {
+    for (const s of list) {
+      if (!usable(s)) continue;
+      const b = this.bodies.find((x) => x.id === s.id);
+      if (!b || !b.knockable) continue;
+      if (this.justStruck(b, now) && (first || s.asleep)) continue;
+      if (historical && first && b.knockedUntil > 0) continue;
+      const r = b.rest;
+      b.rigid ??= makeRigidProp(r.x, r.y, r.z, r.yaw, r.w, r.h, r.d, PROP_ASSETS[b.asset].mass ?? 40);
+      Object.assign(b.rigid, { pos: { ...s.pos }, vel: { ...s.vel }, q: { ...s.q }, ang: { ...s.ang }, asleep: s.asleep === true, calmFor: 0, awakeFor: 0, lastStruck: now });
+      // 0 means standing, and a new game's clock starts there
+      b.knockedUntil = Math.max(1e-6, now + clamp(s.remainingSec, 0, RESPAWN_SEC));
+      b.mine = false;
+      this.outgoing.delete(b.id);
+    }
+    if (list.length) this.solidCache = null;
+  }
+
+  /** The host stood these props back up (#141) */
+  standUp(ids: readonly string[], now: number): void {
+    for (const id of ids) {
+      const b = this.bodies.find((x) => x.id === id);
+      if (!b || b.knockedUntil === 0 || this.justStruck(b, now)) continue;
+      b.knockedUntil = 0;
+      b.rigid = null;
+      b.mine = false;
+    }
+    if (ids.length) this.solidCache = null;
   }
 
   /** Debris still moving (renderers redraw these every frame) */
@@ -171,7 +258,7 @@ export class PropField {
   blockVehicles(vehicles: readonly CarBody[]): void {
     for (const v of vehicles) {
       for (const b of this.bodies) {
-        if (b.knockedUntil > 0) continue;
+        if (b.knockedUntil > 0 || (v.unshared && b.knockable)) continue;
         const mtv = carOverlap(v, b.box, 0);
         if (!mtv) continue;
         v.pos.x += mtv.nx * mtv.depth;
@@ -187,15 +274,23 @@ export class PropField {
     }
   }
 
-  /** Stand knocked props back up once their time is up and nothing stands in their footprint */
-  respawn(now: number, occupants: readonly Mover[], radius = 1.9): void {
+  /**
+   * Stand knocked props back up once their time is up and nothing stands in their footprint. Returns their ids.
+   * In a room only the host does this and tells the others (#141), so they all stand up together.
+   */
+  respawn(now: number, occupants: readonly Pick<Mover, 'pos'>[], radius = 1.9): string[] {
+    const up: string[] = [];
     for (const b of this.bodies) {
       if (b.knockedUntil === 0 || now < b.knockedUntil) continue;
       if (occupants.some((o) => overlaps(b.box, o.pos.x, o.pos.y, o.pos.z, radius, 2))) continue;
       b.knockedUntil = 0;
       b.rigid = null;
+      b.mine = false;
+      this.outgoing.delete(b.id);
       this.solidCache = null;
+      up.push(b.id);
     }
+    return up;
   }
 }
 
