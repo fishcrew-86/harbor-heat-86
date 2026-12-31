@@ -8,7 +8,7 @@ import { TownTime } from './townTime';
 import type { BotBulletWire, CopHitWire, LockNoise, OfficerHitWire, ShotWire } from '../../../server/types';
 import { RACK_CARS, wreckedCarPrompt } from './wreckedCar';
 import { parkOwnTowTruck, pressWreckerYard, wreckerYardPrompt } from './wreckerYard';
-import { Towing } from './towing';
+import { HOOK_REACH, Towing } from './towing';
 import type { PlayerSession } from './playerSession';
 import type { SavedSession } from './savedSession';
 import type { SimCommand, SimContext, SimFeatureModule } from './featureModule';
@@ -661,7 +661,7 @@ export class GameSimulation {
   /** What friends placed in their Hideouts (#721) */
   public readonly sharedPlaced = new SharedPlaced();
   /** The tow truck's winch and what is on it (#865) */
-  public readonly towing = new Towing();
+  public readonly towing = new Towing(() => this.props);
   /** Thrown off your feet by a vehicle (#719) */
   public readonly knockdown = new PlayerKnockdown();
   /** Holding [E] over a friend on the ground (#753) */
@@ -4100,7 +4100,8 @@ export class GameSimulation {
       if (v.trunkOpen && v.driverId && Math.abs(v.speed) > 2.5) v.trunkOpen = false;
     }
 
-    const winch = this.towing.step(local, input, this.vehicles, this.city, activeColliders, dt);
+    const winch = this.towing.step(local, input, this.vehicles, this.city, activeColliders, dt,
+      (car) => this.agents.some((a) => a.id === car.driverId && a.isBot && a.alive)); // they stand on the brakes
     if (winch) this.sandbox.pushEvent(winch.text, winch.tone);
 
     this.props.blockVehicles(this.vehicles.map(carBody));
@@ -5845,26 +5846,41 @@ export class GameSimulation {
 
   /** Pull the driver out and take the wheel. Whoever sees it phones it in, and so does the driver once clear. */
   private stealFromTraffic(local: AgentState): boolean {
-    const car = this.trafficToSteal(local);
-    if (!car) return false;
+    const car = this.trafficToSteal(local), stolen = car && this.outOfTraffic(local, car);
+    if (!stolen) return false;
+    stolen.driverId = local.id;
+    this.addCrimeHeat(1, 'You were seen stealing a car', 'witness');
+    Object.assign(local, { vehicleId: stolen.id, insideBuildingId: null, pos: { ...stolen.pos }, yaw: stolen.yaw, aiming: false });
+    const way = this.pinChopShop() ? 'pinned on your map' : 'way there: phone [P], Journal';
+    this.sandbox.pushEvent(`You took the ${civilianCarName(stolen.archetype)}. The chop shop in the Outskirts pays $${chopPay(stolen).toLocaleString()} Clean Cash for it · ${way}`, 'gold');
+    return true;
+  }
+
+  /** A slow car in traffic whose front or back the tow hook in your hands reaches (#865) */
+  private trafficToHook(local: AgentState) {
+    const car = this.towing.carrying(local, this.vehicles) && !this.towing.target(local, this.vehicles) && this.trafficToSteal(local);
+    if (!car) return null;
+    const half = VEHICLE_ARCHETYPES[trafficKind(car.id)].length / 2;
+    const ends = [half, -half].map((m) => ({ x: car.pos.x + Math.sin(car.yaw) * m, z: car.pos.z + Math.cos(car.yaw) * m }));
+    return ends.some((e) => Math.hypot(e.x - local.pos.x, e.z - local.pos.z) < HOOK_REACH) ? car : null;
+  }
+
+  /** Makes a car in traffic a real one that is yours by theft, with its driver out on the street */
+  private outOfTraffic(local: AgentState, car: import('./traffic').TrafficFleet['cars'][number]): VehicleState | null {
     const kind = trafficKind(car.id), pos = { ...car.pos }, { yaw, health } = car;
     const people = this.population?.people.map((p) => p.pos) ?? [];
     const seen = (p: Vec3) => this.inPlayerView(local, p), friendSees = this.friendSees();
-    if (!this.traffic!.replace(car, pos, [...this.vehicles.map((v) => v.pos), ...people], (p) => seen(p) || friendSees(p))) return false;
+    if (!this.traffic!.replace(car, pos, [...this.vehicles.map((v) => v.pos), ...people], (p) => seen(p) || friendSees(p))) return null;
     const towed = carsToTow(this.vehicles.filter((v) => !this.towing.towedBy(v, this.vehicles)), this.items, local.pos, seen);
     this.vehicles = this.vehicles.filter((v) => !towed.includes(v));
     // a resumed session (#565) can bring back stolen cars from before the count started
     do this.carsStolen++; while (this.vehicles.some((v) => v.id === stolenCarId(this.carsStolen)));
     this.spawnVehicle({ id: stolenCarId(this.carsStolen), kind: 'street_car', archetype: kind, x: pos.x, z: pos.z, baseY: pos.y, yaw, label: `Stolen ${civilianCarName(kind)}` });
     const stolen = this.vehicles[this.vehicles.length - 1];
-    Object.assign(stolen, { color: trafficPaint(car.id), isStolen: true, driverId: local.id, ownerId: local.id, health: health ?? stolen.maxHealth });
-    this.addCrimeHeat(1, 'You were seen stealing a car', 'witness');
+    Object.assign(stolen, { color: trafficPaint(car.id), isStolen: true, ownerId: local.id, health: health ?? stolen.maxHealth });
     // the driver's door is on the car's left, which is +x
     this.population?.throwOut({ x: pos.x + Math.cos(yaw) * 1.6, y: pos.y, z: pos.z - Math.sin(yaw) * 1.6 }, pos);
-    Object.assign(local, { vehicleId: stolen.id, insideBuildingId: null, pos: { ...pos }, yaw, aiming: false });
-    const way = this.pinChopShop() ? 'pinned on your map' : 'way there: phone [P], Journal';
-    this.sandbox.pushEvent(`You took the ${civilianCarName(kind)}. The chop shop in the Outskirts pays $${chopPay(stolen).toLocaleString()} Clean Cash for it · ${way}`, 'gold');
-    return true;
+    return stolen;
   }
 
   /** Any non-personal (or stolen) road vehicle can be stripped at the chop shop */
@@ -5928,6 +5944,11 @@ export class GameSimulation {
 
   /** [E] at a tow truck's winch or with its hook in hand. Someone else's car on the hook is a stolen one (#865). */
   private workWinch(local: AgentState): boolean {
+    const inTraffic = this.trafficToHook(local);
+    if (inTraffic && this.outOfTraffic(local, inTraffic)) {
+      this.addCrimeHeat(1, 'You were seen hooking up someone else’s car', 'witness');
+      this.pinChopShop();
+    }
     const did = this.towing.press(local, this.vehicles, this.handsFull(local));
     if (!did) return false;
     if (did.news) this.sandbox.pushEvent(did.news.text, did.news.tone);
@@ -6813,6 +6834,8 @@ export class GameSimulation {
     const locked = lockedDoorAhead(this.doors, this.localDoorUser(local));
     if (locked && takesCard(locked.def)) return `LOCKED: the ${locked.def.label} needs a staff badge or a Cloned Keycard, sold on your laptop`;
 
+    const inTraffic = this.trafficToHook(local);
+    if (inTraffic) return `[E] Hook the ${civilianCarName(trafficKind(inTraffic.id))} · the driver is inside`;
     const winch = this.towing.prompt(local, this.vehicles, this.handsFull(local));
     if (winch && !local.vehicleId) return winch;
     if (this.atRoomPanel(local)) return '[E] Open secret panel · closes in 10s';

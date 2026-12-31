@@ -230,7 +230,7 @@ export class CameraRig {
   private focusNearK = 0;
   /** Set per frame by the game: the local player is carrying bulk cargo (a pallet) in front of them. */
   public carryingBulk = false;
-  /** What the tow truck you drive has up on its lift (#865): the chase camera makes room for it */
+  /** What the tow truck you drive has behind it, and how far back that reaches (#865): the chase camera makes room for it */
   public towed: { id: string; length: number } | null = null;
   private towRoom = 0;
   /** Smoothed 0..1 weight of the carry framing: the lens swings out to a three-quarter view of the load. */
@@ -1089,7 +1089,7 @@ export class CameraRig {
         this.towRoom = prevFrame === 'chase' ? this.towRoom + (room - this.towRoom) * (1 - Math.exp(-1.8 * dt)) : room;
         const dist = 3.6 + vehL * 0.95 + sk2 * 0.9 + span * 0.85 + this.towRoom * 0.7;
         const height = vehH + 1.95 + vehL * 0.2 - sk2 * 0.35 + span * 0.2 + this.towRoom * 0.2;
-        const ahead = 12 + vehL * 0.6 + sk * 12;
+        const ahead = 12 + vehL * 0.6 + sk * 12 - this.towRoom * 0.7;
         // Alt free-look (#138): once Alt is released the lens eases back behind the car.
         if (prevFrame !== 'chase') this.carLookYaw = this.carLookPitch = 0;
         if (!this.carLookHeld) {

@@ -105,6 +105,7 @@ export function stepBoatPhysics(
   }
 
   v.grounded = true;
+  v.ashore = undefined;
   v.airTime = 0;
   v.lastLaunchPos = null;
   v.lastSafePos = { x: v.pos.x, y: city.waterY + DRAFT, z: v.pos.z };

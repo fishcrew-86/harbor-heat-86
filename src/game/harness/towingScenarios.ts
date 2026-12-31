@@ -14,7 +14,7 @@ function expect(ok: unknown, message: string): asserts ok {
 const gap = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 
 /** A tow truck on the open road where your own car starts, with something parked `back` metres behind it, nose towards it */
-function yard(kind: VehicleArchetypeId = 'sedan', back = 11, change: Partial<VehicleState> = {}) {
+export function yard(kind: VehicleArchetypeId = 'sedan', back = 11, change: Partial<VehicleState> = {}) {
   const h = new AgentHarness(), { sim } = h;
   const me = sim.getLocalAgent(), own = sim.getLocalVehicle()!;
   const at = { ...own.pos }, yaw = own.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw);

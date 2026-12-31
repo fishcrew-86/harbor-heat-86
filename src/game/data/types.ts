@@ -590,6 +590,8 @@ export interface VehicleState {
   garbageArmBinId?: string;
   /** The tow truck's winch, hook and wheel-lift (#865) */
   winch?: WinchState;
+  /** A boat hauled out of the water (#865) */
+  ashore?: boolean;
   trunkSlots: string[];
   /** Active stowed cargo mass in kg (#7), synced from trunkSlots */
   cargoMassKg?: number;

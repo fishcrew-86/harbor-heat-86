@@ -1890,8 +1890,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         ? { ...me, yaw: me.yaw - mouseLookX * LOOK_SENS_X, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, me.pitch - mouseLookY * LOOK_SENS_Y)) }
         : me;
     cameraRig.knockedDown = sim.knockdown.down;
-    const onLift = simVeh?.winch?.mode === 'lifted' ? sim.towing.load(simVeh, sim.vehicles)?.car : undefined;
-    cameraRig.towed = onLift ? { id: onLift.id, length: VEHICLE_ARCHETYPES[onLift.archetype].length } : null;
+    cameraRig.towed = simVeh ? sim.towing.trailing(simVeh, sim.vehicles) : null;
     cameraRig.update(viewAgent, localVeh, sim.vehicles[0] && poses.vehicle(sim.vehicles[0]), frameDt);
     leanToLock(viewAgent, frameDt);
     updateStreetLife();
