@@ -7,7 +7,8 @@ import type { AgentState, Vec3 } from '../data/types';
 import type { DoorState } from '../sim/doors';
 import type { StoreHeist } from '../sim/storeHeist';
 import type { ItemRig } from './entityMeshes';
-import { AlarmRig, block, closedSigns, DrillRig, join, prop, stone, tinted } from './heistRigs';
+import { AlarmRig } from './alarmRig';
+import { block, closedSigns, DrillRig, join, prop, stone, tinted } from './heistRigs';
 import { holdStill } from './nearDetail';
 
 /** What a Gem Exchange robbery changes (#558), drawn and heard from its shared state: cases, safe, drill, alarm box, loose bags, CLOSED signs */
@@ -90,7 +91,7 @@ export class StoreHeistFx {
       ...Array.from({ length: 6 }, (_, i) => block(i % 2 ? 0x5f8a55 : 0x76a368, 0.18, 0.06, 0.1, -0.22 + (i % 3) * 0.21, 0.665 + Math.floor(i / 3) * 0.065, 0.02)),
       ...GEMS.map((c, i) => stone(c, 0.05, -0.24 + i * 0.12, 0.68, 0.16)),
     ]), this.solid);
-    this.alarm = new AlarmRig(this.solid);
+    this.alarm = new AlarmRig();
     this.drill.root.position.set(0, 0.15, 0.88); // its bit against the door, its back to you
     this.drill.root.rotation.y = Math.PI;
     this.safe.add(prop(safeUrl, (m) => { this.safeDoor = m.getObjectByName('door'); const dial = m.getObjectByName('dial'); if (dial) this.safeDoor?.attach(dial); }), this.loot, this.drill.root);
@@ -120,7 +121,7 @@ export class StoreHeistFx {
   private facts() {
     const s = this.store.state;
     return { visit: s.visit, broken: s.cases.map((c) => c.broken), small: s.cases.map((c) => c.small), tray: s.cases.map((c) => c.tray), open: s.safe.open, loot: s.safe.loot,
-      drill: Boolean(s.drill), jammed: Boolean(s.drill?.jammed), cut: s.alarm.cut, bags: s.bags.length, tied: s.crew.filter((n) => n.pose === 'tied').length };
+      drill: Boolean(s.drill), jammed: Boolean(s.drill?.jammed), bags: s.bags.length, tied: s.crew.filter((n) => n.pose === 'tied').length };
   }
 
   update(time: number, me: AgentState): void {
@@ -164,7 +165,7 @@ export class StoreHeistFx {
     this.loot.visible = s.safe.loot;
     this.drill.update(time, dt, s.drill, Math.max(0, Math.ceil(GEM.drillSec - s.safe.drilled)));
 
-    this.alarm.update(time, ease, places.boxes[s.box], s.alarm.cut, store.ringing || store.stage === 'alarm_delay');
+    this.alarm.update(time, dt, places.boxes[s.box], s.seed, s.alarm, store.ringing || store.stage === 'alarm_delay', (id, loud) => play(id, places.boxes[s.box], 12, loud));
 
     for (const [id, g] of this.bags) if (!s.bags.some((b) => b.id === id)) { this.root.remove(g); this.bags.delete(id); }
     for (const b of s.bags) {
@@ -195,7 +196,6 @@ export class StoreHeistFx {
     if (now.drill && !was.drill) play('gem_drill_fit', places.safe, 18);
     if (now.jammed && !was.jammed) play('gem_drill_jam', places.safe, 45);
     if (now.open !== was.open) play(now.open ? 'gem_safe_open' : 'gem_safe_shut', places.safe, 28);
-    if (now.cut && !was.cut) play('gem_snip', places.boxes[s.box], 12);
     if (now.tied > was.tied) play('gem_tie', this.store.state.crew.find((n) => n.pose === 'tied')!.pos, 10);
     // the running sounds are short takes that overlap, each as loud as it is from where you stand now
     const every = (key: 'drill' | 'bell' | 'beep', sec: number, go: () => void) => {

@@ -1,9 +1,10 @@
 import { BOX_SPOTS, CASE_SIZE, GEM, GEM_ID, gemPlaces, type GemPlaces } from '../data/jewelryHeist';
 import type { CityConfig, Vec3 } from '../data/types';
 import { compareStores } from '../../../server/storeRank';
-import { createBigScoreHeist, stepHeistEngine, triggerHeistDetection, type HeistRunState } from './heistEngine';
+import { createBigScoreHeist, stepHeistEngine, triggerHeistDetection } from './heistEngine';
 import type { HeistJob, HostedHeist } from './robberyBase';
 import { member, StoreCrew, type CrewMember, type CrewWorld } from './storeCrew';
+import { boxLabel, openLid, snipWire, type AlarmWires } from './wirePanel';
 
 /**
  * Robbing the Harbor Gem Exchange (#558). One plain `StoreState` holds the whole robbery. Only the host changes it:
@@ -23,7 +24,7 @@ export interface StoreState {
   cases: { broken: boolean; small: boolean; tray: boolean }[];
   safe: { open: boolean; loot: boolean; /** Seconds drilled */ drilled: number; /** Where the drill still jams */ jams: number[] };
   drill: { by: string; jammed: boolean } | null;
-  alarm: { run: HeistRunState; cut: boolean; jammed: boolean; /** Seconds the bell has rung */ rung: number };
+  alarm: AlarmWires & { jammed: boolean; /** Seconds the bell has rung */ rung: number };
   /** Loose loot inside or in the alley */
   bags: { id: number; value: number; pos: Vec3 }[];
   nextBag: number;
@@ -44,7 +45,8 @@ export type StoreGrant = { seq: number; to: string; value: number } & (
 
 export type StoreAct =
   | { do: 'smash' | 'small' | 'tray'; i: number }
-  | { do: 'fit' | 'fix' | 'safe' | 'cut' | 'jam' }
+  | { do: 'fit' | 'fix' | 'safe' | 'lid' | 'jam' }
+  | { do: 'snip'; i: number }
   | { do: 'drop'; pos: Vec3; value: number }
   | { do: 'bag'; i: number }
   | { do: 'cover' | 'tie'; npc: string }
@@ -280,12 +282,8 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
         s.safe.loot = false;
         this.grant(from, { kind: 'bag', value: GEM.safePay });
         return true;
-      case 'cut':
-        if (s.alarm.cut || this.ringing) return false;
-        s.alarm.cut = true;
-        s.alarm.run.escalation = 'quiet';
-        s.alarm.run.alarmGraceSec = 0;
-        return true;
+      case 'lid': return openLid(s.alarm, () => this.warn());
+      case 'snip': return snipWire(s.alarm, s.seed, act.i, () => this.warn()) !== null;
       case 'jam':
         if (s.alarm.jammed || this.stage !== 'alarm_delay') return false;
         s.alarm.jammed = true;
@@ -422,7 +420,7 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
       if (s.alarm.cut) return null;
       if (this.ringing) return { key: 'late', label: 'Too late: the alarm has gone out', sec: 0 };
       if (!me.belt.cutters) return { key: 'nocut', label: 'Alarm box: bring Wire Cutters', sec: 0 };
-      return masked({ key: 'cut', label: 'Hold to cut the alarm wires', sec: GEM.cutSec, act: { do: 'cut' } });
+      return masked({ key: 'wires', label: boxLabel(s.alarm, false), sec: 0, act: { do: 'lid' }, wires: { at: places.boxes[s.box], byHand: false } });
     });
     return best;
   }
