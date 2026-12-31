@@ -899,20 +899,22 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
   (arm.userData.elbow as THREE.Group).quaternion.setFromUnitVectors(down, fore.applyQuaternion(arm.quaternion.clone().invert()));
 }
 
-/** The Security Panel Guidebook: a ring binder with a paper edge and a yellow warning label */
+/** The Security Panel Guidebook: a wire-bound manual, with a tab for each building and three wires on its cover label */
 function createGuidebook(): ItemRig {
   const root = new THREE.Group();
-  const part = (w: number, h: number, d: number, color: number, x = 0, y = 0) => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
-    mesh.position.set(x, y, 0);
+  const part = (w: number, h: number, d: number, color: number, x = 0, y = 0, z = 0, geometry: THREE.BufferGeometry = new THREE.BoxGeometry(w, h, d)) => {
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ color }));
+    mesh.position.set(x, y, z);
     mesh.castShadow = true;
     root.add(mesh);
   };
-  part(0.24, 0.012, 0.32, 0x2b4a6f, 0, -0.026);
-  part(0.22, 0.04, 0.3, 0xece5d2, 0.006);
-  part(0.24, 0.012, 0.32, 0x2b4a6f, 0, 0.026);
-  part(0.016, 0.064, 0.32, 0x22395a, -0.12);
-  part(0.12, 0.004, 0.08, 0xf0c83c, 0.01, 0.034);
+  const cover = 0x2a3a5e, paper = 0xebe1c8, ink = 0x22304f, red = 0xb3392b;
+  for (const y of [-0.018, 0.018]) part(0.24, 0.007, 0.32, cover, 0, y);
+  part(0.226, 0.029, 0.304, paper, 0.002);
+  [red, 0xc9b98f, 0xc9b98f].forEach((color, i) => part(0.03, 0.005, 0.05, color, 0.128, 0.009 - i * 0.009, -0.1 + i * 0.062));
+  for (let i = 0; i < 11; i++) part(0, 0, 0, 0xc3c9d2, -0.112, 0, -0.14 + i * 0.028, new THREE.TorusGeometry(0.025, 0.0032, 6, 14));
+  part(0.14, 0.002, 0.13, paper, 0.012, 0.0225, -0.03);
+  for (const [i, color] of [ink, red, ink].entries()) part(0.1, 0.002, 0.012, color, 0.012, 0.0238, -0.062 + i * 0.032);
   return { root, bounds: new THREE.Box3().setFromObject(root) };
 }
 

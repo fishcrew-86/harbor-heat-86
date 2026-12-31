@@ -1,11 +1,70 @@
-.gb-book { display: flex; gap: 2px; padding: 14px; background: #2b4a6f; border-radius: 10px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55); }
-.gb-page { width: 190px; padding: 14px 10px 18px; background: #ece5d2; color: #1a1c20; text-align: center; }
-.gb-book .gb-page h3 { color: #1a1c20; margin: 0 0 8px; font-size: 15px; letter-spacing: 0.04em; text-transform: uppercase; }
-.gb-wires { display: flex; justify-content: center; gap: 4px; margin-bottom: 10px; }
-.gb-wires b { width: 6px; height: 22px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); }
-.gb-page ol { margin: 0; padding: 0; list-style: none; }
-.gb-page li { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 4px 0; }
-.gb-page li + li { border-top: 1px dashed #a89f88; }
-.gb-page em { font: 700 26px/1 Georgia, serif; font-style: normal; color: #9c2f22; }
-.gb-page img { width: 64px; height: 64px; }
-.gb-foot { margin-top: 10px; }
+/* The Security Panel Guidebook (#888): a wire-bound manual lying open. Everything is in em, so the whole book scales with the window. */
+.sr-modal.is-security_manual { width: max-content; max-width: none; font-size: min(15px, 1.6vw); }
+.gb-book {
+  position: relative; width: 56em; height: 36.6em; margin: 0 auto; padding: .9em 1.1em; border-radius: 1.1em;
+  background: radial-gradient(circle at 0 0, #8d9bb8 .5em, #0000 1.3em), radial-gradient(circle at 100% 100%, #8d9bb8 .4em, #0000 1.2em), radial-gradient(circle at 100% 0, #7584a6 .3em, #0000 1em), linear-gradient(90deg, #0000 48.6%, #0d162b88 49.6% 50.4%, #0000 51.4%), radial-gradient(120% 90% at 30% 0, #3d5078, #2a3a5e 55%, #1f2c4a);
+  box-shadow: inset 0 0 0 .1em #52658d, inset 0 0 .5em .1em #16203a, 0 .25em 0 #141d35;
+}
+.gb-spread { position: relative; display: flex; width: 100%; height: 100%; perspective: 130em; }
+.gb-spread::after { content: ''; position: absolute; z-index: 1; top: 100%; left: calc(50% - .7em); width: 1.4em; height: .5em; background: linear-gradient(#a8966d 25%, #cdbf9d 25% 70%, #8f7e58 70%); }
+.gb-page {
+  position: relative; flex: 1; min-width: 0; overflow: hidden; background-color: #ebe1c8;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .42 0 0 0 0 .32 0 0 0 0 .16 0 0 0 .55 -.2'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23g)' opacity='.45'/%3E%3C/svg%3E");
+}
+/* age round the edges, and the page falling away into the rings */
+.gb-page::after { content: ''; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 3.4em #a8803a3d, inset 0 0 .5em #8a642c40; }
+.gb-left { border-radius: .7em 0 0 .7em; }
+.gb-right { border-radius: 0 .7em .7em 0; }
+.gb-left::after { background: linear-gradient(270deg, #33261259, #33261214 8%, #0000 20%, #fff2 45%, #0000 75%); }
+.gb-right::after { background: linear-gradient(90deg, #33261259, #33261214 8%, #0000 20%, #fff2 45%, #0000 75%); }
+/* the pages underneath: more on the left the further in you are */
+.gb-spread > .gb-left, .gb-spread > .gb-right { overflow: visible; }
+.gb-spread > .gb-left { box-shadow: -.12em .12em #a8966d, -.2em .2em #ded2b4, -.32em .32em #a8966d, calc(var(--turned) * -.14em - .26em) .42em #ded2b4, calc(var(--turned) * -.14em - .36em) .52em #8f7e58, -.4em .8em .9em #0008; }
+.gb-spread > .gb-right { box-shadow: .12em .12em #a8966d, .2em .2em #ded2b4, .32em .32em #a8966d, calc(var(--left) * .14em + .26em) .42em #ded2b4, calc(var(--left) * .14em + .36em) .52em #8f7e58, .4em .8em .9em #0008; }
+.is-screen .gb-page svg { display: block; width: 100%; height: 100%; stroke: none; stroke-linejoin: round; font-family: var(--hh-label); font-weight: 700; }
+
+/* twin wire loops, through a square hole in each page */
+.gb-rings { position: absolute; z-index: 5; inset: 1.1em 0; left: calc(50% - 1.7em); width: 3.4em; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
+.gb-rings i { position: relative; height: 1.05em; background: linear-gradient(90deg, #1b2336 0 .72em, #0000 .72em calc(100% - .72em), #1b2336 calc(100% - .72em)); border-radius: .18em; }
+.gb-rings i::before, .gb-rings i::after { content: ''; position: absolute; left: .3em; right: .3em; height: .3em; border-radius: .3em; background: linear-gradient(90deg, #59616f, #e9edf2 28%, #fff 42%, #a7aebb 66%, #4d5564); box-shadow: 0 .14em .16em #0007; }
+.gb-rings i::before { top: .14em; }
+.gb-rings i::after { bottom: .14em; }
+
+/* thumb tabs, on the side their page is */
+.is-screen .gb-tab {
+  position: absolute; z-index: 0; right: -2.1em; top: calc(3.4em + var(--i) * 5.4em); display: grid; place-items: center; width: 4.2em; height: 4.6em; padding: 0 .1em 0 1.4em;
+  border-radius: 0 .8em .8em 0; background: #c9b98f; box-shadow: inset 0 0 0 .1em #8f7e58, 0 .2em .3em #0006;
+}
+.is-screen .gb-tab.gb-turned { right: auto; left: -2.1em; padding: 0 1.4em 0 .1em; border-radius: .8em 0 0 .8em; }
+.is-screen .gb-tab.is-on { background: #b3392b; box-shadow: inset 0 0 0 .1em #7c2419, 0 .2em .3em #0006; }
+.is-screen .gb-tab:active { transform: none; }
+.is-screen .gb-tab svg { width: 1.9em; stroke: #22304f; }
+.is-screen .gb-tab.is-on svg { stroke: #f7f0de; }
+
+.gb-under { position: absolute; z-index: 1; inset: 0; display: flex; }
+.gb-under > * { flex: none; width: 50%; }
+.gb-under > .gb-right { margin-left: 50%; }
+.gb-leaf { position: absolute; z-index: 2; top: 0; bottom: 0; width: 50%; transform-style: preserve-3d; animation: .42s cubic-bezier(.45, .05, .4, 1) forwards; }
+.gb-leaf > .gb-page { position: absolute; inset: 0; backface-visibility: hidden; }
+.gb-leaf > .gb-page:last-child { transform: rotateY(180deg); }
+.gb-leaf-on { left: 50%; transform-origin: 0 50%; animation-name: gb-on; }
+.gb-leaf-back { left: 0; transform-origin: 100% 50%; animation-name: gb-back; }
+@keyframes gb-on { to { transform: rotateY(-180deg); } }
+@keyframes gb-back { to { transform: rotateY(180deg); } }
+
+/* what the keys do: the HUD's own small strip, not a slab */
+.gb-keys { display: flex; justify-content: center; gap: 8px; margin-top: 16px; font-size: 15px; }
+.is-screen .gb-keys button, .is-screen .gb-keys button.is-main { width: auto; min-width: 44px; margin: 0; padding: 7px 13px; background: #23232e; color: #f2eff7; font-size: 15px; box-shadow: inset 0 1px #6b697c, 0 3px #11111b; }
+.is-screen .gb-keys button:disabled { visibility: hidden; }
+.gb-keys .is-main kbd { background: #f2eff7; color: #141529; font-size: 13px; padding: 2px 7px; }
+.is-security_manual .is-foot { position: absolute; top: 100%; left: 0; right: 0; }
+.is-security_manual .is-foot:has(.is-note:empty) { display: none; }
+
+/* too narrow for a spread: the manual folded back on its rings, answer up */
+@media (max-width: 640px) {
+  .sr-modal.is-security_manual { font-size: min(16px, 2.95vw); }
+  .gb-book { width: 28.6em; padding-left: 1.7em; background: radial-gradient(120% 90% at 30% 0, #3d5078, #2a3a5e 55%, #1f2c4a); }
+  .gb-spread > .gb-left { display: none; }
+  .gb-rings { left: -1.7em; }
+  .is-screen .gb-tab.gb-turned { left: auto; right: -2.1em; padding: 0 .1em 0 1.4em; border-radius: 0 .8em .8em 0; }
+}

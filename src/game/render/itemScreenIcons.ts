@@ -43,7 +43,7 @@ export const ICONS: Record<string, string> = {
   record_freight: 'M1 16V4h13v12z M14 8h5l4 5v3h-9 M6 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M18 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M4 10h7 M9 7.500l2.500 2.500-2.500 2.500',
   corkboard: 'M2 4h20v16H2z M5 8h5v6H5z M14 10h5v6h-5z M7.5 8l9 2',
   laptop: 'M5 4h14v11H5z M2 19h20l-3-4H5z',
-  security_manual: 'M5 3h13v18H5z M8 3v18 M11 8h4 M11 12h4',
+  security_manual: 'M6 3h15v18H6z M3 6h5 M3 10h5 M3 14h5 M3 18h5 M11 7h7 M11 11c3 0 2 5 4 5h3',
   // goods and cars
   crate: 'M3 7h18v13H3z M3 7l3-4h12l3 4 M9 7v13 M15 7v13',
   cash: 'M2 6h20v12H2z M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M5 9v6 M19 9v6',

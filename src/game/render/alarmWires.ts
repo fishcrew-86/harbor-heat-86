@@ -106,15 +106,15 @@ const icon: Record<Socket, (c: CanvasRenderingContext2D) => void> = {
 };
 
 /** A socket's mark on its own, for the Guidebook's pages */
-export function socketPicture(label: Socket): string {
+export function socketPicture(label: Socket, ink: string): string {
   if (typeof document === 'undefined') return '';
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 120;
+  canvas.width = canvas.height = 240;
   const c = canvas.getContext('2d')!;
-  c.fillStyle = c.strokeStyle = '#1a1c20';
+  c.fillStyle = c.strokeStyle = ink;
   c.lineJoin = 'round';
-  c.translate(60, 60);
-  c.scale(1.12, 1.12);
+  c.translate(120, 120);
+  c.scale(2.3, 2.3);
   icon[label](c);
   return canvas.toDataURL();
 }
