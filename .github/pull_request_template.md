@@ -12,7 +12,7 @@
 - [ ] `npm run typecheck` passes (0 errors)
 - [ ] `npm run verify:spatial` passes (0 errors)
 - [ ] `npm run build` succeeds
-- [ ] `npm run test:scenarios` passes (add or update a scenario when you change a gameplay loop)
+- [ ] Scenarios for this change pass locally, and all of them pass on GitHub (add or update a scenario when you change a gameplay loop)
 - [ ] Scoped to **one issue** (`Closes #N` above); follow-ups go in a new PR
 - [ ] The developer saw the result and approved it (or moved on without tweaks) before this was marked ready
 - [ ] Player-facing change (visuals, HUD, motion, sound, feel, map): **blind reviewer** picked it, ≥90% confidence, no regressions (table below), or N/A for pure logic

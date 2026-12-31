@@ -4,10 +4,10 @@ import { inFenceBackRoom } from '../data/fenceShop';
 import { getHideoutFuseBoxWorldPos, getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos, type HideoutListing } from '../data/hideoutCatalog';
 import { ITEM_TEMPLATES } from '../data/itemConfig';
 import { resolveCityPlacementVec3 } from '../data/sites';
-import type { AgentState, FrontBusinessDef, ItemEntity, ItemKind, PrinterKind } from '../data/types';
+import type { AgentState, FrontBusinessDef, ItemEntity, ItemKind, LockedCrateKind, PrinterKind } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import {
-  BANK_WITHDRAWAL, FIRST_FRONT_DIRTY_MULTIPLIER, FRONT_REFUSES_AT_HEAT, IMPOUND_FEE, buyFrontBusiness, depositWallet, hiddenCashCap,
+  BANK_WITHDRAWAL, bankFrozen, cleanFunds, FIRST_FRONT_DIRTY_MULTIPLIER, FRONT_REFUSES_AT_HEAT, IMPOUND_FEE, buyFrontBusiness, depositWallet, hiddenCashCap,
   launderAtFront, payImpoundFee, payLoanSharkDebt, saveCareerToStorage, withdrawFromBank,
 } from '../modes/economy';
 import { flipBreaker, powerLimit, powerNow, poweredItems, raiseBreaker } from '../modes/coolerPower';
@@ -25,7 +25,7 @@ import { repairCost, type GameSimulation, type PrinterCard } from './simulation'
  */
 export type StationId =
   | 'laptop' | 'tool_locker' | 'key_rack' | 'corkboard' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer' | 'rat_pen' | 'fuse_box'
-  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk' | 'bait_shop';
+  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk' | 'bait_shop' | 'cracker';
 
 export interface Station {
   id: StationId;
@@ -91,7 +91,7 @@ const NAMES: Record<StationId, string> = {
   laptop: 'Laptop', tool_locker: 'Tool Locker', key_rack: 'Key Rack', corkboard: 'Corkboard', cash_stash: 'Cash Stash', hidden_safe: 'Hidden Safe', bed: 'Bed',
   fleet_screen: 'Fleet Screen', printer: 'Money Printer', rat_pen: 'Rat Pen', fuse_box: 'Fuse Box', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Harbor Credit Bank',
   fence: 'Fence', precinct: 'Impound window', keypad: 'For Sale Keypad', loan_shark: 'Loan Shark', trunk: 'Vehicle Trunk',
-  bait_shop: 'Bait Shop',
+  bait_shop: 'Bait Shop', cracker: 'The Cracker',
 };
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
@@ -113,7 +113,8 @@ export class ItemScreens {
     const found: Station[] = [];
     const add = (id: StationId, ref: string, at: { x: number; z: number }, home: boolean, name = NAMES[id]) => {
       const dx = at.x - me.pos.x, dz = at.z - me.pos.z, d = Math.hypot(dx, dz);
-      const aim = d < 0.5 ? 1 : (dx * Math.sin(me.yaw) + dz * Math.cos(me.yaw)) / d;
+      // what you stand on has no direction: it gives way to anything you face
+      const aim = d < 0.5 ? 0.4 : (dx * Math.sin(me.yaw) + dz * Math.cos(me.yaw)) / d;
       found.push({ id, ref, name, d, aim, home });
     };
     const car = sim.getLocalVehicle();
@@ -189,11 +190,13 @@ export class ItemScreens {
         add('fence', 'tunnel_truck', at, false, 'Tunnel Fence Truck');
       }
     }
+    if (sim.lockedCrates.atBench(me) && sim.lockedCrates.benchPrompt(me)) add('cracker', 'cracker', resolveCityPlacementVec3(sim.city, 'cracker'), false);
     const score = (s: Station) => s.aim * 1.5 - s.d / 3;
     return found.sort((a, b) => score(b) - score(a));
   }
 
   public openStation(s: Station): void {
+    if (s.id === 'cracker') return this.sim.lockedCrates.use(this.sim.getLocalAgent()); // no screen: the reel floats over his bench (#15)
     this.open = { id: s.id, ref: s.ref, atSec: this.sim.elapsedSec };
     this.put = false;
     this.turned = null;
@@ -261,6 +264,7 @@ export class ItemScreens {
       }
       case 'loan_shark': return `[E] ${s.name}${c.loanSharkDebt > 0 ? ` · you owe ${usd(c.loanSharkDebt)}` : ''}`;
       case 'bait_shop': return `[E] Shop at ${s.name}${baitShopNote(sim, me)}`;
+      case 'cracker': return sim.lockedCrates.benchPrompt(me) ?? '';
       case 'fence': return this.goods(me).length ? '[E] Show the Fence your goods' : '[E] Talk to the Fence';
       default: return `[E] ${s.name}`;
     }
@@ -349,7 +353,7 @@ export class ItemScreens {
           main('launder', amount ? `Launder ${usd(amount)}` : 'Launder',
             refuses ? 'Too hot. Lose the cops first' : !left ? 'Full for today. Come back tomorrow' : !amount && 'No Dirty Cash on you');
         } else {
-          const clean = c.cleanCash + c.bankCash >= def.costClean;
+          const clean = this.canPayClean(def.costClean);
           main('buy', `Buy · ${usd(def.costClean)} Clean`,
             !clean && 'Not enough Clean Cash — clean Dirty Cash at the Casino first', 'clean');
         }
@@ -362,7 +366,8 @@ export class ItemScreens {
         break;
       }
       case 'bank':
-        if (c.cleanCash > 0) main('deposit', `Deposit ${usd(c.cleanCash)}`);
+        if (bankFrozen(c)) main('deposit', 'Account frozen', 'Finish your community service first');
+        else if (c.cleanCash > 0) main('deposit', `Deposit ${usd(c.cleanCash)}`);
         else if (!this.put) main('withdraw', `Withdraw ${usd(Math.min(BANK_WITHDRAWAL, c.bankCash))}`, c.bankCash <= 0 && 'Your account is empty', String(BANK_WITHDRAWAL));
         break;
       case 'fence': {
@@ -382,7 +387,7 @@ export class ItemScreens {
         break;
       }
       case 'loan_shark': {
-        const owed = c.loanSharkDebt, have = c.cleanCash + c.bankCash;
+        const owed = c.loanSharkDebt, have = cleanFunds(c);
         if (owed > 0) main('pay', have >= owed ? `Pay it all · ${usd(owed)} Clean` : have > 0 ? `Pay ${usd(have)} · all you have` : 'Pay', have <= 0 && 'No Clean Cash');
         break;
       }
@@ -575,6 +580,7 @@ export class ItemScreens {
         const res = payImpoundFee(c, car);
         if (res.ok) {
           car.impounded = false;
+          sim.floatReleasedBoat(car);
           if (!sim.vehicles.some((v) => v.impounded && v.ownerId === me.id) && c.pinnedWaypoint?.label.startsWith('IMPOUND ·')) {
             c.pinnedWaypoint = null;
           }
@@ -605,7 +611,7 @@ export class ItemScreens {
   }
 
   private canPayClean(amount: number): boolean {
-    return this.sim.career.cleanCash + this.sim.career.bankCash >= amount;
+    return cleanFunds(this.sim.career) >= amount;
   }
 
   private heldCash(me: AgentState): number {

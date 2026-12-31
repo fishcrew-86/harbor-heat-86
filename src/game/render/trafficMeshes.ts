@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ROAD_LAYOUT } from '../data/roadLayout';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { TRAFFIC_KINDS, trafficKind, trafficPaint, type TrafficFleet } from '../sim/traffic';
+import { SMOKES_BELOW } from '../sim/vehiclePhysics';
+import { createDamageSmoke, SMOKE_ENGINE, type DamageSmoke } from './damageSmoke';
 
 type Kind = (typeof TRAFFIC_KINDS)[number];
 /** What a car shows inside when it's near (trafficDrivers.ts). Passed in, as it needs the crew's models and tests have none. */
@@ -77,6 +80,8 @@ export class TrafficMeshes {
   readonly root = new THREE.Group();
   private models: Partial<Record<Kind, ReturnType<typeof model>>> = {};
   private disposed = false;
+  /** The smoke of the cars that were shot (#750), by id: made the first time one needs it */
+  private readonly smokes = new Map<number, DamageSmoke>();
   private tyres: THREE.InstancedMesh;
   private hubs: THREE.InstancedMesh;
   private shade: THREE.InstancedMesh;
@@ -125,6 +130,7 @@ export class TrafficMeshes {
     const dark = hour < 6 || hour >= 18;
     for (const m of Object.values(this.models)) for (const batch of [...m.batches, ...(m.near ? [m.near.glass, m.near.seats, ...m.near.drivers] : [])]) batch.count = 0;
     let wheels = 0, shadows = 0;
+    for (const { group } of this.smokes.values()) group.visible = false;
     for (const car of cars) {
       const kind = trafficKind(car.id), m = this.models[kind];
       const old = car.previous, delta = car.yaw-old.yaw;
@@ -133,6 +139,7 @@ export class TrafficMeshes {
       if (camera && !this.frustum.intersectsSphere(this.bounds)) continue;
       const yaw = old.yaw + alpha*Math.atan2(Math.sin(delta), Math.cos(delta));
       const world = this.transform.makeRotationY(yaw).setPosition(x, 0, z);
+      this.smoke(car, x, z, yaw, seconds);
       const intent = car.change?.signal ?? (car.path.length-car.s < 22 ? car.path.turn : 0);
       const signal = (seconds + car.id*0.17) % 0.8 < 0.4 ? intent : 0;
       const inside = camera && this.cabin && this.bounds.center.distanceTo(camera.position) < this.cabin.range ? m?.near : null;
@@ -169,6 +176,22 @@ export class TrafficMeshes {
       o.instanceMatrix.needsUpdate = true;
       if (o.instanceColor) o.instanceColor.needsUpdate = true;
     }
+  }
+
+  /** A car that was shot smokes as any other does */
+  private smoke(car: TrafficFleet['cars'][number], x: number, z: number, yaw: number, seconds: number): void {
+    const kind = trafficKind(car.id), { maxHealth } = VEHICLE_ARCHETYPES[kind], health = car.health ?? maxHealth;
+    if (health >= maxHealth * SMOKES_BELOW) return;
+    let smoke = this.smokes.get(car.id);
+    if (!smoke) {
+      smoke = createDamageSmoke(SMOKE_ENGINE[kind], ROAD_LAYOUT[kind].roof);
+      this.smokes.set(car.id, smoke);
+      this.root.add(smoke.group);
+    }
+    smoke.group.visible = true;
+    smoke.group.position.set(x, 0, z);
+    smoke.group.rotation.y = yaw;
+    smoke.update({ health, maxHealth, disabled: health === 0, speed: car.speed }, seconds);
   }
 
   dispose() {

@@ -31,7 +31,7 @@
    - `npm run typecheck` — must pass with 0 TypeScript errors.
    - `npm run verify:spatial` — must pass with **0 spatial errors** (building overlaps, ramp crests, bridge clearances, spawns). It also checks that nothing Node runs (map data, sim, scenarios, server) imports a `.glb` or another browser-only file, even through another file (`npm run verify:headless`).
    - `npm run build` — must produce a clean Vite production bundle.
-   - `npm run test:scenarios` — headless gameplay scenarios must all pass.
+   - Scenarios — run the ones for what you changed (`npm run test:scenarios -- <words in their names>`), then push the draft PR: GitHub runs all of them on every push, and all must pass there. Don't run the whole suite on your PC; other agents are using it too.
 3. **No Direct Pushes to `main`:**
    - `main` is branch-protected. Always work on a feature branch (e.g., `feat/m1-cyberpunk-retheme`, `fix/plane-cargo-balance`) and open a Pull Request.
 4. **No Secrets or Local Machine Paths:**

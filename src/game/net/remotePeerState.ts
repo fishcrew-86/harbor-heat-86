@@ -220,7 +220,9 @@ export function buildSyntheticPeerAgent(motion: RemotePeerMotion, peer: PeerStat
     slots: [holding ? 'peer_item' : null, null, null],
     insideBuildingId: null,
     masked: Boolean(peer.masked),
+    serviceVest: Boolean(peer.serviceVest),
     maskUp: motion.maskUp,
     holdingUse: peer.holdingUse,
+    atWires: peer.atWires,
   };
 }

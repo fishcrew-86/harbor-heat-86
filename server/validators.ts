@@ -1,6 +1,8 @@
+import { MAX_CASH_GIFT } from './types';
 import type { OfficerHitWire, OfficerWire, RouletteWire } from './types';
 import { CREW_CALLS, CREW_SAY_MAX, PROPS_A_MESSAGE } from './types';
-import type { ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, HelicopterWire, LootWire, PeerStateWire, PlacedWire, PropWire, RoadblockWire, ShotWire, StoreActWire, StoreWire, TillsWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
+import type { BotBulletWire, CarRamWire, ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, HeistLootWire, HelicopterWire, LootWire, PeerStateWire, PlacedWire, PropWire, RoadblockWire, SeizedBagWire, ShotWire, StoreActWire, StoreWire, TillsWire, TownCarWire, TrafficBumpWire, TrafficWire, VaultWire, Vec3Wire } from './types';
+import { VAULT_BAGS } from './vaultRank';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -37,7 +39,23 @@ export function isValidId(raw: unknown): raw is string {
 
 const isMapId = (raw: unknown): raw is string => typeof raw === 'string' && MAP_ID_RE.test(raw);
 
-const FLAGS = ['masked', 'aiming', 'carryingBulk', 'heldSuppressed', 'keycard', 'labBadge'] as const;
+/** More than any vehicle has */
+const MAX_CAR_HEALTH = 1000;
+const isCarHealth = (v: unknown): v is number => isFiniteNum(v) && v >= 0 && v <= MAX_CAR_HEALTH;
+const carHealth = (v: unknown): { health?: number } => (isCarHealth(v) ? { health: v } : {});
+
+/** More than stand around town */
+const MAX_TOWN_CARS = 32;
+function validateTownCars(raw: unknown): TownCarWire[] {
+  const ids = new Set<string>();
+  return Array.isArray(raw) ? raw.slice(0, MAX_TOWN_CARS).flatMap((c) => {
+    if (!isMapId(c?.id) || !isCarHealth(c.health) || ids.has(c.id)) return [];
+    ids.add(c.id);
+    return [{ id: c.id, health: c.health }];
+  }) : [];
+}
+
+const FLAGS = ['masked', 'aiming', 'carryingBulk', 'heldSuppressed', 'keycard', 'labBadge', 'serviceVest', 'serviceFull', 'jailed', 'wantsOut'] as const;
 const MAX_SEATS = 8;
 const MAX_MASK_UP_SEC = 4;
 const isColor = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 0xffffff;
@@ -55,7 +73,7 @@ function validateCruiser(raw: unknown): CruiserWire | null {
   if (!c || !isMapId(c.id) || !isVec(c.pos, 10_000)) return null;
   if (!isFiniteNum(c.yaw) || !isFiniteNum(c.pitch) || !isFiniteNum(c.roll) || !isFiniteNum(c.speed) || Math.abs(c.speed) > 250) return null;
   const { x, y, z } = c.pos;
-  return { id: c.id, pos: { x, y, z }, yaw: c.yaw, pitch: c.pitch, roll: c.roll, speed: c.speed, siren: c.siren === true, ...(c.damaged === true ? { damaged: true } : {}) };
+  return { id: c.id, pos: { x, y, z }, yaw: c.yaw, pitch: c.pitch, roll: c.roll, speed: c.speed, siren: c.siren === true, ...(c.damaged === true ? { damaged: true } : {}), ...carHealth(c.health) };
 }
 
 /** Burst tyres: one bit for each of the four wheels, left out when they are all good */
@@ -70,7 +88,7 @@ function validateCopHit(raw: unknown): CopHitWire | null {
   if (!h || !isValidId(h.owner) || !isMapId(h.car) || (h.kind !== 'ram' && h.kind !== 'shot')) return null;
   if (!isFiniteNum(h.damage) || h.damage < 0 || h.damage > MAX_COP_HIT_DAMAGE || !isVec(h.at, 10_000) || !isVec(h.dv, MAX_COP_SHOVE)) return null;
   const vec = ({ x, y, z }: Vec3Wire) => ({ x, y, z });
-  return { owner: h.owner, car: h.car, kind: h.kind, damage: h.damage, at: vec(h.at), dv: vec(h.dv) };
+  return { owner: h.owner, car: h.car, kind: h.kind, damage: h.damage, ...(h.kind === 'shot' && isFiniteNum(h.driver) && h.driver >= 0 && h.driver <= h.damage ? { driver: h.driver } : {}), at: vec(h.at), dv: vec(h.dv) };
 }
 
 const MAX_BUMPS = 1_000_000;
@@ -132,7 +150,7 @@ function validateParked(raw: unknown): PeerStateWire['parked'] | null {
   if (!isFiniteNum(v.yaw) || !isFiniteNum(v.pitch) || !isFiniteNum(v.roll)) return null;
   const { x, y, z } = v.pos;
   const radio = validateRadio(v.radio);
-  return { archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ram: v.ram === true, ...tyres(v.flats), ...(radio && { radio }) };
+  return { archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ram: v.ram === true, ...(v.damaged === true ? { damaged: true } : {}), ...carHealth(v.health), ...tyres(v.flats), ...(radio && { radio }) };
 }
 
 function validateRadio(raw: unknown): { setting: string; sec: number } | null {
@@ -199,6 +217,7 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
       ram: car.ram === true, ...tyres(car.flats),
       steer: car.steer,
       damaged: car.damaged === true,
+      ...carHealth(car.health),
       ...(car.hasCrate === true ? { hasCrate: true } : {}),
       ...carNoise(car),
     };
@@ -207,11 +226,18 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (pin && isFiniteNum(pin.x) && isFiniteNum(pin.z) && Math.abs(pin.x) <= 10_000 && Math.abs(pin.z) <= 10_000) out.pin = { x: pin.x, z: pin.z };
   const parked = validateParked(p.parked);
   if (parked) out.parked = parked;
+  const crack = p.crack as Record<string, unknown> | null | undefined;
+  if (crack && isValidId(crack.kind) && Number.isInteger(crack.seed) && (crack.seed as number) >= 0 && (crack.seed as number) < 2 ** 32 && isFiniteNum(crack.sec) && crack.sec >= 0 && crack.sec < 60) {
+    out.crack = { kind: crack.kind, seed: crack.seed as number, sec: crack.sec };
+  }
+  const townCars = validateTownCars(p.townCars);
+  if (townCars.length) out.townCars = townCars;
   const maskUp = p.maskUp as Record<string, unknown> | null | undefined;
   if (maskUp && typeof maskUp.to === 'boolean' && isFiniteNum(maskUp.sec) && maskUp.sec >= 0 && maskUp.sec <= MAX_MASK_UP_SEC) out.maskUp = { to: maskUp.to, sec: maskUp.sec };
   const roulette = validateRoulette(p.roulette);
   if (roulette) out.roulette = roulette;
   if (p.holdingUse === true) out.holdingUse = true;
+  if (p.atWires === true) out.atWires = true;
   if (isValidId(p.heist)) out.heist = p.heist;
   if (p.heistHits && typeof p.heistHits === 'object') {
     const hits = Object.entries(p.heistHits).slice(0, MAX_HEIST_HITS).filter(([id, sec]) => isValidId(id) && isFiniteNum(sec) && sec > 0 && sec <= MAX_LOCKDOWN_SEC);
@@ -304,14 +330,47 @@ const isVec = (v: unknown, most: number): v is Vec3Wire => {
 };
 const isRounds = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 9999;
 
+/** The longest a seized duffel lies in town, and the most in one */
+const MAX_BAG_SEC = 300;
+const MAX_BAG_GOODS = 24;
+
+function validateHeistLoot(raw: unknown): HeistLootWire | null {
+  const l = raw as HeistLootWire | null | undefined;
+  if (!l || !isValidId(l.heist) || !isFiniteNum(l.epoch) || !isFiniteNum(l.visit) || !isFiniteNum(l.loot)) return null;
+  return { heist: l.heist, epoch: l.epoch, visit: l.visit, loot: l.loot, ...(l.rang === true ? { rang: true } : {}) };
+}
+
+function validateBag(raw: unknown): SeizedBagWire | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const b = raw as Record<string, unknown>;
+  if (!isFiniteNum(b.leftSec) || b.leftSec < 0 || b.leftSec > MAX_BAG_SEC || !isValidId(b.by) || !isNonEmptyStr(b.byName, 64)) return null;
+  if (!Array.isArray(b.goods) || !b.goods.length || b.goods.length > MAX_BAG_GOODS) return null;
+  const goods: SeizedBagWire['goods'] = [];
+  for (const g of b.goods as Record<string, unknown>[]) {
+    if (!g || typeof g !== 'object' || !isValidId(g.kind) || !isNonEmptyStr(g.label, 64) || !isFiniteNum(g.value) || g.value < 0 || g.value > MAX_LOOT_VALUE) return null;
+    const heistLoot = validateHeistLoot(g.heistLoot);
+    goods.push({
+      kind: g.kind, label: g.label, value: g.value,
+      ...(isRounds(g.ammo) ? { ammo: g.ammo } : {}),
+      ...(isRounds(g.spareAmmo) ? { spareAmmo: g.spareAmmo } : {}),
+      ...(g.suppressor === 'fitted' || g.suppressor === 'off' ? { suppressor: g.suppressor } : {}),
+      ...(heistLoot && { heistLoot }),
+    });
+  }
+  return { leftSec: b.leftSec, by: b.by, byName: b.byName, goods };
+}
+
 function validateLoot(raw: unknown): LootWire | null {
   if (!raw || typeof raw !== 'object') return null;
   const i = raw as Record<string, unknown>;
   if (!isValidId(i.id) || !isValidId(i.kind) || !isNonEmptyStr(i.label, 64)) return null;
   if (!isFiniteNum(i.value) || i.value < 0 || i.value > MAX_LOOT_VALUE || !isFiniteNum(i.yaw)) return null;
   if (!isVec(i.pos, 10_000) || !isVec(i.vel, 250)) return null;
+  const bag = i.bag === undefined ? null : validateBag(i.bag);
+  if (i.bag !== undefined && !bag) return null;
   const vec = ({ x, y, z }: Vec3Wire) => ({ x, y, z });
   return {
+    ...(bag ? { bag } : {}),
     id: i.id, kind: i.kind, label: i.label, value: i.value, pos: vec(i.pos), vel: vec(i.vel), yaw: i.yaw,
     ...(isRounds(i.ammo) ? { ammo: i.ammo } : {}),
     ...(isRounds(i.spareAmmo) ? { spareAmmo: i.spareAmmo } : {}),
@@ -332,7 +391,12 @@ function validateShot(raw: unknown): ShotWire | null {
   const hits: ShotWire['hits'] = [];
   for (const hit of s.hits) {
     if (!isVec(hit?.to, MAX_SHOT_REACH)) return null;
-    hits.push({ to: vec(hit.to), solid: hit.solid === true, ...(isValidId(hit.peer) ? { peer: hit.peer } : {}) });
+    const peer = isValidId(hit.peer) ? { peer: hit.peer, ...(hit.car === true ? { car: true, ...(within(hit.driver, 0, 1) ? { driver: hit.driver } : {}) } : {}) } : {};
+    const traffic = Number.isInteger(hit.traffic) && hit.traffic >= 0 && hit.traffic <= TRAFFIC_MOST[0] ? { traffic: hit.traffic as number } : {};
+    const town = isMapId(hit.town) ? { town: hit.town } : {};
+    // one bullet, one car
+    const whose = [peer, traffic, town].find((w) => Object.keys(w).length) ?? {};
+    hits.push({ to: vec(hit.to), solid: hit.solid === true, ...whose });
   }
   return { gun: s.gun, suppressed: s.suppressed, from: vec(s.from), hits };
 }
@@ -425,7 +489,15 @@ function validateTraffic(raw: unknown): TrafficWire | null {
     if (ids.has(row[0])) return null;
     ids.add(row[0]);
   }
-  return { age: t.age, cars: (t.cars as number[][]).map((row) => [...row]) };
+  if (t.hurt === undefined) return { age: t.age, cars: (t.cars as number[][]).map((row) => [...row]) };
+  if (!Array.isArray(t.hurt) || t.hurt.length > MAX_TRAFFIC) return null;
+  const hurt = new Set<number>();
+  for (const row of t.hurt) {
+    if (!Array.isArray(row) || row.length !== 2 || !row.every((n) => Number.isInteger(n) && n >= 0)) return null;
+    if (!ids.has(row[0]) || hurt.has(row[0]) || row[1] > MAX_CAR_HEALTH * 100) return null;
+    hurt.add(row[0]);
+  }
+  return { age: t.age, cars: (t.cars as number[][]).map((row) => [...row]), hurt: (t.hurt as number[][]).map((row) => [...row]) };
 }
 
 function validateTrafficBump(raw: unknown): TrafficBumpWire | null {
@@ -468,14 +540,39 @@ function validateTills(raw: unknown): TillsWire | null {
   return tills;
 }
 
-const STORE_ACTS = new Set(['smash', 'small', 'tray', 'fit', 'fix', 'safe', 'cut', 'jam', 'drop', 'bag', 'cover', 'tie', 'hurt', 'noise']);
+const STORE_ACTS = new Set(['smash', 'small', 'tray', 'fit', 'fix', 'safe', 'lid', 'snip', 'jam', 'drop', 'bag', 'cover', 'tie', 'hurt', 'noise']);
+const VAULT_ACTS = new Set(['lift', 'open', 'fitOuter', 'fitGate', 'fix', 'lid', 'snip', 'jam', 'chain', 'release', 'called', 'take', 'drop', 'bag', 'cover', 'tie', 'hurt', 'noise']);
+const VAULTS = new Set(['casino', 'lockup']);
+
+/** Faster than any vehicle closes on another (m/s) */
+export const MAX_RAM_SPEED = 150;
+
+function validateCarRam(raw: unknown): CarRamWire | null {
+  const r = raw as Record<string, unknown> | null | undefined;
+  if (!r || !isValidId(r.peer) || !isFiniteNum(r.speed) || r.speed <= 0 || r.speed > MAX_RAM_SPEED || !isVec(r.at, 10_000)) return null;
+  const { x, y, z } = r.at;
+  return { peer: r.peer, speed: r.speed, at: { x, y, z } };
+}
+
+/** What a gang member's bullet costs a person (HP) */
+const MAX_BOT_BULLET = 14;
+function validateBotBullet(raw: unknown): BotBulletWire | null {
+  const b = raw as Record<string, unknown> | null | undefined;
+  if (!b || !isVec(b.from, 10_000) || !isVec(b.to, 10_000)) return null;
+  const vec = ({ x, y, z }: Vec3Wire) => ({ x, y, z });
+  const ends = { from: vec(b.from), to: vec(b.to) };
+  if (b.peer === undefined) return isWhole(b.traffic, TRAFFIC_MOST[0]) && b.traffic >= 0 && b.cop === undefined ? { ...ends, traffic: b.traffic } : null;
+  if (!isValidId(b.peer) || b.traffic !== undefined || (b.cop !== undefined && !isMapId(b.cop))) return null;
+  return { ...ends, peer: b.peer, ...(b.cop === undefined ? (within(b.driver, 0, MAX_BOT_BULLET) ? { driver: b.driver } : {}) : { cop: b.cop }) };
+}
+
 const MAX_STORE_BYTES = 16_000;
 const MAX_LOOT = 50_000;
 const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
 
-function validateStoreAct(raw: unknown): StoreActWire | null {
+function validateStoreAct(raw: unknown, known = STORE_ACTS): StoreActWire | null {
   const a = raw as Record<string, unknown> | null;
-  if (!a || typeof a !== 'object' || typeof a.do !== 'string' || !STORE_ACTS.has(a.do)) return null;
+  if (!a || typeof a !== 'object' || typeof a.do !== 'string' || !known.has(a.do)) return null;
   const out: StoreActWire = { do: a.do };
   if (a.i !== undefined) {
     if (!isCount(a.i)) return null;
@@ -497,7 +594,22 @@ function validateStoreAct(raw: unknown): StoreActWire | null {
   return out;
 }
 
+const DOOR_WAYS = new Set(['open', 'shut', 'ajar']);
+const isBore = (raw: unknown): raw is Record<string, unknown> => {
+  const d = raw as Record<string, unknown> | null;
+  return d !== null && typeof d === 'object' && isFiniteNum(d.drilled) && Array.isArray(d.jams);
+};
+const isDrill = (raw: unknown) => raw === null || ['outer', 'gate'].includes((raw as { on?: string } | undefined)?.on ?? '');
+
 /** The lists every game reads, so a bad state can't crash the friends it is passed on to */
+function isVaultState(raw: unknown): raw is VaultWire {
+  const s = raw as Record<string, unknown> | null;
+  if (!s || typeof s !== 'object' || typeof s.id !== 'string' || !VAULTS.has(s.id) || !isCount(s.epoch) || !isCount(s.visit) || !isCount(s.rev) || !isFiniteNum(s.closed)) return false;
+  const alarm = s.alarm as Record<string, unknown> | null, plan = s.plan as Record<string, unknown> | null;
+  return Array.isArray(s.taken) && s.taken.length === VAULT_BAGS && Array.isArray(plan?.shelves) && Array.isArray(s.bags) && Array.isArray(s.crew) && Array.isArray(s.grants)
+    && Boolean(alarm?.run) && isBore(s.gate) && (s.outer === null || (isBore(s.outer) && DOOR_WAYS.has(s.outer.way as string))) && isDrill(s.drill) && JSON.stringify(s).length <= MAX_STORE_BYTES;
+}
+
 function isStoreState(raw: unknown): raw is StoreWire {
   const s = raw as Record<string, unknown> | null;
   if (!s || typeof s !== 'object' || !isCount(s.epoch) || !isCount(s.visit) || !isCount(s.rev) || !isFiniteNum(s.closed)) return false;
@@ -543,6 +655,14 @@ export function validateClientMessage(
     case 'shot': {
       const shot = validateShot(m.shot);
       return shot ? { ok: true, msg: { type: 'shot', shot } } : { ok: false, error: 'invalid_shot' };
+    }
+    case 'car_ram': {
+      const ram = validateCarRam(m.ram);
+      return ram ? { ok: true, msg: { type: 'car_ram', ram } } : { ok: false, error: 'invalid_car_ram' };
+    }
+    case 'bot_bullet': {
+      const bullet = validateBotBullet(m.bullet);
+      return bullet ? { ok: true, msg: { type: 'bot_bullet', bullet } } : { ok: false, error: 'invalid_bot_bullet' };
     }
     case 'crowd': {
       const crowd = validateCrowd(m.crowd);
@@ -604,6 +724,14 @@ export function validateClientMessage(
       if (!isValidId(m.to)) return { ok: false, error: 'invalid_help_up' };
       return { ok: true, msg: { type: 'help_up', to: m.to } };
     }
+    case 'break_out': {
+      if (!isValidId(m.to)) return { ok: false, error: 'invalid_break_out' };
+      return { ok: true, msg: { type: 'break_out', to: m.to } };
+    }
+    case 'litter_help': {
+      if (!isValidId(m.to) || !isMapId(m.litter)) return { ok: false, error: 'invalid_litter_help' };
+      return { ok: true, msg: { type: 'litter_help', to: m.to, litter: m.litter } };
+    }
     case 'glass': {
       if (!Array.isArray(m.ids) || m.ids.length === 0 || m.ids.length > MAX_BROKEN_GLASS) {
         return { ok: false, error: 'invalid_glass_ids' };
@@ -632,6 +760,15 @@ export function validateClientMessage(
     case 'store_act': {
       const act = validateStoreAct(m.act);
       return act ? { ok: true, msg: { type: 'store_act', act } } : { ok: false, error: 'invalid_store_act' };
+    }
+    case 'vault_act': {
+      const act = validateStoreAct(m.act, VAULT_ACTS);
+      return act && typeof m.heist === 'string' && VAULTS.has(m.heist) ? { ok: true, msg: { type: 'vault_act', heist: m.heist, act } } : { ok: false, error: 'invalid_vault_act' };
+    }
+    case 'vault': {
+      if (!isVaultState(m.state)) return { ok: false, error: 'invalid_vault' };
+      if (m.forPeer !== undefined && !isValidId(m.forPeer)) return { ok: false, error: 'invalid_peer_id' };
+      return { ok: true, msg: { type: 'vault', state: m.state, ...(m.forPeer === undefined ? {} : { forPeer: m.forPeer }) } };
     }
     case 'store': {
       if (!isStoreState(m.state)) return { ok: false, error: 'invalid_store' };
@@ -677,6 +814,16 @@ export function validateClientMessage(
     case 'loot_got': {
       if (!isValidId(m.id)) return { ok: false, error: 'invalid_loot' };
       return { ok: true, msg: { type: 'loot_got', id: m.id } };
+    }
+    case 'cash_give': {
+      const g = m.gift as Record<string, unknown> | null;
+      if (!g || typeof g !== 'object' || !isValidId(g.id) || !isValidId(g.to) || typeof g.dirty !== 'boolean') return { ok: false, error: 'invalid_cash' };
+      if (typeof g.amount !== 'number' || !Number.isInteger(g.amount) || g.amount < 1 || g.amount > MAX_CASH_GIFT) return { ok: false, error: 'invalid_cash' };
+      return { ok: true, msg: { type: 'cash_give', gift: { id: g.id, to: g.to, amount: g.amount, dirty: g.dirty } } };
+    }
+    case 'cash_got': {
+      if (!isValidId(m.id)) return { ok: false, error: 'invalid_cash' };
+      return { ok: true, msg: { type: 'cash_got', id: m.id } };
     }
     case 'set_blocked_bridges': {
       if (!Array.isArray(m.blockedBridgeIds) || m.blockedBridgeIds.length > MAX_BRIDGE_IDS) {

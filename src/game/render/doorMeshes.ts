@@ -82,6 +82,14 @@ function hangarWindows(def: DoorDef): THREE.BufferGeometry {
 function securityLeaf(def: DoorDef, side: number): THREE.BufferGeometry {
   const w = def.width / 2;
   const h = def.height;
+  if (def.cell) {
+    return mergeGeometries([
+      ...[-0.28, 0, 0.28].map((x) => box(0x5c6670, 0.05, h - 0.06, 0.05, x * (w / 0.7), h / 2, 0)),
+      ...[0.12, 1.15, h - 0.1].map((y) => box(0x283038, w - 0.02, 0.1, 0.08, 0, y, 0)),
+      box(0x283038, 0.07, h - 0.04, 0.08, -side * (w / 2 - 0.04), h / 2, 0),
+      ...(side > 0 ? [box(0xb8a36a, 0.2, 0.26, 0.12, -w / 2 + 0.14, 1.15, 0)] : []),
+    ]);
+  }
   if (def.vault) {
     return mergeGeometries([
       box(0x8b979c, w, h - 0.02, 0.3, 0, h / 2, 0),
@@ -243,6 +251,8 @@ export function createDoorMeshes(doors: readonly DoorState[], lampLitWalls: Read
         glass: [transom, ...leaves.map((l) => l.window)], parts: [transom, ...leaves.flatMap((l) => [l.leaf, l.window])],
       };
     }
+    // a vault's own door is drawn with its heist; only its sound is made here
+    if (def.drawnBy) return { group: g, lights: null, rolling: null, panels: [], drawn: NaN, moving: 0, glass: [], parts: [] };
     const inLight = lampLitWalls.has(def.buildingId);
     (inLight ? floodlitFrames : steelFrames).push(frame(def).applyMatrix4(frameMtx));
     const bulbs = buttonSpots(def, def.wallThickness).map(([z, side]) =>
@@ -326,7 +336,7 @@ export function createDoorMeshes(doors: readonly DoorState[], lampLitWalls: Read
       }
       if (open === rig.drawn) return;
       rig.drawn = open;
-      if (def.kind === 'security') securityLeaves(def, open).forEach((x, k) => { rig.panels[k].part.position.x = x; });
+      if (def.kind === 'security' && rig.panels.length) securityLeaves(def, open).forEach((x, k) => { rig.panels[k].part.position.x = x; });
       if (def.kind === 'slide') slidePanels(def, open).forEach((p, k) => rig.panels[k].part.position.set(p.along, 0, p.out));
       const { rolling } = rig;
       if (!rolling) return place(rig);

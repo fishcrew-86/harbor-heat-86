@@ -145,9 +145,9 @@ export const SITES: Site[] = [
     district: 'Scrapyard & Auto District',
     tierHint: 'exterior',
     nodes: {
-      sedan_parking: { x: 38, baseY: 0, z: -68, yaw: Math.PI },
+      sedan_parking: { x: 35.2, baseY: 0, z: -80.9, yaw: -Math.PI / 2 },
       /** Street outside the ground-floor entrance, lined up with the ramp to deck 1 (review drives, #30) */
-      drive_in: { x: 26, baseY: 0, z: -46, yaw: Math.PI },
+      drive_in: { x: 18, baseY: 0, z: -46, yaw: Math.PI },
       dead_drop: { x: 63, baseY: 0, z: -55, yaw: Math.PI },
     },
   },
@@ -167,6 +167,8 @@ export const SITES: Site[] = [
     nodes: {
       dock_fishing: { x: -76, baseY: 0, z: 70, yaw: 0 },
       dropoff: { x: -76, baseY: 0, z: 64, yaw: 0 },
+      // a Locked Dockside Crate washes up here (#15)
+      crate_cache: { x: -70, baseY: 0, z: 68, yaw: Math.PI * 0.75 },
     },
   },
   {

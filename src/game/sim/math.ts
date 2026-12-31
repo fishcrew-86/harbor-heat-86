@@ -1,6 +1,7 @@
 import type { BuildingDef, CityConfig, DoorSide, RampDef, Vec3 } from '../data/types';
 import { sampleHeightfield } from '../data/terrain';
 import { tunnelSolids, tunnelSupport } from './belowGround';
+import { START_TOWER, trialStarts } from '../data/timeTrials';
 
 export interface SurfaceHit {
   y: number;
@@ -118,6 +119,13 @@ const KICKER_CURVE = 2;
 /** Height above the ramp's base and slope (rise per metre) at `t`, 0 at the foot and 1 at the lip. Stunt ramps are exponential kickers; ramps you drive up onto a deck stay straight. */
 export function rampProfile(ramp: RampDef, t: number): { rise: number; slope: number } {
   const height = ramp.topY - ramp.baseY;
+  if (ramp.ease) {
+    // a parabola at each end, and one steady grade between them
+    const grade = height / (ramp.length - ramp.ease), along = t * ramp.length, left = ramp.length - along;
+    if (along < ramp.ease) return { rise: (grade * along * along) / (2 * ramp.ease), slope: (grade * along) / ramp.ease };
+    if (left < ramp.ease) return { rise: height - (grade * left * left) / (2 * ramp.ease), slope: (grade * left) / ramp.ease };
+    return { rise: grade * (along - ramp.ease / 2), slope: grade };
+  }
   if (ramp.category !== 'stunt' && ramp.category !== 'canal_stunt') return { rise: height * t, slope: height / ramp.length };
   const span = Math.exp(KICKER_CURVE) - 1;
   const grown = Math.exp(KICKER_CURVE * t);
@@ -344,6 +352,14 @@ export function buildSolidColliders(city: CityConfig): SolidBox[] {
       const x = g.x + Math.cos(g.yaw) * side * g.spanWidth * 0.5;
       const z = g.z - Math.sin(g.yaw) * side * g.spanWidth * 0.5;
       boxes.push({ id: `${g.id}${SIGN_LEG}${side}`, minX: x - 0.4, maxX: x + 0.4, minZ: z - 0.4, maxZ: z + 0.4, minY: g.baseY, maxY: g.baseY + g.height });
+    }
+  }
+
+  // the towers that hold up the start banners of the time trials (#810)
+  for (const { id, x, z, y, yaw, width } of trialStarts(city)) {
+    for (const side of [-1, 1]) {
+      const [tx, tz] = [x + Math.cos(yaw) * side * (width / 2 + START_TOWER), z - Math.sin(yaw) * side * (width / 2 + START_TOWER)];
+      boxes.push({ id: `${id}${SIGN_LEG}${side}`, minX: tx - 0.4, maxX: tx + 0.4, minZ: tz - 0.4, maxZ: tz + 0.4, minY: y, maxY: y + 6.1 });
     }
   }
 

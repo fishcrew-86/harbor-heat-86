@@ -2,7 +2,7 @@ import { tyreBits } from './flatTyres';
 import { sameLevel } from './belowGround';
 import type { AgentState, CityConfig, ItemEntity, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { SMOKES_BELOW } from './vehiclePhysics';
+import { toldHealth } from './carBullets';
 import { createRemotePeerMotion, PLAIN_CAR, stepRemotePeerMotion, type RemotePeerMotion } from '../net/remotePeerState';
 import type { PeerStatePacket } from '../net/roomSync';
 import { type Rider, liftAshore, tryToggleEnterExitVehicle } from './agentPhysics';
@@ -211,7 +211,7 @@ export function standIn(driver: PeerStatePacket, motion: RemotePeerMotion, city?
     vel: { x: Math.sin(motion.yaw) * driver.speed, y: 0, z: Math.cos(motion.yaw) * driver.speed },
     grounded: !spec.air || !city || pos.y - querySupportSurface(city, pos.x, pos.z, pos.y).y < 0.6,
     steerAngle: motion.steer, wheelSpin: motion.wheelSpin, gear: 1, rpm: 0.2, airTilt: 0, pitchVel: 0, rollVel: 0, yawVel: 0, wheelTravel: [0, 0, 0, 0], drifting: false,
-    health: spec.maxHealth * (driver.car?.damaged ? SMOKES_BELOW * 0.9 : 1), maxHealth: spec.maxHealth, disabled: false, sirenActive: false, airTime: 0, lastLaunchPos: null,
+    ...toldHealth(driver.car, spec.maxHealth), sirenActive: false, airTime: 0, lastLaunchPos: null,
     lastSafePos: { ...pos }, lastSafeYaw: motion.yaw, impactFlash: 0,
   };
 }

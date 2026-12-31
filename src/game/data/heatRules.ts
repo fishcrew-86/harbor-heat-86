@@ -49,6 +49,4 @@ export const POLICE_TACTICS = {
   cruiserShotRangeM: 24,
   cruiserShotEverySec: 1.4,
   cruiserShotDamage: 8,
-  /** a shot that hits your car dents it this much */
-  carShotDamage: 3,
 } as const;
