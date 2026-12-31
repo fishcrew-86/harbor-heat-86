@@ -31,7 +31,7 @@ Full reference: `docs/AGENT_PLAYTEST.md`. Harness code: `src/game/harness/`.
 
 - Don't use `cheat` while judging whether something is fun or reachable in normal play; it's for test setup only.
 - Report what you actually saw (events, wallet deltas), not what you expected.
-- Changed a gameplay loop? Add or update a scenario in `src/game/harness/scenarios.ts` and run `npm run test:scenarios`.
+- Changed a gameplay loop? Add or update a scenario in `src/game/harness/scenarios.ts` and run it: `npm run test:scenarios -- <words in its name>`. GitHub runs all of them on every push to a PR.
 - The harness doesn't render. Check visuals/HUD in the browser (`npm run dev`).
 
 ## See & hear (Look & Listen)
