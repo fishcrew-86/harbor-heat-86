@@ -1,3 +1,4 @@
+import { spokenName } from './lockedCrates';
 import { flatCount, needsRepair } from './flatTyres';
 import { getActiveItem } from './itemSystem';
 import { ESSENTIALS, activeEssential, isEssential, stashRoom } from '../data/essentials';
@@ -251,7 +252,7 @@ export class ItemScreens {
       case 'cash_stash': return `[E] ${s.name} · ${usd(c.hideoutDirtyCash)} inside`;
       case 'hidden_safe': {
         const hide = sim.hideableInHands(me);
-        return `[E] ${s.name}${hide ? ` · hide the ${ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label}` : ''}`;
+        return `[E] ${s.name}${hide ? ` · hide the ${spokenName(hide)}` : ''}`;
       }
       case 'front': return `[E] ${s.name}${c.activeRaid?.frontId === s.ref && cashInFrontSafe(c, s.ref) > 0 ? ' · empty the safe' : c.ownedFrontIds.includes(s.ref) ? ' · launder' : ' · for sale'}`;
       case 'auto_bay': return `[E] ${s.name} · repairs and bumpers`;
@@ -315,9 +316,9 @@ export class ItemScreens {
         const hide = sim.hideableInHands(me);
         const last = c.hiddenItems.at(-1);
         const cash = Math.min(c.dirtyCash, this.safeCashRoom());
-        if (hide) main('hide_item', `Hide the ${ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label}`, sim.hiddenSlotsFree() <= 0 && 'Every slot is full');
+        if (hide) main('hide_item', `Hide the ${spokenName(hide)}`, sim.hiddenSlotsFree() <= 0 && 'Every slot is full');
         else if (cash > 0) main('hide_cash', `Hide ${usd(cash)}`);
-        else if (last && !this.put) main('take_item', `Take the ${ITEM_TEMPLATES[last.kind]?.shortLabel ?? last.kind}`, false, String(c.hiddenItems.length - 1));
+        else if (last && !this.put) main('take_item', `Take the ${spokenName(last)}`, false, String(c.hiddenItems.length - 1));
         break;
       }
       case 'security_manual':
@@ -427,7 +428,7 @@ export class ItemScreens {
           .map((i) => ({
             id: i.id,
             kind: i.kind,
-            label: ITEM_TEMPLATES[i.kind]?.shortLabel ?? i.label,
+            label: spokenName(i),
             bulk: i.category === 'bulk',
             illicit: Boolean(ITEM_TEMPLATES[i.kind]?.illicit),
             needsTruck: i.needsTruck,
@@ -448,7 +449,7 @@ export class ItemScreens {
           && trunkItems.length < spec.trunkCapacity
           && !(activeItem.needsTruck && v.archetype !== 'truck')
           && !(activeItem.category === 'bulk' && !spec.canHoldBulk);
-        if (canLoad) main('load', `Load ${ITEM_TEMPLATES[activeItem.kind]?.shortLabel ?? activeItem.label}`, false, activeItem.id);
+        if (canLoad) main('load', `Load ${spokenName(activeItem)}`, false, activeItem.id);
         else if (!this.put && trunkItems.length > 0) {
           const last = trunkItems.at(-1)!;
           main('unload', `Take ${last.label}`, !me.slots.includes(null) && 'Hands are full (3/3)', last.id);
@@ -580,7 +581,7 @@ export class ItemScreens {
           item.consumed = true;
           c.cleanCash += item.value;
           saveCareerToStorage(c);
-          return sim.sandbox.pushEvent(`FENCE PAID: Sold ${ITEM_TEMPLATES[item.kind]?.shortLabel ?? item.label} for +${usd(item.value)} Clean Cash`, 'success');
+          return sim.sandbox.pushEvent(`FENCE PAID: Sold ${spokenName(item)} for +${usd(item.value)} Clean Cash`, 'success');
         }
         const res = cashInCarriedItems(me, sim.items, [...SELLABLE]);
         if (!res.total) return sim.sandbox.pushEvent('The Fence buys Tech Crates and Sample Cases. Bring some.', 'info');

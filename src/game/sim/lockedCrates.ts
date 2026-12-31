@@ -1,4 +1,5 @@
-import type { ItemKind, LockedCrateKind } from '../data/types';
+import type { ItemEntity, ItemKind, LockedCrateKind } from '../data/types';
+import { ITEM_TEMPLATES } from '../data/itemConfig';
 import { createSimRng } from './simClock';
 
 /**
@@ -72,6 +73,20 @@ export const CRATE_LOOT: Record<CrateRarity, readonly CrateLoot[]> = {
     { id: 'mythic_guitar', rarity: 'mythic', kind: 'cyber_stash', label: 'Stolen Rock Star Guitar', value: 32000 },
   ],
 };
+
+/** The prizes with a model of their own (#895) */
+export const PRIZE_IDS = ['deluxe_phone', 'deluxe_camera', 'proto_console', 'proto_laptop', 'mythic_watch', 'mythic_guitar'] as const;
+export type PrizeId = (typeof PRIZE_IDS)[number];
+const PRIZE_BY_NAME = new Map<string, PrizeId>(PRIZE_IDS.map((id) => [Object.values(CRATE_LOOT).flat().find((l) => l.id === id)!.label, id]));
+/**
+ * Which prize an item is, or null. Its name says so: that is saved with it, and goes along to trunks, friends and the
+ * ground, so prizes from before they had their own look have it too.
+ */
+export const prizeOf = (item: Pick<ItemEntity, 'kind'> & { label?: string }): PrizeId | null =>
+  (item.kind === 'cyber_stash' && PRIZE_BY_NAME.get(item.label ?? '')) || null;
+/** What to call an item in a sentence: a prize by its own name */
+export const spokenName = (item: Pick<ItemEntity, 'kind'> & { label?: string }): string =>
+  (prizeOf(item) ? item.label! : ITEM_TEMPLATES[item.kind]?.shortLabel ?? item.label ?? item.kind);
 
 /** Cells on the reel and the one it stops on: room for a long, fast spin that eases onto the prize. */
 export const REEL_CELLS = 44;

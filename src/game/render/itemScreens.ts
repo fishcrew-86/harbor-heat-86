@@ -1,3 +1,4 @@
+import { spokenName } from '../sim/lockedCrates';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { GUNS, gunAmmoText, isGun } from '../data/gunConfig';
 import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP, isPrinter } from '../data/itemConfig';
@@ -478,7 +479,7 @@ export class ItemScreenUI {
   private hiddenSafe(s: SimSnapshot, v: ScreenView): string {
     const c = s.career, cap = hiddenCashCap(c);
     const usedSlots = c.hiddenItems.length + c.storedGear.filter((g) => g.hidden).length;
-    const cells = c.hiddenItems.map((h, i) => btn('take_item', `${icon(h.kind, VIOLET)}<span>${esc(nameOf(h.kind))}</span><small>Take out</small>`, { key: String(i), cls: 'is-cell' }));
+    const cells = c.hiddenItems.map((h, i) => btn('take_item', `${icon(h.kind, VIOLET)}<span>${esc(spokenName(h))}</span><small>Take out</small>`, { key: String(i), cls: 'is-cell' }));
     for (const g of c.storedGear) if (g.hidden) cells.push(`<div class="is-cell">${icon('tool' in g ? g.tool : g.gun.kind, BLUE)}<span>${esc('tool' in g ? UTILITY_TOOL_SHOP[g.tool].label : GUNS[g.gun.kind].shortLabel)}</span><small>From the locker</small></div>`);
     while (cells.length < s.locker.capacity) cells.push('<div class="is-cell is-none">Empty</div>');
     const left = `<div class="is-split-left"><div class="is-vault"><div class="is-vaultdoor"><div class="is-dial"><i></i></div><div class="is-lever"></div></div>

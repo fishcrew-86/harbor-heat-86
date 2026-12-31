@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import prizesUrl from '../../assets/models/prizes.glb?url';
 import { CRACKER_FEE } from '../data/cracker';
 import { findPlacement } from '../data/sites';
 import type { CityConfig, LockedCrateKind, Vec3 } from '../data/types';
@@ -8,6 +6,7 @@ import { CRATE_LOOT, RARITIES, RARITY_STYLE, REEL_CELLS, REEL_FADE_SEC, REEL_MAI
 import type { CrateReveal } from '../sim/lockedCratesModule';
 import { createCracker, WORK_AT } from './crackerDen';
 import { createCrateBurst } from './crateBurst';
+import { loadPrizes } from './prizeModels';
 import { CRATE_MODELS, createLockedCrateRig } from './lockedCrateMesh';
 
 /**
@@ -262,7 +261,7 @@ export function createCrackerBoard(city: CityConfig): CrackerBoard {
       if (!loading) {
         loading = true;
         drawCards(sheet.ctx);
-        void new GLTFLoader().loadAsync(prizesUrl).then(({ scene }) => {
+        void loadPrizes().then((scene) => {
           drawCards(sheet.ctx, photograph(scene));
           sheet.texture.needsUpdate = true;
           burst.prizes(scene);

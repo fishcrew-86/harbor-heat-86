@@ -10,6 +10,7 @@ import { createWirePanelRig } from './render/wirePanelRig';
 import { createTrialGates } from './render/trialGates';
 import { createTrialHud } from './render/trialHud';
 import { createCanvasHud, createCanvasPractice, createCanvasRig } from './render/canvasRig';
+import { LockPickView } from './render/lockPickView';
 import { createFishingHud, createFishingRig } from './render/fishingRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
@@ -129,6 +130,7 @@ import { runCommand, type CommandResponse, type HarnessCommand } from './harness
 import { PoseInterpolator } from './render/poseInterpolation';
 import { buildCanvasAtlases } from './render/canvasAtlas';
 import { packCity } from './render/cityPack';
+import { prizeShown } from './render/prizeModels';
 import { uploadPictures } from './render/pictureSheets';
 import { batchStaticMeshes, collectAtlasTextures, freezeStaticSubtree } from './render/staticBatcher';
 import { crewMarkers } from './render/crewMarkers';
@@ -324,6 +326,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const trialGates = createTrialGates(scene, sim.city);
   const trialHud = createTrialHud(container);
   const canvasRig = createCanvasRig(scene, sim.canvases);
+  const lockView = new LockPickView(scene, sim.locks);
   const wireRig = createWirePanelRig(scene, sim.wires);
   const canvasHud = createCanvasHud(container, sim.canvases);
   const canvasPractice = params.has('canvas') ? createCanvasPractice(canvasRig, sim.canvases, scene) : null;
@@ -607,6 +610,14 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     fpsBook.update({ camera: cameraRig.camera, show: manual, agent: me, bay: sim.career.bayIndex, simSec: sim.elapsedSec, dt });
     gunFx.sightsUp = fpsGun.onIronSights;
     gunFx.scopedUp = fpsGun.scoped;
+  };
+  let lockClock = 0;
+  const updateLock = (dt: number) => {
+    if (sim.getLocalAgent().utilityBelt.lockpick) lockView.load();
+    lockClock += dt;
+    cameraRig.shiver(lockView.tremble, lockClock);
+    cameraRig.camera.updateMatrixWorld();
+    lockView.update(cameraRig.camera, overlaysVisible && !menuOpen(), dt);
   };
   const maskUpFx = new MaskUpFx(scene);
   const holdRing = new HoldRing(container);
@@ -1307,6 +1318,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const camPos = cameraRig.camera.position;
     for (const item of snap.items) {
       let rig = itemRigs.get(item.id);
+      if (rig && (rig.prize ?? null) !== prizeShown(item)) { // a crate's prize has just got its name, or its model has loaded
+        removeRig(rig.root);
+        rig = undefined;
+      }
       if (!rig) {
         const haul = snap.career.activeFreightJob; // the player's own pallets show what they carry
         rig = createItemRig({ ...item, freightCargo: haul && item.freightJobId === haul.id ? FREIGHT_JOBS[haul.offerIndex ?? 0]?.cargo : undefined });
@@ -1577,6 +1592,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     lightRooms();
     nearDetail(cameraRig.camera.position);
     updateFpsGun();
+    updateLock(0);
     if (shouldUpdateShadowMap(shadowSync, 1, lighting.sun.target.position.x, lighting.sun.target.position.z, true)) {
       renderer.shadowMap.needsUpdate = true;
     }
@@ -1850,7 +1866,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const simVeh = sim.getLocalVehicle();
     const localVeh = simVeh ? poses.vehicle(simVeh) : rideView();
     const viewAgent =
-      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && !sim.canvases.active && !sim.wires.box && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
+      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && !sim.canvases.active && (!sim.locks.active || aimHeld) && !sim.wires.box && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
         ? { ...me, yaw: me.yaw - mouseLookX * LOOK_SENS_X, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, me.pitch - mouseLookY * LOOK_SENS_Y)) }
         : me;
     cameraRig.knockedDown = sim.knockdown.down;
@@ -1880,6 +1896,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec, cameraRig.insideVehicleId !== null);
     updateMaskUp();
     updateFpsGun(frameDt);
+    updateLock(frameDt);
     const tHud = prof ? performance.now() : 0;
     updateLighting();
     cityScene.updateInteriors(cameraRig.camera.position, QUALITY_PRESETS[activeQuality].interiorCullDistance);
@@ -1983,6 +2000,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     trialGates.dispose();
     trialHud.dispose();
     canvasRig.dispose();
+    lockView.dispose();
     wireRig.dispose();
     canvasHud.dispose();
     taxiMeshes.dispose();
