@@ -212,6 +212,7 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   const maskUp = p.maskUp as Record<string, unknown> | null | undefined;
   if (maskUp && typeof maskUp.to === 'boolean' && isFiniteNum(maskUp.sec) && maskUp.sec >= 0 && maskUp.sec <= MAX_MASK_UP_SEC) out.maskUp = { to: maskUp.to, sec: maskUp.sec };
   if (p.holdingUse === true) out.holdingUse = true;
+  if (p.pickingLock === true) out.pickingLock = true;
   if (p.atWires === true) out.atWires = true;
   if (isValidId(p.heist)) out.heist = p.heist;
   if (p.heistHits && typeof p.heistHits === 'object') {
@@ -698,6 +699,12 @@ export function validateClientMessage(
     case 'help_up': {
       if (!isValidId(m.to)) return { ok: false, error: 'invalid_help_up' };
       return { ok: true, msg: { type: 'help_up', to: m.to } };
+    }
+    case 'lock_noise':
+      return m.kind === 'scrape' || m.kind === 'clatter' ? { ok: true, msg: { type: 'lock_noise', kind: m.kind } } : { ok: false, error: 'invalid_lock_noise' };
+    case 'spotted': {
+      if (!isValidId(m.to) || typeof m.level !== 'number' || !Number.isInteger(m.level) || m.level < 1 || m.level > 5) return { ok: false, error: 'invalid_spotted' };
+      return { ok: true, msg: { type: 'spotted', to: m.to, level: m.level } };
     }
     case 'break_out': {
       if (!isValidId(m.to)) return { ok: false, error: 'invalid_break_out' };

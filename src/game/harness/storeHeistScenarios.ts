@@ -1,4 +1,4 @@
-import { cutPhone, phoneWire, workBox } from './alarmBox';
+import { cutWires, disarmBox } from './alarmBox';
 import { UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { GEM_ID } from '../data/jewelryHeist';
 import type { UtilityToolId } from '../data/types';
@@ -85,7 +85,7 @@ function robber(h: AgentHarness, { guards = false, tools = ['drill', 'cutters'] 
   const bags = () => me.slots.filter((id) => sim.items.find((i) => i.id === id)?.kind === 'jewelry_bag').length;
   /** A store nobody has touched: a plain reset picks the saved robbery up again */
   const fresh = () => { delete sim.career.gemExchange; sim.robbery.reset(); };
-  const cut = () => { store.act('test', cutPhone(store)); };
+  const cut = () => { cutWires(store, (a) => store.act('test', a)); };
   return { sim, me, store, get s() { return store.state; }, world, stand, face, atCase, hold, prompt, heard, bags, cut, fresh };
 }
 const guard = (g: ReturnType<typeof robber>, id: string, at: Local, yaw = 0) => {
@@ -217,7 +217,7 @@ storeHeistScenarios.push(
         g.stand(at, look);
         expect(g.prompt().includes('Open the alarm box'), `box ${spot} should be in reach: ${g.prompt()}`);
         if (spot % 2) g.store.warn();
-        workBox(h, phoneWire(g.store));
+        disarmBox(h, g.store);
         expect(g.s.alarm.cut, `box ${spot} should be cut`);
         g.store.act('test', { do: 'smash', i: 0 });
         h.wait(13);
@@ -436,7 +436,7 @@ storeHeistScenarios.push(
         const act = (sim: GameSimulation, a: StoreAct) => (sim.robbery as unknown as { ask(x: StoreAct): void }).ask(a);
         const me = guest.getLocalAgent();
         const bagsOf = (sim: GameSimulation) => sim.items.filter((i) => i.kind === 'jewelry_bag' && !i.consumed).length;
-        host.robbery.store.act('test', cutPhone(host.robbery.store));
+        cutWires(host.robbery.store, (a) => host.robbery.store.act('test', a));
         act(guest, { do: 'smash', i: 1 });
         room.run(0.3);
         for (const sim of all) expect(sim.robbery.state.cases[1].broken, 'a guest breaks a case for everyone');
@@ -532,7 +532,7 @@ storeHeistScenarios.push(
         const load = () => new GameSimulation('gem-reload');
         const wait = (sim: GameSimulation, sec: number) => { for (let i = 0; i < sec * 60; i++) sim.step(createEmptyPlayerInput(), 1 / 60); };
         const a = load(), store = a.robbery.store;
-        store.act('x', cutPhone(store));
+        cutWires(store, (a) => store.act('x', a));
         store.act('x', { do: 'smash', i: 0 });
         store.act('x', { do: 'small', i: 0 });
         store.act(a.roomSync.peerId, { do: 'fit' });
@@ -562,7 +562,7 @@ storeHeistScenarios.push(
       try {
         const { host, guest } = room;
         for (const sim of room.all) sim.robbery.store.state.empty = -100;
-        host.robbery.store.act('test', cutPhone(host.robbery.store));
+        cutWires(host.robbery.store, (a) => host.robbery.store.act('test', a));
         room.run(0.3);
         // cut off from each other, both think they are the host
         room.split(true);
@@ -607,7 +607,7 @@ function rob(sim: GameSimulation, n: number, who = sim.roomSync.peerId): void {
   const { store } = sim.robbery;
   store.state.crew = [];
   store.state.empty = -1000; // nobody stands in it here, and it must not close
-  store.act(who, cutPhone(store));
+  cutWires(store, (a) => store.act(who, a));
   for (let i = 0; i < n; i++) for (const act of ['smash', 'small', 'tray'] as const) store.act(who, { do: act, i });
 }
 
