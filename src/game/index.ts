@@ -141,6 +141,8 @@ import { shouldShowCornerMinimap } from './render/hudMinimal';
 import { createShaderWarmup, setAsyncShaderPrewarmer } from './render/shaderWarmup';
 import { shareShadowMaterials } from './render/shadowMaterials';
 import { placeOnlyVisible } from './render/visibleWalk';
+import { ThroughOpenings } from './render/throughOpenings';
+import { gallerySightLines } from './render/galleryShell';
 import { createShadowSync, shouldUpdateShadowMap } from './render/shadowSync';
 
 export { receiveCareer } from './modes/economy';
@@ -488,6 +490,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   // 4. Camera Rig & Diegetic HUD
   const cameraRig = new CameraRig((container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight));
+  // ?sight=0 draws what the gallery's walls hide too, for A/B checks
+  if (params.get('sight') !== '0') new ThroughOpenings([gallerySightLines()]).attach(renderer, scene, cameraRig.camera);
   const postFx = createPostFx(renderer, scene, cameraRig.camera);
   // curfew patrols spawn and retire only where this camera can't see them (#435)
   const viewDir = new THREE.Vector3();
