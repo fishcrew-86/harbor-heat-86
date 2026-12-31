@@ -7,19 +7,18 @@ import { hipCentre, makeRagdoll, pushRagdoll, standingPoints, stepRagdoll, type 
 
 /**
  * A player knocked off their feet (#719): thrown limp by a vehicle the way civilians are (civilianHits.ts), then back up
- * after a few seconds. It costs nothing but health and the time on the ground. Friends draw the same body from the
+ * after a few seconds. It costs nothing but health and the time on the ground, unless it took all of it (critical.ts). Friends draw the same body from the
  * joints in the player's packet (`fallenPose`).
  */
 
 export const KNOCKDOWN = {
-  /** Lying still this long before getting up, and this much longer when the hit took them to 0 HP */
+  /** Lying still this long before getting up */
   downSec: 1.5,
-  outSec: 3,
   /** Getting back up: still not moving */
   riseSec: 0.8,
   /** Never longer on the ground than this, even on something that keeps rocking */
   maxSec: 10,
-  /** Health after a hit that took all of it */
+  /** Never put on their feet with less than this */
   wakeHealth: 25,
   /** A player has less health than a civilian: the same hit costs the same share of it */
   damageScale: 100 / TUNING.health,
@@ -41,7 +40,7 @@ export interface Knockdown {
   sec: number;
   /** Seconds lying still */
   still: number;
-  /** Took all their health */
+  /** Took all their health: critically injured (critical.ts), so they don't get up by themselves */
   out: boolean;
   /** 0 while on the ground, then up to 1 getting up */
   rise: number;
@@ -144,9 +143,7 @@ export class PlayerKnockdown {
     const ground = world.groundAt(hips.x, hips.z, hips.y + 0.3);
     a.pos = { x: hips.x, y: ground.y, z: hips.z };
     s.still = s.ragdoll.asleep || s.ragdoll.calmFor > 0.4 ? s.still + dt : 0;
-    const wait = KNOCKDOWN.downSec + (s.out ? KNOCKDOWN.outSec : 0);
-    if (s.still >= wait || s.sec >= KNOCKDOWN.maxSec) {
-      if (s.out) a.health = Math.max(a.health, KNOCKDOWN.wakeHealth);
+    if (!s.out && (s.still >= KNOCKDOWN.downSec || s.sec >= KNOCKDOWN.maxSec)) {
       s.rise = Number.EPSILON;
       a.lastGroundY = a.pos.y;
     }

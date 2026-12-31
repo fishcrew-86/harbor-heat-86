@@ -119,7 +119,7 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     launderedTodayByFront: table(amount),
     frontSafes: table(shape({ dirty: amount, loadSec: amount, paid: amount })),
     storedRoadCars: table((v, car) => owned(cargo, isKnown, `cargo:${car}`)(v, car)),
-    vehicleCondition: table(shape({ health: between(0, 1e5), hasRamBumper: flag })),
+    vehicleCondition: table(shape({ health: between(0, 1e5), hasRamBumper: flag, flats: maybe(whole(1, 15)) })),
     fleetContracts: list(shape({ assignment: oneOf({ ...FLEET_ROUTES, park: 1 }), slot: (v) => (v === undefined ? null : whole(1, 5)(v, '') ?? null), deliveries: amount, earnings: amount, expenses: amount })),
     labVisit: shape({ day: amount, taken: list(text), badge: flag }),
     taxiStanding: whole(0, 5),

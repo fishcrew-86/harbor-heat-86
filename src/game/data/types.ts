@@ -72,7 +72,9 @@ export interface InteriorDef {
   dockSide?: DoorSide;
   detailedBank?: boolean;
   /** A hand-dressed hero interior (ADR-020): its roof is walkable decks and its detail comes from a dressing function */
-  dressing?: 'jewelry_exchange' | 'art_gallery' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat' | 'fence' | 'synchem_lab' | 'credit_tower' | 'credit_tower_top' | 'tower' | 'tower_top' | 'walk_in';
+  dressing?: 'jewelry_exchange' | 'art_gallery' | 'art_gallery_first' | 'art_gallery_second' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat' | 'fence' | 'synchem_lab' | 'credit_tower' | 'credit_tower_top' | 'tower' | 'tower_top' | 'walk_in';
+  /** Another storey's building stands on this one and its stairs go on up into it, so the whole height is indoors */
+  openAbove?: boolean;
   doorWidth: number;
   doorHeight: number;
   wallThickness: number;
@@ -115,6 +117,8 @@ export interface BuildingDef {
 
 export interface DeckSlabDef {
   vehicleApron?: boolean;
+  /** Built out over pavement and lots: it takes away the street furniture under it, and moves nothing else in the city (#642). 'lamps': pavements already stop for it, and only what still stands under it goes. */
+  overStreet?: true | 'lamps';
   id: string;
   label: string;
   x: number;
@@ -127,6 +131,8 @@ export interface DeckSlabDef {
 }
 
 export interface PillarDef {
+  /** As on a deck */
+  overStreet?: true;
   id: string;
   x: number;
   z: number;
@@ -148,6 +154,9 @@ export interface ParapetDef {
   color: number;
 }
 
+/** What a makeshift ramp is knocked together from: drawn by render/makeshiftRamps.ts */
+export type RampBuild = 'plywood' | 'plates' | 'drain' | 'dumpster' | 'trestle' | 'planks' | 'slabs' | 'dirt' | 'containers' | 'hauler';
+
 /**
  * Parameterized experimental / structural ramp spec
  */
@@ -165,6 +174,12 @@ export interface RampDef {
   dirZ: number;
   solidBase: boolean;
   stairs?: boolean;
+  /** Metres at the foot and at the top where the slope eases in and out, so a car isn't thrown by a sharp crest (#642) */
+  ease?: number;
+  /** It has walls down both sides, so nothing stands right beside it (parkingGarage.ts) */
+  walled?: true;
+  /** Set on every ramp but stairs and those into a car park: it is made of scrap, not built (#642) */
+  build?: RampBuild;
   color: number;
   stripeColor: number;
   landingTargetId?: string;
@@ -227,14 +242,14 @@ export interface HeistNodeDef {
   name: string;
   district: string;
   tier: 1 | 2 | 3;
-  kind: 'apartment_breach' | 'lab_vault' | 'bank_vault';
+  kind: 'lab_vault' | 'bank_vault';
   x: number;
   baseY: number;
   z: number;
   requiredTool: UtilityToolId | null;
   jammerSupported: boolean;
   durationSec: number;
-  rewardKind: 'dirty_cash' | 'vault_duffel' | 'cyber_stash';
+  rewardKind: 'vault_duffel' | 'cyber_stash';
   rewardValue: number;
   heatGain: number;
 }
@@ -353,6 +368,8 @@ export interface SecurityDoorDef {
   height: number;
   /** Opens only when its heist cracks it, not for a keycard */
   vault: boolean;
+  /** A vault door that a keycard opens too */
+  card?: boolean;
 }
 
 /** An OTIS elevator (ADR-023): one shaft with a cab at each stop, all at the same x and z */
@@ -525,6 +542,8 @@ export interface VehicleState {
   impounded?: boolean;
   isStolen: boolean;
   hasRamBumper: boolean;
+  /** Burst tyres, one bit per wheel in the order of `wheelTravel` (flatTyres.ts, #47) */
+  flats?: number;
   locked: boolean;
   /** Seconds remaining on flashing/honking car alarm (#723) */
   alarmSec?: number;
@@ -625,7 +644,7 @@ export interface AgentState {
   botHostileToLocal?: boolean;
   walkPhase: number;
   /** A guard or officer in the Gem Exchange (#558): surrendered, tied up or shot down */
-  pose?: 'handsUp' | 'tied' | 'down';
+  pose?: 'handsUp' | 'tied' | 'down' | 'cuffing';
   /** Belongs to the Gem Exchange's crew (sim/storeCrew.ts), not to the street police */
   storeCrew?: 'guard' | 'officer';
   /** Seconds left of an arm swing at a pane of glass */
@@ -798,6 +817,8 @@ export interface CareerEconomyState {
   order?: StoreOrder;
   laptopGranted?: boolean;
   maskOn?: boolean;
+  /** Lying at 0 health (#47), so a reload is no way out of it */
+  critical?: import('../sim/critical').CriticalInjury;
   /** Carrying a free loaner rod from a bait shop's rack (#811) */
   loanerRod?: boolean;
   /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
@@ -858,7 +879,7 @@ export interface CareerEconomyState {
   utilityBelt: Record<UtilityToolId, boolean>;
   storedRoadCars: Record<string, ItemEntity[]>;
   roadKey: string | null;
-  vehicleCondition: Record<string, { health: number; hasRamBumper: boolean }>;
+  vehicleCondition: Record<string, { health: number; hasRamBumper: boolean; flats?: number }>;
   /** What your own vehicles' radios are tuned to, by vehicle id (#404) */
   radioSettings?: Record<string, RadioSetting>;
   ownedFrontIds: string[];
@@ -944,7 +965,7 @@ export interface PlayerInput {
   /** The trigger is down: automatic guns keep firing */
   fireHeld?: boolean;
   /** Fit or remove the held gun's suppressor */
-  toggleSuppressor?: boolean;
+  toggleSuppressor?: boolean; // [Q]: the suppressor, or the tension meter while a fish is on
   /** Jump on foot (Space) */
   jump: boolean;
   /** Aim on foot (hold right mouse) */
@@ -959,6 +980,8 @@ export interface PlayerInput {
   wheel?: number;
   recover: boolean;
   lockCar: boolean;
+  /** [F] held in a vehicle: the horn (#782) */
+  horn?: boolean;
   /** Turn the radio's dial: -1 back, +1 on (#404) */
   tuneRadio?: number;
   selectSlot: number | null;

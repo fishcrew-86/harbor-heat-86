@@ -157,12 +157,11 @@ function textCard(o: StreetOrder, hour: number, career: SimSnapshot['career']) {
 
 function risk(level: number) {
   if (level === 0) return 'You are clean. A mask in sight raises suspicion.';
-  if (level < HEAT.chase) return 'Keep a low profile.';
-  if (level < HEAT.aggressive) return 'Police chase you. Stop near a cop and you’re busted.';
-  if (level < HEAT.lockdown) return 'They chase harder.';
-  if (level >= HEAT.hideoutRisk) return 'Lockdown. Your hideout is likelier to be raided.';
-  if (level === HEAT.lockdown) return 'Two bridges close: take the green gantry. Fronts can be raided.';
-  return 'Bridges stay closed. Fronts can be raided.';
+  if (level < HEAT.aggressive) return 'Officers come to detain you. Stop near a cop and you’re busted.';
+  if (level < HEAT.shoot) return 'Cruisers try to spin your car out. Blockades go up ahead.';
+  if (level < HEAT.lockdown) return 'Police shoot. Spike strips go down ahead. Fronts can be raided.';
+  if (level < HEAT.citywide) return 'Two bridges close: take the green gantry. A helicopter tracks you.';
+  return 'Every bridge closed. Cops shoot on sight. Your hideout is likelier to be raided.';
 }
 
 export class BurnerPhone {

@@ -95,7 +95,7 @@ export function getContainingInteriorBuilding(city: CityConfig, pos: Vec3): Buil
       pos.z >= b.z - hd &&
       pos.z <= b.z + hd &&
       pos.y >= b.baseY - 0.2 &&
-      pos.y < b.baseY + b.height - 0.5
+      pos.y < b.baseY + b.height - (b.interior.openAbove ? 0.2 : 0.5)
     ) {
       return b;
     }
@@ -119,6 +119,13 @@ const KICKER_CURVE = 2;
 /** Height above the ramp's base and slope (rise per metre) at `t`, 0 at the foot and 1 at the lip. Stunt ramps are exponential kickers; ramps you drive up onto a deck stay straight. */
 export function rampProfile(ramp: RampDef, t: number): { rise: number; slope: number } {
   const height = ramp.topY - ramp.baseY;
+  if (ramp.ease) {
+    // a parabola at each end, and one steady grade between them
+    const grade = height / (ramp.length - ramp.ease), along = t * ramp.length, left = ramp.length - along;
+    if (along < ramp.ease) return { rise: (grade * along * along) / (2 * ramp.ease), slope: (grade * along) / ramp.ease };
+    if (left < ramp.ease) return { rise: height - (grade * left * left) / (2 * ramp.ease), slope: (grade * left) / ramp.ease };
+    return { rise: grade * (along - ramp.ease / 2), slope: grade };
+  }
   if (ramp.category !== 'stunt' && ramp.category !== 'canal_stunt') return { rise: height * t, slope: height / ramp.length };
   const span = Math.exp(KICKER_CURVE) - 1;
   const grown = Math.exp(KICKER_CURVE * t);

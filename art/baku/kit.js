@@ -121,14 +121,14 @@ export function kit(palette) {
   /** Painted block letters. place(u, v) puts a point of the text (u along it, v up it, in metres) in the world */
   function letters(group, mat, text, h, place, dir) {
     const w = h * 0.55, s = h * 0.16, seg = { a: [0, h - s, w, h], g: [0, (h - s) / 2, w, (h + s) / 2], d: [0, 0, w, s], f: [0, h / 2, s, h], b: [w - s, h / 2, w, h], e: [0, 0, s, h / 2], c: [w - s, 0, w, h / 2] };
-    const glyph = { 2: 'abged', 8: 'abcdefg', 6: 'acdefg', H: 'bcefg', N: 'bcef' };
+    const glyph = { 2: 'abged', 8: 'abcdefg', 6: 'acdefg', H: 'bcefg', N: 'bcef', P: 'abefg', O: 'abcdef', L: 'def', I: 'ef', C: 'adef', E: 'adefg' };
     const v = [], f = [];
     const quad = (pts) => { f.push(range(4).map((i) => v.length + i)); v.push(...pts.map(([u, t]) => place(u, t))); };
     let u0 = 0;
     for (const ch of text) {
       for (const k of glyph[ch] ?? '') { const [a, b, c, d] = seg[k]; quad([[u0 + a, b], [u0 + c, b], [u0 + c, d], [u0 + a, d]]); }
       if (ch === 'N') quad([[u0 + s * 0.2, h], [u0 + s * 1.3, h], [u0 + w - s * 0.2, 0], [u0 + w - s * 1.3, 0]]);
-      u0 += ch === '-' ? w * 0.6 : w + s * 1.2;
+      u0 += ch === '-' ? w * 0.6 : ch === 'I' ? s * 2.2 : w + s * 1.2;
     }
     sheet(group, mat, v, f, () => dir);
   }

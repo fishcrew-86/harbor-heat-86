@@ -1,3 +1,4 @@
+import { trafficKind } from '../sim/traffic';
 import { canvasQuality, cutProgress } from '../sim/canvasCut';
 import { AGENT_STANDING } from '../sim/botBodies';
 import { COMMUNITY_SERVICE } from '../data/cityHall';
@@ -12,6 +13,7 @@ import { resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, ItemKind, PlayerInput, UtilityToolId, Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createEmptyPlayerInput } from '../sim/botAI';
+import type { CriticalCause } from '../sim/critical';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { BAIT_SHOPS } from '../sim/baitShop';
 import { OPEN_GUARD_SEC } from '../sim/itemScreens';
@@ -234,9 +236,15 @@ export class AgentHarness {
     const peerId = `cheat_${name.toLowerCase().replace(/\W+/g, '_')}`;
     this.sim.roomSync.peers.set(peerId, {
       peerId, name, archetype: 'sedan', bayIndex: 2, inVehicle: false, pos, yaw: me.yaw + Math.PI, pitch: 0, roll: 0, speed: 0,
-      heldItemLabel: null, heat: 0, fallen, ts: Number.MAX_SAFE_INTEGER,
+      heldItemLabel: null, heat: 0, fallen, critical: { left: 24 }, ts: Number.MAX_SAFE_INTEGER,
     });
     return peerId;
+  }
+
+  /** Critically injured where you stand (#47), as if by `cause` */
+  public cheatInjured(cause: CriticalCause): string {
+    this.sim.injure(this.sim.getLocalAgent(), cause);
+    return cause;
   }
 
   /**
@@ -836,6 +844,8 @@ export class AgentHarness {
         health: me.health,
         /** Thrown off your feet by a vehicle (#719) */
         knockedDown: this.sim.knockdown.down,
+        /** Bleeding out at 0 health (#47): seconds left, the officer's cuffs 0..1, and how it ends if nobody helps */
+        critical: this.sim.getSnapshot().critical,
         fish: this.sim.career.catches.map((f) => ({ ...f })),
         fishing: this.describeFishing(),
         cutting: this.describeCutting(),
@@ -1054,8 +1064,13 @@ export class AgentHarness {
     return car.id;
   }
 
-  /** Test setup: a car's health as a share of its most, 0 to 1; at 0 it is a wreck. Returns the car's id */
+  /** Test setup: a car's health as a share of its most, 0 to 1; at 0 it is a wreck. Returns the car's id, and for one in traffic (traffic_3) where it is */
   public cheatCarHealth(share: number, id?: string): string | null {
+    const t = this.sim.traffic?.cars.find((c) => `traffic_${c.id}` === id);
+    if (t) {
+      t.health = VEHICLE_ARCHETYPES[trafficKind(t.id)].maxHealth * Math.max(0, Math.min(1, share));
+      return `${id}@${[t.pos.x, t.pos.z, t.yaw].map((n) => n.toFixed(2)).join()}`;
+    }
     const v = id ? this.sim.vehicles.find((c) => c.id === id) : this.sim.getLocalVehicle();
     if (!v) return null;
     v.health = v.maxHealth * Math.max(0, Math.min(1, share));

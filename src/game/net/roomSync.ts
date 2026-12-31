@@ -1,8 +1,8 @@
-import type { ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, PlacedWire, ServerMessage, ShotWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
+import type { BotBulletWire, CarRamWire, ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, PlacedWire, ServerMessage, ShotWire, TownCarWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
-import type { OfficerHitWire, OfficerWire, PropWire } from '../../../server/types';
+import type { HelicopterWire, OfficerHitWire, OfficerWire, PropWire, RoadblockWire } from '../../../server/types';
 import { PROPS_A_MESSAGE } from '../../../server/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { RadioSetting } from '../data/radioStations';
@@ -48,9 +48,14 @@ export interface PeerStatePacket extends HeistNews {
   police?: CruiserWire[];
   /** Their officers on foot (sim/friendOfficers.ts) */
   officers?: OfficerWire[];
+  /** What the police put down for them, and the helicopter after them (sim/sharedLadder.ts) */
+  roadblocks?: RoadblockWire[];
+  heli?: HelicopterWire;
   /** A spot they marked on the map for the crew (#398) */
   pin?: { x: number; z: number };
   parked?: ParkedCar;
+  /** The cars parked around town that are hurt in their game (sim/townCars.ts) */
+  townCars?: TownCarWire[];
   /** The player whose vehicle they ride in, and their passenger seat (#238). `pos` is then that vehicle's. */
   riding?: { driverId: string; seat: number };
   /** How the vehicle they drive looks (#238). Older clients omit it and show a plain grey one. */
@@ -59,6 +64,8 @@ export interface PeerStatePacket extends HeistNews {
   radio?: { setting: RadioSetting; sec: number };
   /** Thrown off their feet (#719): every joint from `pos`, in cm (sim/playerKnockdown.ts) */
   fallen?: number[];
+  /** Lying there at 0 health (#47): seconds left to help them up, and 0..1 while an officer cuffs them. Read it with friendCritical. */
+  critical?: { left: number; cuffs?: number };
   /** What time it is in their game (sim/townTime.ts). Missing through a crew server, which has its own clock. */
   town?: TownTimeNews;
   /** Their clock when they sent it, and the last clock they heard from each friend with how long ago (net/peerClock.ts) */
@@ -85,12 +92,22 @@ export interface PeerCar {
   color: number;
   accent: number;
   ram: boolean;
+  /** burst tyres, one bit per wheel (#47) */
+  flats?: number;
   /** Steering angle, as VehicleState.steerAngle */
   steer: number;
   /** Badly enough hurt to smoke */
   damaged: boolean;
+  /** What is left of it, 0 for a wreck (#750). Missing for a car without a scratch, and from older games. */
+  health?: number;
   /** True while a plane holds at least one unconsumed smuggling crate (#733) */
   hasCrate?: boolean;
+  /** How it sounds besides its speed (#782): sim/carNoise.ts. Older games leave these out. */
+  revs?: number;
+  throttle?: number;
+  skid?: number;
+  horn?: boolean;
+  bump?: { n: number; power: number };
 }
 
 export type RoomSyncMessage =
@@ -102,6 +119,8 @@ export type RoomSyncMessage =
   | { type: 'pause'; on: boolean }
   | { type: 'host_world'; hostId: string; blockedBridgeIds: string[] }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  | { type: 'car_ram'; peerId: string; ram: CarRamWire }
+  | { type: 'bot_bullet'; peerId: string; bullet: BotBulletWire }
   /** The town's pedestrians (#663), from whichever game runs them, and what the others did to them */
   | { type: 'crowd'; peerId: string; crowd: CrowdWire }
   | { type: 'crowd_hit'; peerId: string; hit: CrowdHitWire }
@@ -164,6 +183,9 @@ export interface RoomSyncCallbacks {
   onBridgeSmashed?: (bridgeId: string) => void;
   brokenPanes?: () => Iterable<string>;
   onShot?: (peerId: string, shot: ShotWire) => void;
+  /** A friend rammed your car (#750) */
+  onCarRam?: (peerId: string, ram: CarRamWire) => void;
+  onBotBullet?: (peerId: string, bullet: BotBulletWire) => void;
   onCrowd?: (peerId: string, crowd: CrowdWire) => void;
   onCrowdHit?: (peerId: string, hit: CrowdHitWire) => void;
   onCrowdAct?: (peerId: string, act: CrowdActWire) => void;
@@ -363,6 +385,10 @@ export class RoomSyncAdapter {
       this.callbacks.onBridgeSmashed?.(msg.bridgeId);
     } else if (msg.type === 'shot') {
       if (msg.peerId !== this.peerId && this.peers.has(msg.peerId)) this.callbacks.onShot?.(msg.peerId, msg.shot);
+    } else if (msg.type === 'car_ram') {
+      if (msg.peerId !== this.peerId && msg.ram?.peer === this.peerId && this.peers.has(msg.peerId)) this.callbacks.onCarRam?.(msg.peerId, msg.ram);
+    } else if (msg.type === 'bot_bullet') {
+      if (msg.peerId !== this.peerId && msg.bullet && this.peers.has(msg.peerId)) this.callbacks.onBotBullet?.(msg.peerId, msg.bullet);
     } else if (msg.type === 'crowd' || msg.type === 'crowd_hit' || msg.type === 'crowd_act') {
       // from a friend this game knows of: their state comes first
       if (msg.peerId === this.peerId || !this.peers.has(msg.peerId)) return;
@@ -551,6 +577,16 @@ export class RoomSyncAdapter {
 
   public sendShot(shot: ShotWire): void {
     this.transmit({ type: 'shot', peerId: this.peerId, shot });
+  }
+
+  /** You rammed a friend's car (#750): their game decides what it costs */
+  public sendCarRam(ram: CarRamWire): void {
+    this.transmit({ type: 'car_ram', peerId: this.peerId, ram });
+  }
+
+  /** A police or gang bullet of this game's in a car another game runs (#750) */
+  public sendBotBullet(bullet: BotBulletWire): void {
+    this.transmit({ type: 'bot_bullet', peerId: this.peerId, bullet });
   }
 
   public sendCrowd(crowd: CrowdWire): void {

@@ -81,7 +81,7 @@ export class SharedElevators {
       return { send: null, events };
     }
     const riders = [{ pos: me.pos, heat, inVehicle: !!me.vehicleId || !me.alive }, ...friends.values()];
-    const hot = riders.filter((r) => !r.inVehicle && r.heat >= HEAT.lockdown);
+    const hot = riders.filter((r) => !r.inVehicle && r.heat >= HEAT.elevatorLockdown);
     for (const e of lifts.states) {
       e.locked = hot.map((r) => cabAt(e.def, r.pos)).filter((stop) => stop >= 0);
       // someone hot stepped in after the floor was picked: no way up for them either
@@ -154,7 +154,7 @@ export class SharedElevators {
     if (!at || !to || call.from === call.to) return;
     const off = Math.hypot(friend.pos.x - def.x, friend.pos.z - def.z);
     if (Math.abs(friend.pos.y - at.y) > 1.5 || off > Math.hypot(def.width, def.depth) / 2 + PRESS_SLACK_M) return;
-    if (to.y > at.y && (friend.heat >= HEAT.lockdown || e.locked.includes(call.from))) return;
+    if (to.y > at.y && (friend.heat >= HEAT.elevatorLockdown || e.locked.includes(call.from))) return;
     lifts.start(call.id, call.from, call.to);
   }
 

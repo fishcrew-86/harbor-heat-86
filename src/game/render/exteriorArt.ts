@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, RampDef, StreetGantryDef } from '../data/types';
+import { rampProfile } from '../sim/math';
 import { HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { streetLayout } from '../data/streetLayout';
 import { ceilingOf } from '../data/walkIns';
 import { CAB } from '../data/creditTower';
 import { CAB_D, CROWN_H, TERRACE, TOP_H, towerFrame, towerOf } from '../data/towers';
+import { inGarage } from './parkingGarageArt';
 import { artParts, hasArt, type Finish, type Tint } from './artModels';
 import { catchesLamps } from './lampLight';
 import { roofTrim, wallTrim } from './farTrim';
@@ -32,10 +34,12 @@ interface Put {
   trim?: { side: DoorSide; off?: number; deep?: number; stepped?: boolean; roof?: boolean };
   /** Catches the lamps at night: the sheds, whose own floodlights hang on these walls */
   lamps?: boolean;
+  /** Catches them in full: a car park, lit by its own tubes */
+  lit?: boolean;
 }
 
 /** These belong to a Big Score, or are the lab */
-const LEAVE = new Set(['synchem_lab', 'casino', 'jewelry_exchange', 'art_gallery', 'armored_depot', 'evidence_lockup', 'prison']);
+const LEAVE = new Set(['synchem_lab', 'casino', 'jewelry_exchange', 'art_gallery', 'art_gallery_first', 'art_gallery_second', 'armored_depot', 'evidence_lockup', 'prison']);
 
 type Style = 'brick' | 'office' | 'works' | 'sea' | 'tower' | 'shop' | 'house' | 'unit';
 const BRICK = /linden_flats|union_press|cinema|courtyard|engine_house|foundry|pattern_shop|alley_west|front_pawn|needle|exchange_arcade/;
@@ -1086,7 +1090,7 @@ function dressDecks(city: CityConfig, out: Put[]): void {
         if (open && start < 0) start = i;
         if (open || start < 0) continue;
         const mid = -len / 2 + ((start + i) / 2) * step;
-        out.push({ model: 'ex_deck_edge', layer: 'far', tint: { concrete: mixed(d.color, 0xffffff, 0.15) },
+        out.push({ model: 'ex_deck_edge', lit: inGarage(d.id), layer: 'far', tint: { concrete: mixed(d.color, 0xffffff, 0.15) },
           matrix: at(d.x + (nx * d.width) / 2 + nz * mid, d.topY - 0.44, d.z + (nz * d.depth) / 2 - nx * mid, Math.atan2(nx, nz), [(i - start) * step, 1, 1]) });
         start = -1;
       }
@@ -1094,20 +1098,20 @@ function dressDecks(city: CityConfig, out: Put[]): void {
   }
   for (const p of city.pillars) {
     if (!COLUMNS.test(p.id)) continue;
-    out.push({ model: 'ex_column_head', layer: 'far', tint: { concrete: mixed(p.color, 0xffffff, 0.12) }, matrix: at(p.x, p.topY, p.z, 0, [p.width, 1, p.depth]) });
-    out.push({ model: 'ex_column_foot', layer: 'mid', matrix: at(p.x, p.baseY, p.z, 0, [p.width, 1, p.depth]) });
+    out.push({ model: 'ex_column_head', lit: inGarage(p.id), layer: 'far', tint: { concrete: mixed(p.color, 0xffffff, 0.12) }, matrix: at(p.x, p.topY, p.z, 0, [p.width, 1, p.depth]) });
+    out.push({ model: 'ex_column_foot', lit: inGarage(p.id), layer: 'mid', matrix: at(p.x, p.baseY, p.z, 0, [p.width, 1, p.depth]) });
   }
   for (const p of city.parapets) {
     if (p.id.startsWith('prison')) continue;
     const alongX = p.width > p.depth;
-    out.push({ model: 'ex_cap', layer: 'mid', matrix: at(p.x, p.baseY + p.height, p.z, alongX ? 0 : HALF_TURN, [alongX ? p.width : p.depth, 0.8, (alongX ? p.depth : p.width) * 1.25]) });
+    out.push({ model: 'ex_cap', lit: inGarage(p.id), layer: 'mid', matrix: at(p.x, p.baseY + p.height, p.z, alongX ? 0 : HALF_TURN, [alongX ? p.width : p.depth, 0.8, (alongX ? p.depth : p.width) * 1.25]) });
   }
 }
 
 /** The sides of a solid ramp: a plinth, piers up to the slope with brick bays between them, and a moulding under the kerb */
 function dressRamp(r: RampDef, out: Put[]): void {
   const h = r.topY - r.baseY;
-  if (r.stairs || !r.solidBase || h < 1.2) return;
+  if (r.stairs || r.build || !r.solidBase || h < 1.2) return;
   const wall = { wall: mixed(r.color, 0xfff6e2, 0.5) };
   const pierTint = { wall: mixed(r.color, 0xfff6e2, 0.25) };
   const slope = Math.atan2(h, r.length);
@@ -1118,15 +1122,16 @@ function dressRamp(r: RampDef, out: Put[]): void {
     const rise = nz * r.dirX - nx * r.dirZ > 0 ? 1 : -1; // whether it climbs to the viewer's right
     /** `t` metres up the ramp from its foot, `y` above its base */
     const put = (model: string, t: number, y: number, layer: Layer, tint?: Tint, scale?: [number, number, number], roll = 0) =>
-      out.push({ model, layer, tint, matrix: at(cx + r.dirX * (t - r.length / 2), r.baseY + y, cz + r.dirZ * (t - r.length / 2), yaw, scale, roll) });
-    put('ex_ramp_side', 0, 0, 'far', wall, [r.length * rise, h, 1]);
-    put('ex_fascia', r.length / 2 + 0.2, h / 2 - 0.23, 'mid', { trim: mixed(r.color, 0xfff6e2, 0.7) }, [Math.hypot(r.length, h) - 1.2, 1, 2], slope * rise);
+      out.push({ model, layer, tint, lit: inGarage(r.id), matrix: at(cx + r.dirX * (t - r.length / 2), r.baseY + y, cz + r.dirZ * (t - r.length / 2), yaw, scale, roll) });
+    // these two are straight from end to end, so a ramp that eases in and out goes without
+    if (!r.ease) put('ex_ramp_side', 0, 0, 'far', wall, [r.length * rise, h, 1]);
+    if (!r.ease) put('ex_fascia', r.length / 2 + 0.2, h / 2 - 0.23, 'mid', { trim: mixed(r.color, 0xfff6e2, 0.7) }, [Math.hypot(r.length, h) - 1.2, 1, 2], slope * rise);
     const foot = (0.95 / h) * r.length;
     if (h > 1.6) put('ex_panel', (foot + r.length) / 2, 0, 'mid', { wall: 0x5b5a56 }, [r.length - foot, 0.6, 1]);
     const n = Math.max(1, Math.round((r.length - foot) / 3.6));
     for (let i = 0; i <= n; i++) {
       const t = Math.min(r.length - 0.3, foot + 0.6 + (i * (r.length - foot - 0.9)) / n);
-      const top = ((t - 0.25) / r.length) * h - 0.2;
+      const top = rampProfile(r, (t - 0.25) / r.length).rise - 0.2;
       put('ex_pier', t, 0, 'mid', pierTint, [1, top, 1]);
       if (top > 1.3) put('ex_pier_foot', t, 0, 'mid');
       if (i < n && top > 1.8) {
@@ -1214,6 +1219,14 @@ function wallParts(model: string, tint?: Tint) {
   return parts;
 }
 
+const litCopies = new Map<THREE.Material, THREE.Material>();
+/** The same finish, catching the lamps */
+function litCopy(own: THREE.Material): THREE.Material {
+  let copy = litCopies.get(own);
+  if (!copy) litCopies.set(own, (copy = catchesLamps(own.clone() as THREE.MeshStandardMaterial)));
+  return copy;
+}
+
 /**
  * Draws the parts by map cell, so what is behind the camera is skipped. A part there are many of in a cell is instanced;
  * the rest of a cell is joined into one mesh per finish, which costs far fewer draw calls than an instance list each.
@@ -1225,7 +1238,7 @@ function draw(puts: readonly Put[]): THREE.Group {
   for (const p of puts) {
     const { cell } = LAYERS[p.layer];
     const e = p.matrix.elements;
-    const key = `${p.layer}|${Math.floor(e[12] / cell)},${Math.floor(e[14] / cell)}`;
+    const key = `${p.layer}|${Math.floor(e[12] / cell)},${Math.floor(e[14] / cell)}${p.lit ? '|lit' : ''}`;
     const list = cells.get(key);
     if (list) list.push(p);
     else cells.set(key, [p]);
@@ -1235,8 +1248,9 @@ function draw(puts: readonly Put[]): THREE.Group {
     const group = new THREE.Group();
     if (layer.range) group.userData.nearRange = layer.range;
     root.add(group);
-    const show = (geometry: THREE.BufferGeometry, material: THREE.Material, finish: Finish | 'siding', matrices: readonly THREE.Matrix4[]) => {
+    const show = (geometry: THREE.BufferGeometry, own: THREE.Material, finish: Finish | 'siding', matrices: readonly THREE.Matrix4[]) => {
       // instanced even when single: the static batcher leaves these alone, as they are already joined
+      const material = list[0].lit && finish !== 'glow' ? litCopy(own) : own;
       const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
       matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
       mesh.userData.still = true;
