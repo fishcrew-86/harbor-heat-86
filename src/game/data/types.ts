@@ -663,6 +663,8 @@ export interface AgentState {
   maskUp?: MaskUpState;
   /** Holding [E] on something, which takes both hands (#869) */
   holdingUse?: boolean;
+  /** Both hands in an alarm box (#888) */
+  atWires?: boolean;
   insideBuildingId: string | null;
   health: number;
   alive: boolean;

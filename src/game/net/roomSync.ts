@@ -39,6 +39,8 @@ export interface PeerStatePacket extends HeistNews {
   maskUp?: MaskUpState;
   /** Holding [E] on something, so what they carry is put away (#869) */
   holdingUse?: boolean;
+  /** Both hands in an alarm box (#888) */
+  atWires?: boolean;
   aiming?: boolean;
   carryingBulk?: boolean;
   /** What to draw in their hands (#581). Missing for empty hands, a gun under a coat and older games. */

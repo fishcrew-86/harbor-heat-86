@@ -4,13 +4,14 @@ import { saveCareerToStorage } from '../modes/economy';
 import type { DoorState } from './doors';
 import { createItem, giveItemToAgent } from './itemSystem';
 import { RobberyBase, type RobberyWorld } from './robberyBase';
+import { wrongSnips } from './wirePanel';
 import { newStore, StoreHeist, type StoreAct, type StoreJob, type StoreState } from './storeHeist';
 import { recordCleanTake } from './worldMemory';
 
 /** Joins the Gem Exchange's robbery (storeHeist.ts) to the local player, their items and the other players (#558) */
 export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> {
   private lastGrant = 0;
-  private told: { epoch: number; visit: number; stage: string; cut: boolean; jam: boolean; drillJam: boolean; safe: boolean; closed: boolean; officers: boolean; haul: number };
+  private told: { epoch: number; visit: number; stage: string; cut: boolean; wrong: number; jam: boolean; drillJam: boolean; safe: boolean; closed: boolean; officers: boolean; haul: number };
   /** You took something in this robbery */
   private took = false;
   private askSec = 0;
@@ -19,6 +20,8 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
   private static readonly TOGETHER_SEC = 3;
   /** Seconds since friends came or the last one left */
   private withSec = 0;
+  /** The town's day this store was set out for */
+  private day: number | undefined;
   private saveSec = 0;
   private savedAs = '';
   private readonly closing: DoorState[];
@@ -48,7 +51,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
   /** What a reload must not undo: loot taken, doors shut, bags about */
   private stamp(): string {
     const s = this.state;
-    return JSON.stringify([s.epoch, s.visit, s.cases, s.safe.open, s.safe.loot, s.drill, s.alarm.cut, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
+    return JSON.stringify([s.epoch, s.visit, s.cases, s.safe.open, s.safe.loot, s.drill, s.alarm.cut, s.alarm.lid, s.alarm.snips, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
   }
 
   /** Saves the robbery with the career on every such change, and now and then for its clocks */
@@ -126,6 +129,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
     }
     this.shareLooseBags();
     if (net.isHost) {
+      this.nextDay(me);
       if (this.store.step(dt, this.crewWorld(me))) this.w.bell({ ...this.store.places.safe, y: 0 });
       this.send(dt);
     } else this.store.follow(dt);
@@ -135,6 +139,16 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
     for (const d of this.closing) d.locked = this.state.closed > 0;
     this.announce(me);
     this.save(dt);
+  }
+
+  /** A store nobody has touched is another one the next day, once nobody is about: the alarm box moves, and its wires with it */
+  private nextDay(me: AgentState): void {
+    const day = this.w.clock?.().day ?? 0;
+    this.day ??= day;
+    if (this.day === day || this.store.robbed || this.state.closed > 0) return;
+    if ([me.pos, ...[...this.w.net().peers.values()].map((p) => p.pos)].some((p) => this.store.nearby(p))) return;
+    this.day = day;
+    this.store.restock();
   }
 
   /** A bag set down in the store or the alley becomes everyone's */
@@ -176,7 +190,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
   private facts() {
     const s = this.state;
     return {
-      epoch: s.epoch, visit: s.visit, stage: this.store.stage as string, cut: s.alarm.cut, jam: s.alarm.jammed, drillJam: Boolean(s.drill?.jammed), safe: s.safe.open, closed: s.closed > 0,
+      epoch: s.epoch, visit: s.visit, stage: this.store.stage as string, cut: s.alarm.cut, wrong: wrongSnips(s.alarm), jam: s.alarm.jammed, drillJam: Boolean(s.drill?.jammed), safe: s.safe.open, closed: s.closed > 0,
       officers: s.crew.some((n) => n.role === 'officer'), haul: this.store.haul,
     };
   }
@@ -199,7 +213,8 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
     this.told = now;
     this.remember(was, now);
     if (now.visit !== was.visit || !this.store.nearby(me.pos, 70)) return;
-    if (now.stage !== was.stage && now.stage === 'alarm_delay') this.w.say(`ALARM WARNING · ${GEM.warningSec} s until the police are called`, 'alert');
+    if (now.wrong > was.wrong) this.w.say(`Wrong wire! ${Math.ceil(this.state.alarm.run.alarmGraceSec)} s until the police are called`, 'alert');
+    else if (now.stage !== was.stage && now.stage === 'alarm_delay') this.w.say(`ALARM WARNING · ${Math.ceil(this.state.alarm.run.alarmGraceSec)} s until the police are called`, 'alert');
     if (now.stage !== was.stage && now.stage === 'loud') this.w.say('ALARM! The police are on their way.', 'alert');
     if (now.cut && !was.cut) this.w.say('Alarm wires cut. No call will go out.', 'success');
     if (now.jam && !was.jam) this.w.say(`Alarm Jammer: ${GEM.jammerSec} s more before the call goes out`, 'gold');
