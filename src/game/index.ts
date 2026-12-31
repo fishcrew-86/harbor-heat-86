@@ -108,6 +108,7 @@ import { careerProfileForBay, handOverCareer, hasSavedCareer, markEphemeralCaree
 import { SavedSession } from './sim/savedSession';
 import { loadSettings, MOUSE_SPEED, saveSettings } from './modes/settings';
 import { readTexts, startWelcomeTexts, stopTexts } from './sim/welcomeTexts';
+import { InventoryScreen } from './render/inventory';
 import { reloadAndTake, type BayTab } from './net/bayTabs';
 import type { CrewLink } from './net/crewLink';
 import { JoinScreen } from './render/joinScreen';
@@ -622,7 +623,11 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   });
   /** The game itself stands still: before Start, and in the menu when nobody else is in town */
   const held = () => paused || !started || (pauseMenu.isOpen && alone());
-  const menuOpen = () => !started || pauseMenu.isOpen || hud.isAnyModalBlockingPointer();
+  const inventory = new InventoryScreen(container, sim, () => {
+    inventory.toggle();
+    if (!menuOpen() && !gps.open) grabMouse();
+  });
+  const menuOpen = () => inventory.open || !started || pauseMenu.isOpen || hud.isAnyModalBlockingPointer();
   const openPauseMenu = () => {
     keys.clear();
     edgePress.clear();
@@ -721,6 +726,20 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
     if (typingInto(e.target)) return;
     const code = e.code;
+    if (code === 'Tab' && (e.altKey || e.metaKey || e.ctrlKey)) return;
+    if (inventory.open || (code === 'Tab' && !gps.open && !hud.isAnyModalBlockingPointer())) {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (code === 'Tab' || code === 'Escape') {
+        keys.clear();
+        edgePress.clear();
+        fireHeld = aimHeld = false;
+        if (inventory.open) inventory.toggle();
+        else { releaseMouse(); inventory.toggle(); return; }
+        grabMouse();
+      } else if (code === 'KeyR') inventory.rotate();
+      return;
+    }
     keepFromBrowser(e);
     if (code === 'F11') {
       if (!e.repeat) toggleFullscreen();
@@ -1369,6 +1388,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     });
 
     criticalHud.update(overlaysVisible && !gps.open ? snap.critical : null, snap.peers.length > 0);
+    inventory.sync();
     canvasHud.sync(overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
     fishingHud.sync(sim.fishing, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
     const insideBuilding = snap.localAgent.insideBuildingId
@@ -1415,7 +1435,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     // so does the big map, also when it's closed with its own button
     if (gps.open !== mapHadCursor) {
       mapHadCursor = gps.open;
-      if (!gps.open && !hud.isAnyModalBlockingPointer() && !pointerLocked()) renderer.domElement.requestPointerLock?.();
+      if (!gps.open && !menuOpen() && !pointerLocked()) renderer.domElement.requestPointerLock?.();
     }
   };
 
@@ -1854,6 +1874,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     document.removeEventListener('fullscreenchange', onFullscreenChange);
     window.removeEventListener('blur', onBlur);
     captureHint.remove();
+    inventory.root.remove();
     pauseMenu.dispose();
     window.removeEventListener('resize', onResize);
     sim.dispose();

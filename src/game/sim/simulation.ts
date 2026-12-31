@@ -1423,7 +1423,7 @@ export class GameSimulation {
 
   /** Free spare Baseball Bat from the Hideout Tool Locker so players are never helpless after confiscation (#726) */
   public takeSpareBat(local: AgentState): void {
-    const hasBat = local.slots.some((sid) => sid && this.items.find((i) => i.id === sid && !i.consumed)?.kind === 'bat');
+    const hasBat = this.items.some(i => i.holderId === local.id && !i.consumed && i.kind === 'bat');
     if (hasBat) {
       this.sandbox.pushEvent('You already have a Baseball Bat.', 'info');
       return;
@@ -2193,7 +2193,10 @@ export class GameSimulation {
 
   public removeFreight(item: ItemEntity) {
     const holder = this.agents.find(a => a.id === item.holderId);
-    if (holder) holder.slots = holder.slots.map(id => id === item.id ? null : id);
+    if (holder) {
+      holder.slots = holder.slots.map(id => id === item.id ? null : id);
+      holder.packed = holder.packed?.filter(p => p.id !== item.id);
+    }
     const van = this.vehicles.find(v => v.id === item.inVehicleTrunkId);
     if (van) van.trunkSlots = van.trunkSlots.filter(id => id !== item.id);
     item.holderId = item.inVehicleTrunkId = null;
@@ -4645,7 +4648,10 @@ export class GameSimulation {
    */
   public wakeAtHospital(local: AgentState, gang: string | null, free = false): void {
     const tools = free ? [] : this.illegalTools(local);
-    const bill = free ? null : takeHospitalLosses(this.career, local.slots, this.items, gang);
+    const carried = [...local.slots, ...(local.packed ?? []).map(p => p.id)];
+    const bill = free ? null : takeHospitalLosses(this.career, carried, this.items, gang);
+    local.slots = carried.slice(0, local.slots.length);
+    local.packed = local.packed?.filter(p => carried.includes(p.id));
     for (const tool of tools) local.utilityBelt[tool] = false;
     this.knockdown.stand(local); // or the body on the road would pull you back to it
     local.health = 100;
@@ -4822,9 +4828,15 @@ export class GameSimulation {
     dropped.vel = { x: 0, y: 0, z: 0 };
   }
 
-  /** Put down what's in your hand. In your own Hideout it stays there and is saved, however you put it down (#484). */
-  private setDownHeld(local: AgentState, verb: 'Dropped' | 'Set down', tossSpeed?: number): void {
-    const dropped = dropActiveItem(local, this.items, tossSpeed);
+  /** Inventory drops go through the same wall, boat and hideout checks as [G]. */
+  public dropInventoryItem(id: string): void {
+    const me = this.getLocalAgent();
+    if (!me.alive || me.vehicleId || me.health <= 0) return;
+    this.setDownHeld(me, 'Dropped', 0, id);
+  }
+
+  private setDownHeld(local: AgentState, verb: 'Dropped' | 'Set down', tossSpeed?: number, itemId?: string): void {
+    const dropped = dropActiveItem(local, this.items, tossSpeed, itemId);
     if (!dropped) return;
     this.keepThisSideOfWalls(local, dropped);
     const hideout = this.currentHideoutBuilding(local);
@@ -5756,7 +5768,7 @@ export class GameSimulation {
     if (stop.progress < 1 - 1e-8) return;
     this.policeStop = null;
     this.nextStopCheck = this.elapsedSec + 20;
-    const ids = [...local.slots, ...(car?.trunkSlots ?? [])];
+    const ids = [...local.slots, ...(local.packed ?? []).map(p => p.id), ...(car?.trunkSlots ?? [])];
     if (this.career.dirtyCash > 0 || this.illegalTools(local).length || this.items.some(i => ids.includes(i.id) && !i.consumed && isIllicit(i.kind))) {
       this.triggerBusted(local);
     } else this.sandbox.pushEvent('Search clear. Free to go.', 'success');
@@ -5798,6 +5810,11 @@ export class GameSimulation {
       else keep(local.slots[i]);
     }
     const lv = this.getLocalVehicle();
+    local.packed = local.packed?.filter(p => {
+      if (seize(p.id)) return false;
+      keep(p.id);
+      return true;
+    });
     let impounded: VehicleState | null = null;
     let boatHome = false;
     if (lv) {
