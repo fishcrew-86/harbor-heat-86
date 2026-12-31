@@ -171,7 +171,7 @@ export function stepVehiclePhysics(
     const turnDir = fwdSpeed >= -0.1 ? 1 : -1;
     // The front wheels ask for a turn, the body takes it up with some inertia, and the tyres can only bend the
     // car's path so hard: past that it runs wide and slides instead of pivoting (#515). A load widens every turn (#7).
-    const heavy = v.archetype === 'van' || v.archetype === 'truck';
+    const heavy = v.archetype === 'van' || v.archetype === 'truck' || v.archetype === 'tow_truck';
     const grip = v.drifting ? GRIP_HANDBRAKE : tyres;
     const wanted = -v.steerAngle * 2.4 * agility * speedNorm * highSpeedDamp * driftTurnBoost * turnDir + rims.pull * speedNorm * turnDir;
     const most = (tyres * (v.drifting ? 1.5 : 1.08)) / Math.max(1, Math.abs(fwdSpeed));
@@ -364,6 +364,7 @@ const HANDLING: Partial<Record<VehicleArchetypeId, { agility?: number; grip?: nu
   muscle: { agility: 1.02, grip: 35 },
   offroad: { agility: 0.98, grip: 41 },
   exotic: { agility: 1.16, grip: 62 },
+  tow_truck: { agility: 0.9, grip: 34 },
 };
 
 // Match the bumper overhangs of the models in art/baku/cars.js.

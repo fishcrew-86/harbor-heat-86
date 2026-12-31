@@ -80,9 +80,9 @@ function behind(truck: VehicleState, back: number, up: number): Vec3 {
   const d = spec(truck).length / 2 + back;
   return { x: truck.pos.x - Math.sin(truck.yaw) * d, y: truck.pos.y + up + Math.sin(truck.pitch) * d, z: truck.pos.z - Math.cos(truck.yaw) * d };
 }
-/** Where the cable leaves the boom */
-export const pulleyOf = (truck: VehicleState): Vec3 => behind(truck, 0.3, 1.7);
-const hitchOf = (truck: VehicleState): Vec3 => behind(truck, 0.4, LIFT_HEIGHT);
+/** Where the cable leaves the boom; it and the lift are as built in art/baku/cars.js */
+export const pulleyOf = (truck: VehicleState): Vec3 => behind(truck, 0.17, 2);
+const hitchOf = (truck: VehicleState): Vec3 => behind(truck, 0.75, LIFT_HEIGHT);
 
 export function vehicleHook(car: VehicleState, end: 1 | -1): HookPoint {
   const arm = (end * spec(car).length) / 2;

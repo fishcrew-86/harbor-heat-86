@@ -4,6 +4,7 @@ import { seatedPose } from '../sim/carSeats';
 import { cabinOf, DRIVER_EYE, ROAD_LAYOUT, type RoadKind } from '../data/roadLayout';
 import { isHauler, VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { loadOrUnloadVehicleTrunk } from '../sim/itemSystem';
+import { TOW_PARTS } from '../render/towGear';
 import { CameraRig } from '../render/cameraRig';
 import { AgentHarness } from './agentHarness';
 
@@ -58,7 +59,8 @@ export const roadVehicleScenarios: { name: string; run: () => void }[] = [
         const at = ROAD_LAYOUT[kind];
         const spec = VEHICLE_ARCHETYPES[kind];
         const bytes = readFileSync(new URL(`../../assets/models/${file}`, import.meta.url));
-        expect(bytes.length <= 440 * 1024, `${file} is ${bytes.length >> 10} KB`);
+        const gear = kind === 'tow_truck'; // it carries a whole crane, and there are only ever a few
+        expect(bytes.length <= (gear ? 580 : 440) * 1024, `${file} is ${bytes.length >> 10} KB`);
         const gltf: Gltf = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)));
         const node = (name: string) => {
           const n = gltf.nodes.find((o) => o.name === name);
@@ -70,7 +72,7 @@ export const roadVehicleScenarios: { name: string; run: () => void }[] = [
           const ends = n.pieces.map((p) => gltf.accessors[p.attributes.POSITION]);
           return [Math.min(...ends.map((e) => e.min![axis])) + n.at[axis], Math.max(...ends.map((e) => e.max![axis])) + n.at[axis]];
         };
-        for (const part of ['body', 'glass', 'cabin', 'steer', 'needle_speed', 'needle_rpm', 'wheel', ...(at.opens ? ['trunk'] : ['door_l', 'door_r'])]) node(part);
+        for (const part of ['body', 'glass', 'cabin', 'steer', 'needle_speed', 'needle_rpm', 'wheel', ...(at.opens ? ['trunk'] : ['door_l', 'door_r']), ...(gear ? TOW_PARTS : [])]) node(part);
 
         const [rear, front] = size('body', 2);
         const [right, left] = size('body', 0);
@@ -81,7 +83,7 @@ export const roadVehicleScenarios: { name: string; run: () => void }[] = [
         expect(size('steer', 0)[0] > 0.05, `${file} is not left-hand drive`);
         for (const name of ['skin', 'accent', 'head', 'tail', 'turnL', 'turnR']) expect(gltf.materials.some((m) => m.name === name), `${file} has nothing painted "${name}"`);
         const triangles = gltf.meshes.flatMap((m) => m.primitives).reduce((n, p) => n + gltf.accessors[p.indices].count / 3, 0);
-        expect(triangles <= 9000, `${file} has ${triangles} triangles`);
+        expect(triangles <= (gear ? 10500 : 9000), `${file} has ${triangles} triangles`);
       }
     },
   },

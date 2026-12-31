@@ -1,6 +1,7 @@
 import type { CaughtFish, FishId } from './fishConfig';
 import type { RadioSetting } from './radioStations';
 import type { RatPenState } from './ratPen';
+import type { WinchState } from '../sim/winch';
 
 export interface Vec3 {
   x: number;
@@ -11,7 +12,7 @@ export interface Vec3 {
 /** Placeholder rival street gangs (names/colors in itemConfig GANGS) */
 export type GangId = 'pier_rats' | 'scrapyard_kings' | 'chrome_alley_crew';
 
-export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'garbage_truck' | 'police' | 'pickup' | 'muscle' | 'offroad' | 'exotic' | 'boat' | 'plane';
+export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'garbage_truck' | 'tow_truck' | 'police' | 'pickup' | 'muscle' | 'offroad' | 'exotic' | 'boat' | 'plane';
 
 export type ItemCategory = 'compact' | 'bulk';
 
@@ -587,6 +588,8 @@ export interface VehicleState {
   garbageLoad?: number;
   garbageArmSec?: number;
   garbageArmBinId?: string;
+  /** The tow truck's winch, hook and wheel-lift (#865) */
+  winch?: WinchState;
   trunkSlots: string[];
   /** Active stowed cargo mass in kg (#7), synced from trunkSlots */
   cargoMassKg?: number;
