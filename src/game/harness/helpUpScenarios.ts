@@ -44,9 +44,9 @@ export const helpUpScenarios: { name: string; run: (h: AgentHarness) => void }[]
 
       holdE(room, a, HELP_UP.holdSec * 0.6);
       const snap = a.sim.getSnapshot();
-      const ring = a.sim.helpUp.view();
+      const ring = a.sim.holdView();
       expect(ring && ring.part > 0.5 && ring.label === `HELPING ${name.toUpperCase()} UP`, `a sees the ring fill (${JSON.stringify(ring)})`);
-      expect(snap.contextPrompt === 'Keep holding [E]' && snap.robProgress === null, `the ring, and no bar as well ("${snap.contextPrompt}")`);
+      expect(snap.contextPrompt === 'Keep holding [E]', `the ring says the rest ("${snap.contextPrompt}")`);
       room.tick(0.3); // let go early
       expect(helpUps(room) === 0 && b.sim.knockdown.down && you.health === 0, 'letting go early does nothing');
       expect(a.sim.helpUp.view() === null, 'and the ring goes');

@@ -6,6 +6,7 @@ import type { RoomSyncMessage } from '../net/roomSync';
 import type { Pedestrian } from '../sim/pedestrians';
 import { AGENT_RADIUS } from '../sim/agentPhysics';
 import { resolveHorizontalCollisions } from '../sim/math';
+import { handsBusy } from '../sim/maskUp';
 import { shopVisit, type ShopVisit } from '../sim/stickUp';
 import { journal } from '../render/burnerPhone';
 import { validateClientMessage } from '../../../server/validators';
@@ -184,7 +185,7 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
         expect(h.observe().prompt?.includes('get behind the counter'), `${shop}: the prompt should send you behind the counter: ${h.observe().prompt}`);
         walk(h, counter);
         holdTill(h, shop, 0.3);
-        expect(h.sim.stickUps.progress === null && h.observe().prompt?.includes('get behind the counter'), `${shop}: nothing starts across the counter, got ${h.observe().prompt}`);
+        expect(h.sim.holdView() === null && h.observe().prompt?.includes('get behind the counter'), `${shop}: nothing starts across the counter, got ${h.observe().prompt}`);
         const way = wayTo(h, shop, staffSpot(h, shop));
         expect(way, `${shop}: there is no way round the counter`);
         edge(h, shop, way);
@@ -250,8 +251,18 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
         expect(!cashIn(h).length && !(till(h, shop)!.readyIn > 0) && heatOf(h) === 0, why);
       };
       standBehind(h, shop);
+      expect(h.sim.holdView() === null, 'no ring before the hold (#869)');
       holdTill(h, shop, nearlySec);
+      const ring = h.sim.holdView();
+      expect(ring?.label === 'EMPTYING THE TILL'
+        && Math.abs(ring.part - nearlySec / CLERK_MOODS.steady.tillSec) < 0.05, `the ring should show the till nearly empty: ${JSON.stringify(ring)}`);
+      h.wait(0.1, { ...AIM, interactHeld: true, fireSidearm: true });
+      const bang = h.sim.shotEvents.length;
+      expect(handsBusy(a) && !a.aiming && !bang, `the gun is away while you hold [E]: aiming=${a.aiming}, shots=${bang}`);
+      expect(a.activeSlot === gun, 'and it stays the item you had out');
       h.wait(0.1, AIM);
+      expect(h.sim.holdView() === null, 'letting go should hide the ring');
+      expect(!handsBusy(a) && a.aiming, 'and the gun is back up at once');
       nothing('letting go of [E] should start over');
       holdTill(h, shop, nearlySec);
       a.activeSlot = a.slots.indexOf(null);

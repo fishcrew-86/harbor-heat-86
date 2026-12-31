@@ -15,8 +15,11 @@ export const maskHold = (m: MaskUpState): number => Math.min(1, m.sec / MASK_HOL
 export const maskPull = (m: MaskUpState | undefined): number | null =>
   m && m.sec >= MASK_HOLD_SEC ? Math.min(1, (m.sec - MASK_HOLD_SEC) / MASK_PULL_SEC) : null;
 
-/** Hands are busy with the mask: no aiming, firing or reloading */
+/** The pull is running, with both hands on the mask */
 export const handsOnMask = (a: Pick<AgentState, 'maskUp'>): boolean => maskPull(a.maskUp) !== null;
+
+/** Both hands are taken, by the mask or a held [E] (#869): the gun is away, so no aiming, firing or reloading */
+export const handsBusy = (a: Pick<AgentState, 'maskUp' | 'holdingUse'>): boolean => handsOnMask(a) || Boolean(a.holdingUse);
 
 export function startMaskUp(a: AgentState): void {
   a.maskUp ??= { to: !a.masked, sec: 0, vehicleId: a.vehicleId };
