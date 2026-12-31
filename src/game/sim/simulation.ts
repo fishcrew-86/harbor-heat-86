@@ -1,6 +1,7 @@
 import { flatCount, needsRepair, newTyres, TYRE_COST } from './flatTyres';
 import { createIdGen, createSimRng, createTownClock, restoreTownClock, townHours, type SimIdGen, type SimRng, type TownClock } from './simClock';
 import { BAT_COOLDOWN, BAT_DAMAGE, BAT_RANGE, inBatCone, isBat } from './meleeBat';
+import { VEHICLE_PASSENGER_SEATS } from './passengerSeats';
 import { CAR_ALARM_SEC, carLock, carLockSpot, LockPicking, SCRAPE_HEARD_M, TILL_LOCK, type LockState } from './lockPick';
 import { TownTime } from './townTime';
 import type { BotBulletWire, CopHitWire, LockNoise, OfficerHitWire, ShotWire } from '../../../server/types';
@@ -5778,7 +5779,7 @@ export class GameSimulation {
       const car = res.vehicle;
       if (car && !car.ownerId) {
         if (local.utilityBelt.lockpick) {
-          this.locks.start(car.id, 'car', car.label, carLock(car.archetype), local.pos, car.pos, carLockSpot(local.pos, car, VEHICLE_ARCHETYPES[car.archetype]));
+          this.locks.start(car.id, 'car', car.label, carLock(car.archetype), local.pos, car.pos, carLockSpot(local.pos, car, VEHICLE_ARCHETYPES[car.archetype].width, VEHICLE_PASSENGER_SEATS[car.archetype][0]?.localOffset.z ?? 0));
         } else {
           this.sandbox.pushEvent(`${car.label} is locked — get a Lockpick or smash the window with a Baseball Bat.`, 'alert');
         }

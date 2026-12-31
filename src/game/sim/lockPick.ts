@@ -142,12 +142,15 @@ export function stepLock(s: LockState, dx: number, dy: number, dt: number): Lock
 /** Where a lock sits in the world, and which way the plug points into it (a level unit vector) */
 export interface LockSpot { at: Vec3; into: { x: number; z: number }; kind: LockKind }
 
-/** The lock in the door on your side of a car */
-export function carLockSpot(me: Vec3, car: { pos: Vec3; yaw: number }, size: { width: number; length: number }): LockSpot {
+/** A front door's lock is this far behind the front seat (m) */
+const BEHIND_SEAT = 0.15;
+
+/** The lock in the front door on your side of a car. `seatZ`: how far ahead of the car's middle its front seats are */
+export function carLockSpot(me: Vec3, car: { pos: Vec3; yaw: number }, width: number, seatZ: number): LockSpot {
   const right = { x: Math.cos(car.yaw), z: -Math.sin(car.yaw) }, ahead = { x: Math.sin(car.yaw), z: Math.cos(car.yaw) };
   const dx = me.x - car.pos.x, dz = me.z - car.pos.z;
   const side = dx * right.x + dz * right.z < 0 ? -1 : 1;
-  const most = size.length * 0.1, along = Math.max(-most, Math.min(most, dx * ahead.x + dz * ahead.z)), out = (side * size.width) / 2;
+  const along = seatZ - BEHIND_SEAT, out = (side * width) / 2;
   return {
     at: { x: car.pos.x + right.x * out + ahead.x * along, y: car.pos.y + 0.95, z: car.pos.z + right.z * out + ahead.z * along },
     into: { x: -side * right.x, z: -side * right.z }, kind: 'car',

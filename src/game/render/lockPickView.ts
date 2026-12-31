@@ -12,11 +12,14 @@ import { squeeze } from './fpsGun';
  * enough to open it by. It only reads the lock; the rules are in lockPick.ts.
  */
 /** Everything is built in chambers: one is this many metres, a good deal larger than life */
-const CHAMBER = 0.05;
-/** Where you lean in to, from the lock: metres back, to the right and up, then turned left by so much and looking down by so much */
+const CHAMBER = 0.055;
+/**
+ * Where you lean in to, from the lock: metres back, to the right and up, then turned left by so much and looking down by so much.
+ * Far enough round that the lock's front plate does not hide the first pin.
+ */
 const LEAN = {
-  car: { back: 0.6, side: 0.4, up: 0.15, turn: 1.05, dip: 0.2 },
-  till: { back: 0.5, side: 0.4, up: 0.2, turn: 0.9, dip: 0.32 },
+  car: { back: 0.45, side: 0.56, up: 0.15, turn: 1.3, dip: 0.2 },
+  till: { back: 0.42, side: 0.52, up: 0.2, turn: 1.2, dip: 0.3 },
 } as const;
 const LEAN_SEC = 0.25;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -26,7 +29,7 @@ const TRAVEL = 0.75;
 const TOP = 2.13;
 const PLUG_Y = -0.85;
 const TURN = 1.05;
-const NECK = 0.8;
+const NECK = 1.1;
 /** The glove, in chambers for each metre: smaller than the lock is drawn, or it would hide the street */
 const HAND = 15;
 const GLOW = 0.2;
