@@ -16,14 +16,14 @@ const reload = (h: AgentHarness): AgentHarness => {
 
 export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
   {
-    name: 'screen: the Town Clock survives a reload after time in the Outskirts, where the rent clock stops',
+    name: 'screen: the Town Clock survives a reload after time in the Outskirts, where your day clock stops',
     run: () => withSavedCareer(() => {
       const h = new AgentHarness({ seed: 7 });
       saveCareerToStorage(h.sim.career);
       const cash = h.sim.career.cleanCash;
       h.sim.townClock.day = 3;
       h.wait(25);
-      expect(h.sim.career.dayTimeSec < 1, 'the rent clock should be stopped in the Outskirts');
+      expect(h.sim.career.dayTimeSec < 1, 'your day clock should be stopped in the Outskirts');
       const time = formatTownClock(h.sim.townClock);
       h.sim.career.cleanCash += 1; // leaving the page saves the game as it stands (#565)
       const session = new SavedSession(h.sim);

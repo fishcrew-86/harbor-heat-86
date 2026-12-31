@@ -14,7 +14,9 @@
  */
 
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { crash, loadCarSounds, previewFriendPass, previewOwn } from './carNoiseAudio';
 import { PREVIEW_SEC, previewEngine } from './engineAudio';
+import { CANVAS_SFX } from './canvasSounds';
 import { FISHING_SFX } from './fishingSounds';
 import { FOOTSTEP_PREVIEWS, FOOTSTEP_SFX } from './footstepSounds';
 import { FRIEND_STEP_PREVIEWS } from './friendStepPreviews';
@@ -174,10 +176,17 @@ const ENGINE_PREVIEWS: Record<string, SfxDef> = Object.fromEntries(Object.values
 }]));
 
 export const SFX_BANK: Record<string, SfxDef> = {
+  ...CANVAS_SFX,
   ...FISHING_SFX,
   ...TYRE_SFX,
   traffic_pass: { description: 'Civilian sedan accelerating past the listener', durationSec: 8.2, render: previewPass },
   traffic_horn: { description: 'Short two-tone civilian horn', durationSec: 0.3, render: horn },
+  car_horn: { description: 'Your own car horn held at [F]: a short toot, then a long one (#782)', durationSec: 1.8, load: loadCarSounds, render: previewOwn('horn') },
+  car_skid: { description: 'Your tyres sliding, from a hard slide dying away (#782)', durationSec: 2.0, load: loadCarSounds, render: previewOwn('skid') },
+  car_crash: { description: 'A hard crash into a wall: thump, crumpling metal, bits falling (#782)', durationSec: 1.6, load: loadCarSounds, render: (ctx, out, t0) => crash(ctx, out, t0, 0.9) },
+  car_crash_light: { description: 'A light knock into a wall (#782)', durationSec: 0.9, load: loadCarSounds, render: (ctx, out, t0) => crash(ctx, out, t0, 0.2) },
+  friend_car_pass: { description: "A friend's car 6 m away: honks coming in, slides past and hits a wall 30 m off (#782)", durationSec: 7.6, load: loadCarSounds, render: previewFriendPass() },
+  friend_car_pass_far: { description: 'The same friend, 40 m away (#782)', durationSec: 7.6, load: loadCarSounds, render: previewFriendPass(40) },
   ui_click: {
     description: 'Short neon UI blip for HUD buttons and phone menus',
     durationSec: 0.12,
@@ -254,14 +263,14 @@ export const SFX_BANK: Record<string, SfxDef> = {
     },
   },
   garage_door_open: {
-    description: 'Roll-up garage door opening: motor hum, slats rattling up onto the drum, a clunk at the top',
-    durationSec: 1.9,
-    render: (ctx, out, t0) => rollupDoor(ctx, out, t0, 1.55, 1),
+    description: 'Roll-up garage door opening: a real motor and rattling panels, then the same thud as the closing as it stops at the top',
+    durationSec: 2.5,
+    ...sampleOrFallback('garage_door_open', (ctx, out, t0) => rollupDoor(ctx, out, t0, 1.55, 1), 0.75),
   },
   garage_door_close: {
-    description: 'Roll-up garage door closing: the slats rattle down, then a rubber-edged thud on the concrete',
-    durationSec: 2.7,
-    render: (ctx, out, t0) => rollupDoor(ctx, out, t0, 2.15, -1),
+    description: 'Roll-up garage door closing: a real motor and rattling panels, then a thud on the concrete',
+    durationSec: 3.1,
+    ...sampleOrFallback('garage_door_close', (ctx, out, t0) => rollupDoor(ctx, out, t0, 2.15, -1), 0.75),
   },
   shop_glass: {
     description: 'Shop pane breaking, followed by shards scattering on paving',

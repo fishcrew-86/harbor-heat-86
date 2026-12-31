@@ -1,4 +1,5 @@
 import { loadArtModels } from '../../render/artModels';
+import { loadGalleryModel } from '../../render/galleryShell';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { crewModelsSettled } from '../../render/crewMeshes';
@@ -105,7 +106,7 @@ function measure(id: string, model: THREE.Object3D): ModelStats {
     if (!m.isMesh || !m.visible) return;
     meshes++;
     const g = m.geometry as THREE.BufferGeometry;
-    triangles += (g.index ? g.index.count : g.attributes.position.count) / 3;
+    triangles += ((g.index ? g.index.count : g.attributes.position.count) / 3) * (g instanceof THREE.InstancedBufferGeometry ? g.instanceCount : 1);
     for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
       mats.add(mat);
       const std = mat as THREE.MeshStandardMaterial;
@@ -189,7 +190,7 @@ async function loadGltf(base64: string): Promise<THREE.Object3D> {
 }
 
 async function model(spec: string | { name: string; gltfBase64: string }): Promise<ModelStats> {
-  await loadArtModels();
+  await Promise.all([loadArtModels(), loadGalleryModel()]);
   const id = typeof spec === 'string' ? spec : spec.name;
   const obj = typeof spec === 'string' ? await buildModel(spec) : await loadGltf(spec.gltfBase64);
   await Promise.all([printerBodiesSettled(), ratPenSettled(), gunModelsSettled(), crewModelsSettled(), vehicleModelsSettled(), helicopterSettled()]);

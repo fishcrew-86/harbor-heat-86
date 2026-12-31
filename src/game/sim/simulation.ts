@@ -21,6 +21,7 @@ import { createFleetAppModule } from './fleetApp';
 import { fleetBay, fleetDriver, freeSlot } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
 import { dropOverSide, floatingInReach } from './afloat';
+import { CanvasCutting } from './canvasCut';
 import { Fishing } from './fishing';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { StreetOrderRuns } from './streetOrderRuns';
@@ -44,6 +45,7 @@ import { SharedCrowd } from './sharedCrowd';
 import { SharedTraffic } from './sharedTraffic';
 import { CrewHomes } from './crewHomes';
 import { FriendCars } from './friendCars';
+import { CarNoise } from './carNoise';
 import { FriendPoses } from './friendPoses';
 import { applyCopHit, FriendCruisers } from './friendCruisers';
 import { applyOfficerHit, FriendOfficers, SharedOfficers } from './friendOfficers';
@@ -168,6 +170,7 @@ import { TunnelHunt } from './tunnelHunt';
 import { CarRadio, type RadioNow } from './carRadio';
 import { coopDeliverySplit, nearbyFishingBuddies, passengersAboard } from './coopLoops';
 import { recordCleanTake, recordHeatEscape, recordReturnLoad, recordScoreMemory, recordStuntMemory } from './worldMemory';
+import { GEAR_RANGE, isPowerGear } from '../data/powerGear';
 import { isWallItem, passesOver, wallSpot } from './wallPlacement';
 import { handsBusy, startMaskUp, stepMaskUp } from './maskUp';
 import { RideAlong } from './rideAlong';
@@ -231,7 +234,7 @@ import {
 import { isBelowGround, sameLevel } from './belowGround';
 import { CHOP_ID } from '../data/chopShop';
 import { ChopLift } from './chopLift';
-import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, reachAhead, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
+import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, reachAhead, stepDoors, takesCard, type DoorBody, type DoorState, type DoorUser } from './doors';
 import { cashAdvice, LootAdvice } from './lootAdvice';
 import { emptyStash, restock, stashTips } from './secretStash';
 import { findShortcuts } from './shortcutDiscovery';
@@ -451,6 +454,8 @@ const FRIEND_FIRE = {
 
 export class GameSimulation {
   public readonly fishing: Fishing;
+  /** Paintings that can be cut out of their frames (#859) */
+  public readonly canvases = new CanvasCutting();
   public readonly city: CityConfig;
   public elevators: Elevators;
   public readonly tower = new TowerStations(() => this.solidColliders);
@@ -668,6 +673,8 @@ export class GameSimulation {
   readonly sharedLoot: SharedLoot;
   readonly crewHomes: CrewHomes;
   readonly friendCars = new FriendCars();
+  /** The horn, tyres and crashes of the vehicle the player drives (#782) */
+  readonly carNoise = new CarNoise();
   private readonly friendPoses = new FriendPoses();
   /** The police chasing friends, solid here (#763) */
   readonly friendCruisers = new FriendCruisers();
@@ -1358,7 +1365,7 @@ export class GameSimulation {
   private syncLoosePrinters(): boolean {
     const before = this.career.loosePrinters;
     this.career.loosePrinters = this.items.flatMap(({ kind, value, printer, consumed, placedHideoutItemId, holderId }) =>
-      (printer || kind === 'power_cooler') && !consumed && !placedHideoutItemId && (!holderId || holderId === LOCAL_AGENT_ID) ? [{ kind, value, printer }] : []);
+      (printer || isPowerGear(kind)) && !consumed && !placedHideoutItemId && (!holderId || holderId === LOCAL_AGENT_ID) ? [{ kind, value, printer }] : []);
     return before.length !== this.career.loosePrinters.length || before.some((x, i) => x.printer !== this.career.loosePrinters[i].printer);
   }
 
@@ -2683,7 +2690,7 @@ export class GameSimulation {
 
   /** Only Hideout furniture & equipment (never illicit loot crates/duffels) may be stowed in Placeable Inventory (#220 review). */
   private isPlaceableEquipment(kind: ItemKind): boolean {
-    return kind === 'power_cooler' || isPrinter(kind);
+    return isPowerGear(kind) || isPrinter(kind);
   }
 
   /** Stow the active held Hideout equipment item into the Hideout's Placeable Inventory (#220, ADR-022). */
@@ -2801,7 +2808,7 @@ export class GameSimulation {
       valid: true,
       snappedSlotLabel: null,
       snapEnabled: this.placementSnapEnabled,
-      rangeRadiusM: kind === 'power_cooler' ? 3.0 : null,
+      rangeRadiusM: GEAR_RANGE[kind] ?? null,
     };
     this.updatePlacementPreview(local);
     return true;
@@ -2939,7 +2946,7 @@ export class GameSimulation {
     } else if (this.placementSnapEnabled) {
       const slots = getHideoutPlacementSlots(hideout);
       let bestDist = 1.35;
-      const floorOnly = p.kind === 'fleet_screen' || p.kind === 'key_rack' || isBed(p.kind) || p.kind === 'laptop' || p.kind === 'tool_locker' || p.kind === 'rat_pen' || isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
+      const floorOnly = p.kind === 'fleet_screen' || p.kind === 'key_rack' || isBed(p.kind) || p.kind === 'laptop' || p.kind === 'tool_locker' || p.kind === 'rat_pen' || p.kind === 'battery_bank' || isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
       for (const s of slots) {
         if (floorOnly && s.id.startsWith('bench')) continue;
         if (this.placementTaken(p, s.x, s.z, s.yaw + this.placementYawOffset)) continue;
@@ -3664,6 +3671,9 @@ export class GameSimulation {
       if (input.recover) this.towWreckedPlane();
       const flying = local.vehicleId ? this.vehicles.find((v) => v.id === local.vehicleId && VEHICLE_ARCHETYPES[v.archetype].air) : undefined;
       const onScreen = this.screens.open !== null;
+      const friendFirst = !this.canvases.active && this.downedFriend(local) !== null;
+      const cutting = this.canvases.step(local, onScreen || friendFirst ? this.canvases.steer(input) : input, dt, this.sandbox.pushEvent, this.roomSync.peers.values());
+      if (cutting) input = this.canvases.steer(input);
       const fishing = this.fishing.step(local, this.career, townHours(this.townClock), dt, onScreen ? { ...input, interact: false } : input, this.sandbox.pushEvent, nearbyFishingBuddies(this.roomSync.peers, local.pos));
       if (fishing) input = this.fishing.steer(local, input);
       if (input.drop && flying) {
@@ -4224,6 +4234,7 @@ export class GameSimulation {
     }
     const activeItem = getActiveItem(local, this.items);
     const lv = this.getLocalVehicle();
+    this.carNoise.step(lv, input ?? null, dt);
     // a gun stays under the coat until the mask is on
     const shown = activeItem && (local.masked || !isGun(activeItem.kind)) ? activeItem : null;
     this.sharedPlaced.keep(this.roomSync.peers.keys());
@@ -4266,7 +4277,7 @@ export class GameSimulation {
         ...this.sharedPolice.news(local, this.agents, this.vehicles, this.elapsedSec, (id) => this.crewOnFoot.leftCar(id) || id === this.frontRaid.carId),
         ...this.sharedOfficers.news(local, this.agents, this.elapsedSec, (id) => this.crewOnFoot.isOut(id) || isRaidCrew(id)),
         ...ladderNews(this.policeResponse.roadblocks, this.helicopter),
-        car: lv ? { color: lv.color, accent: lv.accentColor, ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, ...(lv.flats ? { flats: lv.flats } : {}), damaged: lv.disabled || lv.health < lv.maxHealth * SMOKES_BELOW, ...(hasCrate ? { hasCrate: true } : {}) } : undefined,
+        car: lv ? { color: lv.color, accent: lv.accentColor, ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, ...(lv.flats ? { flats: lv.flats } : {}), damaged: lv.disabled || lv.health < lv.maxHealth * SMOKES_BELOW, ...(hasCrate ? { hasCrate: true } : {}), ...this.carNoise.news(lv) } : undefined,
         radio: lv ? this.carRadio.now() ?? undefined : undefined,
         town: this.townTime.news(this.townClock),
         fallen: this.knockdown.state && !this.knockdown.state.rise ? fallenPose(this.knockdown.state.ragdoll, local.pos) : undefined,
@@ -5614,7 +5625,7 @@ export class GameSimulation {
       this.sandbox.pushEvent(duffel.holderId
         ? 'BANK VAULT CRACKED! Grabbed HEAVY BULK Gold Duffel—load it into a pickup, van or truck!'
         : 'BANK VAULT CRACKED! Your hands are full: the Gold Duffel is at your feet.', 'success');
-    } else if (node.rewardKind === 'cyber_stash') {
+    } else {
       const crate = createItem('cyber_stash', { x: node.x, y: node.baseY + 0.5, z: node.z });
       crate.value = node.rewardValue;
       this.items.push(crate);
@@ -5629,16 +5640,11 @@ export class GameSimulation {
       this.sandbox.pushEvent(carried
         ? 'LAB VAULT BREACHED! Acquired high-value Tech Stash Crate!'
         : 'LAB VAULT BREACHED! Your hands are full: the Tech Stash Crate is at your feet.', 'success');
-    } else {
-      this.career.dirtyCash += node.rewardValue;
-      this.sandbox.pushEvent(`${node.name.toUpperCase()} COMPLETE! +$${node.rewardValue.toLocaleString()} Dirty Cash!`, 'success');
     }
 
     // The loot is what you hold now, like anything you pick up: [E] at a trunk must load it, not your gun
-    if (node.rewardKind !== 'dirty_cash') {
-      if (freeHand >= 0) local.activeSlot = freeHand;
-      else this.items[this.items.length - 1].grounded = false; // no hand for it: it falls to the floor
-    }
+    if (freeHand >= 0) local.activeSlot = freeHand;
+    else this.items[this.items.length - 1].grounded = false; // no hand for it: it falls to the floor
     const heatAdd = this.activeHeist.jammed ? Math.max(1, node.heatGain - 1) : node.heatGain;
     const mem = recordScoreMemory(this.career.notoriety, node.rewardValue, node.name, this.career.day);
     this.career.notoriety = this.activeHeist.jammed && node.id === 'heist_bank_vault' ? recordCleanTake(mem.next, 'bank', node.rewardValue) : mem.next;
@@ -6282,8 +6288,11 @@ export class GameSimulation {
       return `EXECUTING ${this.activeHeist.label}: ${Math.round(this.activeHeist.progress * 100)}%${this.activeHeist.jammed ? ' [JAMMED]' : ''}`;
     }
 
+    const canvas = this.canvases.prompt(local);
+    if (canvas && this.canvases.active) return canvas;
     const helping = this.helpUp.prompt(this.downedFriend(local));
     if (helping) return helping;
+    if (canvas) return canvas;
     const fishing = this.fishing.prompt(local, this.career, nearbyFishingBuddies(this.roomSync.peers, local.pos));
     if (fishing) return fishing;
     const till = this.stickUps.prompt(this.gunmen(local), this.tills, Boolean(this.nearestLoose(local)), { hasLockpick: local.utilityBelt.lockpick, hasCrowbar: local.utilityBelt.crowbar });
@@ -6300,7 +6309,7 @@ export class GameSimulation {
     const lab = this.lab.prompt(local, this.career, this.elapsedSec);
     if (lab) return lab;
     const locked = lockedDoorAhead(this.doors, this.localDoorUser(local));
-    if (locked && !locked.def.vault) return `LOCKED: the ${locked.def.label} needs a staff badge or a Cloned Keycard, sold on your laptop`;
+    if (locked && takesCard(locked.def)) return `LOCKED: the ${locked.def.label} needs a staff badge or a Cloned Keycard, sold on your laptop`;
 
     if (this.atRoomPanel(local)) return '[E] Open secret panel · closes in 10s';
     const station = !local.vehicleId && this.usableStation(local);

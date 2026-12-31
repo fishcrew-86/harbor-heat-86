@@ -236,14 +236,6 @@ export const SITES: Site[] = [
     },
   },
   {
-    id: 'bldg_alley_west',
-    district: 'Chrome Alley',
-    tierHint: 'exterior',
-    nodes: {
-      breach: { x: -51, baseY: 0, z: 14, yaw: 0 },
-    },
-  },
-  {
     id: 'bldg_front_pawn',
     district: 'Chrome Alley',
     tierHint: 'quick_stop',
