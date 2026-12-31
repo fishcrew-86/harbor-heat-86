@@ -3,7 +3,7 @@ import type { CrackNews } from '../sim/lockedCratesModule';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
-import type { HelicopterWire, OfficerHitWire, OfficerWire, PropWire, RoadblockWire } from '../../../server/types';
+import type { HelicopterWire, LockNoise, OfficerHitWire, OfficerWire, PropWire, RoadblockWire } from '../../../server/types';
 import { PROPS_A_MESSAGE } from '../../../server/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { RadioSetting } from '../data/radioStations';
@@ -170,6 +170,8 @@ export type RoomSyncMessage =
   | { type: 'coop_payout'; peerId: string; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   /** Helped the friend `to` up off the ground (#753) */
   | { type: 'help_up'; peerId: string; to: string }
+  | { type: 'lock_noise'; peerId: string; kind: LockNoise }
+  | { type: 'spotted'; peerId: string; to: string; level: number }
   | { type: 'leave'; peerId: string };
 
 /** Carries messages to friends some other way than tabs or a relay: the crew server (net/crewLink.ts) */
@@ -246,6 +248,10 @@ export interface RoomSyncCallbacks {
   onCoopPayout?: (peerId: string, amount: number, currency: 'clean' | 'dirty', label: string) => void;
   /** A friend held [E] over this player lying on the ground (#753) */
   onHelpUp?: (peerId: string) => void;
+  /** A friend's pick slipped (#885) */
+  onLockNoise?: (peerId: string, kind: LockNoise) => void;
+  /** The host's witnesses saw this player picking a lock */
+  onSpotted?: (level: number) => void;
 }
 
 /** False for a packet this game can't show, such as a vehicle only a newer version has: using it would stop the game */
@@ -330,8 +336,11 @@ export class RoomSyncAdapter {
 
   /** Deterministic host election: lowest lexicographical peerId among active peers */
   public get isHost(): boolean {
-    const ids = [this.peerId, ...this.peers.keys()].sort();
-    return ids[0] === this.peerId;
+    return this.hostId === this.peerId;
+  }
+
+  private get hostId(): string {
+    return [this.peerId, ...this.peers.keys()].sort()[0];
   }
 
   /** Assigns a unique Outskirts Garage Bay (1..4) based on sorted active peer rank */
@@ -475,6 +484,11 @@ export class RoomSyncAdapter {
       }
     } else if (msg.type === 'help_up') {
       if (msg.peerId !== this.peerId && msg.to === this.peerId && this.peers.has(msg.peerId)) this.callbacks.onHelpUp?.(msg.peerId);
+    } else if (msg.type === 'lock_noise') {
+      if (msg.peerId !== this.peerId && this.peers.has(msg.peerId) && (msg.kind === 'scrape' || msg.kind === 'clatter')) this.callbacks.onLockNoise?.(msg.peerId, msg.kind);
+    } else if (msg.type === 'spotted') {
+      // only the host has witnesses
+      if (msg.to === this.peerId && !this.isHost && msg.peerId === this.hostId && Number.isInteger(msg.level) && msg.level >= 1 && msg.level <= 5) this.callbacks.onSpotted?.(msg.level);
     } else if (msg.type === 'leave') {
       this.peers.delete(msg.peerId);
       this.clock.forget(msg.peerId);
@@ -571,6 +585,14 @@ export class RoomSyncAdapter {
 
   public sendHelpUp(to: string): void {
     this.transmit({ type: 'help_up', peerId: this.peerId, to });
+  }
+
+  public sendLockNoise(kind: LockNoise): void {
+    this.transmit({ type: 'lock_noise', peerId: this.peerId, kind });
+  }
+
+  public sendSpotted(to: string, level: number): void {
+    this.transmit({ type: 'spotted', peerId: this.peerId, to, level });
   }
 
   /** Loot is shared through the crew server only: without one nobody could say who was first */

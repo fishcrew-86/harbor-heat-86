@@ -232,6 +232,8 @@ export class CrewRoom {
       case 'elevator_call':
       case 'traffic':
       case 'traffic_bump':
+      case 'lock_noise':
+      case 'spotted': // the friend's game checks that it comes from the host
       case 'till_claim':
       case 'tills': // not only the host's: a newcomer may have just become host, and this tells them what was robbed
       case 'bridge_smashed': {

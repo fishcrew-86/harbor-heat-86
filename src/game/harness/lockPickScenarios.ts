@@ -1,10 +1,17 @@
 import { CLERK_MOODS } from '../data/shopPeople';
 import { findPlacement } from '../data/sites';
-import type { AgentState, VehicleArchetypeId, VehicleState } from '../data/types';
-import { CAR_ALARM_SEC, carLock, feel, isOpen, pinSet, SET_SEC, startLock, stepLock, TILL_LOCK, type LockGrade, type LockState } from '../sim/lockPick';
+import type { AgentState, Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
+import { CAR_ALARM_SEC, carLock, carLockSpot, feel, isOpen, pinSet, SET_SEC, startLock, stepLock, TILL_LOCK, type LockGrade, type LockState } from '../sim/lockPick';
 import { shopVisit } from '../sim/stickUp';
 import type { AgentHarness } from './agentHarness';
+import { readFileSync } from 'node:fs';
+import { pedestrianCrossings } from '../data/streetLayout';
+import { createPopulation, type Pedestrian } from '../sim/pedestrians';
+import type { Bake } from '../sim/pedestrianNav';
+import { navFile } from './bakeNav';
+import { validateClientMessage } from '../../../server/validators';
 import { coop } from './coopRoom';
+import { TamperWatch } from '../sim/tamperWatch';
 import { deliverFixture } from './storeFixture';
 
 /** Picking one real lock, for parked cars and shop tills (#885). Discovered and run by scenarios.ts. */
@@ -37,7 +44,7 @@ function pickLock(grade: LockGrade, seed: number, who: Parameters<typeof picker>
   let slips = 0, sec = 0;
   for (; sec < 120; sec += DT) {
     const news = stepLock(s, ...move(s), DT);
-    if (news === 'slip') slips++;
+    if (news === 'scrape' || news === 'slip') slips++;
     if (news === 'open') return { opened: true, slips, sec };
   }
   return { opened: false, slips, sec };
@@ -70,6 +77,29 @@ function atCar(h: AgentHarness, car: VehicleState): AgentState {
   expect(h.sim.locks.active?.id === car.id, `[E] at a locked ${car.label} starts on its lock: ${h.observe().prompt}`);
   return me;
 }
+let bake: Bake | undefined;
+const lockOf = (h: AgentHarness): LockState | null => h.sim.locks.active;
+const heatOf = (h: AgentHarness): number => h.sim.career.heat;
+/** Shoves the stiff pin up until the pick slips */
+function slipOnce(h: AgentHarness): void {
+  const before = h.sim.locks.slips;
+  for (let i = 0; i < 300 && h.sim.locks.active && h.sim.locks.slips === before; i++) {
+    const s = h.sim.locks.active, stiff = s.order[s.set];
+    h.hold({ mouseX: Math.sign(stiff - s.on) * 600, mouseY: s.on === stiff ? -2400 : 0 }, DT);
+  }
+}
+/** A crowd of `n` standing `away` metres out in the street behind you, looking at you or not. The rest are taken elsewhere. */
+function bystanders(h: AgentHarness, at: Vec3, n: number, away: number, looking: boolean): Pedestrian[] {
+  const { sim } = h;
+  const pop = sim.population = createPopulation(bake ??= JSON.parse(readFileSync(navFile, 'utf8')), pedestrianCrossings(sim.city), n);
+  const me = sim.getLocalAgent(), back = me.yaw + Math.PI;
+  pop.people.forEach((p, i) => {
+    const a = back + (i - (n - 1) / 2) * 0.3;
+    pop.place(p.id, { x: at.x + Math.sin(a) * away, y: at.y, z: at.z + Math.cos(a) * away }, 60);
+    (p as { yaw: number }).yaw = a + (looking ? Math.PI : 0);
+  });
+  return [...pop.people];
+}
 const said = (h: AgentHarness, text: string) => h.sim.sandbox.eventLog.some((e) => e.text.includes(text));
 
 export const lockPickScenarios: { name: string; run: (h: AgentHarness) => void | Promise<void> }[] = [
@@ -80,7 +110,7 @@ export const lockPickScenarios: { name: string; run: (h: AgentHarness) => void |
       const said = [till, sedan, muscle, exotic].map((t) => `${t.clean}/12 clean in ${t.sec.toFixed(1)} s`).join(' · ');
       expect([till, sedan, muscle].every((t) => t.clean === 12) && exotic.clean >= 10, said);
       expect(sedan.sec < muscle.sec && muscle.sec < exotic.sec, `harder locks should take longer: ${said}`);
-      expect(till.sec > 3 && till.sec < 16 && exotic.sec < 40, said);
+      expect(till.sec > 2.5 && till.sec < 6 && sedan.sec < 6 && exotic.sec < 13, said);
     },
   },
   {
@@ -96,7 +126,7 @@ export const lockPickScenarios: { name: string; run: (h: AgentHarness) => void |
     },
   },
   {
-    name: 'lock (#885): loose pins never slip, a pin sets only if held level, and a till drops its pins on a slip',
+    name: 'lock (#885): loose pins never slip, a pin sets only if held level, and the second slip costs every pin',
     run: () => {
       const s = startLock('test', 'till', 'Register', TILL_LOCK, 5);
       const to = (pin: number) => { for (let i = 0; i < 200 && s.on !== pin; i++) stepLock(s, Math.sign(pin - s.on) * 10, 0, DT); };
@@ -115,13 +145,22 @@ export const lockPickScenarios: { name: string; run: (h: AgentHarness) => void |
       for (let t = 0; t < SET_SEC + 0.1; t += DT) stepLock(s, 0, 0, DT);
       expect(Number(s.set) === 1 && pinSet(s, s.order[0]), 'held level, it sets');
       to(s.order[1]);
-      let news = null as ReturnType<typeof stepLock>;
-      for (let i = 0; i < 60 && news !== 'slip'; i++) news = stepLock(s, 0, -40, DT);
-      expect(news === 'slip' && Number(s.set) === 0 && !isOpen(s), 'lifted too far, all of them drop');
+      const shove = () => {
+        let news = null as ReturnType<typeof stepLock>;
+        for (let i = 0; i < 120 && news !== 'scrape' && news !== 'slip'; i++) news = stepLock(s, 0, -40, DT);
+        return news;
+      };
+      const setNext = () => { to(s.order[s.set]); lift(); for (let t = 0; t < SET_SEC + 0.1; t += DT) stepLock(s, 0, 0, DT); };
+      setNext();
+      to(s.order[2]);
+      expect(Number(s.set) === 2 && shove() === 'scrape' && Number(s.set) === 1, `the first slip costs one pin: ${s.set} left`);
+      for (let i = 0; i < 60; i++) stepLock(s, 0, 0, DT);
+      to(s.order[1]);
+      expect(shove() === 'slip' && Number(s.set) === 0 && s.slips === 0 && !isOpen(s), 'the second costs all of them');
     },
   },
   {
-    name: 'lock (#885): picking a parked car open is silent and puts you in it; a slip sets off its alarm',
+    name: 'lock (#885): picking a parked car open is silent and puts you in it; the second slip sets off its alarm',
     run: (h) => {
       const [first, second] = cars(h);
       const me = atCar(h, first);
@@ -133,11 +172,17 @@ export const lockPickScenarios: { name: string; run: (h: AgentHarness) => void |
       expect(Math.hypot(me.pos.x - at.x, me.pos.z - at.z) < 4, 'you never walked off while working the pick');
       h.press('enter_exit');
       atCar(h, second);
-      for (let i = 0; i < 300 && h.sim.locks.active; i++) {
-        const s = h.sim.locks.active;
-        h.hold({ mouseX: Math.sign(s.order[0] - s.on) * 600, mouseY: s.on === s.order[0] ? -2400 : 0 }, DT);
-      }
-      expect(second.locked && (second.alarmSec ?? 0) > CAR_ALARM_SEC - 2 && !me.vehicleId, 'one slip and its alarm goes, still locked');
+      const inside = { order: [...h.sim.locks.active!.order], level: [...h.sim.locks.active!.level] };
+      slipOnce(h);
+      expect(lockOf(h)?.slips === 1 && !second.alarmSec && said(h, 'The pick skidded'), 'one slip is only a noise');
+      h.press('interact');
+      expect(!lockOf(h), 'you can step back');
+      atCar(h, second);
+      const again = lockOf(h)!;
+      expect(again.order.join() === inside.order.join() && again.level.join() === inside.level.join(), 'it is the same lock inside');
+      expect(Number(again.slips) === 1, 'and stepping back did not wipe the slip');
+      slipOnce(h);
+      expect(second.locked && (second.alarmSec ?? 0) > CAR_ALARM_SEC - 2 && !me.vehicleId, 'the second slip and its alarm goes, still locked');
       expect(String(h.observe().prompt).includes('Pick the lock'), `and you can try again: ${h.observe().prompt}`);
     },
   },
@@ -224,6 +269,104 @@ export const lockPickScenarios: { name: string; run: (h: AgentHarness) => void |
       room.tick(0.4);
       expect(!car.locked && guest.sim.getLocalAgent().vehicleId === car.id, 'the guest gets in');
       expect(!seen().pickingLock, 'and is no longer seen at the lock');
+    }),
+  },
+  {
+    name: 'lock (#885): someone watching you pick a lock for three seconds phones it in; looking away, or stopping, saves you',
+    run: (h) => {
+      const me = atCar(h, cars(h)[0]);
+      me.masked = false;
+      h.sim.agents = h.sim.agents.filter((a) => !a.isPolice);
+      let [w] = bystanders(h, me.pos, 1, 6, false);
+      h.wait(5);
+      expect(!w.call && h.sim.tamper.suspicion(w) === 0, 'with their back to you they see nothing');
+      [w] = bystanders(h, me.pos, 1, 6, true);
+      h.wait(2);
+      expect(!w.call && Math.abs(h.sim.tamper.suspicion(w) - 2 / 3) < 0.05, `two seconds in they are not sure: ${h.sim.tamper.suspicion(w)}`);
+      h.press('interact');
+      h.wait(2.1);
+      expect(!w.call && h.sim.tamper.suspicion(w) === 0, 'you stopped, and they forget it');
+      const crowd = bystanders(h, me.pos, 2, 6, true);
+      atCar(h, cars(h)[0]);
+      crowd.forEach((p) => { (p as { yaw: number }).yaw = Math.atan2(me.pos.x - p.pos.x, me.pos.z - p.pos.z); });
+      h.wait(3.3);
+      expect(crowd.every((p) => p.call?.identifies) && heatOf(h) === 0, 'three seconds and both go to phone');
+      h.wait(13);
+      expect(heatOf(h) === 1 && said(h, 'You were seen picking a lock'), `two callers, one crime: heat ${heatOf(h)}`);
+    },
+  },
+  {
+    name: 'lock (#885): a police officer who sees you at a lock acts without a call',
+    run: (h) => {
+      const me = atCar(h, cars(h)[0]);
+      bystanders(h, me.pos, 0, 6, true);
+      const cop = h.sim.agents.find((a) => a.isPolice)!;
+      const back = me.yaw + Math.PI, pos = { x: me.pos.x + Math.sin(back) * 7, y: me.pos.y, z: me.pos.z + Math.cos(back) * 7 };
+      const seen: (string | null)[] = [];
+      const watch = new TamperWatch(), world = { agents: [], vehicles: [], colliders: [], ignoreAgentId: null };
+      const officer = { ...cop, vehicleId: null, alive: true, pos, yaw: me.yaw };
+      for (let t = 0; t < 2.9; t += DT) watch.step(DT, [{ who: null, pos: me.pos }], [officer], [], 12, world, (_w, _at, who) => seen.push(who));
+      expect(seen.length === 0, 'not sure yet');
+      for (let t = 0; t < 3; t += DT) watch.step(DT, [{ who: null, pos: me.pos }], [officer], [], 12, world, (_w, _at, who) => seen.push(who));
+      expect(Number(seen.length) === 1, `sure once, and only once: ${seen.length}`);
+      h.sim.perception.sighted(officer, { ...me.pos }, null, 'You were seen picking a lock');
+      expect(h.sim.perception.zones.some((z) => z.level === 1), 'the police search at once');
+    },
+  },
+  {
+    name: 'lock (#885): the lock is in the door on your side of the car, whichever way it is parked',
+    run: () => {
+      for (const yaw of [0, 0.7, 2, -2.5]) for (const side of [1, -1]) {
+        const car = { pos: { x: 50, y: 2, z: -30 }, yaw }, out = { x: side * Math.cos(yaw), z: -side * Math.sin(yaw) };
+        const { at, into } = carLockSpot({ x: 50 + out.x * 2, y: 2, z: -30 + out.z * 2 }, car, { width: 1.8, length: 4 });
+        expect(Math.hypot(at.x - 50 - out.x * 0.9, at.z + 30 - out.z * 0.9) < 1e-6 && Math.hypot(into.x + out.x, into.z + out.z) < 1e-6, `yaw ${yaw}, side ${side}`);
+      }
+    },
+  },
+  {
+    name: 'lock (#885): a skidding pick turns the heads of those near enough, and nobody phones that in',
+    run: (h) => {
+      const me = atCar(h, cars(h)[0]);
+      const facing = (p: Pedestrian) => Math.cos(p.yaw - Math.atan2(me.pos.x - p.pos.x, me.pos.z - p.pos.z));
+      const [near] = bystanders(h, me.pos, 1, 6, false);
+      slipOnce(h);
+      expect(facing(near) > 0.9 && !near.call, `someone 6 m off turns: ${facing(near).toFixed(2)}`);
+      const [far] = bystanders(h, me.pos, 1, 12, false);
+      h.sim.locks.stop();
+      atCar(h, cars(h)[1]);
+      (far as { pos: Vec3 }).pos = { ...me.pos, x: me.pos.x + 12 };
+      (far as { yaw: number }).yaw = Math.PI / 2;
+      slipOnce(h);
+      expect(facing(far) < 0, `someone 12 m off does not: ${facing(far).toFixed(2)}`);
+    },
+  },
+  {
+    name: 'lock (#885): a guest at a lock is seen by the host\'s people, and only the guest is wanted for it',
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      room.tick(0.5);
+      const guest = a.sim.roomSync.isHost ? b : a, host = guest === b ? a : b;
+      for (const h of [host, guest]) h.sim.agents = h.sim.agents.filter((x) => !x.isPolice);
+      const me = atCar(guest, cars(guest)[0]);
+      room.tick(0.3);
+      host.sim.getLocalAgent().yaw = me.yaw;
+      let [w] = bystanders(host, me.pos, 1, 6, false);
+      slipOnce(guest);
+      room.tick(0.3);
+      expect(Math.cos(w.yaw - Math.atan2(me.pos.x - w.pos.x, me.pos.z - w.pos.z)) > 0.9, 'they turn at the guest\'s pick skidding');
+      [w] = bystanders(host, me.pos, 1, 6, true);
+      room.tick(3.6);
+      expect(w.call?.identifies, 'and phone it in');
+      const saved = host.sim.perception.save(host.sim.population!.people);
+      expect(saved.calls.length === 1 && !saved.calls[0].identifies, 'if the host reloads now, the call no longer names anyone');
+      room.tick(13);
+      expect(heatOf(guest) === 1 && heatOf(host) === 0, `guest ${heatOf(guest)}, host ${heatOf(host)}`);
+      guest.sim.roomSync.sendSpotted(host.sim.roomSync.peerId, 5);
+      room.tick(0.5);
+      expect(heatOf(host) === 0, 'only the host may say who was seen');
+      for (const bad of [{ type: 'lock_noise', kind: 'boom' }, { type: 'spotted', to: 'x', level: 9 }, { type: 'spotted', to: 'x', level: 1.5 }, { type: 'spotted', level: 1 }]) {
+        expect(!validateClientMessage(bad).ok, `refused: ${JSON.stringify(bad)}`);
+      }
     }),
   },
 ];

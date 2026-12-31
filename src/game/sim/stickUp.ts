@@ -5,6 +5,7 @@ import type { BuildingDef, CityConfig, Vec3 } from '../data/types';
 import { castRay } from './ballistics';
 import { bagHeistLoot, createQuickStopHeist, stepHeistBreach, triggerHeistDetection, type HeistRunState } from './heistEngine';
 import { distXZ, type SolidBox } from './math';
+import type { LockSpot } from './lockPick';
 import type { Pedestrian } from './pedestrians';
 import { createSimRng } from './simClock';
 
@@ -221,6 +222,15 @@ export class StickUps {
   }
 
   tillAt(shopId: string): Vec3 | null { return this.shops.get(shopId)?.till ?? null; }
+
+  /** The till's lock faces the clerk, under the counter's edge */
+  tillLock(shopId: string): LockSpot | null {
+    const shop = this.shops.get(shopId);
+    if (!shop) return null;
+    const { till, clerk } = shop, far = Math.hypot(till.x - clerk.x, till.z - clerk.z) || 1;
+    const into = { x: (till.x - clerk.x) / far, z: (till.z - clerk.z) / far };
+    return { at: { x: till.x - into.x * 0.85, y: clerk.baseY + 1.12, z: till.z - into.z * 0.85 }, into, kind: 'till' };
+  }
 
   /** The locked till you stand at, if its clerk is dead and it is still full (#885) */
   lockedTill(gunmen: readonly Gunman[], tills: Tills, slack = 0): string | null {

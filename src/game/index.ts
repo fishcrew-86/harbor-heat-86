@@ -598,12 +598,15 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     gunFx.scopedUp = fpsGun.scoped;
   };
   let lockClock = 0;
+  const leanToLock = (me: { yaw: number; pitch: number }, dt: number) => {
+    if (!cameraRig.freePose && !cameraRig.debugPreset && lockView.lean(cameraRig.camera, me, dt)) cameraRig.hidesLocalBody = true;
+  };
   const updateLock = (dt: number) => {
     if (sim.getLocalAgent().utilityBelt.lockpick) lockView.load();
     lockClock += dt;
     cameraRig.shiver(lockView.tremble, lockClock);
     cameraRig.camera.updateMatrixWorld();
-    lockView.update(cameraRig.camera, overlaysVisible && !menuOpen(), dt);
+    lockView.update(overlaysVisible && !menuOpen(), dt);
   };
   const maskUpFx = new MaskUpFx(scene);
   const holdRing = new HoldRing(container);
@@ -1493,6 +1496,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     updateCameraFocus(camSteps / 60);
     for (let i = 1; i < camSteps; i++) cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle() ?? rideView(), sim.vehicles[0], 1 / 60);
     cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle() ?? rideView(), sim.vehicles[0], 1 / 60);
+    leanToLock(sim.getLocalAgent(), 1 / 60);
     updateStreetLife();
     skyDome.position.copy(cameraRig.camera.position);
     hud.updateObjectiveMarker(cameraRig.camera);
@@ -1782,6 +1786,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         : me;
     cameraRig.knockedDown = sim.knockdown.down;
     cameraRig.update(viewAgent, localVeh, sim.vehicles[0] && poses.vehicle(sim.vehicles[0]), frameDt);
+    leanToLock(viewAgent, frameDt);
     updateStreetLife();
     const tCam = prof ? performance.now() : 0;
     const { camera } = cameraRig;
