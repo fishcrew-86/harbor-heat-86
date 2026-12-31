@@ -3,6 +3,9 @@ export const MAX_CREW_PLAYERS = 8 as const;
 /** Goes up when an older game could no longer play with this server */
 export const PROTOCOL = 1 as const;
 
+/** A pick skidding, which turns heads, or every pin in a till dropping, which people phone in */
+export type LockNoise = 'scrape' | 'clatter';
+
 /** Crew chat (#760): the longest line a player can send, and the quick calls they can ping a spot with */
 export const CREW_SAY_MAX = 120;
 export const CREW_CALLS = ['here', 'danger', 'ride'] as const;
@@ -163,6 +166,8 @@ export interface PeerStateWire {
   /** The place they are robbing, and those they finished with the seconds each stays shut */
   heist?: string;
   heistHits?: Record<string, number>;
+  /** Security cameras looped, broken or cut off, and until when in town seconds */
+  cctv?: Record<string, number>;
   /** The officers on foot after them */
   officers?: OfficerWire[];
   /** The police cars after them */
@@ -465,6 +470,10 @@ export type ClientMessage =
   | { type: 'coop_payout'; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   /** Helped the friend `to` up off the ground: their game decides whether it counts */
   | { type: 'help_up'; to: string }
+  /** A pick slipped (#885): only the host's game has the people who hear it */
+  | { type: 'lock_noise'; kind: LockNoise }
+  /** The host's witnesses saw the friend `to` picking a lock: how wanted that makes them, 1 to 5 */
+  | { type: 'spotted'; to: string; level: number }
   | { type: 'litter_help'; to: string; litter: string }
   /** Opened the cell of the friend `to`: their game decides whether it counts */
   | { type: 'break_out'; to: string }
@@ -539,6 +548,8 @@ export type ServerMessage =
   | { type: 'coop_drop'; peerId: string; driverId: string }
   | { type: 'coop_payout'; peerId: string; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   | { type: 'help_up'; peerId: string; to: string }
+  | { type: 'lock_noise'; peerId: string; kind: LockNoise }
+  | { type: 'spotted'; peerId: string; to: string; level: number }
   | { type: 'litter_help'; peerId: string; to: string; litter: string }
   | { type: 'break_out'; peerId: string; to: string }
   | { type: 'glass'; peerId: string; ids: string[] }

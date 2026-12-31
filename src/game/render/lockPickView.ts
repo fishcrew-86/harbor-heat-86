@@ -7,21 +7,31 @@ import { feel, isOpen, pinSet, TURN_SEC, type LockPicking, type LockState } from
 import { squeeze } from './fpsGun';
 
 /**
- * The lock you are picking (#885), held up in the lower right of the view with the street behind it: cut open along its
- * side so you see the pins, with your pick and wrench in it. What you feel is drawn, heard and shaken, each on its own
+ * The lock you are picking (#885), in the real door or till: you lean in with the street open on your left, and the lock
+ * is cut open along its side so you see the pins, with your pick and wrench in it. What you feel is drawn, heard and shaken, each on its own
  * enough to open it by. It only reads the lock; the rules are in lockPick.ts.
  */
-/** Everything is built in chambers: one is this share of the view's height */
-const CHAMBER = 0.068;
-/** How far in front of the lens it hangs, in metres */
-const AWAY = 3;
+/** Everything is built in chambers: one is this many metres, a good deal larger than life */
+const CHAMBER = 0.055;
+/**
+ * Where you lean in to, from the lock: metres back, to the right and up, then turned left by so much and looking down by so much.
+ * Far enough round that the lock's front plate does not hide the first pin.
+ */
+const LEAN = {
+  car: { back: 0.45, side: 0.56, up: 0.15, turn: 1.3, dip: 0.2 },
+  till: { back: 0.42, side: 0.52, up: 0.2, turn: 1.2, dip: 0.3 },
+} as const;
+const LEAN_SEC = 0.25;
+const UP = new THREE.Vector3(0, 1, 0);
 /** Where the pins rest, and how far a full lift takes them, in chambers */
 const REST = -1.15;
 const TRAVEL = 0.75;
 const TOP = 2.13;
 const PLUG_Y = -0.85;
 const TURN = 1.05;
-const NECK = 0.8;
+const NECK = 1.1;
+/** The pick is drawn this much longer than its model, so that its handle stays clear of the lock at the furthest pin */
+const REACH = 1.2;
 /** The glove, in chambers for each metre: smaller than the lock is drawn, or it would hide the street */
 const HAND = 15;
 const GLOW = 0.2;
@@ -50,6 +60,11 @@ export class LockPickView {
   private at = 0;
   private lift = 0;
   private kick = 0;
+  /** How far leaned in, 0 to 1 */
+  private leaned = 0;
+  /** Where your head was when you began to look round, and how far it has turned since */
+  private from: { yaw: number; pitch: number } | null = null;
+  private readonly glance = { yaw: 0, pitch: 0 };
   private was = { on: 0, set: 0, tick: 0, at: 'rest' as ReturnType<typeof feel>['at'], open: false };
 
   constructor(private readonly scene: THREE.Scene, private readonly locks: LockPicking) {
@@ -120,14 +135,16 @@ export class LockPickView {
     fist.scale.setScalar(HAND);
     forearm.scale.setScalar(HAND);
     hand.add(fist);
-    hand.position.set(-6.6, -0.22, 0);
+    hand.position.set(-6.6 * REACH, -0.22, 0);
     hand.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, -1)));
     hand.rotateZ(-0.35);
     hand.scale.z = -1;
     forearm.position.set(0.074, 0.183, 0.02).multiplyScalar(HAND);
     forearm.rotation.set(0, Math.PI / 2, 0);
     hand.add(forearm);
-    this.pick.add(this.part('pick'), hand);
+    const pick = this.part('pick');
+    pick.scale.x = REACH; // from its tip back
+    this.pick.add(pick, hand);
     this.wrench.add(this.part('wrench'));
     this.wrench.position.set(-NECK - 0.05, -1.45 - PLUG_Y, 0.02);
     this.plug.add(plate, this.pick, this.wrench);
@@ -139,8 +156,29 @@ export class LockPickView {
     this.was = { on: s.on, set: s.set, tick: 0, at: 'rest', open: false };
   }
 
+  /** Eases the camera from wherever it is to the lock, and back again. Call right after it moves. True while you are too close to see yourself. */
+  lean(camera: THREE.PerspectiveCamera, me: { yaw: number; pitch: number }, dt: number): boolean {
+    const { active, door, looked } = this.locks;
+    this.leaned = THREE.MathUtils.clamp(this.leaned + (active ? dt : -dt) / LEAN_SEC, 0, 1);
+    if (!this.leaned || !door) return false;
+    this.from = looked ? this.from ?? { yaw: me.yaw, pitch: me.pitch } : null;
+    const off = me.yaw - (this.from?.yaw ?? me.yaw), ease = 1 - Math.exp(-(looked ? 60 : 12) * dt);
+    this.glance.yaw += (Math.atan2(Math.sin(off), Math.cos(off)) - this.glance.yaw) * ease;
+    this.glance.pitch += (me.pitch - (this.from?.pitch ?? me.pitch) - this.glance.pitch) * ease;
+    const { back, side, up, turn, dip } = LEAN[door.kind];
+    const into = new THREE.Vector3(door.into.x, 0, door.into.z), right = new THREE.Vector3(-into.z, 0, into.x);
+    const pos = new THREE.Vector3(door.at.x, door.at.y + up, door.at.z).addScaledVector(into, -back).addScaledVector(right, side);
+    const look = into.applyAxisAngle(UP, turn + this.glance.yaw);
+    look.y = Math.tan(this.glance.pitch) - dip;
+    const k = THREE.MathUtils.smoothstep(this.leaned, 0, 1), was = camera.quaternion.clone();
+    camera.up.copy(UP);
+    camera.position.lerp(pos, k);
+    camera.quaternion.slerpQuaternions(was, new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(), look, UP)), k);
+    return k > 0.35;
+  }
+
   /** Call after the camera has moved */
-  update(camera: THREE.PerspectiveCamera, visible: boolean, dt: number): void {
+  update(visible: boolean, dt: number): void {
     const s = this.locks.active;
     this.time += dt;
     this.tremble = 0;
@@ -159,14 +197,15 @@ export class LockPickView {
     this.root.visible = visible;
     if (s === lock) this.sounds(lock);
     this.pose(lock, dt);
-    this.place(camera);
+    this.place();
   }
 
   private slipped(): void {
     this.slips = this.locks.slips;
     this.kick = 1;
-    this.was.set = 0;
-    playGameSfx('lock_slip');
+    const set = this.shown?.slips ? this.shown.set : 0; // a first slip costs only one
+    this.was.set = set;
+    playGameSfx(this.shown?.slips ? 'lock_skid' : 'lock_slip');
   }
 
   /** Everything the pick feels can be heard: a tick for each pin passed, a soft spring, a rising scrape, then the click */
@@ -224,17 +263,15 @@ export class LockPickView {
     this.wrench.rotation.x = -0.04 * s.set + jig * 0.3;
   }
 
-  /** Lower right, seen a little from the front and above, the same size whatever the lens is doing */
-  private place(camera: THREE.PerspectiveCamera): void {
-    const high = 2 * Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2) * AWAY, wide = high * camera.aspect;
-    const size = high * CHAMBER, n = this.pins.length;
-    const k = 1 - (1 - this.inView) ** 3;
-    const rattle = this.kick * Math.sin(this.time * 70) * 0.15;
-    this.root.position.set(Math.min(wide * 0.165, wide / 2 - (n + 4.2) * size) + rattle * size, -high * (0.17 + 0.75 * (1 - k)), -AWAY);
-    this.root.rotation.set(0.14, 0.26, 0);
-    this.root.scale.setScalar(size);
-    this.root.position.applyMatrix4(camera.matrixWorld);
-    this.root.quaternion.premultiply(camera.getWorldQuaternion(new THREE.Quaternion()));
+  /** In the door, its plug pointing inwards and the cut side towards you */
+  private place(): void {
+    const { door } = this.locks;
+    if (!door) return;
+    const k = 1 - (1 - this.inView) ** 3, rattle = this.kick * Math.sin(this.time * 70) * 0.15;
+    const into = new THREE.Vector3(door.into.x, 0, door.into.z), right = new THREE.Vector3(-into.z, 0, into.x);
+    this.root.scale.setScalar(CHAMBER * Math.max(0.01, k));
+    this.root.position.set(door.at.x, door.at.y, door.at.z).addScaledVector(into, (NECK + rattle) * CHAMBER);
+    this.root.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(into, UP, right));
   }
 
   dispose(): void { this.scene.remove(this.root); }

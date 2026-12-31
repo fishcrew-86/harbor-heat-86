@@ -86,6 +86,8 @@ src/
       roulette.ts             # The casino's roulette tables (#868): chips, spins, friends on one ball; drawn by render/rouletteRig.ts
       itemSystem.ts           # Hands/trunk carry, drop, handoff, crate loading
       itemScreens.ts          # Which item or counter [E] opens, its main action and its buttons (ADR-026)
+      securityCameras.ts      # Watched cameras in the Big Scores (#801): spotting, loops, the operator and the relay; tuning in data/securityCameras.ts
+      cctvBeat.ts             # The round a guard walks past those cameras, the same for every player
       ratRanch.ts             # Rat Pens (#395): feeding, boxing, packing and selling (breeding ticks in modes/ratPens.ts)
       botAI.ts                # Police patrols, roadblocks, raids, street NPCs
       pedestrians.ts          # The 50 civilians: walking, hits, falls, recovery, deaths and replacements
@@ -114,6 +116,7 @@ src/
       sceneBuilder.ts         # Procedural low-poly Three.js world & skyline gantries
       entityMeshes.ts         # Procedural vehicle, character, crate, and beacon meshes
       fishingRig.ts           # Rod bend, line, float, splashes, held-up catch and the drag/catch panels
+      cctvFx.ts               # Security cameras: heads, light patches, sparks and the relay box (#801)
       cameraRig.ts            # Chase / Driver / FPS Interior camera + 4-angle verification hooks
       hud.ts                  # Top Compass Bar, objective marker, [P] Burner Phone
       itemScreens.ts          # Item Screens: one [E] screen per usable item and counter, shaped like it (ADR-026)

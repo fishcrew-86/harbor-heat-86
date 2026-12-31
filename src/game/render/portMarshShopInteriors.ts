@@ -127,7 +127,7 @@ export function dressDockgate(group: THREE.Group, b: BuildingDef): void {
   // the counter: till, scratch tickets, lighters
   k.counter(COUNTER_Z, COUNTER_D, teal, cream, amber);
   if (!k.counterRack(COUNTER_Z + 0.2, 2.3, 0.7, ['box', 'box'], teal, cream)) mural(goods(12, 22, 2, ['box', 'box']), 1024, 2.2, 0.5, cx - 0.67, 0.58, COUNTER_Z + 0.3, -IN);
-  k.register(cx + 0.15, 1.11, 0);
+  k.register(b.id);
   box(black, 0.6, 0.06, 0.9, cx - 0.2, 1.14, 1.2);
   for (let i = 0; i < 4; i++) box([red, yellow, teal, white][i], 0.5, 0.02, 0.18, cx - 0.2, 1.18, 0.87 + i * 0.22);
   for (let i = 0; i < 8; i++) cyl([red, yellow, teal, amber][i % 4], 0.022, 0.09, cx - 0.45 + (i % 2) * 0.09, 1.155, 1.85 + Math.floor(i / 2) * 0.08, 'y', 8);
@@ -254,7 +254,7 @@ export function dressLongshore(group: THREE.Group, b: BuildingDef): void {
   // the counter is a steam table: pans under a sneeze guard, a rail to slide a tray on
   k.counter(COUNTER_Z, COUNTER_D, green, steel, deep);
   for (const y of [0.86, 0.9]) cyl(chrome, 0.02, 3, cx - 0.72 - (y - 0.86), y, COUNTER_Z, 'z', 8);
-  k.register(cx + 0.15, 1.11, -0.25);
+  k.register(b.id);
   ([0x9a4a2a, 0xe0c890, 0x5f8a3c, 0xc98a3a] as const).forEach((c, i) => {
     const z = 0.55 + i * 0.5;
     box(chrome, 0.62, 0.05, 0.46, cx + 0.05, 1.125, z);
@@ -418,7 +418,7 @@ export function dressMarshGas(group: THREE.Group, b: BuildingDef): void {
   // the counter: till, jerky, the key nobody wants to borrow
   k.counter(COUNTER_Z, COUNTER_D, red, white, chrome);
   if (!k.counterRack(COUNTER_Z + 0.2, 2.3, 0.7, ['box', 'tin'], white, red)) mural(goods(61, 22, 2, ['box', 'box']), 1024, 2.2, 0.5, cx - 0.67, 0.58, COUNTER_Z + 0.3, -IN);
-  k.register(cx + 0.15, 1.11, 0);
+  k.register(b.id);
   cyl(clear(), 0.12, 0.3, cx - 0.25, 1.26, 0.8, 'y', 16);
   for (let i = 0; i < 6; i++) cyl(std(0x6a3424, 0.8), 0.014, 0.26, cx - 0.25 + Math.cos(i) * 0.06, 1.25, 0.8 + Math.sin(i) * 0.06, 'y', 6);
   cyl(red, 0.125, 0.03, cx - 0.25, 1.42, 0.8, 'y', 16);
@@ -640,7 +640,7 @@ export function dressReedline(group: THREE.Group, b: BuildingDef): void {
   // the counter: till, a tray of flies, the honesty jar
   k.counter(COUNTER_Z, COUNTER_D, plank, dark, moss);
   for (let i = 0; i < 9; i++) box(dark, 0.02, 0.76, 0.03, cx - 0.655, 0.53, COUNTER_Z - 1.4 + i * 0.35);
-  k.register(cx + 0.15, 1.11, 0);
+  k.register(b.id);
   box(dark, 0.56, 0.05, 0.8, cx - 0.2, 1.135, 1.15);
   const r = rand(5);
   for (let i = 0; i < 20; i++) {

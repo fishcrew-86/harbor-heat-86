@@ -401,7 +401,7 @@ export const GALLERY_SITE: Site = {
     camera_keycard: node(5.6, 7.3, Math.PI * -0.75, 3.4),
     camera_corridor: node(20.3, 7.3, Math.PI * -0.85, 3.4),
     camera_vault_door: node(13.6, -7.3, Math.PI * 0.2, 3.4),
-    camera_vault: node(12.7, -0.9, Math.PI * -0.75, 3.4),
+    camera_vault: node(10.8, -7.3, 0.25, 3.4), // over the racks: the safe fills the corner by the door
     camera_harbor_door: node(5.6, 4.6, Math.PI * -0.3, 3.4),
     camera_white_hall: node(24.3, -6.3, Math.PI * -0.25, F + 3.6),
     camera_neon: node(24.3, 14.3, Math.PI * -0.75, F + 3.2),

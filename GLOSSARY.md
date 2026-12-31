@@ -359,6 +359,22 @@ _Avoid_: Sky hideout, tower base
 An elevated enclosed or open walkway connecting upper floors (`F2–F4`) or rooftops between neighbouring buildings.
 _Avoid_: Catwalk bridge, air tunnel
 
+**Camera Operator**:
+The guard who watches a **Big Score**'s security cameras from its security room and calls the police about what they show.
+_Avoid_: CCTV guard, monitor guy
+
+**Camera Relay**:
+The box by a **Big Score**'s back door where, on some days, all its camera feeds come together and can be cut at once.
+_Avoid_: Junction box, fuse box
+
+**Blind Spot**:
+The patch of floor right below a security camera that it can't see, where a masked player can hide and loop it.
+_Avoid_: Dead zone, safe zone
+
+**Looped Camera**:
+A security camera that shows its operator an old picture of an empty room for a short while.
+_Avoid_: Hacked camera, frozen camera
+
 **Time Trial**:
 A run against the clock, or for drift points, through the gates of a marked circuit, started by stopping at its start line.
 _Avoid_: Street race, race mission
