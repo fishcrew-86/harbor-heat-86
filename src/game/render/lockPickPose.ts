@@ -9,13 +9,15 @@ const pole = new THREE.Vector3();
  * wrench and the other working the pick. Call after the walk pose.
  */
 export function poseLockPick(rig: AgentRig, time: number): void {
-  rig.body.rotation.x = 0.36;
-  rig.body.position.y -= 0.1;
-  for (const [leg, bend] of [[rig.leftLeg, 0.62], [rig.rightLeg, 0.28]] as const) {
-    leg.rotation.x = -bend - 0.3;
-    (leg.userData.knee as THREE.Group | undefined)?.rotation.set(bend + 0.35, 0, 0);
+  const lean = 0.34;
+  rig.body.rotation.x = lean;
+  rig.body.position.y -= 0.03;
+  // the lean tips the legs too: they come back under the hips, the front knee bent further than the back one
+  for (const [leg, thigh, knee] of [[rig.leftLeg, 0.42, 0.5], [rig.rightLeg, 0.1, 0.42]] as const) {
+    leg.rotation.x = -lean - thigh;
+    (leg.userData.knee as THREE.Group | undefined)?.rotation.set(knee, 0, 0);
   }
   const work = Math.sin(time * 5.3) * Math.sin(time * 1.7);
-  reachWithArm(rig.leftArm, at.set(0.07, 0.98, 0.42), pole.set(1, -0.8, 0));
-  reachWithArm(rig.rightArm, at.set(-0.08 + 0.015 * work, 1.04 + 0.03 * work, 0.4 + 0.02 * Math.sin(time * 3.1)), pole.set(-1, -0.6, 0));
+  reachWithArm(rig.leftArm, at.set(0.07, 1.14, 0.5), pole.set(1, -0.8, 0));
+  reachWithArm(rig.rightArm, at.set(-0.08 + 0.015 * work, 1.2 + 0.03 * work, 0.48 + 0.02 * Math.sin(time * 3.1)), pole.set(-1, -0.6, 0));
 }

@@ -164,7 +164,7 @@ export class LockPicking {
   prompt(loud: string | null): string | null {
     if (!this.active) return null;
     if (isOpen(this.active)) return 'It turns';
-    return `Mouse: feel along the pins, lift the stiff one · Hold right click: look around · ${loud ? `[G] ${loud} · ` : ''}[E] Stop`;
+    return `Mouse: lift the stiff pin · Hold right click: look round · ${loud ? `[G] ${loud} · ` : ''}[E] Stop`;
   }
 
   /** What the rest of the game may still do with the player's input. Holding right click turns your head as usual. */

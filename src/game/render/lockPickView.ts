@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import handUrl from '../../assets/models/canvasKnife.glb?url';
 import lockUrl from '../../assets/models/doorLock.glb?url';
 import { playGameSfx } from '../audio/sfxPlayer';
-import { feel, isOpen, pinSet, SET_SEC, TURN_SEC, type LockPicking, type LockState } from '../sim/lockPick';
+import { feel, isOpen, pinSet, TURN_SEC, type LockPicking, type LockState } from '../sim/lockPick';
 import { squeeze } from './fpsGun';
 
 /**
@@ -14,20 +14,22 @@ import { squeeze } from './fpsGun';
 /** Everything is built in chambers: one is this share of the view's height */
 const CHAMBER = 0.068;
 /** How far in front of the lens it hangs, in metres */
-const AWAY = 0.9;
+const AWAY = 3;
 /** Where the pins rest, and how far a full lift takes them, in chambers */
 const REST = -1.15;
 const TRAVEL = 0.75;
 const TOP = 2.19;
 const PLUG_Y = -0.85;
 const TURN = 1.05;
-/** The back of its glove is seen a little larger than the pick would need */
-const HAND = 30;
+const NECK = 0.8;
+/** The glove, in chambers for each metre: smaller than the lock is drawn, or it would hide the street */
+const HAND = 15;
 const GLOW = 0.2;
+const STEEL = new THREE.Color(0x48525e);
 const MINT = new THREE.Color(0x3dffb0);
 
 type Part = 'chamber' | 'cap' | 'face' | 'plug' | 'plug_face' | 'driver' | 'key_pin' | 'spring' | 'pick' | 'wrench';
-interface Pin { key: THREE.Object3D; driver: THREE.Object3D; spring: THREE.Object3D; line: THREE.MeshStandardMaterial; up: number }
+interface Pin { key: THREE.Object3D; driver: THREE.Object3D; spring: THREE.Object3D; line: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>; lit: number; up: number }
 
 export class LockPickView {
   /** How hard the camera should shiver right now, 0 to 1 */
@@ -72,9 +74,10 @@ export class LockPickView {
       // a little light of its own, or it is a black shape at night
       mat.emissive.copy(mat.color);
       mat.emissiveIntensity = GLOW;
+      mat.transparent = true; // last of all: over the outline that shows you through things
       m.material = squeeze(mat);
       m.frustumCulled = false;
-      m.renderOrder = 5;
+      m.renderOrder = 60;
     });
     return o;
   }
@@ -93,31 +96,38 @@ export class LockPickView {
       key.position.x = i + 0.5;
       key.scale.y = (-REST - s.level[i] * TRAVEL) / 0.62;
       this.plug.add(plug, key);
-      const line = new THREE.MeshStandardMaterial({ color: 0x9aa4ae, emissive: MINT, emissiveIntensity: 0 });
-      const mark = new THREE.Mesh(new THREE.BoxGeometry(1, 0.07, 0.03), squeeze(line));
-      mark.position.set(i + 0.5, 0, -0.33);
+      const line = new THREE.MeshBasicMaterial({ color: STEEL, transparent: true, fog: false, toneMapped: false });
+      // the shear line, scribed across the cut: a pin is level when its two halves meet on it
+      const mark = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.06, 0.02), squeeze(line) as THREE.MeshBasicMaterial);
+      mark.position.set(i + 0.5, 0, 0.32);
+      mark.renderOrder = 60;
       this.root.add(mark);
-      return { key, driver, spring, line: mark.material as THREE.MeshStandardMaterial, up: 0 };
+      return { key, driver, spring, line: mark, lit: 0, up: 0 };
     });
     const cap = this.part('cap');
     cap.position.x = n;
-    const plate = this.part('plug_face');
-    plate.position.y = -PLUG_Y;
-    this.root.add(this.part('face'), cap, this.plug);
+    // a solid stretch behind the front plate, which would hide the first pin otherwise
+    const neck = this.part('cap'), face = this.part('face'), plate = this.part('plug_face');
+    neck.scale.x = NECK / 0.35;
+    neck.position.x = face.position.x = -NECK;
+    plate.position.set(-NECK, -PLUG_Y, 0);
+    this.root.add(face, neck, cap, this.plug);
     const fist = this.part('fist'), forearm = this.part('forearm');
-    // the fist closes round +y: laid along the pick, knuckles up, its wrist down and towards you
+    // a left hand from below: the fist closes round +y, so that lies along the pick, with its wrist (+x) down and its back to you
     const hand = new THREE.Group();
     fist.scale.setScalar(HAND);
     forearm.scale.setScalar(HAND);
     hand.add(fist);
-    hand.position.set(-4.4, -0.22, 0);
-    hand.rotation.set(0, 0, Math.PI / 2);
+    hand.position.set(-6.6, -0.22, 0);
+    hand.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, -1)));
+    hand.rotateZ(-0.35);
+    hand.scale.z = -1;
     forearm.position.set(0.074, 0.183, 0.02).multiplyScalar(HAND);
     forearm.rotation.set(0, Math.PI / 2, 0);
     hand.add(forearm);
     this.pick.add(this.part('pick'), hand);
     this.wrench.add(this.part('wrench'));
-    this.wrench.position.set(-0.05, -1.45 - PLUG_Y, 0.02);
+    this.wrench.position.set(-NECK - 0.05, -1.45 - PLUG_Y, 0.02);
     this.plug.add(plate, this.pick, this.wrench);
     this.shown = s;
     this.inView = 0;
@@ -193,8 +203,10 @@ export class LockPickView {
       pin.driver.position.y += (rest - pin.driver.position.y) * (under ? 1 : ease(24));
       pin.spring.position.y = pin.driver.position.y + 0.95;
       pin.spring.scale.y = Math.max(0.2, TOP - pin.spring.position.y);
-      const lit = set ? 0.75 : under && now.at === 'level' ? 1.1 + 0.9 * Math.min(1, s.held / SET_SEC) : 0;
-      pin.line.emissiveIntensity += (lit - pin.line.emissiveIntensity) * ease(30);
+      const lit = under && now.at === 'level' ? 1 : set ? 0.6 : 0;
+      pin.lit += (lit - pin.lit) * ease(30);
+      pin.line.material.color.lerpColors(STEEL, MINT, Math.min(1, pin.lit * 1.4));
+      pin.line.scale.y = 1 + 1.6 * pin.lit;
     });
     const turn = isOpen(s) ? THREE.MathUtils.smootherstep(Math.min(1, s.turning / (TURN_SEC * 0.8)), 0, 1) * TURN : 0;
     this.plug.rotation.x = turn;
@@ -211,8 +223,8 @@ export class LockPickView {
     const size = high * CHAMBER, n = this.pins.length;
     const k = 1 - (1 - this.inView) ** 3;
     const rattle = this.kick * Math.sin(this.time * 70) * 0.15;
-    this.root.position.set(Math.min(wide * 0.17, wide / 2 - (n + 1.2) * size) + rattle * size, -high * (0.17 + 0.75 * (1 - k)), -AWAY);
-    this.root.rotation.set(0.16, 0.42, 0);
+    this.root.position.set(Math.min(wide * 0.165, wide / 2 - (n + 4.2) * size) + rattle * size, -high * (0.17 + 0.75 * (1 - k)), -AWAY);
+    this.root.rotation.set(0.14, 0.26, 0);
     this.root.scale.setScalar(size);
     this.root.position.applyMatrix4(camera.matrixWorld);
     this.root.quaternion.premultiply(camera.getWorldQuaternion(new THREE.Quaternion()));

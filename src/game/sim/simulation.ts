@@ -6154,7 +6154,7 @@ export class GameSimulation {
       return `EXECUTING ${this.activeHeist.label}: ${Math.round(this.activeHeist.progress * 100)}%${this.activeHeist.jammed ? ' [JAMMED]' : ''}`;
     }
 
-    const lock = this.locks.prompt(this.locks.active?.kind === 'car' ? 'Smash the window, loud' : local.utilityBelt.crowbar ? 'Pry it open, loud' : null);
+    const lock = this.locks.prompt(this.locks.active?.kind === 'car' ? 'Smash window' : local.utilityBelt.crowbar ? 'Pry open, loud' : null);
     if (lock) return lock;
     const canvas = this.canvases.prompt(local);
     if (canvas && this.canvases.active) return canvas;
