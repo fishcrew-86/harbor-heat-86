@@ -204,9 +204,9 @@ export const friendTowScenarios: { name: string; run: () => void }[] = [
   {
     name: "friend's tow (#865): the server passes on a sound one and drops a broken one",
     run: () => {
-      const pos = { x: 1, y: 0, z: 1 };
+      const far = 1e6, [x, y, z] = [0, 0, -6], pos = { x, y, z };
       const state = { peerId: 'a', name: 'A', archetype: 'tow_truck', inVehicle: true, pos, yaw: 0, pitch: 0, roll: 0, speed: 0, heldItemLabel: null, heat: 0 };
-      const load = { id: TOWN_CAR, end: 1, x: 0, y: 0, z: -6, yaw: 0, pitch: 0, roll: 0, car: { archetype: 'sedan', color: 255, accent: 0, ram: false } };
+      const load = { id: TOWN_CAR, end: 1, x, y, z, yaw: 0, pitch: 0, roll: 0, car: { archetype: 'sedan', color: 255, accent: 0, ram: false } };
       const tow = { mode: 'hooked', out: 4, reel: 1, raised: 0, load };
       const sent = (what: unknown) => {
         const res = validateClientMessage({ type: 'state', payload: { ...state, tow: what } });
@@ -214,7 +214,7 @@ export const friendTowScenarios: { name: string; run: () => void }[] = [
         return res.msg.payload.tow;
       };
       expect(sent(tow)?.load?.car?.archetype === 'sedan' && sent({ ...tow, load: undefined })?.mode === 'hooked', 'a sound one');
-      for (const bad of [null, 'tow', { ...tow, mode: 'flying' }, { ...tow, out: -1 }, { ...tow, load: { ...load, x: 1e6 } }, { ...tow, load: { ...load, id: '<b>' } }, { ...tow, load: { ...load, yaw: NaN } }, { ...tow, load: { ...load, q: { w: 2, x: 0, y: 0, z: 0 } } }]) expect(!sent(bad), `got through: ${JSON.stringify(bad)}`);
+      for (const bad of [null, 'tow', { ...tow, mode: 'flying' }, { ...tow, out: -1 }, { ...tow, load: { ...load, x: far } }, { ...tow, load: { ...load, id: '<b>' } }, { ...tow, load: { ...load, yaw: NaN } }, { ...tow, load: { ...load, q: { w: 2, x: 0, y: 0, z: 0 } } }]) expect(!sent(bad), `got through: ${JSON.stringify(bad)}`);
     },
   },
 ];
