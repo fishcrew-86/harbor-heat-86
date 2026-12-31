@@ -55,6 +55,47 @@ function standBeside(h: AgentHarness, pos: { x: number; y: number; z: number }) 
 
 export const rideAlongScenarios: { name: string; run: () => void }[] = [
   {
+    name: 'passengers (#807): two riders swap cargo in motion from one revision, only one wins',
+    run: () => {
+      const { hs: [a, b, c], tick } = room('a_driver', 'b_rider', 'c_rider');
+      const car = drive(a, 'spawn_burner_1', 'sedan');
+      for (const kind of ['bat', 'sidearm', 'shotgun'] as const) {
+        const item = createItem(kind, car.pos);
+        item.inVehicleTrunkId = car.id;
+        car.trunkSlots.push(item.id);
+        a.sim.items.push(item);
+      }
+      tick(0.2);
+      for (const rider of [b, c]) {
+        standBeside(rider, car.pos);
+        tick(0.1);
+        rider.press('interact');
+        tick(0.2);
+        expect(rider.sim.rideAlong.ride, 'rider should be aboard');
+      }
+      tick(1.3, { throttle: 1 });
+      const view = b.sim.roomSync.peers.get('a_driver')?.car?.cargo;
+      expect(view?.labels.length === 3 && car.speed > 2, 'moving car manifest');
+      const [one, two, three] = car.trunkSlots;
+      const speed = car.speed;
+      const swap = (peerId: string, to: number) => {
+        const adapter = a.sim.roomSync as unknown as { handleIncoming(m: unknown): void };
+        adapter.handleIncoming({ type: 'cargo_swap', peerId, driverId: 'a_driver', revision: view.revision, from: 0, to });
+      };
+      swap('outsider', 2);
+      swap('b_rider', 99);
+      swap('b_rider', 1);
+      swap('c_rider', 2);
+      expect(car.trunkSlots.join() === [two, one, three].join(), 'only the first valid swap applies');
+      expect(car.speed === speed && car.driverId === me(a).id, 'no driver interruption');
+      tick(0.15, { throttle: 1 });
+      for (const rider of [b, c]) {
+        const next = rider.sim.roomSync.peers.get('a_driver')?.car?.cargo;
+        expect(next && next.revision !== view.revision && next.labels[0] === view.labels[1], 'both riders see new order');
+      }
+    },
+  },
+  {
     name: 'passengers (#238, #542): [E] at a friend\'s car beside a Front rides along, and a rider has no item screens',
     run: () => {
       const { hs: [a, b], tick } = room('a_driver', 'b_rider');

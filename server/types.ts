@@ -10,6 +10,19 @@ export type CrewCallWire = typeof CREW_CALLS[number];
 /** The most knocked street props in one message (#141): the game sends more in parts */
 export const PROPS_A_MESSAGE = 64;
 
+export interface CargoView {
+  revision: number;
+  labels: string[];
+}
+
+export interface CargoSwap {
+  type: 'cargo_swap';
+  driverId: string;
+  revision: number;
+  from: number;
+  to: number;
+}
+
 export interface Vec3Wire {
   x: number;
   y: number;
@@ -134,7 +147,7 @@ export interface PeerStateWire {
   radio?: { setting: string; sec: number };
   /** How the vehicle they drive looks */
   car?: {
-    color: number; accent: number; ram: boolean; steer: number; damaged: boolean; health?: number; flats?: number; hasCrate?: boolean;
+    color: number; accent: number; ram: boolean; steer: number; damaged: boolean; health?: number; flats?: number; hasCrate?: boolean; cargo?: CargoView;
     /** How it sounds: revs 0..1, throttle -1..1, skid 0..1, the horn held, and a count of crashes with the last one's strength */
     revs?: number; throttle?: number; skid?: number; horn?: boolean; bump?: { n: number; power: number };
   };
@@ -397,6 +410,7 @@ export type ClientMessage =
   | { type: 'traffic'; traffic: TrafficWire }
   | { type: 'traffic_bump'; bump: TrafficBumpWire }
   | { type: 'radio'; driverId: string; setting: string }
+  | CargoSwap
   | { type: 'coop_drop'; driverId: string }
   | { type: 'coop_payout'; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   /** Helped the friend `to` up off the ground: their game decides whether it counts */
@@ -466,6 +480,7 @@ export type ServerMessage =
   | { type: 'traffic'; peerId: string; traffic: TrafficWire }
   | { type: 'traffic_bump'; peerId: string; bump: TrafficBumpWire }
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
+  | (CargoSwap & { peerId: string })
   | { type: 'coop_drop'; peerId: string; driverId: string }
   | { type: 'coop_payout'; peerId: string; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   | { type: 'help_up'; peerId: string; to: string }

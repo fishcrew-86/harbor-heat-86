@@ -1,3 +1,4 @@
+import type { CargoSwap, CargoView } from '../../../server/types';
 import { tyreBits } from './flatTyres';
 import { sameLevel } from './belowGround';
 import type { AgentState, CityConfig, ItemEntity, Vec3, VehicleState } from '../data/types';
@@ -82,7 +83,7 @@ export class RideAlong {
   }
 
   prompt(local: AgentState, vehicles: readonly VehicleState[], items: readonly ItemEntity[]): string | null {
-    if (this.ride) return Math.abs(this.car?.speed ?? 0) > STEP_SPEED ? null : '[E] Get out';
+    if (this.ride) return Math.abs(this.car?.speed ?? 0) > STEP_SPEED ? '[I] Cargo' : '[E] Get out   [I] Cargo';
     const driver = this.driverInReach(local, vehicles);
     if (!driver) return null;
     if (Math.abs(driver.speed) > STEP_SPEED) return null;
@@ -179,6 +180,36 @@ export class RideAlong {
   /** Number of remote players currently riding in the local player's vehicle. */
   public passengerCount(): number {
     return this.aboard.size;
+  }
+
+  private manifest?: { car: VehicleState; slots: string[]; view: CargoView };
+  private revision = 0;
+
+  /** Only the driver holds actual items. Give riders labels and a version of the order they can act on. */
+  cargo(car: VehicleState | null, items: readonly ItemEntity[]): CargoView | undefined {
+    if (!car || !this.aboard.size) {
+      this.manifest = undefined;
+      return;
+    }
+    const prior = this.manifest;
+    const slots = car.trunkSlots;
+    if (prior?.car === car && prior.slots.length === slots.length && slots.every((id, i) => prior.slots[i] === id)) return prior.view;
+    const labels = slots.map(id => (items.find(i => i.id === id)?.label || 'Cargo').slice(0, 48));
+    const view = { revision: ++this.revision, labels };
+    this.manifest = { car, slots: [...slots], view };
+    return view;
+  }
+
+  swapCargo(peerId: string, swap: CargoSwap, car: VehicleState | null, items: readonly ItemEntity[]): void {
+    const rider = this.room.peers.get(peerId);
+    const seat = rider?.riding?.seat;
+    if (!car || rider?.inVehicle || seat == null || !getSeatSpecs(car.archetype)[seat]
+      || this.taken(this.room.peerId).get(seat) !== peerId || !this.aboard.has(peerId)) return;
+    const { revision, from, to } = swap;
+    const slots = car.trunkSlots;
+    if (this.cargo(car, items)?.revision !== revision || ![from, to].every(i => Number.isInteger(i) && i >= 0 && i < slots.length)) return;
+    [slots[from], slots[to]] = [slots[to], slots[from]];
+    this.manifest = undefined; // retire this version before the next request, even in the same frame
   }
 
   /** Active GPS pin placed by a riding passenger, if any. */

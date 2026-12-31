@@ -254,6 +254,16 @@ export class CrewRoom {
         this.broadcast({ type: 'radio', peerId: session.playerId, driverId: msg.driverId, setting: msg.setting }, client.sessionId);
         break;
       }
+      case 'cargo_swap': {
+        const passenger = session.lastState;
+        const driver = [...this.sessions.values()].find(s => s.playerId === msg.driverId);
+        const cargo = driver?.lastState?.car?.cargo;
+        if (passenger?.riding?.driverId === msg.driverId && !passenger.inVehicle && driver?.lastState?.inVehicle
+          && cargo?.revision === msg.revision && Math.max(msg.from, msg.to) < cargo.labels.length) {
+          driver.client.send({ ...msg, peerId: session.playerId });
+        }
+        break;
+      }
       case 'coop_drop': {
         this.broadcast({ type: 'coop_drop', peerId: session.playerId, driverId: msg.driverId }, client.sessionId);
         break;

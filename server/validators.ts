@@ -187,12 +187,16 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (radio) out.radio = radio;
   const car = p.car as Record<string, unknown> | null | undefined;
   if (car && isColor(car.color) && isColor(car.accent) && isFiniteNum(car.steer) && Math.abs(car.steer) <= 2) {
+    const cargo = car.cargo as Record<string, unknown> | undefined;
     out.car = {
       color: car.color,
       accent: car.accent,
       ram: car.ram === true, ...tyres(car.flats),
       steer: car.steer,
       damaged: car.damaged === true,
+      ...(cargo && isSeq(cargo.revision) && Array.isArray(cargo.labels) && cargo.labels.length <= 8
+        && cargo.labels.every(label => isNonEmptyStr(label, 48))
+        ? { cargo: { revision: cargo.revision, labels: cargo.labels } } : {}),
       ...carHealth(car.health),
       ...(car.hasCrate === true ? { hasCrate: true } : {}),
       ...carNoise(car),
@@ -647,6 +651,12 @@ export function validateClientMessage(
     case 'radio': {
       if (!isValidId(m.driverId) || !isValidId(m.setting)) return { ok: false, error: 'invalid_radio' };
       return { ok: true, msg: { type: 'radio', driverId: m.driverId, setting: m.setting } };
+    }
+    case 'cargo_swap': {
+      const { driverId, revision, from, to } = m;
+      if (!isValidId(driverId) || !isSeq(revision) || !isSeq(from) || !isSeq(to) || from >= 8 || to >= 8 || from === to)
+        return { ok: false, error: 'invalid_cargo_swap' };
+      return { ok: true, msg: { type: 'cargo_swap', driverId, revision, from, to } };
     }
     case 'coop_drop': {
       if (!isValidId(m.driverId)) return { ok: false, error: 'invalid_coop_drop' };

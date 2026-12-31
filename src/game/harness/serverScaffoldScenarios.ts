@@ -34,6 +34,30 @@ function makeClient(sessionId: string): { client: RoomClient; inbox: ServerMessa
 
 export const serverScaffoldScenarios: ServerScenario[] = [
   {
+    name: 'crew server (#807): only current riders can request a cargo swap and only the driver receives it',
+    run: () => {
+      const room = new CrewRoom('HARBOR-87', new MemorySaveStore());
+      room.onCreate();
+      const a = makeClient('sess-a'), b = makeClient('sess-b'), c = makeClient('sess-c');
+      room.onJoin(a.client, 'player_alex', 'Alex');
+      room.onJoin(b.client, 'player_sam', 'Sam');
+      room.onJoin(c.client, 'player_lee', 'Lee');
+      const base = { peerId: 'player_alex', name: 'Alex', archetype: 'van', inVehicle: true, pos: vec(1, 0, 2), yaw: 0, pitch: 0, roll: 0, speed: 4, heldItemLabel: null, heat: 0 };
+      const cargo = { revision: 7, labels: ['A', 'B'] };
+      room.onMessage(a.client, { type: 'state', payload: { ...base, car: { color: 1, accent: 2, ram: false, steer: 0, damaged: false, cargo } } });
+      const swap = { type: 'cargo_swap', driverId: 'player_alex', peerId: 'player_lee', revision: 7, from: 0, to: 1 };
+      room.onMessage(b.client, swap);
+      room.onMessage(b.client, { type: 'state', payload: { ...base, peerId: 'player_sam', name: 'Sam', inVehicle: false, riding: { driverId: 'player_alex', seat: 0 } } });
+      room.onMessage(b.client, { ...swap, revision: 6 });
+      room.onMessage(b.client, { ...swap, to: 2 });
+      room.onMessage(b.client, swap);
+      const requests = a.inbox.filter(m => m.type === 'cargo_swap');
+      expect(requests.length === 1 && requests[0].peerId === 'player_sam', 'only a valid swap, stamped with actual sender');
+      expect(!c.inbox.some(m => m.type === 'cargo_swap'), 'do not forward requests to bystanders');
+      expect(!validateClientMessage({ ...swap, to: -1 }).ok, 'negative index rejected');
+    },
+  },
+  {
     name: 'server scaffold (#25): crew-code normalization and strict message validation',
     run: () => {
       expect(normalizeCrewCode('  fish-86 ') === 'FISH-86', 'crew code should trim and uppercase');

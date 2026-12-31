@@ -1,4 +1,4 @@
-import type { BotBulletWire, CarRamWire, ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, PlacedWire, ServerMessage, ShotWire, TownCarWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
+import type { BotBulletWire, CarRamWire, CargoSwap, CargoView, ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, PlacedWire, ServerMessage, ShotWire, TownCarWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
 import type { CrackNews } from '../sim/lockedCratesModule';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
@@ -105,6 +105,7 @@ export interface PeerCar {
   damaged: boolean;
   /** What is left of it, 0 for a wreck (#750). Missing for a car without a scratch, and from older games. */
   health?: number;
+  cargo?: CargoView;
   /** True while a plane holds at least one unconsumed smuggling crate (#733) */
   hasCrate?: boolean;
   /** How it sounds besides its speed (#782): sim/carNoise.ts. Older games leave these out. */
@@ -158,6 +159,7 @@ export type RoomSyncMessage =
   | { type: 'tills'; peerId: string; tills: Tills }
   | { type: 'radio'; peerId: string; driverId: string; setting: RadioSetting }
   | { type: 'placed'; peerId: string; items: PlacedWire[] }
+  | (CargoSwap & { peerId: string })
   | { type: 'coop_drop'; peerId: string; driverId: string }
   | { type: 'coop_payout'; peerId: string; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   /** Helped the friend `to` up off the ground (#753) */
@@ -230,6 +232,7 @@ export interface RoomSyncCallbacks {
   onRadioTuned?: (peerId: string, setting: RadioSetting) => void;
   /** What a friend placed in their Hideouts (#721) */
   onPlaced?: (peerId: string, items: unknown) => void;
+  onCargoSwap?: (peerId: string, swap: CargoSwap) => void;
   /** A passenger in this pilot's plane pressed [G] to drop a crate (#733) */
   onCoopDrop?: (peerId: string) => void;
   /** A driver shared a delivery assist payout with this riding passenger (#733) */
@@ -444,6 +447,8 @@ export class RoomSyncAdapter {
       if (msg.peerId !== this.peerId && msg.driverId === this.peerId) this.callbacks.onRadioTuned?.(msg.peerId, msg.setting);
     } else if (msg.type === 'placed') {
       if (msg.peerId !== this.peerId) this.callbacks.onPlaced?.(msg.peerId, msg.items);
+    } else if (msg.type === 'cargo_swap') {
+      if (msg.peerId !== this.peerId && msg.driverId === this.peerId) this.callbacks.onCargoSwap?.(msg.peerId, msg);
     } else if (msg.type === 'coop_drop') {
       if (msg.peerId !== this.peerId && msg.driverId === this.peerId) this.callbacks.onCoopDrop?.(msg.peerId);
     } else if (msg.type === 'coop_payout') {
@@ -547,6 +552,10 @@ export class RoomSyncAdapter {
 
   public sendRadio(driverId: string, setting: RadioSetting): void {
     this.transmit({ type: 'radio', peerId: this.peerId, driverId, setting });
+  }
+
+  public swapCargo(driverId: string, revision: number, from: number, to: number): void {
+    this.transmit({ type: 'cargo_swap', peerId: this.peerId, driverId, revision, from, to });
   }
 
   public sendCoopDrop(driverId: string): void {
