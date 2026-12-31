@@ -1,3 +1,4 @@
+import { trafficKind } from '../sim/traffic';
 import { canvasQuality, cutProgress } from '../sim/canvasCut';
 import { AGENT_STANDING } from '../sim/botBodies';
 import { COMMUNITY_SERVICE } from '../data/cityHall';
@@ -1059,8 +1060,13 @@ export class AgentHarness {
     return car.id;
   }
 
-  /** Test setup: a car's health as a share of its most, 0 to 1; at 0 it is a wreck. Returns the car's id */
+  /** Test setup: a car's health as a share of its most, 0 to 1; at 0 it is a wreck. Returns the car's id, and for one in traffic (traffic_3) where it is */
   public cheatCarHealth(share: number, id?: string): string | null {
+    const t = this.sim.traffic?.cars.find((c) => `traffic_${c.id}` === id);
+    if (t) {
+      t.health = VEHICLE_ARCHETYPES[trafficKind(t.id)].maxHealth * Math.max(0, Math.min(1, share));
+      return `${id}@${[t.pos.x, t.pos.z, t.yaw].map((n) => n.toFixed(2)).join()}`;
+    }
     const v = id ? this.sim.vehicles.find((c) => c.id === id) : this.sim.getLocalVehicle();
     if (!v) return null;
     v.health = v.maxHealth * Math.max(0, Math.min(1, share));

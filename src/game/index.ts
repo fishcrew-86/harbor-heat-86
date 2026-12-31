@@ -1757,7 +1757,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     } else silenceEngines();
     if (sim.traffic && !held() && !document.hidden) {
       trafficAudio ??= createTrafficAudio();
-      trafficAudio?.update(sim.traffic.cars, { position: camera.position, rightX: axes[0], rightZ: axes[2], through: throughEarth });
+      trafficAudio?.update(sim.traffic.cars.filter((c) => c.health !== 0), { position: camera.position, rightX: axes[0], rightZ: axes[2], through: throughEarth });
     } else silenceTraffic();
     updateRadio();
     const tAudio = prof ? performance.now() : 0;

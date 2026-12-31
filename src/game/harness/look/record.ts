@@ -10,6 +10,7 @@ import { HARBOR_CITY } from '../../data/harborCity';
 import { VEHICLE_ARCHETYPES } from '../../data/vehicleConfig';
 import { resolveCityPlacementVec3 } from '../../data/sites';
 import { streetLayout } from '../../data/streetLayout';
+import { garageLines } from '../garageLines';
 import { fishingSpots } from '../../sim/fishing';
 import { buildGarageDoors, buildSwingDoors } from '../../sim/doors';
 
@@ -383,7 +384,7 @@ async function streets(d: Driver): Promise<string[]> {
   return log;
 }
 
-/** Chase camera through the multi-level parking garage: ground floor, up both ramps to the top deck and out (#30). */
+/** Chase camera through the multi-level parking garage: up to the roof, back down and out the far side (#30, #642). */
 async function garage(d: Driver): Promise<string[]> {
   const log: string[] = [];
   d.rec(false);
@@ -391,19 +392,14 @@ async function garage(d: Driver): Promise<string[]> {
   await d.run({ cmd: 'cheat', teleport: { x: start.x, z: start.z } });
   await d.wait(0.5);
   d.rec(true);
-  const route: [string, string][] = [
-    ['26,-70', 'Into the parking garage, ground floor'],
-    ['26,-95', 'Up the ramp to deck 1'],
-    ['40,-95', 'Deck 1'],
-    ['42,-86', 'Up the ramp to the top deck'],
-    ['42,-68', 'Up the ramp to the top deck'],
-    ['34,-66', 'Top deck'],
-  ];
-  for (const [wp, label] of route) {
-    await d.caption(label);
-    const st = await d.goto(wp, { radius: 2.5, maxSec: 20 });
-    log.push(`${wp}: ${st}`);
-    await d.still(`garage_${wp.replace(/[,-]/g, '_')}`);
+  const floor = (y: number) => (y < 1 ? 'Ground floor' : y < 5 ? 'First floor' : 'Roof');
+  // the sharp ends of the line are bends: every other point is plenty for the autopilot
+  const line = garageLines(HARBOR_CITY).central.filter((_, i, all) => i % 2 === 0 || i === all.length - 1);
+  for (const [i, [x, y, z]] of line.entries()) {
+    await d.caption(floor(y));
+    const st = await d.goto(`${x.toFixed(1)},${z.toFixed(1)}`, { radius: 3, maxSec: 12 });
+    log.push(`${x.toFixed(1)},${z.toFixed(1)}: ${st}`);
+    if (i % 4 === 0) await d.still(`garage_${i}`);
   }
   await d.wait(0.8);
   d.rec(false);
@@ -1488,7 +1484,7 @@ async function friendcops(d: Driver): Promise<string[]> {
 
 /**
  * Damaged-car smoke (#771): a pickup, a van, a sedan and a box truck, each parked hurt on East Avenue and seen from
- * the chase camera, the side, a friend's eye height at the front corner and from above. Then three sedans side by side,
+ * the chase camera, the side, low beside it, a friend's eye height at the front corner and from above. Then three sedans side by side,
  * lightly hurt, badly hurt and wrecked, and a short drive in the badly hurt pickup. Pass --hour=13 or --hour=22.
  */
 async function smoke(d: Driver): Promise<string[]> {
@@ -1527,6 +1523,7 @@ async function smoke(d: Driver): Promise<string[]> {
     const L = VEHICLE_ARCHETYPES[arch].length;
     await shoot(`${arch}_chase`, null);
     await shoot(`${arch}_side`, [c.x + rx * (L + 5), y + 1.7, c.z + rz * (L + 5), c.x, y + 1.6, c.z]);
+    await shoot(`${arch}_low`, [c.x + rx * (L + 3), y + 0.4, c.z + rz * (L + 3), c.x, y + 1.9, c.z]);
     await shoot(`${arch}_friend`, [c.x + fx * (L + 3) + rx * 3.5, y + 1.65, c.z + fz * (L + 3) + rz * 3.5, c.x, y + 1.7, c.z]);
     await shoot(`${arch}_elevated`, [c.x - fx * 12 + rx * 10, y + 13, c.z - fz * 12 + rz * 10, c.x, y + 1, c.z]);
     // close beside the nose: where the smoke starts, against the cab
@@ -1544,6 +1541,28 @@ async function smoke(d: Driver): Promise<string[]> {
     await shoot('ladder_front', [c.x + fx * 16, y + 3, c.z + fz * 16, c.x, y + 2, c.z]);
     await shoot('ladder_close', [c.x + fx * 7 + rx * 5, y + 2, c.z + fz * 7 + rz * 5, c.x + rx * 5, y + 2.5, c.z + rz * 5]);
     log.push('ladder: 40%, 15%, wrecked');
+  }
+  if (ONLY === 'film') {
+    // the same sedan low from the side, hurt, badly hurt and wrecked, then the badly hurt one driving off under the chase camera
+    const c = at(100);
+    const id = await getIn('sedan', c, 0.4);
+    await d.freeCam([c.x + rx * 9, y + 0.8, c.z + rz * 9, c.x, y + 2.1, c.z]);
+    for (const share of [0.4, 0.15, 0]) {
+      await d.run({ cmd: 'cheat', carHealth: share });
+      await d.wait(3);
+      d.rec(true);
+      await d.wait(4);
+      d.rec(false);
+    }
+    await d.freeCam(null);
+    await d.placeCar(at(40).x, y, at(40).z, yaw);
+    await d.run({ cmd: 'cheat', carHealth: 0.15 });
+    await d.wait(3);
+    d.rec(true);
+    await d.wait(1);
+    await d.hold({ throttle: 0.6 }, 4);
+    d.rec(false);
+    log.push(`film: ${id}`);
   }
   if (!ONLY || ONLY === 'drive') {
     await getIn('pickup', at(40), 0.15);
