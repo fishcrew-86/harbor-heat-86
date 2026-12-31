@@ -26,12 +26,13 @@ export const lampFalloff = (distance: number): number => {
   return t * t;
 };
 
-type Spot = { x: number; z: number };
+/** `k`: how bright, for small lamps that hang close together */
+type Spot = { x: number; z: number; k?: number };
 let street: readonly Spot[] = [];
 const sites = new Map<string, readonly Spot[]>();
-/** A place's floodlights, which never fall over, lit along with the street lamps */
-export function setSiteLamps(place: string, lamps: readonly Spot[]): void {
-  sites.set(place, lamps);
+/** Floodlights that never fall over, lit along with the street lamps */
+export function setSiteLamps(site: string, lamps: readonly Spot[]): void {
+  sites.set(site, lamps);
   setLamps(street);
 }
 /** Draws the map again: at the start, and when a lamp is knocked down or put back */
@@ -48,7 +49,7 @@ export function setLamps(streetLamps: readonly Spot[]): void {
     const ci = Math.floor((l.x - x0) / TEXEL), cj = Math.floor((l.z - z0) / TEXEL);
     for (let j = Math.max(0, cj - r); j <= Math.min(h - 1, cj + r); j++) {
       for (let i = Math.max(0, ci - r); i <= Math.min(w - 1, ci + r); i++) {
-        light[j * w + i] += lampFalloff(Math.hypot(x0 + (i + 0.5) * TEXEL - l.x, z0 + (j + 0.5) * TEXEL - l.z));
+        light[j * w + i] += (l.k ?? 1) * lampFalloff(Math.hypot(x0 + (i + 0.5) * TEXEL - l.x, z0 + (j + 0.5) * TEXEL - l.z));
       }
     }
   }

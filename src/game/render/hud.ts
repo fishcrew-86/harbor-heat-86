@@ -967,7 +967,7 @@ export class GameHUD {
     this.screens.update(snap);
 
     // First-time contextual control tooltip (never overlaps modals/map/screens)
-    const tipBlocked = this.helpVisible || this.phoneOpen || this.mapOpen || Boolean(snap.screen) || !snap.localAgent.alive || Boolean(snap.contextPrompt?.startsWith('PLACEMENT MODE:'));
+    const tipBlocked = this.helpVisible || this.phoneOpen || this.mapOpen || Boolean(snap.screen) || !snap.localAgent.alive || Boolean(snap.critical) || Boolean(snap.contextPrompt?.startsWith('PLACEMENT MODE:'));
     const nowSec = Math.max(0, (now - this.hudStartMs) / 1000);
     const tip = this.tooltips.update(snap, nowSec, tipBlocked);
     const tipSig = tip ? tip.id : '';
