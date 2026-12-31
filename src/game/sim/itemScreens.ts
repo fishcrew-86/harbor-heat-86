@@ -7,7 +7,7 @@ import { resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, FrontBusinessDef, ItemEntity, ItemKind, LockedCrateKind, PrinterKind } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import {
-  BANK_WITHDRAWAL, FIRST_FRONT_DIRTY_MULTIPLIER, FRONT_REFUSES_AT_HEAT, IMPOUND_FEE, buyFrontBusiness, depositWallet, hiddenCashCap,
+  BANK_WITHDRAWAL, bankFrozen, cleanFunds, FIRST_FRONT_DIRTY_MULTIPLIER, FRONT_REFUSES_AT_HEAT, IMPOUND_FEE, buyFrontBusiness, depositWallet, hiddenCashCap,
   launderAtFront, payImpoundFee, payLoanSharkDebt, saveCareerToStorage, withdrawFromBank,
 } from '../modes/economy';
 import { flipBreaker, powerLimit, powerNow, poweredItems, raiseBreaker } from '../modes/coolerPower';
@@ -122,7 +122,8 @@ export class ItemScreens {
     const found: Station[] = [];
     const add = (id: StationId, ref: string, at: { x: number; z: number }, home: boolean, name = NAMES[id]) => {
       const dx = at.x - me.pos.x, dz = at.z - me.pos.z, d = Math.hypot(dx, dz);
-      const aim = d < 0.5 ? 1 : (dx * Math.sin(me.yaw) + dz * Math.cos(me.yaw)) / d;
+      // what you stand on has no direction: it gives way to anything you face
+      const aim = d < 0.5 ? 0.4 : (dx * Math.sin(me.yaw) + dz * Math.cos(me.yaw)) / d;
       found.push({ id, ref, name, d, aim, home });
     };
     const car = sim.getLocalVehicle();
@@ -249,12 +250,16 @@ export class ItemScreens {
       // Commit only at the end. Officers may have seized it during the reach.
       if (taking) {
         if (c.activeRaid?.frontId === open.ref) emptyRaidedSafe(c, (text, tone) => sim.sandbox.pushEvent(text, tone));
-        else c.dirtyCash += seizeFrontSafe(c, open.ref);
+        else {
+          const taken = seizeFrontSafe(c, open.ref);
+          c.dirtyCash += taken;
+          sim.sandbox.pushEvent(taken ? 'Retrieved ' + usd(taken) + ' Dirty Cash' : 'Safe is empty', 'info');
+        }
         saveCareerToStorage(c);
       } else if (c.activeRaid?.frontId !== open.ref) {
         const res = launderAtFront(c, sim.city, open.ref, () => sim.rng.next());
         if (res.ok) sim.frontRaid.seized.delete(open.ref);
-        sim.sandbox.pushEvent(res.msg, res.raided ? 'alert' : res.ok ? 'success' : 'info');
+        sim.sandbox.pushEvent(res.ok && !res.raided ? 'Cash stacked. Clean proceeds go to the Bank.' : res.msg, res.raided ? 'alert' : res.ok ? 'success' : 'info');
       }
     }
   }
@@ -387,7 +392,7 @@ export class ItemScreens {
           else main('launder', 'Stack bundles', raid ? 'Raid in progress' : refuses ? 'Too hot' : !left ? 'Full for today' : !amount && 'No Dirty Cash');
         } else if (owned) main('done', 'Use the safe in back');
         else {
-          const clean = c.cleanCash + c.bankCash >= def.costClean;
+          const clean = this.canPayClean(def.costClean);
           main('buy', `Buy · ${usd(def.costClean)} Clean`,
             !clean && 'Not enough Clean Cash — clean Dirty Cash at the Casino first', 'clean');
         }
@@ -400,7 +405,8 @@ export class ItemScreens {
         break;
       }
       case 'bank':
-        if (c.cleanCash > 0) main('deposit', `Deposit ${usd(c.cleanCash)}`);
+        if (bankFrozen(c)) main('deposit', 'Account frozen', 'Finish your community service first');
+        else if (c.cleanCash > 0) main('deposit', `Deposit ${usd(c.cleanCash)}`);
         else if (!this.put) main('withdraw', `Withdraw ${usd(Math.min(BANK_WITHDRAWAL, c.bankCash))}`, c.bankCash <= 0 && 'Your account is empty', String(BANK_WITHDRAWAL));
         break;
       case 'fence': {
@@ -425,7 +431,7 @@ export class ItemScreens {
         break;
       }
       case 'loan_shark': {
-        const owed = c.loanSharkDebt, have = c.cleanCash + c.bankCash;
+        const owed = c.loanSharkDebt, have = cleanFunds(c);
         if (owed > 0) main('pay', have >= owed ? `Pay it all · ${usd(owed)} Clean` : have > 0 ? `Pay ${usd(have)} · all you have` : 'Pay', have <= 0 && 'No Clean Cash');
         break;
       }
@@ -621,6 +627,7 @@ export class ItemScreens {
         const res = payImpoundFee(c, car);
         if (res.ok) {
           car.impounded = false;
+          sim.floatReleasedBoat(car);
           if (!sim.vehicles.some((v) => v.impounded && v.ownerId === me.id) && c.pinnedWaypoint?.label.startsWith('IMPOUND ·')) {
             c.pinnedWaypoint = null;
           }
@@ -651,7 +658,7 @@ export class ItemScreens {
   }
 
   private canPayClean(amount: number): boolean {
-    return this.sim.career.cleanCash + this.sim.career.bankCash >= amount;
+    return cleanFunds(this.sim.career) >= amount;
   }
 
   private heldCash(me: AgentState): number {

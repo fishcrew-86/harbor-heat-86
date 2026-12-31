@@ -3,6 +3,7 @@ import { FREIGHT_JOBS, WEEK_DAYS } from '../data/economyConfig';
 import { FLEET_ROUTES } from '../data/fleetConfig';
 import { GUNS } from '../data/gunConfig';
 import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { MAX_CASH_GIFT } from '../../../server/types';
 import { DEAD_DROP_NAMES, DEAD_DROPS } from '../data/placements';
 import type { CareerEconomyState, ItemEntity } from '../data/types';
 import { readStreetOrderInbox } from '../sim/streetOrders';
@@ -124,7 +125,10 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     labVisit: shape({ day: amount, taken: list(text), badge: flag }),
     taxiStanding: whole(0, 5),
     welcome: shape({ opened: flag, read: amount }),
+    cashGifts: shape({ out: list(shape({ id: text, to: text, toName: text, amount: whole(1, MAX_CASH_GIFT), dirty: flag, town: text })), got: list(text) }),
     scoopedLitter: shape({ week: amount, day: amount, ids: list(text) }),
+    custody: shape({ cell: maybe(shape({ n: whole(1, 3), bond: amount, caughtAt: vec })), service: maybe(shape({ picked: whole(0, 100) })) }),
+    crimeCarIds: list(text),
     emptiedBins: shape({ week: amount, day: amount, ids: list(text) }),
     // the first jobs had no kind, and called their pay something else
     activeFreightJob: maybe(shape({ id: text, kind: (v) => (v === 'taxi' ? v : 'pallet'), title: text, pickupNodeId: text, dropoffNodeId: text,
@@ -133,6 +137,9 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     activeSmuggleRun: maybe(shape({ dropSiteId: text, dropName: text, crates: amount, delivered: amount, payPerCrate: amount })),
     getaway: shape({ night: amount, taken: list(text),
       run: maybe(shape({ id: text, carId: text, stage: oneOf({ pickup: 1, drive: 1 }), leftSec: between(-1, 1e4), seen: amount, damage: between(0, 1e3) })) }),
+    trials: table(shape({ best: (v) => (v === undefined ? null : between(0, 1e6)(v, '') ?? null), splits: list(between(0, 1e6)),
+      medal: (v) => oneOf({ gold: 1, silver: 1, bronze: 1 })(v, '') ?? null, day: amount, paid: amount })),
+    racerText: oneOf({ new: 1, read: 1, gone: 1 }),
     activeRaid: maybe(shape({ frontId: text, frontName: text, x: place, z: place, timeRemainingSec: between(0, 1e4), active: flag,
       toSafeSec: (v) => between(0, 1e4)(v, '') ?? null, officersLeft: (v) => whole(1, 2)(v, '') ?? null })),
     streetOrders: (v) => {
@@ -186,7 +193,7 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
 
 // a car only another version knows is no reason to throw the rest away: it stays behind, and its load lies where it stood
 const SESSION = shape({
-  me: shape({ pos: vec, yaw: place, pitch: place, health: amount, slots: list(maybe(text)), activeSlot: whole(0, 2), vehicleId: maybe(text) }),
+  me: shape({ pos: vec, yaw: place, pitch: place, health: amount, slots: list(maybe(text)), backpack: maybe(flag), packed: maybe(list(shape({ id: text, space: oneOf({ pockets: 1, backpack: 1, holster: 1 }), cell: whole(0, 19), rotated: flag }))), activeSlot: whole(0, 2), vehicleId: maybe(text) }),
   cars: list(shape({ id: text, archetype: text, label: text, trunkSlots: list(text), health: amount, pos: vec, yaw: place, lastSafePos: vec, lastSafeYaw: place })),
   bots: list(shape({ id: text, pos: vec, yaw: place, health: amount, vehicleId: maybe(text) })),
   items: list(shape({ id: text, kind: text, category: text, label: text, value: amount, pos: vec, vel: vec, printer })),

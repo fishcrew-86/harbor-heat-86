@@ -127,11 +127,18 @@ export class Fishing {
   steer(a: AgentState, input: PlayerInput): PlayerInput {
     const l = this.line;
     if (!l) return input;
-    const quiet = { ...input, interact: false, drop: false, trade: false, fireSidearm: false, fireHeld: false, jump: false };
+    const quiet = { ...input, interact: false, drop: false, give: false, fireSidearm: false, fireHeld: false, jump: false };
     if (l.phase !== 'fight') return quiet;
     // the mouse and W/S belong to the rod now; A and D still walk the dock
     const strafe = this.blocked(a, input.strafe) ? 0 : input.strafe;
     return { ...quiet, throttle: 0, steer: 0, strafe, sprint: false, lookDeltaX: 0, lookDeltaY: 0 };
+  }
+
+  /** Walked off, took something in hand or got knocked down */
+  letGo(report: Report): void {
+    const phase = this.line?.phase;
+    if (phase && phase !== 'show') report(phase === 'fight' ? 'You let go of the rod · the fish is gone' : 'Line reeled in', phase === 'fight' ? 'alert' : 'info');
+    this.line = null;
   }
 
   /** True while fishing has a use for [E] and [G]. */
@@ -143,8 +150,7 @@ export class Fishing {
     if (l) {
       const reach = l.phase === 'fight' ? SPOT_M + ROAM_M + 1 : SPOT_M + 2;
       if (a.slots[a.activeSlot] || !this.holding(a, l.spot, reach)) {
-        if (l.phase !== 'show') report(l.phase === 'fight' ? 'You let go of the rod · the fish is gone' : 'Line reeled in', l.phase === 'fight' ? 'alert' : 'info');
-        this.line = null;
+        this.letGo(report);
         return false;
       }
       l.age += dt;

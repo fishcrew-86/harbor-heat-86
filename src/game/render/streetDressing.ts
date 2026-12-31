@@ -98,6 +98,8 @@ const glowMat = (color: number, day: number, night: number) => {
 /** Street furniture: a faint glow of its own colour after dark only (none by day), standing in for the
  *  bounce light a real street gets, so small props still read against the dark ground (#76) */
 const NIGHT_LIFT = 0.35;
+/** Litter catches the eye at night, as you have to find it yourself (#804) */
+const LITTER_NIGHT_LIFT = 2.2;
 const prop = (color: number, roughness = 0.8, metalness = 0.05) => {
   const m = new THREE.MeshStandardMaterial({ color, roughness, metalness, emissive: color, emissiveIntensity: 0 });
   glowsAtNight(m, 'emissiveIntensity', 0, NIGHT_LIFT);
@@ -247,7 +249,7 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
     const model = `st_litter_${'abc'[litterGroups.size % 3]}`;
     if (hasArt(model)) {
       for (const { geometry, finish } of artParts(model)) {
-        const mesh = new THREE.Mesh(geometry, streetMaterial(finish));
+        const mesh = new THREE.Mesh(geometry, streetMaterial(finish, LITTER_NIGHT_LIFT));
         mesh.receiveShadow = true;
         g.add(mesh);
       }

@@ -2,6 +2,7 @@ import { FISH, FISH_IDS, fightFish, fishPrice, LOANER_ROD, rollWeight, type Caug
 import { BAIT_SHOPS } from '../sim/baitShop';
 import { migrateCareerSave } from '../modes/economy';
 import { FishFight, ROAM_M, TELL_SEC, WRAP_CLEAR_M, type FightInput, type FishMove } from '../sim/fishFight';
+import { createEmptyPlayerInput } from '../sim/botAI';
 import { saleValue } from '../sim/fishing';
 import type { AgentHarness } from './agentHarness';
 
@@ -85,6 +86,24 @@ function reelIn(h: AgentHarness) {
 }
 
 export const fishingScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
+  {
+    name: 'fishing: critically injured or knocked over, you let go of the rod and the fish is gone',
+    run: (h) => {
+      atPier(h);
+      const me = h.sim.getLocalAgent();
+      h.press('interact');
+      expect(lineOf(h)?.phase === 'wait', 'the line is out first');
+      h.sim.knockdown.knock(me, { ...me.pos, y: me.pos.y + 1.2 }, { x: 0, y: 0, z: 0 }, false);
+      h.wait(0.1);
+      expect(!lineOf(h), 'knocked over: the line is gone');
+      while (h.sim.knockdown.down) h.wait(0.1);
+      atPier(h);
+      hook(h, 'bass', 14);
+      h.cheatInjured('police');
+      h.wait(0.1);
+      expect(h.sim.career.critical && !lineOf(h), 'critically injured: no fight goes on');
+    },
+  },
   {
     name: 'fishing (#811): a free loaner rod from the rack outside a bait shop is enough to fish, and the Harbor Rod is still the better one',
     run: (h) => {
@@ -220,6 +239,8 @@ export const fishingScenarios: { name: string; run: (h: AgentHarness) => void }[
       h.press('interact');
       expect(!fishing.line, '[E] puts it away');
       hook(h, 'mullet', 2);
+      h.press('give');
+      expect(!fishing.showTension, '[F] is for giving things, not for the rod');
       reelIn(h);
       expect(!lineOf(h)!.record && career.fishRecords.mullet === 3, 'a smaller one is no record');
       h.wait(9);
@@ -249,8 +270,8 @@ export const fishingScenarios: { name: string; run: (h: AgentHarness) => void }[
       const { yaw, drag, z } = { yaw: me.yaw, drag: f.drag, z: me.pos.z };
       h.hold({ turnDeg: 40, throttle: 1 }, 0.3);
       expect(me.yaw === yaw && Math.abs(f.rod) > 0.3 && f.drag > drag + 0.1 && Math.abs(me.pos.z - z) < 0.2, 'mouse swings the rod and W tightens the drag, feet planted');
-      h.press('hand_off');
-      expect(!sim.fishing.showTension, '[T] is not for fishing (#893)');
+      h.press('give');
+      expect(!sim.fishing.showTension, '[F] is not for fishing (#893)');
       const said = sim.sandbox.eventLog.length;
       h.press('suppressor');
       expect(sim.fishing.showTension && sim.sandbox.eventLog.length === said, '[Q] shows the tension meter and does nothing else');

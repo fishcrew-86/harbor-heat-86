@@ -10,6 +10,7 @@ import {
 } from './types';
 import { compareStores } from './storeRank';
 import { emptyLoot, TownLoot } from './townLoot';
+import { emptyCash, TownCash } from './cashGifts';
 import { TownTime } from './townTime';
 import { compareVaults } from './vaultRank';
 import { isValidId, MAX_BROKEN_GLASS, MAX_KNOCKED_PROPS, normalizeCrewCode, validateClientMessage } from './validators';
@@ -51,6 +52,7 @@ export class CrewRoom {
   private readonly now: () => number;
   private saveState: CrewRoomSave;
   private loot: TownLoot;
+  private cash: TownCash;
   private time: TownTime;
   private readonly sessions = new Map<string, OnlineSession>();
   /** When the last save failed, or null when the disk has everything */
@@ -69,7 +71,8 @@ export class CrewRoom {
     this.store = store;
     this.now = now;
     this.saveState = createEmptyCrewSave(this.crewCode, this.now());
-    this.loot = new TownLoot(this.saveState.loot ??= emptyLoot());
+    this.loot = new TownLoot(this.saveState.loot ??= emptyLoot(), this.now);
+    this.cash = new TownCash(this.saveState.cash ??= emptyCash());
     this.time = new TownTime(this.saveState, this.now);
   }
 
@@ -80,7 +83,8 @@ export class CrewRoom {
     } else {
       this.saveState = createEmptyCrewSave(this.crewCode, this.now());
     }
-    this.loot = new TownLoot(this.saveState.loot ??= emptyLoot());
+    this.loot = new TownLoot(this.saveState.loot ??= emptyLoot(), this.now);
+    this.cash = new TownCash(this.saveState.cash ??= emptyCash());
     this.time = new TownTime(this.saveState, this.now);
     if (!existing) this.persist();
   }
@@ -144,6 +148,7 @@ export class CrewRoom {
     });
 
     for (const item of this.loot.onTheWay(playerId)) client.send({ type: 'loot_taken', id: item.id, by: playerId, item });
+    for (const gift of this.cash.onTheWay(playerId)) client.send({ type: 'cash_gift', gift });
 
     this.persist();
     return { ok: true, bayIndex };
@@ -246,6 +251,14 @@ export class CrewRoom {
         this.broadcast({ type: 'help_up', peerId: session.playerId, to: msg.to }, client.sessionId);
         break;
       }
+      case 'break_out': {
+        this.broadcast({ type: 'break_out', peerId: session.playerId, to: msg.to }, client.sessionId);
+        break;
+      }
+      case 'litter_help': {
+        this.broadcast({ type: 'litter_help', peerId: session.playerId, to: msg.to, litter: msg.litter }, client.sessionId);
+        break;
+      }
       case 'placed': {
         this.broadcast({ type: 'placed', peerId: session.playerId, items: msg.items }, client.sessionId);
         break;
@@ -333,7 +346,7 @@ export class CrewRoom {
         else if (result === 'added') {
           this.persist();
           this.broadcast({ type: 'loot_added', item });
-        } else if (this.loot.has(item.id)) client.send({ type: 'loot_added', item });
+        } else if (this.loot.has(item.id)) client.send({ type: 'loot_added', item: this.loot.live(item) });
         else client.send({ type: 'loot_taken', id: item.id, by: '' });
         break;
       }
@@ -352,6 +365,26 @@ export class CrewRoom {
       }
       case 'loot_got': {
         this.loot.got(session.playerId, msg.id);
+        this.persist();
+        break;
+      }
+      case 'cash_give': {
+        const { gift } = msg;
+        const friend = [...this.sessions.values()].find((s) => s.playerId === gift.to && s.lastState);
+        const result = this.cash.give(session.playerId, session.name, gift, session.lastState, friend?.lastState ?? null);
+        this.persist();
+        if (result !== 'ok') {
+          client.send({ type: 'cash_refused', id: gift.id, reason: result });
+          return;
+        }
+        client.send({ type: 'cash_sent', id: gift.id });
+        // still on its way: every game of theirs hears it, and the one that keeps it says so
+        const arrival = this.cash.onTheWay(gift.to).find((a) => a.id === gift.id);
+        if (arrival) for (const s of this.sessions.values()) if (s.playerId === gift.to) s.client.send({ type: 'cash_gift', gift: arrival });
+        break;
+      }
+      case 'cash_got': {
+        this.cash.got(session.playerId, msg.id);
         this.persist();
         break;
       }
@@ -419,7 +452,7 @@ export class CrewRoom {
       delete save.hideoutReservations[hideoutId];
       this.broadcast({ type: 'hideout_updated', hideoutId, ownerId: null });
     }
-    for (const item of this.loot.giveUp(playerId)) this.broadcast({ type: 'loot_added', item });
+    for (const item of this.loot.giveUp(playerId)) this.broadcast({ type: 'loot_added', item: this.loot.live(item) });
     this.persist();
     return true;
   }

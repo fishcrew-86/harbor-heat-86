@@ -48,6 +48,8 @@ export type ItemKind =
   | 'organ_cooler'
   | 'bat'
   | 'street_package'
+  /** What the police took off somebody, for a few minutes after the arrest (#804) */
+  | 'seized_duffel'
   | 'order_parcel'
   | 'order_parcel_illicit'
   | LockedCrateKind;
@@ -372,6 +374,8 @@ export interface SecurityDoorDef {
   height: number;
   /** Opens only when its heist cracks it, not for a keycard */
   vault: boolean;
+  /** A barred cell door: it opens for nobody but the player the police let out (#804) */
+  cell?: boolean;
   /** Drawn with its heist instead of with the other doors */
   drawnBy?: 'vaultHeistFx';
   /** A vault door that a keycard opens too */
@@ -492,7 +496,29 @@ export interface SavedGun {
   suppressor?: 'fitted' | 'off';
 }
 
+/** One of the things in a seized duffel */
+export interface SeizedGood {
+  kind: ItemKind;
+  label: string;
+  value: number;
+  ammo?: number;
+  spareAmmo?: number;
+  suppressor?: 'fitted' | 'off';
+  /** A vault bag stays the bag it was: paid once, and worth more after a quiet run (#836) */
+  heistLoot?: ItemEntity['heistLoot'];
+}
+/** The duffel left behind by an arrest (sim/bustPenalty.ts): goods only, never cash */
+export interface SeizedBag {
+  leftSec: number;
+  /** The player who was arrested */
+  by: string;
+  byName: string;
+  goods: SeizedGood[];
+}
+
 export interface ItemEntity {
+  /** For a seized duffel: what is in it and how long it lies there */
+  bag?: SeizedBag;
   movingOwner?: string;
   movingOrigin?: string;
   /** What it weighs, when that isn't up to its kind: a parcel is as heavy as what is in it */
@@ -625,10 +651,14 @@ export interface AgentState {
   vehicleId: string | null;
   /** 3 physical holdable slots [1][2][3] */
   slots: (string | null)[];
+  packed?: import('../sim/inventory').Placement[];
+  backpack?: boolean;
   activeSlot: number;
   /** Utility belt (Mask + contextual heist tools) */
   utilityBelt: Record<UtilityToolId, boolean>;
   masked: boolean;
+  /** In the orange vest of community service (#804) */
+  serviceVest?: boolean;
   /** Putting the mask on or taking it off right now (sim/maskUp.ts) */
   maskUp?: MaskUpState;
   /** Holding [E] on something, which takes both hands (#869) */
@@ -814,6 +844,17 @@ export interface MovingPackage {
   cash: number;
 }
 
+/** Cash on its way to a friend: out of the wallet, not yet theirs (#778) */
+export interface CashGiftOut {
+  id: string;
+  to: string;
+  toName: string;
+  amount: number;
+  dirty: boolean;
+  /** The crew code of the town it was asked in: no other server knows of it */
+  town: string;
+}
+
 export interface CareerEconomyState {
   /** The Gem Exchange robbery as it stood (#558), so a reload can't restock it, whether the drill on the safe is yours, and whether you took any of it (#793) */
   gemExchange?: { state: import('../sim/storeHeist').StoreState; drill: boolean; took?: boolean };
@@ -858,6 +899,8 @@ export interface CareerEconomyState {
   dirtyCash: number;
   /** Dirty cash left at your hideout */
   hideoutDirtyCash: number;
+  /** Cash given to friends that the crew server hasn't answered yet, and the gifts received lately (#778) */
+  cashGifts?: { out: CashGiftOut[]; got: string[] };
   safeDirtyCash: number;
   starterBedGranted: boolean;
   restedSec: number;
@@ -928,6 +971,10 @@ export interface CareerEconomyState {
   streetOrders?: import('../sim/streetOrders').StreetOrderInbox;
   /** Getaway driver (#810): tonight's jobs and the one you are on */
   getaway?: import('../sim/getaway').GetawayLog;
+  /** Your records on the time trials, by circuit (#810) */
+  trials?: import('../sim/timeTrials').TrialRecords;
+  /** The text about the circuits (#810): missing until it has come */
+  racerText?: import('../sim/racerTexts').RacerText;
   /** Motor Town-style daily stocked supply hubs (#732) */
   townSupply?: import('../sim/townSupply').TownSupplyState;
   /** Lightweight world memory & radio dispatch stings (#735) */
@@ -937,10 +984,21 @@ export interface CareerEconomyState {
   /** Street litter already scooped today, so a reload doesn't put it back (#482) */
   scoopedLitter?: { week: number; day: number; ids: string[] };
   emptiedBins?: { week: number; day: number; ids: string[] };
+  /** Under arrest, or working it off (#804). Missing when you're free. */
+  custody?: CustodyState;
+  /** Own vehicles driven while wanted, until the police lose you (#804) */
+  crimeCarIds?: string[];
   pinnedWaypoint: { label: string; x: number; z: number } | null;
   bayIndex: number;
   /** Your cars held at the precinct impound lot (#44); saved so a reload doesn't release them for free (#82) */
   impoundedVehicleIds: string[];
+}
+
+export interface CustodyState {
+  /** Locked up until you pay the bond or choose community service */
+  cell?: { n: number; bond: number; caughtAt: Vec3 };
+  /** Vehicle keys and the Bank are held until the bag is full and in a bin */
+  service?: { picked: number };
 }
 
 export interface SandboxHUDState {
@@ -964,7 +1022,8 @@ export interface PlayerInput {
   /** [E] is down: a printer is collected from on release and picked up after a hold (#287) */
   interactHeld: boolean;
   drop: boolean;
-  trade: boolean;
+  /** [F] on foot: gives what you hold to someone close, or opens the give-cash prompt beside a friend with an empty hand (#778) */
+  give: boolean;
   toggleMask: boolean;
   /** [X] is still down: the hold runs only while it is */
   maskHeld: boolean;

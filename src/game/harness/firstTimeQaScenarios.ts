@@ -3,6 +3,7 @@ import { CONTROL_GROUPS, QUICK_CARD } from '../data/controls';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { formatMinimalPrompt } from '../render/hudMinimal';
+import { getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { lootEntries, paidAtHideout } from '../sim/lootAdvice';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { getDistrictAt } from '../sim/math';
@@ -10,6 +11,7 @@ import { Perception } from '../sim/perception';
 import { CRASH_DAMAGE } from '../sim/planePhysics';
 import type { AgentState } from '../data/types';
 import type { AgentHarness } from './agentHarness';
+import { runCommand } from './commands';
 
 /** Words that sent a first-time player the wrong way (#648) */
 
@@ -161,6 +163,68 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
         expect(events(h).some((e) => e.startsWith(box.label) && e.includes(ride)), `${kind}: ${events(h)[0]}`);
         box.consumed = true;
       }
+    },
+  },
+  {
+    name: 'first-time QA (#648): standing on the mattress, [E] opens the safe you face, and the bed when nothing else is there',
+    run: (h) => {
+      const me = onFoot(h), c = h.sim.career, home = c.activeHideoutId;
+      const safe = () => h.sim.screens.stations(me).find((s) => s.id === 'hidden_safe');
+      const building = h.sim.city.buildings.find((b) => b.id === home)!, at = getHideoutStorageWorldPos(building);
+      const toRoom = Math.atan2(building.x - at.x, building.z - at.z), x = at.x + Math.sin(toRoom) * 1.3, z = at.z + Math.cos(toRoom) * 1.3;
+      c.placedHideoutItems.push({ id: 'qa_bed', kind: 'bed_mattress', x, y: building.baseY, z, yaw: 0, hideoutId: home } as (typeof c.placedHideoutItems)[number]);
+      h.cheatTeleport(x, z, building.baseY, toRoom + Math.PI);
+      expect(safe() && h.sim.screens.stations(me).some((s) => s.id === 'bed'), 'both are in reach');
+      expect(h.sim.screens.stations(me)[0].id === 'hidden_safe', `facing the safe: ${h.observe().prompt}`);
+      me.yaw = toRoom;
+      expect(h.sim.screens.stations(me)[0].id === 'bed', `facing away from it: ${h.observe().prompt}`);
+    },
+  },
+  {
+    name: 'first-time QA (#648): a Hideout Raid says the Dirty Cash on you is safe, and says nothing when you carry none',
+    run: (h) => {
+      const c = h.sim.career;
+      onFoot(h);
+      for (const cash of [5000, 0]) {
+        c.dirtyCash = cash;
+        h.sim.sandbox.eventLog.length = 0;
+        runCommand(h, { cmd: 'cheat', raidAtSec: 0 });
+        h.wait(3);
+        const raid = events(h).find((t) => t.includes('HIDEOUT RAIDED'));
+        expect(raid && raid.includes('cash on you is safe') === cash > 0 && c.dirtyCash === cash, `$${cash} on you: ${raid}`);
+      }
+    },
+  },
+  {
+    name: 'first-time QA (#648): carrying a pallet by hand says once that it wears the cargo',
+    run: (h) => {
+      const me = onFoot(h);
+      me.slots.fill(null);
+      const pallet = createItem('freight_pallet', me.pos);
+      h.sim.items.push(pallet);
+      giveItemToAgent(me, pallet);
+      h.hold({ throttle: 1 }, 8);
+      h.hold({ throttle: -1 }, 8);
+      expect((pallet.freightIntegrity ?? 100) < 98, `it wears: ${pallet.freightIntegrity}`);
+      expect(events(h).filter((t) => t.includes('Carrying it by hand')).length === 1, `once: ${events(h)}`);
+    },
+  },
+  {
+    name: 'first-time QA (#648): the laptop only talks about guns when you order a gun part',
+    run: (h) => {
+      const me = onFoot(h), desk = h.sim.career.placedHideoutItems.find((p) => p.kind === 'laptop')!;
+      h.cheatTeleport(desk.x, desk.z + 1.2, desk.y, Math.PI);
+      me.slots.fill(null);
+      const said = (product: string) => { h.sim.sandbox.eventLog.length = 0; h.sim.placeOrder(product); return events(h).join(); };
+      expect(said('suppressor:sidearm').includes('matching gun'), said('suppressor:sidearm'));
+      expect(said('nothing_like_it') === 'The darkweb does not sell that.', said('nothing_like_it'));
+    },
+  },
+  {
+    name: 'first-time QA (#648): the test tool names an item it does not know instead of crashing',
+    run: (h) => {
+      const { ok, error } = runCommand(h, { cmd: 'cheat', giveItem: 'rod' as never });
+      expect(!ok && error?.includes('Unknown item: rod'), `${error}`);
     },
   },
 ];

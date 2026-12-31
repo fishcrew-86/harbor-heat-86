@@ -1,6 +1,7 @@
 import type { BuildingDef, CityConfig, DoorSide, RampDef, Vec3 } from '../data/types';
 import { sampleHeightfield } from '../data/terrain';
 import { tunnelSolids, tunnelSupport } from './belowGround';
+import { START_TOWER, trialStarts } from '../data/timeTrials';
 
 export interface SurfaceHit {
   y: number;
@@ -351,6 +352,14 @@ export function buildSolidColliders(city: CityConfig): SolidBox[] {
       const x = g.x + Math.cos(g.yaw) * side * g.spanWidth * 0.5;
       const z = g.z - Math.sin(g.yaw) * side * g.spanWidth * 0.5;
       boxes.push({ id: `${g.id}${SIGN_LEG}${side}`, minX: x - 0.4, maxX: x + 0.4, minZ: z - 0.4, maxZ: z + 0.4, minY: g.baseY, maxY: g.baseY + g.height });
+    }
+  }
+
+  // the towers that hold up the start banners of the time trials (#810)
+  for (const { id, x, z, y, yaw, width } of trialStarts(city)) {
+    for (const side of [-1, 1]) {
+      const [tx, tz] = [x + Math.cos(yaw) * side * (width / 2 + START_TOWER), z - Math.sin(yaw) * side * (width / 2 + START_TOWER)];
+      boxes.push({ id: `${id}${SIGN_LEG}${side}`, minX: tx - 0.4, maxX: tx + 0.4, minZ: tz - 0.4, maxZ: tz + 0.4, minY: y, maxY: y + 6.1 });
     }
   }
 
