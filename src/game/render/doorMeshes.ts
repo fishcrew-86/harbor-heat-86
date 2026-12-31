@@ -172,8 +172,9 @@ function panes(...rects: [number, number, number, number][]): THREE.BufferGeomet
 }
 
 /** Beside the opening, inside and out: [z in door space, which way it faces]. A hangar's panels slide over the wall,
- *  so its outside button stands on a post in front of them. */
+ *  so its outside button stands on a post in front of them. A security shutter has none (#860). */
 function buttonSpots(def: DoorDef, t: number): [number, number][] {
+  if (def.shutter) return [];
   return def.kind !== 'slide' ? [[t / 2 + 0.05, 1], [-t / 2 - 0.05, -1]] : [[SLIDE_PANEL_OFFSETS[1] + 0.7, 1], [-t - 0.05, -1]];
 }
 
@@ -246,9 +247,9 @@ export function createDoorMeshes(doors: readonly DoorState[], lampLitWalls: Read
     if (def.drawnBy) return { group: g, lights: null, rolling: null, panels: [], drawn: NaN, moving: 0, glass: [], parts: [] };
     const inLight = lampLitWalls.has(def.buildingId);
     (inLight ? floodlitFrames : steelFrames).push(frame(def).applyMatrix4(frameMtx));
-    const bulbs = mergeGeometries(buttonSpots(def, def.wallThickness).map(([z, side]) =>
-      new THREE.BoxGeometry(0.1, 0.1, 0.06).translate(def.width / 2 + 0.55, 1.46, z + side * 0.06)));
-    const lights = [own(g, bulbs, shut), own(g, bulbs, opened)];
+    const bulbs = buttonSpots(def, def.wallThickness).map(([z, side]) =>
+      new THREE.BoxGeometry(0.1, 0.1, 0.06).translate(def.width / 2 + 0.55, 1.46, z + side * 0.06));
+    const lights = bulbs.length ? [shut, opened].map((lit) => own(g, mergeGeometries(bulbs), lit)) : null;
     if (def.kind === 'security') {
       const panels = [-1, 1].map((s) => own(g, securityLeaf(def, s), steel));
       return { group: g, lights, rolling: null, panels, drawn: NaN, moving: 0, glass: [], parts: panels };

@@ -3976,14 +3976,14 @@ const scenarios: Scenario[] = [
       expect(!local.vehicleId && sim.nearEssential(true), 'wake at the starter mattress');
       local.health = 40;
       c.launderedTodayByFront.front_laundromat = 123;
-      const before = [c.day, c.dayTimeSec, c.cleanCash, c.bankCash, c.dailyRent];
+      const before = [c.day, c.dayTimeSec, c.cleanCash, c.bankCash];
       sim.essentialAction('sleep', '');
       h.wait(2);
       expect(sim.getLocalAgent().health === 40 && !c.restedSec, 'rest must take time');
       h.wait(1.2);
       expect(sim.getLocalAgent().health === 120 && c.restedSec > 599 && c.restedTier === 1, 'mattress heals and grants Well Rested');
-      expect(before.join() === [c.day, c.dayTimeSec, c.cleanCash, c.bankCash, c.dailyRent].join() &&
-        c.launderedTodayByFront.front_laundromat === 123, 'rest must not roll the clock, rent or laundering');
+      expect(before.join() === [c.day, c.dayTimeSec, c.cleanCash, c.bankCash].join() &&
+        c.launderedTodayByFront.front_laundromat === 123, 'rest must not roll the clock or laundering');
       for (const kind of ['bed_mid', 'bed_top']) {
         placeEssential(h, kind);
         sim.essentialAction('sleep', '');

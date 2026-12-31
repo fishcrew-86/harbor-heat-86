@@ -29,7 +29,7 @@
    - `[M]` expands the minimap into the full-city map. The folded-paper Scouting Map and the 3D waypoint beam are gone (#66). Do not add a second map surface alongside the minimap.
 2. **Automated Verification Required Before Every PR:**
    - `npm run typecheck` — must pass with 0 TypeScript errors.
-   - `npm run verify:spatial` — must pass with **0 spatial errors** (building overlaps, ramp crests, bridge clearances, spawns).
+   - `npm run verify:spatial` — must pass with **0 spatial errors** (building overlaps, ramp crests, bridge clearances, spawns). It also checks that nothing Node runs (map data, sim, scenarios, server) imports a `.glb` or another browser-only file, even through another file (`npm run verify:headless`).
    - `npm run build` — must produce a clean Vite production bundle.
    - `npm run test:scenarios` — headless gameplay scenarios must all pass.
 3. **No Direct Pushes to `main`:**
@@ -77,7 +77,7 @@ src/
       vehicleConfig.ts        # Vehicle archetypes (Coupe, Sedan, Van, Box Truck, Police -> + Aircraft in M1)
       civilianConfig.ts       # How much civilians can take, and how long they stay down (#335)
       itemConfig.ts           # Physical carryable/loadable items & crates, rival gang placeholders, tool shop, racks
-      economyConfig.ts        # Sandbox title, rent table, real-estate tiers, freight/night-cab job templates
+      economyConfig.ts        # Sandbox title, real-estate tiers, freight/night-cab job templates
     sim/
       simulation.ts           # Fixed-timestep (60 Hz) authoritative game simulation
       vehiclePhysics.ts       # Arcade car/truck physics + ramp/bridge grounding (+ weight & flight in M1)
@@ -92,6 +92,7 @@ src/
       civilianHits.ts         # Vehicles striking civilians
       pathfinding.ts          # A* road graph for AI vehicles
       spatialValidator.ts     # Automated geometry/clearance/ramp invariant checker
+      checkHeadlessImports.ts # `npm run verify:headless`: no browser-only file in anything Node runs
       runSpatialCheck.ts      # CLI runner for `npm run verify:spatial`
       math.ts                 # Vector/angle helpers
     harness/
@@ -129,7 +130,7 @@ src/
 - **`docs/AGENT_SKILLS.md`** — Project skills in `.claude/skills/` (grill-me, grill-with-docs, gauntlet-loop, earshot, real-sound, …) and how to use each.
 - **`docs/research/`** — Design research.
   - **Required before designing or modifying gameplay loops, co-op mechanics, side hustles or game feel.** Read [Fun Is Not a Feature](docs/research/fun-is-not-a-feature-game-science.md) and use its eight principles to identify what the player should enjoy and how to test it.
-  - **Also required before planning or changing any heist loop** (Big Scores, Apt Breach, Shakedown, Lab Vault, Bank Vault, armored car, casino, evidence lockup, escape/exit routes)
+  - **Also required before planning or changing any heist loop** (Big Scores, Apt Breach, Lab Vault, Bank Vault, armored car, casino, evidence lockup, escape/exit routes)
   - `docs/research/heist-replayability-anti-repetition.md` — how Payday/GTA keep heists familiar yet never repetitive (fixed layout + shifting nodes, greed curve, seamless Plan B).
   - `docs/research/heist-stealth-walkthrough-compendium.md` — exhaustive Payday/GTA heist and stealth walkthroughs for reference.
   Cite which ideas you used (or rejected) in the issue/PR plan.

@@ -182,7 +182,7 @@ export const vaultHeistScenarios: { name: string; run: (h: AgentHarness) => void
       expect(!g.store.rang && g.heard('Clean so far') === false, 'no bell');
       const paid = g.cashIn();
       expect(paid === Math.round(sum(id) * 1.2), `a clean full clear pays ${sum(id) * 1.2}: ${paid}`);
-      expect(g.heard('CLEAN JOB'), 'and says so');
+      expect(g.heard('QUIET RUN'), 'and says so');
     },
   },
   {
@@ -226,7 +226,7 @@ export const vaultHeistScenarios: { name: string; run: (h: AgentHarness) => void
       expect(go('getaway'), `out to the yard, stopped at ${JSON.stringify(g.me.pos)}`);
       const paid = g.cashIn();
       expect(paid === g.def.loot[i].value, `loud pays the bag's own value: ${paid}`);
-      expect(!g.heard('CLEAN JOB'), 'with no clean bonus');
+      expect(!g.heard('QUIET RUN'), 'with no clean bonus');
     },
   },
   {
@@ -384,7 +384,7 @@ export const vaultHeistScenarios: { name: string; run: (h: AgentHarness) => void
       h.wait(DT, { interact: true, interactHeld: true });
       h.wait(0.7, { interactHeld: true });
       const view = ring();
-      expect(view && view.part > 0.4 && view.part < 0.6 && view.label.startsWith('TAKE') && g.sim.getSnapshot().robProgress === null, `the ring fills while you bag, and no bar: ${JSON.stringify(view)}`);
+      expect(view && view.part > 0.4 && view.part < 0.6 && view.label.startsWith('TAKE'), `the ring fills while you bag: ${JSON.stringify(view)}`);
       h.wait(1.5, { interactHeld: true });
       expect(g.inHand() === 1 && ring() === null, 'a bag');
       // a gate left open can't shut anybody in

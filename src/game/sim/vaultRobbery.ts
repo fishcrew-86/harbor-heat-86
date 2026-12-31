@@ -428,7 +428,7 @@ export class VaultRobberies {
     book.paid = [...book.paid, key].slice(-KEEP_PAID);
     if (l.rang) return { value: it.value, note: '' };
     const value = Math.round(it.value * VAULT.cleanBonus);
-    this.w.say(`CLEAN JOB! No alarm rang: ${money(value - it.value)} of that is your 20% bonus.`, 'gold');
+    this.w.say(`QUIET RUN! No alarm rang: ${money(value - it.value)} of that is your 20% bonus.`, 'gold');
     return { value, note: '' };
   }
 }

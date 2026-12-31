@@ -121,8 +121,6 @@ export abstract class RobberyBase<S, A extends { do: string }, H extends HostedH
   /** The job [E] is held on, for the ring */
   get holding(): { sec: number; need: number; label: string } | null { return this.hold; }
 
-  /** 0..1 while [E] is held on a job */
-  get progress(): number | null { return this.hold && Math.min(1, this.hold.sec / this.hold.need); }
 
   /** A bullet found one of the crew. True if it drops them. */
   hurtCrew(target: AgentState, damage: number): boolean {

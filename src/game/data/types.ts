@@ -40,6 +40,8 @@ export type ItemKind =
   | 'moving_box'
   | 'moving_crate'
   | 'power_cooler'
+  | 'battery_bank'
+  | 'vent_filter'
   | 'rat_pen'
   | 'smuggle_crate'
   | 'lab_sample'
@@ -225,7 +227,7 @@ export interface HeistNodeDef {
   name: string;
   district: string;
   tier: 1 | 2 | 3;
-  kind: 'apartment_breach' | 'shop_extort' | 'lab_vault' | 'bank_vault';
+  kind: 'apartment_breach' | 'lab_vault' | 'bank_vault';
   x: number;
   baseY: number;
   z: number;
@@ -606,6 +608,8 @@ export interface AgentState {
   masked: boolean;
   /** Putting the mask on or taking it off right now (sim/maskUp.ts) */
   maskUp?: MaskUpState;
+  /** Holding [E] on something, which takes both hands (#869) */
+  holdingUse?: boolean;
   insideBuildingId: string | null;
   health: number;
   alive: boolean;
@@ -715,6 +719,8 @@ export interface PlacedHideoutItem {
   ratPen?: RatPenState;
   /** Litter in a Community Service bag */
   trashCount?: number;
+  /** Its breaker is switched off at the fuse box (#806) */
+  powerOff?: true;
 }
 
 /** Owned item stored in a Hideout's Placeable Inventory, ready to place via Placement Mode (#220, ADR-022). */
@@ -743,11 +749,11 @@ export interface PlacementPreviewState {
   valid: boolean;
   snappedSlotLabel: string | null;
   snapEnabled: boolean;
-  /** Non-null when placing a Power Cooler (shows 3 m radius range ring) */
+  /** Non-null when placing something that works on what's around it: the radius of its ring */
   rangeRadiusM: number | null;
 }
 
-export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'tool_locker' | 'rat_pen' | 'corkboard'
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'battery_bank' | 'vent_filter' | 'tool_locker' | 'rat_pen' | 'corkboard'
   | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
 
 export interface StoreOrder {
@@ -798,6 +804,8 @@ export interface CareerEconomyState {
   order?: StoreOrder;
   laptopGranted?: boolean;
   maskOn?: boolean;
+  /** Carrying a free loaner rod from a bait shop's rack (#811) */
+  loanerRod?: boolean;
   /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
   paidSecretIds?: string[];
   /** Secret ways found so far, which the map may show: tunnel ways in and bends, and the canal jump (#803) */
@@ -812,7 +820,7 @@ export interface CareerEconomyState {
   lastWeekSummary: string | null;
   dayTimeSec: number;
   dayLengthSec: number;
-  /** The Town Clock when this was saved. The rent clock above stops in the Outskirts, so it can't stand in for it. */
+  /** The Town Clock when this was saved. Your own day clock above stops in the Outskirts, so it can't stand in for it. */
   townClock?: { timeSec: number; day: number };
   clockPausedInOutskirts: boolean;
   /** Wallet: clean cash on you (can be robbed) */
@@ -834,7 +842,6 @@ export interface CareerEconomyState {
   /** What this player has done at the SynChem lab today: sample cases taken, the spare badge found */
   labVisit?: { day: number; taken: string[]; badge: boolean };
   loanSharkDebt: number;
-  dailyRent: number;
   realEstateTier: 1 | 2 | 3; // 1=Outskirts Garage, 2=Waterfront Depot, 3=Hillside Estate
   /** IDs of `role: 'hideout'` buildings owned by this crew (#217) */
   ownedHideoutIds: string[];

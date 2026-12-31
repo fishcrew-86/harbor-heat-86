@@ -116,7 +116,7 @@ Run `npm run test:scenarios -- curfew` and `npm run test:scenarios -- air-drops`
 In town, watch the wallet at 22:00 and 05:00. The blue gantry frames fade over
 15 game minutes. Green and red still indicate bridge access. Curfew and the
 HUD clock follow the shared Town Clock (which never stops); the Outskirts
-only pause your personal rent clock.
+only pause your personal day clock.
 
 Manual freight and smuggling crates earn 40% extra at handoff or successful
 landing, even if accepted earlier. Jobly shows the current rate. Taxi fares
