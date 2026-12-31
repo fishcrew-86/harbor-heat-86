@@ -232,4 +232,5 @@ function settle(car: VehicleState, wasLifted: boolean): void {
   if (!wasLifted) return;
   car.yawVel = 0;
   car.pitchVel = 0;
+  car.grounded = false; // awake, so that it comes down onto all four wheels
 }

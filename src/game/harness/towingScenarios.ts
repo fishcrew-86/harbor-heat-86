@@ -131,6 +131,17 @@ export const scenarios: { name: string; run: () => void }[] = [
     },
   },
   {
+    name: 'towing (#865): set down where it was lifted, a car comes back onto all four wheels',
+    run: () => {
+      const { mode, h, car, lift } = yard();
+      lift();
+      expect(car.pitch < -0.03, `its nose should be up: ${car.pitch}`);
+      h.press('interact');
+      h.wait(1.5);
+      expect(mode() === 'home' && Math.abs(car.pitch) < 0.03, `[E] should set it down flat: ${mode()}, ${car.pitch}`);
+    },
+  },
+  {
     name: 'towing (#865): the winch works from the seat too, and a car on the cable follows without the lift',
     run: () => {
       const { mode, h, truck, car, behind, toNose, until, drive } = yard('sedan', 12);
