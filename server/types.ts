@@ -27,11 +27,14 @@ export interface CruiserWire {
   siren: boolean;
   /** Hurt enough to smoke, or wrecked */
   damaged?: boolean;
+  /** What is left of it, 0 for a wreck (#750) */
+  health?: number;
 }
 
 /**
  * A friend rammed or shot a cruiser that is chasing `owner` (#763), as it happened in the friend's game. Only the owner's
- * game applies it. `damage`: what the ram took off the car, or what the bullets did to the officer at the wheel;
+ * game applies it. `damage`: what the ram took off the car, or what the bullets would cost a person;
+ * `driver`: how much of that reached the officer at the wheel (#750);
  * `dv`: the ram's shove on the car (m/s); `at`: where it struck.
  */
 export interface CopHitWire {
@@ -39,6 +42,7 @@ export interface CopHitWire {
   car: string;
   kind: 'ram' | 'shot';
   damage: number;
+  driver?: number;
   at: Vec3Wire;
   dv: Vec3Wire;
 }
@@ -87,10 +91,19 @@ export interface ParkedWire {
   color: number;
   accent: number;
   ram: boolean;
+  /** Smoking: shot or rammed (#750) */
+  damaged?: boolean;
+  health?: number;
   /** burst tyres, one bit per wheel (#47) */
   flats?: number;
   /** Its radio, while it plays on for its owner: the setting and their broadcast clock (#757) */
   radio?: { setting: string; sec: number };
+}
+
+/** A car parked around town that belongs to nobody, and what is left of it (#750) */
+export interface TownCarWire {
+  id: string;
+  health: number;
 }
 
 export interface PeerStateWire {
@@ -121,7 +134,7 @@ export interface PeerStateWire {
   radio?: { setting: string; sec: number };
   /** How the vehicle they drive looks */
   car?: {
-    color: number; accent: number; ram: boolean; steer: number; damaged: boolean; flats?: number; hasCrate?: boolean;
+    color: number; accent: number; ram: boolean; steer: number; damaged: boolean; health?: number; flats?: number; hasCrate?: boolean;
     /** How it sounds: revs 0..1, throttle -1..1, skid 0..1, the horn held, and a count of crashes with the last one's strength */
     revs?: number; throttle?: number; skid?: number; horn?: boolean; bump?: { n: number; power: number };
   };
@@ -131,6 +144,8 @@ export interface PeerStateWire {
   parked?: ParkedWire;
   /** The crate the Cracker is opening for them: its kind, its roll and the seconds since he began (#15) */
   crack?: { kind: string; seed: number; sec: number };
+  /** The hurt ones among the cars that belong to nobody */
+  townCars?: TownCarWire[];
   /** Putting the Mask on or taking it off, and the seconds since they started */
   maskUp?: { to: boolean; sec: number };
   /** Holding [E] on something with both hands, so their gun is away */
@@ -195,8 +210,32 @@ export interface ShotWire {
   gun: string;
   suppressed: boolean;
   from: Vec3Wire;
-  /** The bullet, or every pellet */
-  hits: { to: Vec3Wire; solid: boolean; peer?: string }[];
+  /**
+   * The bullet, or every pellet. `peer`: the friend hit (#720); `car`: in their car, or the one they left (#750). `traffic`: the traffic car hit, and
+   * `town`: the car hit that belongs to nobody. A bullet hits one of these at most. `driver`: how much of it reaches the friend at the wheel, 0..1.
+   */
+  hits: { to: Vec3Wire; solid: boolean; peer?: string; car?: boolean; driver?: number; traffic?: number; town?: string }[];
+}
+
+/**
+ * A bullet from a police or gang member of the sender's game that hit a car another game runs (#750). Always a pistol's.
+ * `peer`: a friend's car, or with `cop` the cruiser of that id chasing them; or `traffic`: the traffic car hit.
+ */
+export interface BotBulletWire {
+  from: Vec3Wire;
+  to: Vec3Wire;
+  peer?: string;
+  cop?: string;
+  traffic?: number;
+  /** What it costs the friend at the wheel (HP); not set when it misses them */
+  driver?: number;
+}
+
+/** A friend's car rammed (#750): whose, how fast the two closed (m/s), and where they met */
+export interface CarRamWire {
+  peer: string;
+  speed: number;
+  at: Vec3Wire;
 }
 
 /**
@@ -235,6 +274,8 @@ export interface CrowdActWire {
 export interface TrafficWire {
   age: number;
   cars: number[][];
+  /** The cars that have been shot (#750): id, and what is left in hundredths */
+  hurt?: number[][];
 }
 
 /** A friend's car ran into a traffic car, in their game: where their car was and how hard it closed (m/s) */
@@ -340,6 +381,8 @@ export type ClientMessage =
   | { type: 'pause'; on: boolean }
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
+  | { type: 'car_ram'; ram: CarRamWire }
+  | { type: 'bot_bullet'; bullet: BotBulletWire }
   /** Everything in this player's Hideouts, when it changes and when someone arrives */
   | { type: 'placed'; items: PlacedWire[] }
   | { type: 'crowd'; crowd: CrowdWire }
@@ -405,6 +448,8 @@ export type ServerMessage =
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  | { type: 'car_ram'; peerId: string; ram: CarRamWire }
+  | { type: 'bot_bullet'; peerId: string; bullet: BotBulletWire }
   | { type: 'placed'; peerId: string; items: PlacedWire[] }
   | { type: 'crowd'; peerId: string; crowd: CrowdWire }
   | { type: 'crowd_hit'; peerId: string; hit: CrowdHitWire }

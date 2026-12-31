@@ -25,7 +25,7 @@ export const GARBAGE_BINS: readonly GarbageBinDef[] = [
   { id: 'bin_chrome_3', name: 'Pawn Row Can', district: 'Chrome Alley', x: -77, z: 8, yaw: 0, size: 'can', fillValue: 1 },
   { id: 'bin_credit_1', name: 'Credit Row Can', district: 'Harbor Credit Row', x: -18, z: -72, yaw: Math.PI / 2, size: 'can', fillValue: 1 },
   { id: 'bin_credit_2', name: 'Bank Alley Dumpster', district: 'Harbor Credit Row', x: -67, z: -66, yaw: Math.PI / 2, size: 'dumpster', fillValue: 2 },
-  { id: 'bin_scrap_1', name: 'Garage Curb Can', district: 'Scrapyard & Auto District', x: 18, z: -66, yaw: -Math.PI / 2, size: 'can', fillValue: 1 },
+  { id: 'bin_scrap_1', name: 'Garage Curb Can', district: 'Scrapyard & Auto District', x: 34, z: -55.2, yaw: 0, size: 'can', fillValue: 1 },
   { id: 'bin_scrap_2', name: 'Annex Rear Dumpster', district: 'Scrapyard & Auto District', x: 73, z: -72, yaw: 0, size: 'dumpster', fillValue: 2 },
   { id: 'bin_ind_1', name: 'Lab Yard Can', district: 'Industrial & Lab Yard', x: 78, z: 14, yaw: Math.PI / 2, size: 'can', fillValue: 1 },
   { id: 'bin_ind_2', name: 'Freight Dock Dumpster', district: 'Industrial & Lab Yard', x: 147, z: 22, yaw: 0, size: 'dumpster', fillValue: 2 },

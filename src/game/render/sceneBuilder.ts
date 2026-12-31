@@ -44,6 +44,8 @@ import { createAgentRig } from './entityMeshes';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
 import { lampPart, StreetArt } from './streetArt';
+import { createMakeshiftRampMesh } from './makeshiftRamps';
+import { addParkingGarageArt, litInGarage } from './parkingGarageArt';
 import { addConstructionSiteArt, drawsWorks } from './constructionSiteArt';
 import { buildGarbageBinGroups } from './garbageBins';
 import { buildAsciiBillboards } from './asciiBillboard';
@@ -53,6 +55,7 @@ import { STAIR_RAIL_HEIGHT, STAIR_RAIL_INSET } from '../sim/rampSides';
 import { applyWorldTopUVs, getAsphaltMaps, getPavingMap, getSoilMap, getWaterMaps, GROUND_UV } from './surfaceTextures';
 import { bakeLinearAO, bakeVerticalAO } from './vertexAO';
 import { PALETTE, applyWindowUVs, atmoTime, createDistantSkyline, createNeonSign, createStreetLighting, getSharedWindowMaterial, glowsAtNight, neonMaterial, eraGrade, radialTexture } from './atmosphere';
+import { THICK, WALL } from '../data/parkingGarage';
 import { HALL_COLUMN_ID } from '../data/cityHall';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import { ROOM_SOLID_ID } from '../data/roomSolids';
@@ -194,6 +197,30 @@ function createServiceStairMesh(ramp: RampDef): THREE.Group {
   return group;
 }
 
+/** As thick as the garage floors it joins */
+const RAMP_SLAB = THICK;
+
+/** A strip down both sides of a ramp, climbing with it: `inset` from the edge, from `low` to `high` above the slope */
+function slopingStrips(ramp: RampDef, steps: number, inset: number, wide: number, low: number, high: number): THREE.BufferGeometry {
+  const at: number[] = [];
+  const quad = (a: number[], b: number[], c: number[], d: number[]) => at.push(...a, ...b, ...c, ...a, ...c, ...d);
+  for (const side of [-1, 1]) {
+    const x0 = side < 0 ? -ramp.width / 2 + inset : ramp.width / 2 - inset - wide, x1 = x0 + wide;
+    const point = (i: number) => [ramp.length * (i / steps - 0.5), rampProfile(ramp, i / steps).rise + low] as const;
+    for (let i = 0; i < steps; i++) {
+      const [z0, y0] = point(i), [z1, y1] = point(i + 1), h = high - low;
+      quad([x0, y0, z0], [x0, y1, z1], [x0, y1 + h, z1], [x0, y0 + h, z0]);
+      quad([x1, y0, z0], [x1, y0 + h, z0], [x1, y1 + h, z1], [x1, y1, z1]);
+      quad([x0, y0 + h, z0], [x0, y1 + h, z1], [x1, y1 + h, z1], [x1, y0 + h, z0]);
+      if (i === 0) quad([x0, y0, z0], [x0, y0 + h, z0], [x1, y0 + h, z0], [x1, y0, z0]);
+      if (i === steps - 1) quad([x0, y1, z1], [x1, y1, z1], [x1, y1 + h, z1], [x0, y1 + h, z1]);
+    }
+  }
+  const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 function createSolidRampMesh(ramp: RampDef): THREE.Group {
   const group = new THREE.Group();
   const h = ramp.topY - ramp.baseY;
@@ -201,7 +228,9 @@ function createSolidRampMesh(ramp: RampDef): THREE.Group {
   const hl = ramp.length * 0.5;
 
   const kicker = ramp.category === 'stunt' || ramp.category === 'canal_stunt';
-  const steps = kicker ? 16 : 1;
+  const steps = kicker || ramp.ease ? 16 : 1;
+  /** The body's underside: the ground, or a slab's thickness under the slope where a lane passes beneath */
+  const under = (y: number) => (ramp.solidBase || !ramp.walled ? 0 : y - RAMP_SLAB);
   const at = (i: number) => ({ z: -hl + ramp.length * i / steps, y: rampProfile(ramp, i / steps).rise });
 
   const positions: number[] = [];
@@ -209,22 +238,30 @@ function createSolidRampMesh(ramp: RampDef): THREE.Group {
   for (let i = 0; i < steps; i++) {
     const p = at(i), q = at(i + 1);
     pushQuad([-hw, p.y, p.z], [-hw, q.y, q.z], [hw, q.y, q.z], [hw, p.y, p.z]); // the slope
-    pushQuad([-hw, 0, p.z], [-hw, 0, q.z], [-hw, q.y, q.z], [-hw, p.y, p.z]); // both sides
-    pushQuad([hw, 0, p.z], [hw, p.y, p.z], [hw, q.y, q.z], [hw, 0, q.z]);
+    const [pu, qu] = [under(p.y), under(q.y)];
+    pushQuad([-hw, pu, p.z], [-hw, qu, q.z], [-hw, q.y, q.z], [-hw, p.y, p.z]); // both sides
+    pushQuad([hw, pu, p.z], [hw, p.y, p.z], [hw, q.y, q.z], [hw, qu, q.z]);
+    pushQuad([-hw, pu, p.z], [hw, pu, p.z], [hw, qu, q.z], [-hw, qu, q.z]); // underneath
   }
-  pushQuad([-hw, 0, hl], [hw, 0, hl], [hw, h, hl], [-hw, h, hl]); // the tall end
-  pushQuad([-hw, 0, -hl], [hw, 0, -hl], [hw, 0, hl], [-hw, 0, hl]); // underneath
+  pushQuad([-hw, under(h), hl], [hw, under(h), hl], [hw, h, hl], [-hw, h, hl]); // the tall end
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.computeVertexNormals();
 
-  const wedge = new THREE.Mesh(geo, flatMat(ramp.color, 0.85, 0.1));
+  const wedge = new THREE.Mesh(geo, litInGarage(ramp.id, flatMat(ramp.color, 0.85, 0.1)));
   wedge.castShadow = true;
   wedge.receiveShadow = true;
   group.add(wedge);
 
-  const curbMat = flatMat(ramp.stripeColor, 0.55, 0.15);
+  if (ramp.walled) {
+    const wall = new THREE.Mesh(slopingStrips(ramp, steps, 0, WALL.thick, -0.02, WALL.height), litInGarage(ramp.id, flatMat(0x96948e, 0.86, 0.06)));
+    wall.castShadow = true;
+    wall.receiveShadow = true;
+    group.add(wall);
+  }
+
+  const curbMat = litInGarage(ramp.id, flatMat(ramp.stripeColor, 0.55, 0.15));
   /** Lays a strip along the slope around `t`, lifted a little off it */
   const lay = (width: number, thick: number, length: number, x: number, t: number, lift: number) => {
     const { rise, slope } = rampProfile(ramp, t);
@@ -233,11 +270,9 @@ function createSolidRampMesh(ramp: RampDef): THREE.Group {
     strip.rotation.x = -Math.atan(slope);
     group.add(strip);
   };
-  for (let i = 0; i < steps; i++) {
-    const p = at(i), q = at(i + 1);
-    const length = Math.hypot(q.z - p.z, q.y - p.y) + (kicker ? 0.02 : 0);
-    for (const x of [-hw + 0.16, hw - 0.16]) lay(0.28, 0.08, length, x, (i + 0.5) / steps, 0.05);
-  }
+  // the kerbs are one piece from foot to top, so no joint shows where the slope changes
+  const inset = ramp.walled ? WALL.thick - 0.04 : 0.02;
+  group.add(new THREE.Mesh(slopingStrips(ramp, steps, inset, 0.28, 0.01, 0.09), curbMat));
   const barCount = kicker ? 4 : 3;
   const barW = ramp.width * (kicker ? 0.62 : 0.38);
   for (let i = 0; i < barCount; i++) lay(barW, 0.025, 0.55, 0, 0.18 + (i / (barCount - 1)) * 0.72, 0.035);
@@ -817,7 +852,7 @@ function createBuildingMesh(b: BuildingDef, city: CityConfig, interiorVolumes: I
   }
 
   if (b.roofDriveable) {
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(b.width - 0.8, 0.04, b.depth - 0.8), overlay(flatMat(0x52575e, 0.9, 0.05), 1));
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(b.width, 0.04, b.depth), overlay(flatMat(0x52575e, 0.9, 0.05), 1));
     pad.position.y = b.height + 0.02;
     pad.receiveShadow = true;
     group.add(pad);
@@ -1365,43 +1400,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     root.add(markings);
   }
 
-  // Parking Garage Concrete Pad + Single-Polygon Yellow Guidance Arrows + Entrance Header
-  const garageFloor = new THREE.Mesh(new THREE.BoxGeometry(24, 0.03, 40), flatMat(0x7c7b76, 0.92, 0.04));
-  garageFloor.position.set(34, 0.015, -82);
-  garageFloor.receiveShadow = true;
-  root.add(garageFloor);
-
-  const arrowMat = flatMat(0xf5b700, 0.55, 0.1);
-  const arrowShape = new THREE.Shape();
-  arrowShape.moveTo(-0.32, 1.2);
-  arrowShape.lineTo(0.32, 1.2);
-  arrowShape.lineTo(0.32, -0.35);
-  arrowShape.lineTo(0.85, -0.35);
-  arrowShape.lineTo(0, -1.45);
-  arrowShape.lineTo(-0.85, -0.35);
-  arrowShape.lineTo(-0.32, -0.35);
-  arrowShape.closePath();
-  const arrowGeo = new THREE.ShapeGeometry(arrowShape);
-  arrowGeo.rotateX(-Math.PI / 2);
-
-  const paintArrow = (x: number, y: number, z: number, yaw: number) => {
-    const mesh = new THREE.Mesh(arrowGeo, arrowMat);
-    mesh.position.set(x, y + 0.025, z);
-    mesh.rotation.y = yaw;
-    root.add(mesh);
-  };
-  paintArrow(26, 0.02, -66, Math.PI);
-  paintArrow(34, 4.0, -96, Math.PI / 2);
-  paintArrow(42, 4.0, -93, 0);
-  paintArrow(34, 8.0, -68, -Math.PI / 2);
-  paintArrow(30, 8.0, -86, Math.PI);
-  paintArrow(40, 8.0, -95, Math.PI / 2);
-
-  const signBack = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.9, 0.22), flatMat(0x1d4ed8, 0.45, 0.15));
-  signBack.position.set(26.0, 7.2, -62.02);
-  const signStripe = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.18, 0.25), flatMat(0xf5b700, 0.4, 0.15));
-  signStripe.position.set(26.0, 6.9, -62.02);
-  root.add(signBack, signStripe);
+  addParkingGarageArt(root, city, (color) => flatMat(color, 0.9, 0.04), createSignTexture);
 
   // 3. Street Gantries
   for (const g of city.gantries) {
@@ -1448,7 +1447,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   // 5. Garage Decks, Pillars, Parapets
   for (const d of city.decks) {
     if (drawsWorks(d.id)) continue;
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(d.width, d.thickness, d.depth), groundMatOf(d.color, d.id.endsWith('_lawn') ? getSoilMap() : getPavingMap()));
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(d.width, d.thickness, d.depth), litInGarage(d.id, groundMatOf(d.color, d.id.endsWith('_lawn') ? getSoilMap() : getPavingMap())));
     applyWorldTopUVs(slab.geometry, d.x, d.z, GROUND_UV);
     slab.position.set(d.x, d.topY - d.thickness * 0.5, d.z);
     slab.castShadow = true;
@@ -1458,14 +1457,14 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   for (const p of city.pillars) {
     if (drawsWorks(p.id) || (p.id.startsWith('gal_quay_post') && hasGalleryModel())) continue; // the gallery's columns are in its model
     const h = p.topY - p.baseY;
-    const pil = new THREE.Mesh(new THREE.BoxGeometry(p.width, h, p.depth), flatMat(p.color, 0.85, 0.08));
+    const pil = new THREE.Mesh(new THREE.BoxGeometry(p.width, h, p.depth), litInGarage(p.id, flatMat(p.color, 0.85, 0.08)));
     pil.position.set(p.x, p.baseY + h * 0.5, p.z);
     pil.castShadow = true;
     pil.receiveShadow = true;
     root.add(pil);
   }
   for (const para of city.parapets) {
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(para.width, para.height, para.depth), flatMat(para.color, 0.86, 0.06));
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(para.width, para.height, para.depth), litInGarage(para.id, flatMat(para.color, 0.86, 0.06)));
     wall.position.set(para.x, para.baseY + para.height * 0.5, para.z);
     wall.castShadow = true;
     wall.receiveShadow = true;
@@ -1474,7 +1473,8 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   // 6. Ramps
   for (const r of city.ramps) {
-    if (!drawsWorks(r.id)) root.add(r.stairs ? createServiceStairMesh(r) : createSolidRampMesh(r));
+    if (r.build) root.add(createMakeshiftRampMesh({ ...r, build: r.build }));
+    else if (!drawsWorks(r.id)) root.add(r.stairs ? createServiceStairMesh(r) : createSolidRampMesh(r));
   }
 
   // 7. Bridges (Service Bridge + 3 City Exit Bridges)
@@ -1657,7 +1657,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
         root.add(edge);
       }
     } else {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(prop.width, prop.height, prop.depth), flatMat(prop.color, 0.82, 0.12));
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(prop.width, prop.height, prop.depth), litInGarage(prop.id, flatMat(prop.color, 0.82, 0.12)));
       mesh.position.set(prop.x, prop.baseY + prop.height * 0.5, prop.z);
       mesh.rotation.y = prop.yaw;
       mesh.castShadow = true;

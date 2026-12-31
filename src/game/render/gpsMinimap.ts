@@ -55,7 +55,12 @@ function pinnedCracker(city: CityConfig, waypoint: { x: number; z: number }): Ve
 }
 
 function gpsExit(city: CityConfig, from: Vec3) {
-  return city.gpsExits?.[querySupportSurface(city, from.x, from.z, from.y).surfaceId];
+  const exit = city.gpsExits?.[querySupportSurface(city, from.x, from.z, from.y).surfaceId];
+  if (!exit) return undefined;
+  // part-way along the way out already: carry on from the nearest point of it on your floor, not from its start (#642)
+  const far = exit.via.map((p) => (Math.abs(p.y - from.y) < 2 ? Math.hypot(p.x - from.x, p.z - from.z) : Infinity));
+  const nearest = Math.min(...far);
+  return nearest < Infinity ? { ...exit, via: exit.via.slice(far.indexOf(nearest)) } : exit;
 }
 
 /**

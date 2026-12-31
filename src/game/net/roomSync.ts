@@ -1,4 +1,4 @@
-import type { ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, PlacedWire, ServerMessage, ShotWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
+import type { BotBulletWire, CarRamWire, ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, PlacedWire, ServerMessage, ShotWire, TownCarWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
 import type { CrackNews } from '../sim/lockedCratesModule';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
@@ -57,6 +57,8 @@ export interface PeerStatePacket extends HeistNews {
   parked?: ParkedCar;
   /** The crate the Cracker is opening for them, so the reel over his bench plays for everyone (#15) */
   crack?: CrackNews;
+  /** The cars parked around town that are hurt in their game (sim/townCars.ts) */
+  townCars?: TownCarWire[];
   /** The player whose vehicle they ride in, and their passenger seat (#238). `pos` is then that vehicle's. */
   riding?: { driverId: string; seat: number };
   /** How the vehicle they drive looks (#238). Older clients omit it and show a plain grey one. */
@@ -99,6 +101,8 @@ export interface PeerCar {
   steer: number;
   /** Badly enough hurt to smoke */
   damaged: boolean;
+  /** What is left of it, 0 for a wreck (#750). Missing for a car without a scratch, and from older games. */
+  health?: number;
   /** True while a plane holds at least one unconsumed smuggling crate (#733) */
   hasCrate?: boolean;
   /** How it sounds besides its speed (#782): sim/carNoise.ts. Older games leave these out. */
@@ -118,6 +122,8 @@ export type RoomSyncMessage =
   | { type: 'pause'; on: boolean }
   | { type: 'host_world'; hostId: string; blockedBridgeIds: string[] }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  | { type: 'car_ram'; peerId: string; ram: CarRamWire }
+  | { type: 'bot_bullet'; peerId: string; bullet: BotBulletWire }
   /** The town's pedestrians (#663), from whichever game runs them, and what the others did to them */
   | { type: 'crowd'; peerId: string; crowd: CrowdWire }
   | { type: 'crowd_hit'; peerId: string; hit: CrowdHitWire }
@@ -180,6 +186,9 @@ export interface RoomSyncCallbacks {
   onBridgeSmashed?: (bridgeId: string) => void;
   brokenPanes?: () => Iterable<string>;
   onShot?: (peerId: string, shot: ShotWire) => void;
+  /** A friend rammed your car (#750) */
+  onCarRam?: (peerId: string, ram: CarRamWire) => void;
+  onBotBullet?: (peerId: string, bullet: BotBulletWire) => void;
   onCrowd?: (peerId: string, crowd: CrowdWire) => void;
   onCrowdHit?: (peerId: string, hit: CrowdHitWire) => void;
   onCrowdAct?: (peerId: string, act: CrowdActWire) => void;
@@ -379,6 +388,10 @@ export class RoomSyncAdapter {
       this.callbacks.onBridgeSmashed?.(msg.bridgeId);
     } else if (msg.type === 'shot') {
       if (msg.peerId !== this.peerId && this.peers.has(msg.peerId)) this.callbacks.onShot?.(msg.peerId, msg.shot);
+    } else if (msg.type === 'car_ram') {
+      if (msg.peerId !== this.peerId && msg.ram?.peer === this.peerId && this.peers.has(msg.peerId)) this.callbacks.onCarRam?.(msg.peerId, msg.ram);
+    } else if (msg.type === 'bot_bullet') {
+      if (msg.peerId !== this.peerId && msg.bullet && this.peers.has(msg.peerId)) this.callbacks.onBotBullet?.(msg.peerId, msg.bullet);
     } else if (msg.type === 'crowd' || msg.type === 'crowd_hit' || msg.type === 'crowd_act') {
       // from a friend this game knows of: their state comes first
       if (msg.peerId === this.peerId || !this.peers.has(msg.peerId)) return;
@@ -567,6 +580,16 @@ export class RoomSyncAdapter {
 
   public sendShot(shot: ShotWire): void {
     this.transmit({ type: 'shot', peerId: this.peerId, shot });
+  }
+
+  /** You rammed a friend's car (#750): their game decides what it costs */
+  public sendCarRam(ram: CarRamWire): void {
+    this.transmit({ type: 'car_ram', peerId: this.peerId, ram });
+  }
+
+  /** A police or gang bullet of this game's in a car another game runs (#750) */
+  public sendBotBullet(bullet: BotBulletWire): void {
+    this.transmit({ type: 'bot_bullet', peerId: this.peerId, bullet });
   }
 
   public sendCrowd(crowd: CrowdWire): void {
