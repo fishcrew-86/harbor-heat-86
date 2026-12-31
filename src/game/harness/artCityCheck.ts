@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import * as THREE from 'three';
 import type { PeerStatePacket } from '../net/roomSync';
+import type { Pedestrian } from '../sim/pedestrians';
 import type { AgentState, ItemEntity, ItemKind } from '../data/types';
 
 /**
@@ -241,3 +242,35 @@ for (const kind of Object.keys(GUNS) as (keyof typeof GUNS)[]) {
   for (let i = 0; i < 40; i++) fps.update({ camera, show: true, agent, gun, shotEvents: [], simSec: i / 60, dt: 1 / 60, bay: 1 });
   expect(fps.visible, `the ${kind} should be up in first person`);
 }
+
+// The crowd is one draw of bodies and one of contact shadows, and leaves out only people the camera can't see
+const { PedestrianMeshes } = await import('../render/pedestrianMeshes');
+const people = Array.from({ length: 40 }, (_, id) => ({
+  id, pos: new THREE.Vector3(Math.sin(id * 2.4) * (2 + id), 0, Math.cos(id * 2.4) * (2 + id)), yaw: id, speed: 0, near: true, // synthetic fixture
+  state: id % 5 ? 'idle' : 'heldUp', health: 150, scale: 0.94, rise: 0, faceUp: false, fade: 1,
+})) as unknown as Pedestrian[];
+const crowd = new PedestrianMeshes(people.length), everyone = new PedestrianMeshes(people.length);
+expect(crowd.shaped && everyone.shaped && crowd.root.children.length === 2, 'a crowd with the real models should be two draws');
+const eye = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 500), view = new THREE.Frustum(), corner = new THREE.Vector3();
+eye.position.y = 1.7;
+const inView = (points: Float32Array) => {
+  let n = 0;
+  for (let i = 0; i < points.length; i += 3) if (view.containsPoint(corner.fromArray(points, i))) n++;
+  return n;
+};
+everyone.update(people, eye.position, 1);
+expect(everyone.shaped.count === people.length * 13 + people.filter((p) => p.id % 6 === 0 || p.id % 11 === 3).filter((p) => eye.position.distanceTo(corner.copy(p.pos)) < 40).length, `${everyone.shaped.count} parts for ${people.length} people`);
+let fewest = Infinity;
+for (let turn = 0; turn < 24; turn++) {
+  eye.rotation.y = (turn / 24) * Math.PI * 2;
+  crowd.update(people, eye.position, 1, 1, eye);
+  view.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse));
+  const [drawn, all] = [inView(crowd.shaped.corners()), inView(everyone.shaped.corners())];
+  expect(drawn === all && all > 0, `turned ${turn * 15} degrees, ${all - drawn} of ${all} corners in view are not drawn`);
+  fewest = Math.min(fewest, crowd.shaped.count);
+}
+expect(fewest < everyone.shaped.count / 2, 'people behind the camera should be left out');
+eye.position.y = 200;
+eye.rotation.set(Math.PI / 2, 0, 0);
+crowd.update(people, eye.position, 1, 1, eye);
+expect(crowd.root.children.every((o) => !o.visible), 'with nobody in view the crowd should cost no draws');

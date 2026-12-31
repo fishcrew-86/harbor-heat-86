@@ -1,624 +1,450 @@
 import * as THREE from 'three';
-import { eraGrade, glowsAtNight } from './atmosphere';
+import { GALLERY_LINTELS, GALLERY_SITE, GALLERY_VOLUMES, GALLERY_WELLS, GALLERY_Y } from '../data/artGallery';
+import { hasArt } from './artModels';
+import { eraGrade } from './atmosphere';
+import { createInteriorKit, mergeStatic, type Draw } from './interiorKit';
+import { drawFittings, placed } from './roomArt';
 
-/** Tideline Art Gallery (#102) dressing, in the building's local metres (see data/artGallery.ts). */
-export function dressArtGallery(group: THREE.Group): void {
-  const std = (color: number, roughness: number, metalness = 0) =>
-    new THREE.MeshStandardMaterial({ color: eraGrade(color), roughness, metalness });
-  const oak = std(0xc29a6b, 0.7);
-  const walnut = std(0x4e3426, 0.7);
-  const stone = std(0xe6dfcf, 0.8);
-  const granite = std(0x2e2b2a, 0.45, 0.1);
-  const steel = std(0x6a767c, 0.4, 0.55);
-  const brass = std(0xc9a55a, 0.38, 0.6);
-  const teal = std(0x2f8f8a, 0.6);
-  const white = std(0xf4f1ea, 0.85);
-  const glass = new THREE.MeshStandardMaterial({ color: 0xbfe3e8, roughness: 0.08, transparent: true, opacity: 0.25, depthWrite: false });
-  const darkGlass = std(0x34505e, 0.1, 0.55);
-  const opal = new THREE.MeshBasicMaterial({ color: 0xfff0cf });
-  const led = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
-  const screen = new THREE.MeshBasicMaterial({ color: 0x7fd9a0 });
-  const sky = glowsAtNight(new THREE.MeshStandardMaterial({ color: 0xcfe8f2, emissive: 0x9fd2f0, roughness: 0.3 }), 'emissiveIntensity', 0.32, 0.08);
-  const warmGlow = glowsAtNight(new THREE.MeshStandardMaterial({ color: eraGrade(0xf1e0bd), emissive: 0xffd49a, roughness: 0.9 }), 'emissiveIntensity', 0.55, 1.2);
-  const tealNeon = glowsAtNight(new THREE.MeshStandardMaterial({ color: 0x5fa8a2, emissive: 0x3ee0d0, roughness: 0.4 }), 'emissiveIntensity', 0.12, 2.6);
-  const channel = std(0x1a2224, 0.6, 0.3);
-  const beacon = glowsAtNight(new THREE.MeshStandardMaterial({ color: 0xff3020, emissive: 0xff2010, roughness: 0.4 }), 'emissiveIntensity', 0.8, 3);
-  const paint = [0xd9475f, 0x2f6fb4, 0xe3a72d, 0x3f9a6e, 0x8c4fc0, 0xe8e2cf, 0x1f2a4a, 0xc85f2e];
-  const box = (mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    mesh.position.set(x, y, z);
+/**
+ * The Art Gallery's rooms (#858), in the ground floor's local metres. White walls, pale oak and even light: the colour
+ * comes from the pictures. Walls, plinths, benches and desks are props (data/artGallery.ts); this adds what stands on
+ * them, the floors and ceilings, and the lights.
+ */
+const { first: F, second: S, roof: R } = GALLERY_Y;
+type Rect = [x0: number, x1: number, z0: number, z1: number];
+type Point = [x: number, y: number, z: number];
+
+/** A group in the ground floor's frame, inside a floor's own */
+function frameOf(group: THREE.Group, key: keyof typeof GALLERY_VOLUMES): THREE.Group {
+  const v = GALLERY_VOLUMES[key], g = GALLERY_VOLUMES.ground, room = new THREE.Group();
+  room.position.set(g.x - v.x, -GALLERY_Y[key], g.z - v.z);
+  for (const { x, z, w, h, d, y, color } of GALLERY_LINTELS[key]) {
+    const over = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: eraGrade(color), roughness: 0.85, flatShading: true }));
+    over.position.set(x, y + h / 2, z);
+    over.receiveShadow = true;
+    room.add(over);
+  }
+  group.add(room);
+  return room;
+}
+
+/** The room's shared materials and shapes */
+function furnish(room: THREE.Group) {
+  const kit = createInteriorKit(room);
+  const { std, glow, box } = kit;
+  const mats = {
+    ceiling: glow(0x67625a, 0xfff0dc, 0.62, 0.68), oak: std(0xbf9d76, 0.75), oakDark: std(0x8a6a4a, 0.75), stone: std(0xcfc7b8, 0.8),
+    charcoal: std(0x35322f, 0.8), black: std(0x1d1c1b, 0.7), bronze: std(0x7a5a3c, 0.4, 0.5), plaster: std(0xf0ebe0, 0.85),
+    steel: std(0x7d8688, 0.45, 0.45), paper: std(0xf4efe2, 0.9), crate: std(0xb08a58, 0.9),
+    strip: glow(0xfff4e0, 0xffecd0, 0.9, 1.3), sky: glow(0xe6f0f4, 0xf4f3e8, 0.75, 0.55),
+  };
+  mats.ceiling.roughness = 1;
+  /** A thin sheet with rectangles left out of it */
+  const sheet = (mat: THREE.Material, [x0, x1, z0, z1]: Rect, holes: Rect[], y: number, thick = 0.02) => {
+    const cut = (from: number, to: number, ends: number[]) => [...new Set([from, ...ends.filter((e) => e > from && e < to), to])].sort((a, b) => a - b);
+    const zs = cut(z0, z1, holes.flatMap((h) => [h[2], h[3]]));
+    for (let i = 1; i < zs.length; i++) {
+      const inRow = holes.filter((h) => h[2] < zs[i] && h[3] > zs[i - 1]), xs = cut(x0, x1, inRow.flatMap((h) => [h[0], h[1]]));
+      for (let k = 1; k < xs.length; k++) {
+        const x = (xs[k - 1] + xs[k]) / 2;
+        if (!inRow.some((h) => x > h[0] && x < h[1])) box(mat, xs[k] - xs[k - 1], thick, zs[i] - zs[i - 1], x, y, (zs[i - 1] + zs[i]) / 2);
+      }
+    }
+  };
+  /** A round bar through some points */
+  const tube = (mat: THREE.Material, points: Point[], r: number, closed = false, seg = 48) => {
+    const mesh = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)), closed), seg, r, 7, closed), mat);
     mesh.receiveShadow = true;
-    group.add(mesh);
+    room.add(mesh);
     return mesh;
   };
-  const light = (color: number, intensity: number, distance: number, x: number, y: number, z: number) => {
-    const l = new THREE.PointLight(color, intensity, distance, 1.6);
-    l.position.set(x, y, z);
-    group.add(l);
+  const turned = (mat: THREE.Material, x: number, y: number, z: number, profile: [r: number, h: number][], seg = 28) => {
+    const mesh = new THREE.Mesh(new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), seg), mat);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = mesh.receiveShadow = true;
+    room.add(mesh);
+    return mesh;
   };
-  const canvasFace = (draw: (ctx: CanvasRenderingContext2D) => void, w: number, h: number, x: number, y: number, z: number, yaw: number): THREE.Mesh | null => {
-    if (typeof document === 'undefined') return null;
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = Math.round(512 * (h / w));
-    draw(canvas.getContext('2d')!);
-    const map = new THREE.CanvasTexture(canvas);
-    map.colorSpace = THREE.SRGBColorSpace;
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map }));
-    face.position.set(x, y, z);
-    face.rotation.y = yaw;
-    group.add(face);
-    return face;
-  };
-  const placard = (title: string, subtitle: string, width: number, x: number, y: number, z: number, yaw = 0, bg = '#20282a') => {
-    const backing = box(walnut, width, 0.62, 0.12, x, y, z);
-    backing.rotation.y = yaw;
-    canvasFace((ctx) => {
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, 512, 132);
-      ctx.strokeStyle = '#d6b264';
-      ctx.lineWidth = 4;
-      ctx.strokeRect(8, 8, 496, 116);
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#fff1d2';
-      ctx.font = 'bold 40px Arial';
-      ctx.fillText(title, 256, 60, 478);
-      ctx.font = 'bold 22px Arial';
-      ctx.fillText(subtitle, 256, 100, 478);
-    }, width, 0.62, x + Math.sin(yaw) * 0.065, y, z + Math.cos(yaw) * 0.065, yaw);
-  };
-  // A framed abstract canvas on a wall. `face` is the direction the picture looks.
-  let seed = 7;
-  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const painting = (x: number, y: number, z: number, w: number, h: number, face: 'n' | 's' | 'e' | 'w') => {
-    const yaw = { n: Math.PI, s: 0, e: Math.PI / 2, w: -Math.PI / 2 }[face];
-    const nx = Math.sin(yaw);
-    const nz = Math.cos(yaw);
-    box(brass, face === 'e' || face === 'w' ? 0.06 : w + 0.16, h + 0.16, face === 'e' || face === 'w' ? w + 0.16 : 0.06, x, y, z);
-    const base = paint[Math.floor(rand() * paint.length)];
-    const accents = [paint[Math.floor(rand() * paint.length)], paint[Math.floor(rand() * paint.length)]];
-    const style = Math.floor(rand() * 3);
-    canvasFace((ctx) => {
-      const cw = 512;
-      const ch = ctx.canvas.height;
-      ctx.fillStyle = `#${base.toString(16).padStart(6, '0')}`;
-      ctx.fillRect(0, 0, cw, ch);
-      ctx.fillStyle = `#${accents[0].toString(16).padStart(6, '0')}`;
-      if (style === 0) ctx.fillRect(cw * 0.12, ch * 0.18, cw * 0.46, ch * 0.5);
-      else if (style === 1) { ctx.beginPath(); ctx.arc(cw * 0.5, ch * 0.5, Math.min(cw, ch) * 0.3, 0, Math.PI * 2); ctx.fill(); }
-      else ctx.fillRect(0, ch * 0.62, cw, ch * 0.16);
-      ctx.fillStyle = `#${accents[1].toString(16).padStart(6, '0')}`;
-      ctx.fillRect(cw * 0.6, ch * 0.08, cw * 0.28, ch * 0.3);
-    }, w, h, x + nx * 0.04, y, z + nz * 0.04, yaw);
-    box(warmGlow, face === 'e' || face === 'w' ? 0.08 : 0.4, 0.06, face === 'e' || face === 'w' ? 0.4 : 0.08, x + nx * 0.35, y + h / 2 + 0.3, z + nz * 0.35); // picture light
-  };
-  const sign = (title: string, subtitle: string, width: number, height: number, x: number, y: number, z: number, yaw: number) => {
-    const backing = box(std(0x10181a, 0.6), width, height, 0.14, x, y, z);
-    backing.rotation.y = yaw;
-    canvasFace((ctx) => {
-      ctx.fillStyle = '#10181a';
-      ctx.fillRect(0, 0, 512, ctx.canvas.height);
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#9ff7ee';
-      ctx.font = `bold ${Math.round(ctx.canvas.height * 0.32)}px Arial`;
-      ctx.fillText(title, 256, ctx.canvas.height * 0.55, 420);
-      ctx.fillStyle = '#e8e2cf';
-      ctx.font = `bold ${Math.round(ctx.canvas.height * 0.18)}px Arial`;
-      ctx.fillText(subtitle, 256, ctx.canvas.height * 0.86, 490);
-    }, width, height, x + Math.sin(yaw) * 0.08, y, z + Math.cos(yaw) * 0.08, yaw);
-  };
-
-  /* ---------------- outside: the parkway front ---------------- */
-  // a glass entrance under a steel canopy, the lit name, banners on the pilasters, a stone base and cornice
-  for (const dx of [-1.95, 1.95]) box(steel, 0.25, 3.1, 0.3, dx, 1.55, -8.15);
-  box(steel, 6.4, 0.2, 2.2, 0, 3.5, -9.05);
-  box(channel, 6.4, 0.16, 0.06, 0, 3.5, -10.18);
-  box(tealNeon, 6.2, 0.07, 0.07, 0, 3.5, -10.24);
-  sign('TIDELINE ART GALLERY', 'MODERN ART  ·  HARBOR COLLECTION', 11, 1.5, 0, 5.4, -8.25, Math.PI);
-  // the sign's neon border, its tubes seated in a dark channel frame bolted to the sign's edge
-  for (const dx of [-5.62, 5.62]) {
-    box(channel, 0.2, 1.78, 0.14, dx, 5.4, -8.3);
-    box(tealNeon, 0.07, 1.6, 0.07, dx, 5.4, -8.4);
-  }
-  for (const dy of [-0.84, 0.84]) {
-    box(channel, 11.44, 0.14, 0.14, 0, 5.4 + dy, -8.3);
-    box(tealNeon, 11.1, 0.07, 0.07, 0, 5.4 + dy, -8.4);
-  }
-  // blade signs at both front corners, so the name reads from along the parkway, day and night
-  for (const x of [-15.9, 15.9]) {
-    box(channel, 0.24, 3.8, 1.3, x, 5.4, -9.05);
-    for (const y of [3.9, 6.9]) box(steel, 0.12, 0.12, 0.9, x, y, -8.55);
-    for (const side of [-1, 1]) {
-      canvasFace((ctx) => {
-        const w = 512; const h = ctx.canvas.height;
-        ctx.fillStyle = '#10181a'; ctx.fillRect(0, 0, w, h);
-        ctx.strokeStyle = '#3ee0d0'; ctx.lineWidth = 14; ctx.strokeRect(14, 14, w - 28, h - 28);
-        ctx.fillStyle = '#9ff7ee'; ctx.textAlign = 'center'; ctx.font = 'bold 190px Arial';
-        [...'GALLERY'].forEach((ch, i) => ctx.fillText(ch, w / 2, 230 + i * 205));
-      }, 1.16, 3.7, x + side * 0.125, 5.4, -9.05, side * Math.PI / 2);
+  /** A ceiling track with small spots hanging from it */
+  const track = (x: number, z: number, length: number, alongX: boolean, y: number) => {
+    box(mats.black, alongX ? length : 0.06, 0.05, alongX ? 0.06 : length, x, y - 0.05, z);
+    for (let t = -length / 2 + 0.6; t < length / 2; t += 1.8) {
+      const [a, b] = alongX ? [x + t, z] : [x, z + t];
+      kit.cyl(mats.black, 0.07, 0.2, a, y - 0.2, b);
+      kit.cyl(mats.strip, 0.055, 0.02, a, y - 0.31, b);
     }
-  }
-  for (const x of [-14, -9, 9, 14]) {
-    box(stone, 0.7, 7.7, 0.4, x, 3.85, -8.2);
-    box(warmGlow, 0.5, 0.12, 0.3, x, 0.08, -8.55);
-    light(0xffe6c0, 3, 6, x, 0.6, -9.2);
-    box(glowsAtNight(new THREE.MeshStandardMaterial({ color: eraGrade(paint[Math.abs(x) % paint.length]), emissive: paint[Math.abs(x) % paint.length], roughness: 0.8 }), 'emissiveIntensity', 0.25, 0.7), 1.1, 3.2, 0.06, x, 4.6, -8.45);
-  }
-  for (const x of [-11.5, -6, 6, 11.5]) {
-    box(warmGlow, 3.6, 2.2, 0.04, x, 1.7, -8.02);
-    painting(x - 0.7, 1.75, -8.09, 1.2, 0.9, 'n');
-    const bust = new THREE.Mesh(new THREE.IcosahedronGeometry(0.28, 0), std(paint[Math.abs(Math.round(x)) % paint.length], 0.4, 0.3));
-    bust.position.set(x + 0.9, 1.2, -8.3);
-    group.add(bust);
-    box(white, 0.5, 0.7, 0.5, x + 0.9, 0.7, -8.3);
-    box(glass, 3.6, 2.2, 0.05, x, 1.7, -8.6);
-    for (const dx of [-1.85, 1.85]) box(steel, 0.12, 2.4, 0.5, x + dx, 1.7, -8.35);
-    box(steel, 3.8, 0.12, 0.5, x, 2.86, -8.35);
-    box(stone, 3.9, 0.12, 0.3, x, 0.55, -8.12);
-    box(warmGlow, 3.6, 1.2, 0.06, x, 6.6, -8.04);
-    for (const dx of [-1.85, 0, 1.85]) box(stone, 0.1, 1.3, 0.12, x + dx, 6.6, -8.1);
-    box(stone, 3.9, 0.12, 0.3, x, 5.95, -8.12);
-  }
-  box(granite, 34.4, 0.6, 0.3, 0, 0.3, -8.12);
-  box(warmGlow, 33, 0.14, 0.08, 0, 7.75, -8.1);
-  box(glowsAtNight(new THREE.MeshStandardMaterial({ color: eraGrade(0xf3efe6), emissive: 0xfff6e8, roughness: 0.85 }), 'emissiveIntensity', 0.28, 0.04), 34, 4.0, 0.01, 0, 5.8, -8.012);
-  // roof cornice all round, split at the west fire-escape gate (z = -7.82..-4.98) so the threshold sits flush (#191)
-  for (const [w, d, x, z] of [[34.6, 0.6, 0, -8.2], [34.6, 0.6, 0, 8.2], [0.6, 13.28, -17.2, 1.66], [0.6, 0.48, -17.2, -8.06], [0.6, 16.6, 17.2, 0]] as const) box(stone, w, 0.45, d, x, 8.3, z);
-  // a frieze under the cornice, proud of the wall, so the roof slab's edge doesn't fight the facade (#161)
-  for (const [w, d, x, z] of [[34.12, 0.06, 0, -8.03], [34.12, 0.06, 0, 8.03], [0.06, 16.12, -17.03, 0], [0.06, 16.12, 17.03, 0]] as const) box(stone, w, 0.42, d, x, 7.82, z);
+  };
+  /** Picture `i` at its Site node: a slim dark frame, the canvas, and a card beside it */
+  const picture = (i: number, w: number, h: number) => {
+    const n = GALLERY_SITE.nodes[`painting_${i}`], g = GALLERY_VOLUMES.ground, y = n.baseY + 1.85;
+    const [sx, sz] = [Math.sin(n.yaw), Math.cos(n.yaw)], at = (out: number, along: number): [number, number] => [n.x - g.x + sx * out + sz * along, n.z - g.z + sz * out - sx * along];
+    const hung = (mat: THREE.Material, bw: number, bh: number, d: number, out: number, along: number, up: number) => {
+      const [x, z] = at(out, along);
+      box(mat, bw, bh, d, x, up, z).rotation.y = n.yaw;
+    };
+    hung(mats.black, w + 0.1, h + 0.1, 0.07, 0.035, 0, y);
+    hung(mats.paper, 0.22, 0.15, 0.015, 0.012, w / 2 + 0.35, n.baseY + 1.45);
+    const map = kit.paint(PICTURES[i], 512, Math.round((512 * h) / w));
+    const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.9, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: map ? 0.42 : 0 });
+    const canvas = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    const [x, z] = at(0.085, 0);
+    canvas.name = `gallery_painting_${i}`;
+    canvas.position.set(x, y, z);
+    canvas.rotation.y = n.yaw;
+    room.add(canvas);
+  };
+  /** A framed picture anywhere: `yaw` is the way it faces */
+  const framed = (draw: Draw, w: number, h: number, x: number, y: number, z: number, yaw: number, frame: THREE.Material = mats.bronze) => {
+    const [sx, sz] = [Math.sin(yaw), Math.cos(yaw)];
+    box(frame, w + 0.12, h + 0.12, 0.06, x + sx * 0.03, y, z + sz * 0.03).rotation.y = yaw;
+    kit.face(draw, w, h, x + sx * 0.065, y, z + sz * 0.065, yaw);
+  };
+  return { ...kit, ...mats, sheet, tube, turned, track, picture, framed };
+}
 
-  /* ---------------- outside: the harbor side, the west fire escape ---------------- */
-  for (const x of [-12, -4, 4, 12]) {
-    box(darkGlass, 4.4, 2.4, 0.06, x, 5.6, 8.04);
-    box(stone, 4.7, 0.12, 0.3, x, 4.3, 8.12);
+/** A repeatable scatter for the brushwork */
+const scatter = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const fill = (ctx: CanvasRenderingContext2D, color: string, x: number, y: number, w: number, h: number) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
+/** Canvas grain and uneven paint over a finished picture */
+const weather = (ctx: CanvasRenderingContext2D, w: number, h: number, seed: number) => {
+  const r = scatter(seed);
+  for (let i = 0; i < 900; i++) { ctx.fillStyle = i % 2 ? 'rgba(255,250,235,.035)' : 'rgba(30,18,10,.04)'; ctx.fillRect(r() * w, r() * h, 20 + r() * 90, 1 + r() * 3); }
+};
+/** One loaded brush dragged through some points */
+const stroke = (ctx: CanvasRenderingContext2D, color: string, width: number, points: [number, number][], seed: number) => {
+  const r = scatter(seed);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (let hair = 0; hair < 26; hair++) {
+    const off = (hair / 25 - 0.5) * width;
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.45 + r() * 0.5;
+    ctx.lineWidth = (width / 16) * (0.6 + r());
+    ctx.beginPath();
+    points.forEach(([x, y], i) => {
+      if (!i) { ctx.moveTo(x + off * 0.5, y + off); return; }
+      const [px, py] = points[i - 1];
+      ctx.quadraticCurveTo(px + off * 0.5, py + off, (px + x) / 2 + off * 0.5, (py + y) / 2 + off);
+    });
+    ctx.stroke();
   }
-  // the name sits over the harbor door (#150), which opens off the harbor walk: a brass frame, a keycard reader,
-  // a plaque and a lamp, mooring cleats along the walk's edge
-  sign('GALLERY', 'TIDELINE', 4.4, 1.0, 0, 3.74, 8.25, 0);
-  for (const x of [-1.86, 1.86]) box(brass, 0.14, 3.06, 0.5, x, 1.53, 7.86);
-  box(brass, 3.86, 0.14, 0.5, 0, 3.0, 7.86);
-  const doorReaderGlow = new THREE.MeshBasicMaterial({ color: 0x46ff8c });
-  box(std(0x1d2224, 0.5, 0.4), 0.3, 0.46, 0.08, 2.4, 1.4, 8.07);
-  box(doorReaderGlow, 0.2, 0.05, 0.02, 2.4, 1.54, 8.12);
-  box(led, 0.05, 0.05, 0.02, 2.48, 1.28, 8.12);
-  placard('HARBOR DOOR', 'BOAT DELIVERIES  ·  KEYCARD', 2.8, -3.6, 1.9, 8.12);
-  box(brass, 0.5, 0.12, 0.35, 3.3, 3.2, 8.2);
-  box(opal, 0.36, 0.05, 0.22, 3.3, 3.13, 8.22);
-  light(0xffe0b0, 3, 7, 3.3, 2.9, 8.9);
-  for (const x of [-20, -9, 3]) {
-    box(steel, 0.5, 0.12, 0.18, x, 0.32, 12.15);
-    box(steel, 0.14, 0.2, 0.14, x, 0.2, 12.15);
-  }
-  for (const z of [-4.5, 1.5, 5.5]) {
-    box(z > 0 ? warmGlow : darkGlass, 0.06, 2.2, 2.6, -17.04, 5.6, z);
-    box(stone, 0.3, 0.12, 2.9, -17.12, 4.4, z);
-    box(stone, 0.14, 2.3, 0.12, -17.1, 5.6, z - 1.3);
-    box(stone, 0.14, 2.3, 0.12, -17.1, 5.6, z + 1.3);
-    box(stone, 0.14, 0.1, 2.6, -17.1, 5.6, z);
-    box(stone, 0.14, 2.2, 0.1, -17.1, 5.6, z);
-  }
-  box(granite, 0.3, 0.6, 16.4, -17.12, 0.3, 0);
-  // escape: posts and beams tying both flights to the wall, a lamp on the landing and the roof walk
-  for (const [x, z, top] of [[-18.3, 9.7, 3.75], [-24.7, 6.2, 3.75], [-18.3, -8.3, 7.65], [-24.7, -6.2, 7.65]] as const) box(steel, 0.18, top, 0.18, x, top / 2, z);
-  for (const [y, z] of [[1.6, -3], [3.6, 3], [5.6, -1], [7.4, -5]] as const) box(steel, 8, 0.14, 0.14, -21, y, z);
-  box(steel, 0.4, 0.2, 0.3, -24.6, 6.2, 9.6);
-  light(0xffe6b0, 5, 9, -21.7, 6.0, 8);
-  box(steel, 0.4, 0.2, 0.3, -24.6, 10.2, -8.4);
-  light(0xffe6b0, 5, 9, -21, 10, -7.3);
-  // the roof walk hangs off the west wall: a ledger bolted to the wall, knee braces under it, a south railing,
-  // and a steel door frame through the parapet gap where it meets the roof
-  box(steel, 0.26, 0.4, 2.8, -17.13, 7.45, -7.3);
-  for (const z of [-8.3, -7.3, -6.3]) {
-    box(steel, 0.1, 0.6, 0.36, -17.07, 6.0, z);
-    const brace = box(steel, 2.7, 0.22, 0.2, -18.15, 6.85, z);
-    brace.rotation.z = -0.65;
-  }
-  for (let x = -21.6; x <= -17.4; x += 1.4) box(steel, 0.08, 1.1, 0.08, x, 8.55, -6.08);
-  box(steel, 0.08, 1.1, 0.08, -16.85, 8.55, -6.08);
-  box(steel, 5.15, 0.08, 0.08, -19.42, 9.08, -6.08);
-  box(steel, 5.15, 0.06, 0.06, -19.42, 8.6, -6.08);
-  // return rail closing the stair-side railing straight into the south gate post / parapet
-  box(steel, 0.08, 0.08, 1.18, -16.85, 9.08, -5.53);
-  box(steel, 0.06, 0.06, 1.18, -16.85, 8.6, -5.53);
-  // both railings stand on a curb with the roof parapet's coping, carried cleanly into the roof parapet
-  box(stone, 5.3, 0.22, 0.32, -19.35, 8.11, -6.15);
-  box(stone, 0.34, 0.22, 1.5, -16.85, 8.11, -5.55); // south return curb into parapet_west
-  box(stone, 8.3, 0.22, 0.32, -20.85, 8.11, -8.45);
-  box(stone, 0.34, 0.22, 0.9, -16.85, 8.11, -8.15); // north return curb into parapet_north
-  // steel gate frame bolted to the roof with baseplates and a threshold plate bridging the parapet step
-  for (const z of [-7.82, -4.98]) {
-    box(steel, 0.22, 2.6, 0.22, -16.85, 9.3, z);
-    box(steel, 0.38, 0.06, 0.38, -16.85, 8.03, z);
-  }
-  box(steel, 0.26, 0.3, 3.06, -16.85, 10.75, -6.4);
-  box(steel, 0.64, 0.08, 2.68, -16.92, 8.06, -6.4); // steel threshold sill across the parapet join
-  placard('ROOF', 'FIRE ESCAPE', 2.2, -17.05, 10.75, -6.4, -Math.PI / 2);
-  // framed security gate leaf swung open against the roof, hinged directly onto the south gate post
-  for (const y of [8.14, 9.14]) box(steel, 2.45, 0.08, 0.08, -15.58, y, -4.98); // top & bottom rails
-  for (const x of [-16.72, -14.38]) box(steel, 0.08, 1.06, 0.08, x, 8.64, -4.98); // hinge & latch stiles
-  for (let x = -16.38; x <= -14.72; x += 0.33) box(steel, 0.04, 0.94, 0.04, x, 8.64, -4.98); // pickets
-  box(steel, 2.42, 0.26, 0.05, -15.58, 8.27, -4.98); // bottom kick-plate
-  for (const y of [8.32, 8.96]) box(steel, 0.14, 0.12, 0.14, -16.76, y, -4.98); // barrel hinges on post
-  // the walk's edges are steel channels; its deck is roofing, so it reads as the roof carried out to the stair
-  for (const z of [-8.65, -5.95]) box(steel, 8.1, 0.24, 0.1, -21, 7.89, z);
-  // north return post and rails tying the north walk railing cleanly into the north gate post
-  box(steel, 0.08, 1.1, 0.08, -16.85, 8.55, -8.5);
-  box(steel, 0.08, 0.08, 0.76, -16.85, 9.08, -8.16);
-  box(steel, 0.06, 0.06, 0.76, -16.85, 8.6, -8.16);
-  placard('FIRE ESCAPE', 'ROOF ACCESS', 2.8, -17.14, 2.4, -3.5, -Math.PI / 2);
+  ctx.globalAlpha = 1;
+};
 
-  /* ---------------- outside: the east yard (service door, van bay) ---------------- */
-  for (const dz of [-1.95, 1.95]) box(steel, 0.3, 3.1, 0.25, 17.2, 1.55, dz);
-  box(steel, 0.3, 0.3, 4.2, 17.2, 3.05, 0);
-  box(std(0x8f9396, 0.5, 0.4), 0.12, 0.55, 3.6, 17.12, 2.7, 0);
-  placard('ART HANDLING', 'DELIVERIES  ·  STAFF ONLY', 3.6, 17.14, 3.7, 0, Math.PI / 2);
-  box(steel, 0.4, 0.25, 0.5, 17.35, 4.6, -3);
-  light(0xfff2d6, 7, 14, 19, 4.3, -1);
-  // the painted van bay: a yellow box with hatching, LOADING stencilled inside its north line
-  // reflective road paint: it picks up a faint glow at night so the bay still reads under the yard light
-  const paintMat = glowsAtNight(new THREE.MeshStandardMaterial({ color: eraGrade(0xe0b429), emissive: 0xe0b429, roughness: 0.7 }), 'emissiveIntensity', 0, 0.35);
-  for (const [w, d, x, z] of [[6.4, 0.18, 25, -3.1], [6.4, 0.18, 25, 3.1], [0.18, 6.4, 21.9, 0], [0.18, 6.4, 28.1, 0]] as const) box(paintMat, w, 0.012, d, x, 0.065, z);
-  for (let i = -2; i <= 2; i++) {
-    const hatch = box(paintMat, 0.14, 0.012, 2.4, 25 + i * 1.1, 0.064, 0);
-    hatch.rotation.y = 0.6;
-  }
-  const stencil = canvasFace((ctx) => {
-    ctx.fillStyle = '#e0b429';
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 118px Arial';
-    ctx.fillText('LOADING', 256, ctx.canvas.height * 0.8, 496);
-  }, 3.8, 1.0, 25, 0.075, -1.65, 0);
-  if (stencil) {
-    stencil.rotation.set(-Math.PI / 2, 0, Math.PI); // reads for a van pulling in from the parkway
-    // lit like the rest of the paint, with no plate: only the letters show on the asphalt
-    const { map } = stencil.material as THREE.MeshBasicMaterial;
-    stencil.material = glowsAtNight(new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, transparent: true, roughness: 0.7, depthWrite: false }), 'emissiveIntensity', 0, 0.35);
-  }
-  for (const z of [-3.6, 3.6]) box(std(0xe2b51a, 0.6, 0.2), 0.22, 0.9, 0.22, 28.6, 0.45, z);
-  const asphalt = std(0x3c3c40, 0.92);
-  box(asphalt, 22, 0.03, 18, 28, 0.03, -1);
+/** Ten original pictures, in the order of the Site's painting nodes */
+const PICTURES: Draw[] = [
+  // white hall: harbour at dusk, in flat bands
+  (ctx, w, h) => {
+    ['#24344d', '#3f5570', '#b9694a', '#e2a063', '#f0cf9a'].forEach((c, i, all) => fill(ctx, c, 0, (h * i) / all.length, w, h / all.length + 1));
+    ctx.fillStyle = '#f7ead0'; ctx.beginPath(); ctx.arc(w * 0.68, h * 0.56, h * 0.13, 0, 7); ctx.fill();
+    fill(ctx, '#1b2536', 0, h * 0.78, w, h * 0.22); fill(ctx, '#f0cf9a', w * 0.6, h * 0.84, w * 0.16, 3); fill(ctx, '#f0cf9a', w * 0.63, h * 0.9, w * 0.1, 3);
+    weather(ctx, w, h, 11);
+  },
+  // one black gesture on raw canvas
+  (ctx, w, h) => { fill(ctx, '#e9dfc9', 0, 0, w, h); stroke(ctx, '#1c1a19', h * 0.2, [[w * 0.14, h * 0.7], [w * 0.3, h * 0.2], [w * 0.62, h * 0.3], [w * 0.5, h * 0.82], [w * 0.88, h * 0.6]], 5); fill(ctx, '#a63a28', w * 0.8, h * 0.82, w * 0.05, w * 0.05); weather(ctx, w, h, 5); },
+  // two fields of red
+  (ctx, w, h) => {
+    fill(ctx, '#7d2a22', 0, 0, w, h);
+    for (let k = 0; k < 14; k++) { ctx.globalAlpha = 0.16; fill(ctx, '#d0553a', w * 0.06 + k * 2, h * 0.08 + k * 2, w * 0.88 - k * 4, h * 0.46 - k * 4); fill(ctx, '#3a1417', w * 0.06 + k * 2, h * 0.62 + k * 2, w * 0.88 - k * 4, h * 0.3 - k * 4); }
+    ctx.globalAlpha = 1; weather(ctx, w, h, 23);
+  },
+  // leaning blue sails
+  (ctx, w, h) => {
+    fill(ctx, '#e4e0d3', 0, 0, w, h);
+    ([['#2c5f8a', 0.08], ['#5d93b5', 0.3], ['#173a5c', 0.5], ['#a9c6d1', 0.7]] as const).forEach(([c, x], i) => { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(w * x, h * 0.9); ctx.quadraticCurveTo(w * (x + 0.02), h * 0.3, w * (x + 0.2), h * (0.08 + i * 0.05)); ctx.lineTo(w * (x + 0.2), h * 0.9); ctx.fill(); });
+    fill(ctx, '#173a5c', 0, h * 0.9, w, h * 0.02); weather(ctx, w, h, 31);
+  },
+  // a grid that slips
+  (ctx, w, h) => {
+    fill(ctx, '#23221f', 0, 0, w, h);
+    const r = scatter(77), colors = ['#d9b36a', '#c98f4e', '#e8dcc0', '#8f5a34', '#b9a884'];
+    for (let y = 0; y < 7; y++) for (let x = 0; x < 10; x++) fill(ctx, colors[Math.floor(r() * 5)], (x + 0.12 + y * r() * 0.05) * (w / 10), (y + 0.12 + x * r() * 0.03) * (h / 7), (w / 10) * 0.74, (h / 7) * 0.74);
+    weather(ctx, w, h, 7);
+  },
+  // great hall: green hills folded over each other
+  (ctx, w, h) => {
+    fill(ctx, '#d8d8c0', 0, 0, w, h);
+    ['#9fb08a', '#6f8f6c', '#48705a', '#274b43', '#152f2f'].forEach((c, i) => { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(0, h); for (let x = 0; x <= w; x += 8) ctx.lineTo(x, h * (0.28 + i * 0.14) + Math.sin(x / (70 + i * 14) + i * 1.9) * h * 0.09); ctx.lineTo(w, h); ctx.fill(); });
+    weather(ctx, w, h, 41);
+  },
+  // long ochre sweep
+  (ctx, w, h) => { fill(ctx, '#efe7d6', 0, 0, w, h); stroke(ctx, '#d1922f', h * 0.26, [[w * 0.04, h * 0.76], [w * 0.36, h * 0.72], [w * 0.55, h * 0.24], [w * 0.98, h * 0.3]], 9); stroke(ctx, '#2a2724', h * 0.06, [[w * 0.1, h * 0.3], [w * 0.45, h * 0.44], [w * 0.92, h * 0.74]], 3); weather(ctx, w, h, 13); },
+  // the big one, "High Water": a red sun over a rising tide
+  (ctx, w, h) => {
+    const sky = ctx.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, '#f0d9ae'); sky.addColorStop(0.6, '#e2a27a'); ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#b8321f'; ctx.beginPath(); ctx.arc(w * 0.5, h * 0.44, h * 0.29, 0, 7); ctx.fill();
+    for (let i = 0; i < 9; i++) { ctx.fillStyle = i % 2 ? '#1d4a5c' : '#0f2c40'; ctx.beginPath(); ctx.moveTo(0, h); for (let x = 0; x <= w; x += 6) ctx.lineTo(x, h * (0.52 + i * 0.055) + Math.sin(x / 38 + i * 2.1) * h * 0.024); ctx.lineTo(w, h); ctx.fill(); }
+    weather(ctx, w, h, 3);
+  },
+  // pale arcs
+  (ctx, w, h) => { fill(ctx, '#c9b9a6', 0, 0, w, h); ['#f3ece0', '#a4553f', '#f3ece0', '#4b5f63', '#f3ece0'].forEach((c, i) => { ctx.strokeStyle = c; ctx.lineWidth = h * 0.09; ctx.beginPath(); ctx.arc(w * 0.3, h * 1.02, h * (0.3 + i * 0.15), Math.PI, 0); ctx.stroke(); }); weather(ctx, w, h, 19); },
+  // night harbour, almost black
+  (ctx, w, h) => { fill(ctx, '#131a26', 0, 0, w, h); fill(ctx, '#1e2b3d', 0, h * 0.58, w, h * 0.42); const r = scatter(29); for (let i = 0; i < 16; i++) { const x = r() * w; fill(ctx, i % 3 ? '#e3b566' : '#cf6b44', x, h * 0.56, 5, 5); ctx.globalAlpha = 0.35; fill(ctx, '#e3b566', x + 1, h * 0.6, 3, h * (0.1 + r() * 0.24)); ctx.globalAlpha = 1; } weather(ctx, w, h, 29); },
+];
 
-  /* ---------------- the exhibition hall ---------------- */
-  box(oak, 21.6, 0.02, 15.2, -6, 0.07, 0);
-  // paintings on the north, south and west walls, and both faces of the two display walls
-  for (const x of [-13.2, -8.7, -4.4]) painting(x, 2.1, -7.6, 2.6, 1.8, 's');
-  for (const x of [-12.5, 3.6]) painting(x, 2.4, 7.6, 2.2, 1.6, 'n'); // 3.6: clear of the harbor door (lx -1.8..1.8)
-  for (const z of [-4, 0.5, 5]) painting(-16.6, 2.1, z, 2.4, 1.7, 'e');
-  for (const [x, z0] of [[-9, 1], [-4, 2]] as const) {
-    painting(x - 0.2, 1.7, z0, 2.4, 1.6, 'w');
-    painting(x + 0.2, 1.7, z0, 2.4, 1.6, 'e');
+type Kit = ReturnType<typeof furnish>;
+
+/**
+ * The vault: steel walls and a dark floor; canvases upright in the rack, the best pictures on sliding screens (one pulled
+ * out), a piece under glass, and the flat files, strongroom safe and half-packed crate of a room that is worked in.
+ */
+function dressVault(room: THREE.Group, m: Omit<Kit, 'sheet' | 'tube' | 'track' | 'picture' | 'face'>): void {
+  const { box, cyl, light, sign, turned, framed } = m;
+  const [x0, x1, z0, z1, high] = [6.16, 12.99, -7.63, -0.66, F - 0.38];
+  const plate = m.std(0x68757a, 0.5, 0.35), seam = m.std(0x3f494d, 0.6, 0.3), floor = m.std(0x4d5355, 0.85), gilt = m.std(0xb58a45, 0.4, 0.45), red = m.std(0x8a3226, 0.9);
+  const glass = new THREE.MeshStandardMaterial({ color: 0xcfe6ea, transparent: true, opacity: 0.16, roughness: 0.1, depthWrite: false });
+  box(floor, x1 - x0, 0.02, z1 - z0, (x0 + x1) / 2, 0.075, (z0 + z1) / 2);
+  // a bronze line in the floor from the door to the middle of the room
+  for (const z of [-5.1, -2.9]) box(m.bronze, 4, 0.006, 0.06, 11, 0.088, z);
+  // riveted plates on the two walls that are not steel already, and a rail round all four
+  box(plate, x1 - x0, high, 0.03, (x0 + x1) / 2, high / 2, z0 + 0.015); box(plate, 0.03, high, z1 - z0, x0 + 0.015, high / 2, (z0 + z1) / 2);
+  for (let x = x0 + 1.14; x < x1 - 0.2; x += 1.14) box(seam, 0.05, high, 0.05, x, high / 2, z0 + 0.02);
+  for (let z = z0 + 1.16; z < z1 - 0.2; z += 1.16) box(seam, 0.05, high, 0.05, x0 + 0.02, high / 2, z);
+  box(gilt, x1 - x0, 0.09, 0.05, (x0 + x1) / 2, 3.35, z0 + 0.03); box(gilt, 0.05, 0.09, z1 - z0, x0 + 0.03, 3.35, (z0 + z1) / 2); box(gilt, x1 - x0, 0.09, 0.05, (x0 + x1) / 2, 3.35, z1 - 0.03);
+
+  // the rack: canvases of all sizes standing on edge, no two pushed in the same way
+  const r = scatter(911), edges = [m.paper, gilt, m.black, m.oak, gilt, m.charcoal, m.paper, m.oakDark];
+  for (const [lo, room2] of [[0.16, 1.14], [1.4, 1.12]]) for (let x = 6.98; x < 12.2;) {
+    const w = 0.05 + r() * 0.1, h = room2 * (0.62 + r() * 0.36), out = r() * 0.24, mat = edges[Math.floor(r() * 8)];
+    box(mat, w, h, 0.3, x + w / 2, lo + h / 2, -6.76 + out);
+    if (r() > 0.55) box(m.paper, 0.045, 0.07, 0.012, x + w / 2, lo + h * 0.45, -6.6 + out); // a tag on a string
+    x += w + 0.03 + r() * 0.07;
   }
-  // upper-floor paintings above the balconies (seen across the hall)
-  for (const x of [-9, -3]) painting(x, 5.8, 7.6, 2.8, 1.6, 'n');
-  for (const z of [-2, 3]) painting(4.8, 5.8, z, 2.6, 1.6, 'w');
-  // sculptures on the plinths, the centre case's prize, the reception desk
-  const sculpt = [std(0xc9a55a, 0.3, 0.7), std(0x2f6fb4, 0.4), std(0xd9475f, 0.5)];
-  [[-12, -2], [-6, -3], [-1, 2]].forEach(([x, z], i) => {
-    const shape = new THREE.Mesh(i === 0 ? new THREE.TorusKnotGeometry(0.32, 0.1, 48, 8) : i === 1 ? new THREE.IcosahedronGeometry(0.42, 0) : new THREE.ConeGeometry(0.35, 1.1, 5), sculpt[i]);
-    shape.position.set(x, 1.1 + 0.55, z);
-    group.add(shape);
+  for (const x of [6.83, 8.7, 10.55, 12.37]) box(m.black, 0.08, 2.5, 0.09, x, 1.3, -6.52);
+  for (const up of [0.12, 1.36, 2.56]) box(m.black, 5.62, 0.07, 0.34, 9.6, up, -6.64);
+  for (let i = 0; i < 5; i++) box(i % 2 ? m.crate : m.paper, 0.75, 0.3 + (i % 3) * 0.09, 0.5, 7.4 + i * 1.08, 2.75 + (i % 3) * 0.045, -7.05);
+
+  // sliding screens: wire mesh in a frame, hung with pictures. One wall of them faces the door; one stands pulled out
+  const mesh = (x: number, z: number, length: number, side: number) => {
+    for (let y = 0.35; y < 3; y += 0.22) box(seam, 0.015, 0.012, length, x + side * 0.02, y, z);
+    for (let t = -length / 2 + 0.1; t < length / 2; t += 0.22) box(seam, 0.015, 2.75, 0.012, x + side * 0.02, 1.62, z + t);
+  };
+  mesh(6.6, -3.7, 5.2, 1);
+  for (const z of [-6.28, -3.7, -1.12]) box(m.black, 0.1, 3, 0.09, 6.63, 1.55, z);
+  for (const up of [0.2, 3.03]) box(m.black, 0.1, 0.1, 5.25, 6.63, up, -3.7);
+  framed(STORED[0], 1.9, 1.15, 6.66, 2.2, -5, Math.PI / 2, gilt); framed(STORED[2], 0.85, 0.75, 6.66, 0.95, -5.5, Math.PI / 2, m.black); framed(STORED[7], 0.8, 0.8, 6.66, 0.95, -4.45, Math.PI / 2, m.oakDark);
+  framed(STORED[6], 1.1, 1.5, 6.66, 1.95, -2.9, Math.PI / 2, m.black); framed(STORED[4], 0.95, 0.65, 6.66, 2.45, -1.75, Math.PI / 2, gilt); framed(STORED[1], 0.95, 0.75, 6.66, 1.4, -1.75, Math.PI / 2, m.oakDark);
+  box(m.black, 0.07, 2.85, 0.07, 8.2, 1.5, -4.74); box(m.black, 0.07, 2.85, 0.07, 8.2, 1.5, -6.66);
+  for (const up of [0.12, 2.9]) box(m.black, 0.07, 0.08, 1.95, 8.2, up, -5.7);
+  box(m.black, 0.06, 0.06, 5.2, 8.2, 3.02, -4.2); // the rail it runs on
+  box(plate, 0.03, 2.7, 1.85, 8.2, 1.5, -5.7);
+  for (const side of [1, -1]) {
+    mesh(8.2, -5.7, 1.86, side);
+    framed(STORED[side > 0 ? 5 : 4], 1.5, 0.95, 8.2 + side * 0.03, 2.1, -5.7, (side * Math.PI) / 2, gilt);
+    framed(STORED[side > 0 ? 3 : 6], 0.9, 0.9, 8.2 + side * 0.03, 0.95, -5.7, (side * Math.PI) / 2, m.black);
+  }
+  box(gilt, 0.05, 0.3, 0.05, 8.2, 1.2, -4.68); // its handle
+
+  // the piece under glass, in its own light
+  box(red, 1.1, 0.05, 0.75, 9.6, 0.975, -1.5);
+  turned(gilt, 9.6, 1, -1.5, [[0, 0], [0.17, 0.02], [0.07, 0.13], [0.2, 0.38], [0.23, 0.5], [0.12, 0.66], [0.17, 0.74], [0, 0.74]]);
+  for (const [w, d, dx, dz] of [[1.2, 0.012, 0, 0.42], [1.2, 0.012, 0, -0.42], [0.012, 0.84, 0.6, 0], [0.012, 0.84, -0.6, 0]]) box(glass, w, 0.95, d, 9.6 + dx, 1.43, -1.5 + dz);
+  box(glass, 1.2, 0.012, 0.84, 9.6, 1.9, -1.5);
+  for (const dx of [-0.6, 0.6]) for (const dz of [-0.42, 0.42]) box(m.bronze, 0.025, 0.95, 0.025, 9.6 + dx, 1.43, -1.5 + dz);
+  cyl(m.black, 0.09, 0.3, 9.6, 3.6, -1.7); cyl(m.strip, 0.07, 0.02, 9.6, 3.44, -1.7);
+  sign('VAULT', 'CLIMATE 18 C / 50%', 1.6, 0.5, 9.6, 2.85, z1 - 0.02, Math.PI, { bg: '#2b3133', fg: '#e8dcc0', trim: '#b58a45' }, m.black);
+  const alarm = m.glow(0xff8a70, 0xff3a24, 1.5, 1.9);
+  cyl(m.black, 0.1, 0.06, 12.9, 3, -5.55, 'x'); cyl(alarm, 0.07, 0.1, 12.86, 3, -5.55, 'x');
+  light(0xfff0dc, 8, 9, 9.4, 3.2, -3.9); light(0xffdca8, 4, 4, 9.6, 3.2, -1.9);
+  if (!hasArt('lm_safe_vault')) return;
+  drawFittings(room, [
+    placed('lm_safe_vault', 11.8, 0.07, -1.2, Math.PI), placed('files_bay', 6.72, 0.07, -1, Math.PI), placed('files_bay', 7.35, 0.07, -1, Math.PI), placed('files_bay', 7.98, 0.07, -1, Math.PI),
+    placed('files_boxes', 7.2, 0.07, -1, Math.PI), placed('item_sample_case', 7.95, 1.59, -1, Math.PI + 0.3), placed('item_freight_glass', 12.45, 0.07, -6.05, -Math.PI / 2),
+    placed('room_extinguisher', 12.97, 0.62, -2.4, -Math.PI / 2), placed('room_thermostat', 12.97, 1.5, -5.6, -Math.PI / 2), placed('room_vent', 11, high, -5.6), placed('room_sprinkler', 9.6, high, -5), placed('room_smoke', 9.6, high, -2.6),
+  ]);
+}
+
+/** The painter's other go at a stored picture: turned round and in other colours, so no two rooms hang the same one */
+const study = (i: number, hue: number): Draw => (ctx, w, h) => {
+  ctx.save();
+  ctx.filter = `hue-rotate(${hue}deg)`;
+  ctx.translate(w, 0);
+  ctx.scale(-1, 1);
+  STORED[i](ctx, w, h);
+  ctx.restore();
+};
+
+/** The director's office: oak panelling, a desk with its visitors' chairs, a corner to sit in, and pictures not yet hung */
+function dressOffice(room: THREE.Group, y: number, m: Omit<Kit, 'sheet' | 'tube' | 'track' | 'picture' | 'sign'>): void {
+  const { box, cyl, light, turned, framed } = m;
+  const [x0, x1, z0, z1] = [-9.19, 2.59, -8.63, -3.26];
+  const rug = m.std(0x7d3a2c, 0.95), rugEdge = m.std(0xc9a878, 0.95), panel = m.std(0x7b5539, 0.7), dark = m.std(0x5c3d28, 0.7), green = m.std(0x274b43, 0.8);
+  // oak panelling to the height of a chair rail, in bays
+  const bays = (alongX: boolean, a: number, b: number, at: number, into: number) => {
+    const mid = (a + b) / 2, n = Math.max(1, Math.round((b - a) / 0.95)), w = (b - a) / n;
+    const put = (mat: THREE.Material, len: number, h: number, t: number, along: number, up: number) => alongX ? box(mat, len, h, t, along, y + up, at + (into * t) / 2) : box(mat, t, h, len, at + (into * t) / 2, y + up, along);
+    put(panel, b - a, 1.1, 0.03, mid, 0.56); put(dark, b - a, 0.07, 0.075, mid, 1.14); put(dark, b - a, 0.16, 0.05, mid, 0.1);
+    for (let i = 0; i < n; i++) put(dark, w - 0.24, 0.66, 0.045, a + w * (i + 0.5), 0.64);
+  };
+  bays(true, x0, -1.05, z1, -1); bays(true, 1.05, x1, z1, -1); bays(true, x0, x1, z0, 1); bays(false, z0, z1, x0, 1);
+  box(rugEdge, 5.4, 0.02, 3.7, -4.4, y + 0.03, -5.75); box(rug, 5, 0.024, 3.3, -4.4, y + 0.034, -5.75);
+
+  // bookcase, with gaps, a few books on their sides and a small bronze
+  const spines = [m.charcoal, rug, m.oak, m.paper, green];
+  for (let row = 0; row < 4; row++) for (let i = 0; i < 28; i++) {
+    if ((i * 11 + row * 7) % 9 === 0 || (row === 1 && i > 11 && i < 16)) continue;
+    const h = 0.3 + ((i * 5 + row) % 4) * 0.03;
+    box(spines[(i * 7 + row * 2 + (i >> 3)) % 5], 0.1, h, 0.05, -2.4 + i * 0.133, y + 0.2 + row * 0.5 + h / 2, -7.88);
+  }
+  turned(m.bronze, -0.6, y + 0.7, -7.86, [[0, 0], [0.1, 0.01], [0.04, 0.08], [0.12, 0.2], [0.05, 0.34], [0, 0.36]], 16);
+  // the low table, with its art books
+  box(dark, 0.8, 0.06, 1.5, -7.35, y + 0.4, -5.9); for (const dx of [-0.32, 0.32]) for (const dz of [-0.66, 0.66]) box(dark, 0.06, 0.38, 0.06, -7.35 + dx, y + 0.2, -5.9 + dz);
+  box(green, 0.34, 0.05, 0.44, -7.4, y + 0.455, -6.2); box(m.paper, 0.3, 0.04, 0.38, -7.38, y + 0.5, -6.2); box(rug, 0.32, 0.05, 0.42, -7.3, y + 0.455, -5.45); turned(m.plaster, -7.35, y + 0.43, -5.85, [[0, 0], [0.13, 0.03], [0.17, 0.09], [0.15, 0.09], [0, 0.04]], 18);
+  // pictures: a big one over the sofa, studies by the door, and two leaning on the wall, not yet hung
+  framed(study(5, 12), 2.4, 1.45, x0, y + 2.25, -5.9, Math.PI / 2);
+  framed(study(3, 170), 0.8, 0.8, -2.2, y + 2, z1, Math.PI, m.black); framed(study(7, 150), 0.8, 0.8, -3.35, y + 2, z1, Math.PI, m.black); framed(study(1, -60), 0.8, 0.8, -4.5, y + 2, z1, Math.PI, m.black);
+  framed(study(0, 120), 1.5, 0.95, -7, y + 2.1, z1, Math.PI);
+  for (const [k, x, w, h, z] of [[4, -7.6, 1.1, 0.85, -8.3], [2, -7.1, 0.8, 0.62, -8.14]] as const) {
+    box(m.bronze, w + 0.1, h + 0.1, 0.05, x, y + h / 2 + 0.06, z).rotation.x = -0.16;
+    m.face(study(k, 200), w, h, x, y + h / 2 + 0.06, z + 0.032, 0);
+  }
+  light(0xffe2b8, 7, 9, -4, y + 3.1, -5.8); light(0xffd9a0, 3, 5, -8.2, y + 1.9, -7.4);
+  if (!hasArt('armchair_club')) return;
+  const leather = { seat: 0x4b4038, seat_lo: 0x372e28 };
+  drawFittings(room, [
+    placed('desk_set_type', -4.4, y, -6, Math.PI), placed('room_chair_high', -4.4, y, -7.25), placed('armchair_club', -5.95, y, -4.78, Math.PI - 0.12, undefined, leather), placed('armchair_club', -2.85, y, -4.78, Math.PI + 0.12, undefined, leather),
+    ...[-1, 0, 1].map((k) => placed('sofa_seat', -8.65, y, -5.9 + k * 0.8, Math.PI / 2, undefined, leather)), ...[-1, 1].map((k) => placed('sofa_arm', -8.65, y, -5.9 + k * 1.34, Math.PI / 2, undefined, leather)),
+    placed('lamp_drum', -8.75, y, -7.75), placed('leisure_plant_rubber', -8.8, y, -3.7), placed('room_credenza', -4.4, y, -8.3), placed('leisure_globe', 2.05, y, -3.85, -Math.PI / 2),
+    placed('drafting_table', 2.05, y, -5.9, -Math.PI / 2), placed('safe_floor', 2, y, -8.05), placed('room_clock_sun', 1.8, y + 1.75, z1, Math.PI), placed('room_sconce', -1.45, y + 1.85, z1, Math.PI), placed('room_sconce', 1.3, y + 1.85, z1, Math.PI),
+  ]);
+}
+
+/** Eight pictures that hang nowhere the public goes: in the vault and the director's office */
+const STORED: Draw[] = [
+  // a lighthouse on its rock
+  (ctx, w, h) => { fill(ctx, '#c7d2cf', 0, 0, w, h); fill(ctx, '#4b6f78', 0, h * 0.66, w, h * 0.34); ctx.fillStyle = '#2b2f31'; ctx.beginPath(); ctx.moveTo(w * 0.42, h * 0.74); ctx.lineTo(w * 0.55, h * 0.58); ctx.lineTo(w * 0.86, h * 0.76); ctx.fill(); fill(ctx, '#efe8d8', w * 0.6, h * 0.24, w * 0.07, h * 0.38); fill(ctx, '#a63a28', w * 0.6, h * 0.36, w * 0.07, h * 0.09); fill(ctx, '#e9bd62', w * 0.605, h * 0.19, w * 0.06, h * 0.05); weather(ctx, w, h, 51); },
+  // a still life: jug, bowl and two lemons
+  (ctx, w, h) => {
+    fill(ctx, '#5a4334', 0, 0, w, h); fill(ctx, '#b89a72', 0, h * 0.64, w, h * 0.36);
+    const blob = (c: string, x: number, y: number, rx: number, ry: number) => { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(w * x, h * y, w * rx, h * ry, 0, 0, 7); ctx.fill(); };
+    blob('#dfe3dc', 0.34, 0.52, 0.12, 0.23); fill(ctx, '#dfe3dc', w * 0.29, h * 0.2, w * 0.1, h * 0.2); blob('#2f5560', 0.66, 0.66, 0.17, 0.12); blob('#5a4334', 0.66, 0.6, 0.15, 0.05); blob('#e0b23c', 0.6, 0.58, 0.05, 0.06); blob('#d49a2c', 0.71, 0.57, 0.05, 0.06); weather(ctx, w, h, 53);
+  },
+  // rain on a night street
+  (ctx, w, h) => { fill(ctx, '#1a2230', 0, 0, w, h); const r = scatter(59); for (let i = 0; i < 7; i++) fill(ctx, i % 2 ? '#26344a' : '#31415a', (i * w) / 7, h * (0.12 + r() * 0.25), w / 7.6, h * 0.5); fill(ctx, '#10151e', 0, h * 0.62, w, h * 0.38); for (let i = 0; i < 26; i++) fill(ctx, i % 3 ? '#d99a4a' : '#e7d3a0', r() * w, h * (0.64 + r() * 0.3), w * 0.012, h * (0.04 + r() * 0.12)); weather(ctx, w, h, 61); },
+  // three standing figures
+  (ctx, w, h) => { fill(ctx, '#ddceb0', 0, 0, w, h); ([['#8c3b2a', 0.26], ['#2f4a4a', 0.5], ['#b7863a', 0.74]] as const).forEach(([c, x], i) => { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(w * (x - 0.1), h * 0.94); ctx.lineTo(w * (x - 0.05), h * (0.34 + i * 0.03)); ctx.lineTo(w * (x + 0.05), h * (0.34 + i * 0.03)); ctx.lineTo(w * (x + 0.1), h * 0.94); ctx.fill(); ctx.beginPath(); ctx.arc(w * x, h * (0.25 + i * 0.03), h * 0.075, 0, 7); ctx.fill(); }); weather(ctx, w, h, 67); },
+  // birches in the snow
+  (ctx, w, h) => { fill(ctx, '#aebfc4', 0, 0, w, h); fill(ctx, '#eef0ea', 0, h * 0.7, w, h * 0.3); const r = scatter(71); for (let i = 0; i < 9; i++) { const x = w * (0.05 + i * 0.105 + r() * 0.03), t = w * (0.018 + r() * 0.02); fill(ctx, '#f3f1e8', x, 0, t, h * (0.74 + r() * 0.16)); for (let k = 0; k < 6; k++) fill(ctx, '#3a3a38', x, h * r() * 0.7, t * (0.4 + r() * 0.5), h * 0.012); } weather(ctx, w, h, 73); },
+  // boats drawn up on a beach
+  (ctx, w, h) => { fill(ctx, '#8fb2b8', 0, 0, w, h * 0.4); fill(ctx, '#3f7280', 0, h * 0.4, w, h * 0.16); fill(ctx, '#dcc08c', 0, h * 0.56, w, h * 0.44); (['#a8402c', '#e6ddc4', '#2c5f6e'] as const).forEach((c, i) => { const x = w * (0.1 + i * 0.29), y = h * (0.68 + (i % 2) * 0.09); ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w * 0.25, y); ctx.quadraticCurveTo(x + w * 0.19, y + h * 0.13, x + w * 0.07, y + h * 0.12); ctx.fill(); fill(ctx, '#4a3426', x + w * 0.1, y - h * 0.25, w * 0.01, h * 0.25); }); weather(ctx, w, h, 79); },
+  // a portrait in profile
+  (ctx, w, h) => { fill(ctx, '#3c4a40', 0, 0, w, h); ctx.fillStyle = '#231d1a'; ctx.beginPath(); ctx.ellipse(w * 0.5, h * 0.98, w * 0.36, h * 0.32, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#c99a74'; ctx.beginPath(); ctx.ellipse(w * 0.5, h * 0.44, w * 0.15, h * 0.2, 0, 0, 7); ctx.fill(); ctx.beginPath(); ctx.moveTo(w * 0.36, h * 0.42); ctx.lineTo(w * 0.3, h * 0.5); ctx.lineTo(w * 0.38, h * 0.52); ctx.fill(); fill(ctx, '#c99a74', w * 0.46, h * 0.58, w * 0.1, h * 0.14); ctx.fillStyle = '#5a2f22'; ctx.beginPath(); ctx.ellipse(w * 0.55, h * 0.34, w * 0.17, h * 0.16, 0.3, 0, 7); ctx.fill(); weather(ctx, w, h, 83); },
+  // rooftops, packed close
+  (ctx, w, h) => { fill(ctx, '#e3d3ae', 0, 0, w, h); const r = scatter(89), c = ['#b4553a', '#c98a52', '#8a4632', '#d9b27a', '#6f5648']; for (let row = 0; row < 5; row++) for (let i = -1; i < 7; i++) { const x = w * (i * 0.16 + (row % 2) * 0.08), y = h * (0.3 + row * 0.16), bw = w * 0.15; fill(ctx, '#efe3c8', x, y, bw, h * 0.2); fill(ctx, '#4a4038', x + bw * 0.4, y + h * 0.05, bw * 0.2, h * 0.06); ctx.fillStyle = c[Math.floor(r() * 5)]; ctx.beginPath(); ctx.moveTo(x - w * 0.01, y); ctx.lineTo(x + bw / 2, y - h * 0.11); ctx.lineTo(x + bw + w * 0.01, y); ctx.fill(); } weather(ctx, w, h, 97); },
+];
+
+/** The lobby with its sculpture and shop, the packing room, the vault and the loading room */
+export function dressArtGallery(group: THREE.Group): void {
+  const room = frameOf(group, 'ground');
+  const { box, cyl, light, face, sign, sheet, tube, turned, track, ...m } = furnish(room);
+  const top = F - 0.37;
+  sheet(m.ceiling, [-20.9, 20.9, -7.9, 7.9], GALLERY_WELLS.first, top);
+  sheet(m.stone, [-14.6, 5.85, -7.64, 7.64], [], 0.065, 0.01);
+  for (const z of [-6.4, -4.2]) track(-4, z, 14, true, top);
+  for (const x of [8, 11]) box(m.strip, 0.14, 0.04, 3, x, top - 0.03, 3.6);
+  for (const x of [15, 18.5]) box(m.strip, 0.14, 0.04, 8, x, top - 0.03, 1);
+  box(m.strip, 4.5, 0.04, 0.14, 9.6, top - 0.03, -4);
+  light(0xfff0d8, 17, 20, -3, 3.1, -3.6); light(0xfff0d8, 8, 12, -11.6, 3.1, 1); light(0xf4f2ea, 8, 12, 9.6, 3.1, 3.6); light(0xf4f2ea, 10, 14, 17, 3.1, 1); light(0xfff0d8, 4, 8, -17, 3.1, 5.4);
+
+  // sculpture: one family of smooth closed forms
+  tube(m.bronze, [[-4, 1.1, -4.4], [-3.9, 2.2, -4.7], [-3.2, 2.7, -4.3], [-3.1, 1.8, -4.1], [-3.8, 1.5, -4.6], [-4.1, 2.3, -4.1], [-3.5, 2.95, -4.4], [-3.2, 1.3, -4.6]], 0.17, true, 90).castShadow = true;
+  turned(m.plaster, -3.2, 1.1, 1.2, [[0, 0], [0.3, 0.02], [0.44, 0.35], [0.3, 0.7], [0.16, 0.95], [0.26, 1.25], [0.2, 1.5], [0, 1.6]]);
+  turned(m.black, 0.6, 1.1, -5.4, [[0, 0], [0.2, 0.02], [0.13, 0.3], [0.32, 0.75], [0.12, 1.2], [0, 1.65]]);
+  // a mobile hanging down through the atrium
+  const red = m.std(0xa8402c, 0.6);
+  tube(m.black, [[-2.4, 14.6, 1.6], [-2.4, 12, 1.6], [-2.4, 9.6, 1.6]], 0.015);
+  ([[9.6, 2.5, 0.3, 0.62], [8.6, 1.9, 1.7, 0.5], [7.7, 1.4, 2.9, 0.42]] as const).forEach(([y, arm, turn, r]) => {
+    const [c, s] = [Math.cos(turn), Math.sin(turn)];
+    tube(m.black, [[-2.4 - c * arm, y - 0.35, 1.6 - s * arm], [-2.4, y, 1.6], [-2.4 + c * arm * 0.8, y - 0.2, 1.6 + s * arm * 0.8]], 0.022);
+    tube(m.black, [[-2.4, y, 1.6], [-2.4, y - 0.5, 1.6], [-2.4, y - 1, 1.6]], 0.012);
+    const leaf = cyl(red, r, 0.025, -2.4 - c * arm, y - 0.4, 1.6 - s * arm, 'y', 24), small = cyl(m.plaster, r * 0.62, 0.025, -2.4 + c * arm * 0.8, y - 0.24, 1.6 + s * arm * 0.8, 'y', 24);
+    leaf.rotation.set(0.35, 0, 0.3); small.rotation.set(-0.3, 0, -0.35);
   });
-  box(glass, 1.9, 0.7, 1.1, -6.5, 1.46, 2.6);
-  const prize = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), new THREE.MeshBasicMaterial({ color: 0x9ff7ee }));
-  prize.position.set(-6.5, 1.42, 2.6);
-  group.add(prize);
-  box(brass, 2.02, 0.05, 1.22, -6.5, 1.82, 2.6);
-  box(teal, 3.05, 0.06, 1.05, -13.5, 1.13, -6.2);
-  placard('INFORMATION', 'TICKETS  ·  TOURS', 3, -13.5, 2.8, -7.55, 0);
-  placard('STAFF ONLY', 'KEYCARD REQUIRED', 2.6, 4.82, 3.1, -4.8, -Math.PI / 2);
-  placard('STAFF ONLY', 'KEYCARD REQUIRED', 2.6, 4.82, 6.9, -6.5, -Math.PI / 2);
-  for (const [x, y, z] of [[4.8, 1.4, -6.3], [4.8, 5.4, -7.6]] as const) {
-    box(steel, 0.08, 0.28, 0.18, x, y, z);
-    box(led, 0.02, 0.06, 0.06, x - 0.05, y + 0.06, z);
-  }
-  // ceiling: skylight panels glowing by day, spotlight tracks, a hanging banner
-  for (const x of [-12, -6, 0]) box(sky, 3.4, 0.04, 3.4, x, 7.62, 1.5);
-  for (const z of [-3, 3]) box(steel, 20, 0.08, 0.12, -6, 7.5, z);
-  for (const x of [-14, -10, -6, -2, 2]) for (const z of [-3, 3]) box(steel, 0.18, 0.25, 0.18, x, 7.34, z);
-  sign('NEW HARBOR', 'THROUGH JUNE', 2.8, 1.2, -9.5, 6.95, -5.3, 0);
-  sign('NEW HARBOR', 'THROUGH JUNE', 2.8, 1.2, -9.5, 6.95, -5.42, Math.PI);
-  for (const dx of [-1.2, 1.2]) box(steel, 0.03, 0.2, 0.03, -9.5 + dx, 7.62, -5.36);
 
-  /* ---------------- the staff wing ---------------- */
-  // the framing workshop: a bench with frame pieces and tools, canvases stacked against the wall
-  for (let i = 0; i < 4; i++) box(oak, 1 - i * 0.12, 0.05, 0.1, 10.7 + i * 0.25, 0.98 + i * 0.02, -5.6 - (i % 2) * 0.3);
-  box(steel, 0.5, 0.2, 0.3, 11.6, 1.05, -6.4);
-  // the framing jig: a steel bed with a half-built frame held square by four corner clamps
-  box(steel, 1.9, 0.04, 1.3, 9, 0.97, -6);
-  for (const dz of [-0.5, 0.5]) box(oak, 1.6, 0.07, 0.12, 9, 1.03, -6 + dz);
-  for (const dx of [-0.74, 0.74]) box(oak, 0.12, 0.07, 1.12, 9 + dx, 1.03, -6);
-  for (const [dx, dz] of [[-0.74, -0.5], [0.74, -0.5], [-0.74, 0.5], [0.74, 0.5]]) {
-    box(std(0xc8281e, 0.5), 0.22, 0.1, 0.22, 9 + dx, 1.1, -6 + dz);
-    box(steel, 0.05, 0.16, 0.05, 9 + dx, 1.2, -6 + dz);
-  }
-  box(std(0xe8e2cf, 0.9), 1.3, 0.01, 0.84, 9, 1.0, -6); // the backing board inside the frame
-  // sawhorses with a length of moulding, a bin of offcuts, a stack of empty frames, glass sheets, sawdust
-  for (const z of [-5.6, -4.6]) {
-    box(oak, 1.2, 0.08, 0.1, 13.9, 0.75, z);
-    for (const dx of [-0.45, 0.45]) {
-      const leg = box(oak, 0.06, 0.78, 0.06, 13.9 + dx, 0.38, z);
-      leg.rotation.z = dx > 0 ? -0.18 : 0.18;
-    }
-  }
-  box(brass, 0.12, 0.08, 2.4, 13.6, 0.83, -5.1);
-  box(oak, 0.1, 0.08, 2.2, 14.2, 0.83, -5.1);
-  const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.26, 0.7, 10), std(0x3a5a4a, 0.7));
-  bin.position.set(16.5, 0.35, -2.9);
-  group.add(bin);
-  for (let i = 0; i < 4; i++) {
-    const offcut = box(oak, 0.06, 0.5 + i * 0.1, 0.06, 16.4 + (i % 2) * 0.15, 0.75 + i * 0.04, -2.95 + (i > 1 ? 0.12 : -0.05));
-    offcut.rotation.z = (i - 1.5) * 0.15;
-  }
-  for (let i = 0; i < 4; i++) {
-    const frame = box(i % 2 ? brass : walnut, 1.2 - i * 0.12, 0.9 - i * 0.1, 0.06, 10, 0.48, -2.22 - i * 0.07);
-    frame.rotation.x = 0.1;
-  }
-  for (let i = 0; i < 3; i++) {
-    const pane = box(glass, 0.03, 1.4, 1.1, 5.3 + i * 0.06, 0.72, -7.1);
-    pane.rotation.z = -0.08;
-  }
-  for (const [x, z, w] of [[9.6, -4.9, 1.2], [7.1, -4.3, 0.8], [13.9, -4.1, 0.7]] as const) box(std(0xd8c39a, 1), w, 0.005, w * 0.6, x, 0.085, z);
-  box(std(0x8a7a5c, 0.9), 0.5, 0.5, 0.5, 6.0, 0.25, -7.4);
-  const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.5, 12), std(0xb08a58, 0.9));
-  roll.position.set(6.6, 0.75, -7.5);
-  group.add(roll);
-  // the keycard door and the corridor door get proper frames and transoms, not bare wall ends
-  for (const z of [-6.05, -3.55]) box(walnut, 0.42, 2.7, 0.1, 5, 1.35, z);
-  box(walnut, 0.42, 0.14, 2.6, 5, 2.73, -4.8);
-  box(std(0xe2dccf, 0.85), 0.3, 0.96, 2.4, 5, 3.28, -4.8);
-  for (const x of [13.05, 15.35]) box(walnut, 0.1, 2.7, 0.42, x, 1.35, -2);
-  box(walnut, 2.4, 0.14, 0.42, 14.2, 2.73, -2);
-  box(std(0xe2dccf, 0.85), 2.2, 0.96, 0.3, 14.2, 3.28, -2);
-  for (let i = 0; i < 4; i++) {
-    const lean = box(brass, 0.08, 1.5 - i * 0.12, 1.9 - i * 0.15, 16.3 - i * 0.2, 0.75, -4.6);
-    lean.rotation.z = 0.12;
-    const canvas = box(std(paint[(i * 3) % paint.length], 0.9), 0.04, 1.36 - i * 0.12, 1.76 - i * 0.15, 16.24 - i * 0.2, 0.75, -4.6);
-    canvas.rotation.z = 0.12;
-  }
-  box(steel, 0.8, 0.3, 0.6, 7.2, 1.1, -3.4);
-  const blade = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.03, 16), std(0xd0d4d6, 0.3, 0.8));
-  blade.rotation.x = Math.PI / 2;
-  blade.position.set(7.2, 1.45, -3.4);
-  group.add(blade);
-  box(walnut, 2.4, 0.06, 0.4, 12.8, 2.2, -7.5);
-  for (let i = 0; i < 5; i++) {
-    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.22, 10), std(paint[i], 0.6));
-    can.position.set(11.9 + i * 0.45, 2.34, -7.5);
-    group.add(can);
-  }
-  box(steel, 0.04, 0.9, 0.04, 10, 3.3, -6);
-  box(std(0x2f8f8a, 0.5), 0.6, 0.25, 0.6, 10, 2.8, -6);
-  placard('FRAMING', 'WORKSHOP', 2.4, 11, 2.9, -7.55, 0);
-  box(std(0x8a6a48, 0.9), 3.2, 1.5, 0.1, 8, 1.9, -7.56);
-  for (let i = 0; i < 5; i++) box(oak, 0.12, 2.4, 0.08, 12.6 + i * 0.25, 1.2, -7.5);
-  for (let i = 0; i < 6; i++) box(i % 2 ? steel : std(0xc8281e, 0.5), 0.08, 0.3 + (i % 3) * 0.15, 0.06, 6.9 + i * 0.42, 1.9, -7.48);
-  for (const [x, z] of [[15.5, 6], [15.9, -1.5]] as const) {
-    for (const dy of [0.3, 0.9]) box(std(0x7a5a3c, 0.9), x === 15.5 ? 2.02 : 0.92, 0.08, x === 15.5 ? 1.62 : 0.72, x, dy, z);
-  }
-  // the corridor: yellow lines straight from the service door to the vault door, tube lights, signs
-  const stripe = std(0xe0b429, 0.7);
-  for (const dz of [-1.3, 1.3]) box(stripe, 6.2, 0.012, 0.12, 14, 0.075, dz);
-  for (const x of [13, 16]) {
-    box(steel, 1.5, 0.06, 0.22, x, 3.68, 0);
-    box(opal, 1.4, 0.03, 0.16, x, 3.64, 0);
-  }
-  placard('VAULT', 'CLIMATE STORE  ·  65°F', 2.4, 11.22, 3.15, 0, Math.PI / 2);
-  const hazard = [std(0xe0b429, 0.6), std(0x1d1d1d, 0.6)];
-  for (const z of [-1.32, 1.32]) for (let i = 0; i < 8; i++) box(hazard[i % 2], 0.16, 0.42, 0.22, 11.3, 0.21 + i * 0.42, z);
-  // the vault: a heavy door standing open, racks of wrapped paintings, the climate unit
-  box(steel, 2.3, 2.9, 0.35, 9.85, 1.45, -1.62);
-  for (const dx of [-0.6, 0.6]) box(brass, 0.08, 1.8, 0.1, 9.85 + dx, 1.45, -1.42);
-  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.05, 6, 16), brass);
-  wheel.position.set(9.85, 1.45, -1.4);
-  group.add(wheel);
-  for (const dy of [-0.8, 0.8]) box(brass, 0.22, 0.22, 0.3, 10.95, 1.45 + dy, -1.5);
-  const clad = std(0x4f5a60, 0.45, 0.5);
-  box(clad, 5.6, 3.7, 0.05, 8, 1.85, 7.58);
-  box(clad, 0.05, 3.7, 9.4, 5.22, 1.85, 3.1);
-  for (const i of [0, 2]) {
-    box(steel, 1.6, 0.9, 1, 6.2 + i * 1.7, 0.45, 7);
-    for (let d = 0; d < 3; d++) box(brass, 0.4, 0.05, 0.03, 6.2 + i * 1.7, 0.2 + d * 0.28, 6.48);
-  }
-  painting(6.3, 1.25, 0.6, 1.2, 0.8, 'n');
-  box(std(0x9a7448, 0.9), 0.4, 1.6, 1.4, 5.45, 0.8, -1.1);
-  canvasFace((ctx) => { ctx.fillStyle = '#9a7448'; ctx.fillRect(0, 0, 512, ctx.canvas.height); ctx.fillStyle = '#1d1d1d'; ctx.font = 'bold 70px Arial'; ctx.textAlign = 'center'; ctx.fillText('FRAGILE', 256, ctx.canvas.height * 0.45); ctx.font = 'bold 36px Arial'; ctx.fillText('FINE ART · THIS WAY UP', 256, ctx.canvas.height * 0.8); }, 1.3, 1, 5.66, 0.9, -1.1, Math.PI / 2);
-  // a figure sculpture under a dust sheet: a flared hem, the shoulders and a raised arm showing through
-  const sheet = new THREE.MeshStandardMaterial({ color: eraGrade(0xece6d8), roughness: 0.95, flatShading: true });
-  for (const [geo, x, y, z, sx, sy, sz] of [
-    [new THREE.CylinderGeometry(0.34, 0.62, 1.1, 7), 0, 0.55, 0, 1, 1, 1],
-    [new THREE.IcosahedronGeometry(0.42, 0), 0, 1.25, 0, 1.1, 1.15, 0.8],
-    [new THREE.IcosahedronGeometry(0.22, 0), 0.06, 1.8, 0.04, 1, 1.15, 1],
-    [new THREE.IcosahedronGeometry(0.18, 0), -0.36, 1.6, 0.1, 0.8, 1.6, 0.8],
-  ] as const) {
-    const fold = new THREE.Mesh(geo, sheet);
-    fold.position.set(5.8 + x * 0.85, y * 0.85, 1.6 + z * 0.85);
-    fold.scale.set(sx * 0.85, sy * 0.85, sz * 0.85);
-    fold.rotation.y = 0.4;
-    group.add(fold);
-  }
-  for (const z of [-0.5, 2.3]) painting(5.3, 2.35, z, 1.3, 0.9, 'e');
-  // the prize: a small old master in a lit glass case at the end of the racks
-  box(brass, 1.04, 0.05, 0.84, 8, 0.97, 7.0);
-  painting(8, 1.45, 7.0, 0.62, 0.5, 'n');
-  box(glass, 0.94, 0.9, 0.74, 8, 1.45, 7.0);
-  box(brass, 0.98, 0.04, 0.78, 8, 1.92, 7.0);
-  box(warmGlow, 0.5, 0.06, 0.3, 8, 3.66, 6.6);
-  light(0xfff0c8, 10, 4.5, 8, 3.0, 6.3);
-  for (const dx of [-0.7, 0.7]) {
-    box(brass, 0.08, 0.95, 0.08, 8 + dx, 0.48, 6.1);
-    box(brass, 0.2, 0.04, 0.2, 8 + dx, 0.02, 6.1);
-  }
-  box(std(0x8a1f2b, 0.8), 1.4, 0.06, 0.06, 8, 0.86, 6.1); // a velvet rope in front of the case
-  placard('HARBOR NOCTURNE', 'J. VELDE · 1886', 1.5, 8, 2.75, 7.6, Math.PI);
-  // steel cladding ribs on the vault walls
-  for (const y of [0.5, 1.5, 2.5, 3.4]) {
-    box(steel, 5.9, 0.08, 0.05, 8, y, 7.6);
-    box(steel, 0.05, 0.08, 9.6, 5.25, y, 3);
-  }
-  for (const [x, z] of [[6.4, 5.5], [9.6, 5.5]] as const) {
-    for (let i = 0; i < 5; i++) box(std(i % 2 ? 0xd8cdb8 : paint[(i + Math.round(x)) % paint.length], 0.9), 0.7, 1.5, 0.06, x, 1.45, z - 1.6 + i * 0.8);
-    for (const dz of [-1.3, 0, 1.3]) painting(x < 8 ? 6.83 : 9.17, dz ? 1.45 : 2.05, z + dz, 1.1, dz ? 0.9 : 0.75, x < 8 ? 'e' : 'w');
-    for (const dz of [-1.2, 0.7]) {
-      const lean = box(walnut, 0.06, 0.8, 1.1, x < 8 ? 6.9 : 9.1, 0.4, z + dz);
-      lean.rotation.z = x < 8 ? -0.1 : 0.1;
-      const face = box(std(paint[(Math.round(dz * 10) + Math.round(x)) & 7], 0.9), 0.02, 0.7, 1.0, x < 8 ? 6.94 : 9.06, 0.4, z + dz);
-      face.rotation.z = x < 8 ? -0.1 : 0.1;
-    }
-    for (const dz of [-1, 1]) box(std(0x9a7448, 0.9), 0.7, 0.5, 1.4, x, 2.85, z + dz);
-  }
-  box(white, 1.2, 1.8, 0.6, 7, 0.9, -1.4);
-  for (let i = 0; i < 3; i++) box(screen, 0.2, 0.08, 0.02, 6.8 + i * 0.25, 1.5, -1.09);
-  placard('CLIMATE CONTROL', '65°F  ·  45% RH', 2.6, 8, 3.4, 7.6, Math.PI);
-  for (const z of [-0.5, 4]) {
-    box(steel, 1.5, 0.06, 0.22, 8, 3.68, z);
-    box(opal, 1.4, 0.03, 0.16, 8, 3.64, z);
-  }
-  // the loading room: a pallet of crated art and a hand truck
-  box(steel, 0.08, 1.3, 0.5, 13, 0.65, 6.5);
-  box(steel, 0.6, 0.06, 0.5, 13.3, 0.05, 6.5);
-  placard('LOADING', 'CRATES  ·  PALLETS', 2.4, 14, 2.8, 7.6, Math.PI);
+  // front desk and shop
+  sign('TIDELINE', 'ART GALLERY', 3.4, 1, -14.55, 3.3, -3, Math.PI / 2, { bg: '#f2ede2', fg: '#35322f', trim: '#8a6a4a' }, m.oakDark);
+  box(m.black, 0.4, 0.3, 0.45, -11, 1.27, -4.4); box(m.paper, 0.35, 0.05, 0.5, -11, 1.13, -3); box(m.paper, 0.3, 0.09, 0.25, -11, 1.15, -2.3);
+  const covers = ['#a8402c', '#35322f', '#d1922f', '#2c5f8a', '#e4e0d3', '#48705a'].map((c) => m.std(new THREE.Color(c).getHex(), 0.8));
+  for (let i = 0; i < 24; i++) box(covers[(i * 5) % 6], 0.03, 0.42, 0.3, -13.53, 0.5 + Math.floor(i / 8) * 0.6, -5.1 + (i % 8) * 0.6).rotation.z = -0.12;
+  for (let i = 0; i < 6; i++) { box(covers[i], 0.28, 0.05 + (i % 3) * 0.05, 0.36, -12.3 + i * 0.36, 0.98 + (i % 3) * 0.025, 1.5 + (i % 2) * 0.2); }
 
-  /* ---------------- upstairs ---------------- */
-  // the security office: the console with camera feeds, a chair, the ladder up to the hatch, a white tube light
-  box(steel, 0.4, 1.3, 3.2, 16.4, 5.55, -4.5);
-  const feeds = ['HALL', 'VAULT DOOR', 'CORRIDOR', 'LOADING', 'BALCONY', 'ENTRANCE'];
-  for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) {
-    const n = r * 3 + c;
-    box(screen, 0.02, 0.48, 0.95, 16.18, 5.25 + r * 0.6, -5.6 + c * 1.1);
-    canvasFace((ctx) => {
-      const w = 512;
-      const h = ctx.canvas.height;
-      ctx.fillStyle = '#123018';
-      ctx.fillRect(0, 0, w, h);
-      // a room seen from a ceiling camera: floor, back wall, a doorway, a plinth or crate, different per camera
-      ctx.fillStyle = '#1f4a2a';
-      ctx.beginPath(); ctx.moveTo(0, h); ctx.lineTo(w, h); ctx.lineTo(w * 0.78, h * 0.55); ctx.lineTo(w * 0.22, h * 0.55); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#2c6a3c';
-      ctx.fillRect(w * 0.22, h * 0.2, w * 0.56, h * 0.35);
-      ctx.fillStyle = '#0d2412';
-      ctx.fillRect(w * (0.3 + 0.12 * (n % 3)), h * 0.28, w * 0.12, h * 0.27);
-      ctx.fillStyle = '#5fbf7a';
-      ctx.fillRect(w * (0.62 - 0.1 * (n % 2)), h * 0.66, w * 0.1, h * 0.16);
-      ctx.fillStyle = '#c8ffd2';
-      ctx.font = 'bold 44px monospace';
-      ctx.fillText(`CAM ${n + 1} ${feeds[n]}`, 16, 52);
-      ctx.fillText('REC', w - 120, h - 20);
-    }, 0.9, 0.44, 16.16, 5.25 + r * 0.6, -5.6 + c * 1.1, -Math.PI / 2);
-  }
-  const seat = std(0x2a2a2a, 0.7);
-  box(seat, 0.6, 0.1, 0.6, 14.9, 4.5, -4.5);
-  box(seat, 0.1, 0.75, 0.6, 14.6, 4.9, -4.5);
-  box(steel, 0.08, 0.45, 0.08, 14.9, 4.25, -4.5);
-  for (const [dx, dz] of [[-0.28, 0], [0.28, 0], [0, -0.28], [0, 0.28]]) box(steel, dx ? 0.56 : 0.06, 0.05, dz ? 0.56 : 0.06, 14.9 + dx / 2, 4.04, -4.5 + dz / 2);
-  for (const x of [13.06, 15.44]) box(steel, 0.06, 0.4, 2.5, x, 7.85, -5.25);
-  for (const z of [-6.44, -4.06]) box(steel, 2.5, 0.4, 0.06, 14.25, 7.85, z);
-  for (const x of [13.6, 14.9]) box(steel, 0.06, 4.0, 0.06, x, 6.0, -6.6);
-  for (let y = 4.3; y < 8; y += 0.35) box(steel, 1.3, 0.04, 0.05, 14.25, y, -6.6);
-  placard('SECURITY', 'ROOF HATCH ABOVE', 2.4, 11.5, 6.6, -7.55, 0);
-  canvasFace((ctx) => {
-    const w = 512; const h = ctx.canvas.height;
-    ctx.fillStyle = '#e8e2cf'; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#2e4a6e'; ctx.lineWidth = 6;
-    ctx.strokeRect(20, 20, w - 40, h - 40);
-    ctx.strokeRect(20, 20, (w - 40) * 0.65, h - 40);
-    ctx.strokeRect(20 + (w - 40) * 0.65, 20 + (h - 40) * 0.5, (w - 40) * 0.35, (h - 40) * 0.5);
-    ctx.fillStyle = '#c8281e'; ctx.font = 'bold 28px Arial';
-    ctx.fillText('VAULT', 20 + (w - 40) * 0.7, 20 + (h - 40) * 0.8);
-    ctx.fillStyle = '#2e4a6e'; ctx.fillText('HALL', 60, h / 2);
-  }, 2, 1.1, 5.22, 6.0, -4.5, Math.PI / 2);
-  box(steel, 0.9, 1.9, 0.5, 6, 4.95, -7.6);
-  for (let i = 0; i < 4; i++) for (const dx of [-0.9, 0, 0.9]) {
-    box(brass, 0.3, 0.05, 0.04, 9.5 + dx, 4.25 + i * 0.32, -7.18);
-    box(white, 0.2, 0.08, 0.02, 9.5 + dx, 4.35 + i * 0.32, -7.18);
-  }
-  box(led, 0.05, 0.05, 0.02, 6.3, 5.4, -7.34);
-  box(std(0x2a2a2a, 0.6), 0.4, 0.5, 0.35, 11.3, 5.05, -2.1);
-  box(std(0x3b3b3b, 0.6), 0.6, 0.2, 0.45, 9.6, 4.9, -2.1);
-  box(steel, 1.6, 0.06, 0.24, 9, 7.6, -4.5);
-  box(opal, 1.5, 0.03, 0.18, 9, 7.56, -4.5);
-  light(0xf4f8ff, 9, 9, 10, 7.0, -4.5);
-  light(0x9cffc2, 3, 3, 15.6, 5.6, -4.5);
-  // the curator's office: a bookcase, a painting on an easel, a rug
-  box(walnut, 0.4, 2.2, 3, 16.4, 5.1, 4.5);
-  for (let i = 0; i < 3; i++) box(std([0x8a3a2e, 0x2e4a6e, 0xc9a55a][i], 0.8), 0.32, 0.3, 2.8, 16.2, 4.5 + i * 0.6, 4.5);
-  for (const dx of [-0.4, 0.4]) {
-    const leg = box(walnut, 0.06, 2, 0.06, 8 + dx, 5, 6);
-    leg.rotation.x = 0.12;
-  }
-  painting(8, 5.6, 6.1, 1.4, 1, 'n');
-  box(std(0x5c1f2b, 0.95), 6, 0.02, 4, 11, 4.03, 4);
-  light(0xfff0d0, 8, 9, 11, 7, 3.5);
+  // packing room: wrapped pictures, tape and paper
+  for (let i = 0; i < 4; i++) box(i % 2 ? m.paper : m.crate, 0.07, 1.2 + (i % 2) * 0.3, 1.4, 6.33 + i * 0.13, 0.68 + (i % 2) * 0.15, 5.4 + i * 0.05).rotation.z = 0.08;
+  cyl(m.paper, 0.16, 1.4, 10.6, 1.12, 6.6, 'x'); cyl(m.crate, 0.08, 0.06, 8.6, 0.99, 6.5); box(m.paper, 1.5, 0.03, 0.7, 9.8, 0.97, 0.9); box(m.black, 1.1, 0.05, 0.6, 9.8, 1.01, 0.9);
+  dressVault(room, { box, cyl, light, sign, turned, ...m });
+  // stencils on the shipping crates
+  face((ctx, w, h) => { fill(ctx, '#9a7448', 0, 0, w, h); ctx.fillStyle = '#3a2a1a'; ctx.textAlign = 'center'; ctx.font = `bold ${h * 0.3}px Arial`; ctx.fillText('FRAGILE', w / 2, h * 0.45, w * 0.8); ctx.fillText('FINE ART', w / 2, h * 0.82, w * 0.8); }, 1.5, 0.8, 16.6, 1, 5.47, Math.PI);
+  mergeStatic(room);
+}
 
-  /* ---------------- cameras ---------------- */
-  const camWhite = std(0xece8df, 0.45);
-  for (const [x, y, z, yaw] of [[-16.4, 3.4, 7.4, -0.75], [4.4, 3.2, -7.4, -0.25], [16.4, 3.2, -1.4, -0.5], [5.6, 3.2, 7.4, 0.75], [11.8, 3.2, 1.6, 0.5], [-3.4, 3.2, 7.4, 0.4]] as const) {
-    box(steel, 0.12, 0.45, 0.12, x, y + 0.3, z);
-    const cam = new THREE.Group();
-    cam.position.set(x, y, z);
-    cam.rotation.y = yaw * Math.PI;
-    cam.rotation.x = -0.35;
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.3, 0.8), camWhite);
-    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.06), std(0x111111, 0.2));
-    lens.position.z = 0.42;
-    const tally = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.07), led);
-    tally.position.set(0.1, 0.18, 0.3);
-    cam.add(body, lens, tally);
-    group.add(cam);
-  }
+/** The white hall, the neon room, the restoration studio and the balcony round the atrium */
+export function dressArtGalleryFirst(group: THREE.Group): void {
+  const room = frameOf(group, 'first');
+  const { box, cyl, light, face, sheet, tube, turned, track, picture, ...m } = furnish(room);
+  const top = S - 0.5, y = F; // under the rim of the great hall's shell
+  sheet(m.ceiling, [-18.64, 24.64, -6.64, 14.64], [...GALLERY_WELLS.second, [4.65, 24.64, 7.65, 14.64]], top);
+  sheet(m.oak, [-14.6, 24.64, -6.64, 14.64], [...GALLERY_WELLS.first, [4.65, 24.64, 7.65, 14.64], [-14.6, 4.35, 10.45, 14.64]], y + 0.015);
+  light(0xfff3e0, 15, 17, 11.5, y + 3.1, 0); light(0xfff3e0, 15, 17, 20.5, y + 3.1, 0); light(0xfff0d8, 8, 14, -12, y + 3.1, 1); light(0xf6f4ee, 10, 13, -5, y + 3.1, 12.6);
+  for (const z of [-4.6, 5]) track(16, z, 14, true, top);
+  picture(0, 3.2, 2.1); picture(1, 2.3, 2.3); picture(2, 3.6, 2.2); picture(3, 3.2, 2); picture(4, 3.2, 2);
+  turned(m.plaster, 21.6, y + 0.02, 4.6, [[0, 0], [0.5, 0.02], [0.62, 0.5], [0.4, 1], [0.2, 1.35], [0.34, 1.7], [0, 2]]);
 
-  /* ---------------- the roof ---------------- */
-  // skylights over the hall, a big yellow-curbed hatch with its lid laid open and a beacon, air handlers
-  for (const x of [-12, -6, 0]) {
-    box(steel, 3.8, 0.4, 3.8, x, 8.2, 1.5);
-    box(glass, 3.4, 0.05, 3.4, x, 8.42, 1.5);
-    for (const d of [-0.85, 0.85]) box(steel, 0.06, 0.08, 3.4, x + d, 8.44, 1.5);
-  }
-  const curb = std(0xe0b429, 0.6);
-  // a raised hatch box: a yellow curb with black chevrons, two yellow leaves folded open either side, ladder rails
-  // rising out of the dark shaft, and a beacon on a short mast
-  for (const x of [12.9, 15.6]) box(curb, 0.18, 0.6, 2.7, x, 8.3, -5.25);
-  for (const z of [-6.6, -3.9]) box(curb, 2.9, 0.6, 0.18, 14.25, 8.3, z);
-  for (let i = 0; i < 6; i++) for (const z of [-6.7, -3.8]) {
-    const band = box(hazard[1], 0.16, 0.62, 0.03, 13.1 + i * 0.46, 8.3, z);
-    band.rotation.z = 0.6;
-  }
-  box(std(0x111314, 0.9), 2.5, 0.02, 2.5, 14.25, 8.05, -5.25);
-  for (const side of [-1, 1]) {
-    // each leaf rests on its stay, folded back past upright to lie low, so it stays below the street's view
-    const leaf = box(curb, 1.3, 0.08, 2.6, 14.25 + side * 1.91, 8.93, -5.25);
-    leaf.rotation.z = side * 0.52;
-    const edge = box(steel, 1.3, 0.1, 0.12, 14.25 + side * 1.91, 8.93, -6.5);
-    edge.rotation.z = side * 0.52;
-    box(steel, 0.05, 0.45, 0.05, 14.25 + side * 2.3, 8.82, -4.2);
-  }
-  for (const x of [13.6, 14.9]) box(curb, 0.06, 1.1, 0.06, x, 8.85, -6.45);
-  box(curb, 1.36, 0.06, 0.06, 14.25, 9.4, -6.45);
-  box(steel, 0.08, 2.2, 0.08, 15.75, 9.1, -6.75);
-  box(beacon, 0.34, 0.34, 0.34, 15.75, 10.3, -6.75);
-  light(0xff4030, 3, 6, 15.75, 10.3, -6.4);
-  placard('ROOF HATCH', 'SECURITY BELOW', 2.4, 14.25, 8.3, -3.73, 0);
-  const unit = std(0xc4c9c6, 0.55, 0.25);
-  const grille = std(0x3a3f42, 0.7);
-  const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 2.2, 16), std(0x8fa3a3, 0.7, 0.3));
-  tank.position.set(11.5, 9.4, 4.5);
-  group.add(tank);
-  for (const [dx, dz] of [[-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8], [0.8, 0.8]]) box(steel, 0.1, 0.4, 0.1, 11.5 + dx, 8.2, 4.5 + dz);
-  for (const [x, z] of [[2, 6], [-9, 6], [16, 3]]) {
-    const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 1, 10), steel);
-    vent.position.set(x, 8.5, z);
-    group.add(vent);
-  }
-  void unit;
-  for (const [x, z] of [[6, -5], [9, 5], [4, 5.5]]) {
-    box(grille, 1.6, 0.04, 1.2, x, 9.32, z);
-    box(grille, 0.04, 0.8, 1.3, x - 1.22, 8.65, z);
-  }
+  face((ctx, w, h) => { fill(ctx, '#f2ede2', 0, 0, w, h); ctx.fillStyle = '#35322f'; ctx.font = `bold ${h * 0.2}px Arial`; ctx.fillText('HARBOR LIGHT', w * 0.04, h * 0.42); ctx.font = `${h * 0.1}px Arial`; ctx.fillText('New paintings, winter 1986', w * 0.04, h * 0.6); fill(ctx, '#a8402c', w * 0.04, h * 0.7, w * 0.2, h * 0.02); }, 3, 1.4, 17.815, y + 1.9, 2.6, -Math.PI / 2);
 
-  /* ---------------- lighting ---------------- */
-  for (const [x, z] of [[-12, -1], [-5, -1], [1, 3]]) light(0xfff2dc, 26, 15, x, 6.8, z);
-  for (const x of [-14, -8, -2]) light(0xffe6c0, 6, 7, x, 3.5, -6.8);
-  light(0xd8ecff, 10, 10, 14, 3.2, 0);
-  light(0xd8ecff, 10, 10, 8, 3.2, 2.5);
-  light(0xfff0d0, 8, 10, 11, 3.2, -5);
-  light(0xfff0d0, 6, 9, 14, 3, 5);
+  // neon room: black box, and one long drawing in light that runs along the walls
+  const dark: Rect = [4.65, 24.64, 7.65, 14.64], night = m.std(0x17161a, 0.95);
+  sheet(night, dark, [], top); sheet(night, dark, [], y + 0.015);
+  const wall = (x0: number, x1: number, z0: number, z1: number, lo = 0) => box(night, Math.max(0.03, x1 - x0), top - y - lo, Math.max(0.03, z1 - z0), (x0 + x1) / 2, (y + lo + top) / 2, (z0 + z1) / 2);
+  wall(4.65, 14, 7.66, 7.66); wall(17, 24.62, 7.66, 7.66); wall(24.62, 24.62, 7.66, 14.62); wall(4.65, 11.2, 14.62, 14.62); wall(14.8, 24.62, 14.62, 14.62); wall(11.2, 14.8, 14.62, 14.62, 3); wall(4.66, 4.66, 10.15, 11.6); wall(4.66, 4.66, 13.6, 14.62);
+  for (const [z0, z1] of [[7.66, 10.15], [11.6, 13.6]]) box(m.charcoal, 0.3, top - y - 3, z1 - z0, 4.5, (y + 3 + top) / 2, (z0 + z1) / 2);
+  box(m.charcoal, 3, top - y - 3, 0.3, 15.5, (y + 3 + top) / 2, 7.5);
+  const rose = m.glow(0xffb0a0, 0xff4a3c, 1.7, 2), amber = m.glow(0xffe0a8, 0xffa030, 1.6, 1.9);
+  const wave = (mat: THREE.Material, from: number, to: number, z: number, lift: number, swing: number) =>
+    tube(mat, Array.from({ length: 15 }, (_, i): Point => [from + ((to - from) * i) / 14, y + lift + Math.sin(i * 0.95) * swing, z]), 0.035, false, 90);
+  wave(rose, 5.2, 13.6, 7.76, 2.2, 0.7); wave(amber, 5.2, 13.6, 7.76, 2.5, 0.35); wave(rose, 17.4, 24.2, 7.76, 2.1, 0.6); wave(amber, 15.2, 24.2, 14.5, 2.3, 0.8);
+  ([[8.8, 10.6, -1], [18.4, 12.8, -1], [21.8, 9.4, 1]] as const).forEach(([x, z, out], i) => tube(i % 2 ? rose : amber, Array.from({ length: 24 }, (_, k): Point => [x + out * 0.03, y + 1.6 + Math.sin((k / 24) * Math.PI * 2) * 0.85, z + Math.cos((k / 24) * Math.PI * 2) * 0.95]), 0.035, true, 64));
+  light(0xff6a50, 13, 7, 9.5, y + 3, 9.8); light(0xffa050, 13, 7, 20, y + 3, 11.2);
+
+  // restoration studio: a picture on the easel, lamps, jars and brushes
+  sheet(m.stone, [-14.6, 4.35, 10.45, 14.64], [], y + 0.015);
+  for (const x of [-9, -1.5]) box(m.strip, 4.5, 0.04, 0.14, x, top - 0.03, 12.6);
+  const lean = (mat: THREE.Material, w: number, h: number, d: number, x: number, up: number, z: number) => { box(mat, w, h, d, x, y + up, z).rotation.x = -0.14; };
+  for (const x of [-11.5, -10.3]) lean(m.oakDark, 0.07, 2.3, 0.07, x, 1.15, 14.1);
+  lean(m.oakDark, 1.5, 0.08, 0.16, -10.9, 0.85, 14); lean(m.black, 1.7, 1.2, 0.05, -10.9, 1.5, 14);
+  face((ctx, w, h) => { PICTURES[8](ctx, w, h); fill(ctx, 'rgba(240,235,222,.85)', w * 0.62, 0, w * 0.38, h); }, 1.6, 1.1, -10.9, y + 1.5, 13.94, Math.PI);
+  box(m.paper, 1.9, 0.02, 1, -6.9, y + 0.97, 13.4); box(m.black, 1.3, 0.05, 0.8, -6.9, y + 1, 13.4);
+  tube(m.black, [[-4.8, y + 0.95, 13.8], [-4.9, y + 1.6, 13.8], [-5.5, y + 1.75, 13.5]], 0.025); turned(m.steel, -5.55, y + 1.6, 13.5, [[0.18, 0], [0.06, 0.18]]); cyl(m.strip, 0.15, 0.02, -5.55, y + 1.61, 13.5);
+  const jars = [m.steel, m.crate, m.paper, m.std(0xa8402c, 0.5), m.std(0x2c5f8a, 0.5)];
+  for (let i = 0; i < 12; i++) cyl(jars[i % 5], 0.06 + (i % 3) * 0.015, 0.16 + (i % 4) * 0.05, -1 + i * 0.25, y + 1.05 + (i % 4) * 0.025, 13.8 + (i % 2) * 0.22);
+  for (let i = 0; i < 5; i++) box(m.black, 1.2, 0.02, 0.02, -15.5, y + 0.2 + i * 0.17, 13.19);
+  mergeStatic(room);
+}
+
+/** The great hall over the water, the director's office and the security room */
+export function dressArtGallerySecond(group: THREE.Group): void {
+  const room = frameOf(group, 'second');
+  const { box, cyl, light, face, sheet, tube, turned, track, picture, ...m } = furnish(room);
+  const top = R - 0.37, y = S, lights = [12.2, 16.4, 20.6];
+  // daylight comes through long panels under the roof lights
+  sheet(m.ceiling, [-13.64, 9.64, -8.64, 24.64], [...GALLERY_WELLS.roof, ...lights.map((z): Rect => [-10, 6, z - 0.7, z + 0.7])], top);
+  for (const z of lights) { box(m.sky, 16, 0.02, 1.4, -2, top + 0.02, z); for (let x = -6; x < 6; x += 4) box(m.plaster, 0.06, 0.06, 1.4, x, top, z); }
+  sheet(m.oak, [-13.64, 9.64, -8.64, 24.64], GALLERY_WELLS.second, y + 0.015);
+  light(0xfff6e6, 17, 19, -6, y + 3.1, 14.2); light(0xfff6e6, 17, 19, 2, y + 3.1, 21.6); light(0xfff0d8, 10, 14, 5, y + 3.1, 5); light(0xe8eef2, 5, 9, -11.6, y + 3.1, -3);
+  track(-2, 23, 20, true, top); track(8, 17.5, 11, false, top);
+  picture(5, 4.2, 2.3); picture(6, 4.2, 2.3); picture(7, 5, 2.8); picture(8, 3.6, 2.3); picture(9, 3.2, 2.3);
+  // on the centre plinth: a tall bronze ring
+  tube(m.bronze, Array.from({ length: 20 }, (_, i): Point => { const a = (i / 20) * Math.PI * 2; return [-4.4 + Math.cos(a) * 0.6, y + 1.85 + Math.sin(a) * 0.9, 20.6 + Math.sin(a * 2) * 0.22]; }), 0.13, true, 80).castShadow = true;
+
+  dressOffice(room, y, { box, cyl, light, face, turned, ...m });
+  // security room: a wall of screens over the console
+  box(m.black, 0.12, 1.5, 3.8, -13.55, y + 1.95, -4);
+  for (let i = 0; i < 8; i++) face((ctx, w, h) => {
+    fill(ctx, '#0d1614', 0, 0, w, h);
+    ctx.strokeStyle = '#86b8a4'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(0, h * 0.9); ctx.lineTo(w * 0.3, h * 0.5); ctx.lineTo(w * (0.6 + (i % 3) * 0.08), h * 0.5); ctx.lineTo(w, h * 0.92); ctx.moveTo(w * 0.3, h * 0.5); ctx.lineTo(w * 0.3, 0); ctx.stroke();
+    fill(ctx, '#5c8878', w * (0.4 + (i % 2) * 0.14), h * 0.18, w * 0.13, h * 0.2);
+    ctx.fillStyle = '#cfe8dc'; ctx.font = `${h * 0.13}px monospace`; ctx.fillText(`CAM ${i + 1}`, 14, h * 0.16);
+  }, 0.84, 0.62, -13.48, y + 1.6 + Math.floor(i / 4) * 0.7, -5.38 + (i % 4) * 0.92, Math.PI / 2, true);
+  for (let i = 0; i < 3; i++) box(m.black, 0.3, 0.03, 0.6, -12.85, y + 0.97, -5.2 + i * 1.2);
+  box(m.charcoal, 0.6, 0.1, 0.6, -11.6, y + 0.5, -4); box(m.charcoal, 0.1, 0.7, 0.6, -11.3, y + 0.9, -4); cyl(m.steel, 0.04, 0.45, -11.6, y + 0.23, -4); cyl(m.black, 0.3, 0.05, -11.6, y + 0.05, -4);
+  mergeStatic(room);
 }

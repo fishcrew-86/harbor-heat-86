@@ -1,7 +1,7 @@
 import { SavedSession } from '../sim/savedSession';
 import { HEIST_LOCKDOWN_SEC } from '../sim/sharedHeists';
 import type { AgentHarness } from './agentHarness';
-import { coop, type CoopRoom } from './coopRoom';
+import { coop, lend, type CoopRoom } from './coopRoom';
 
 /** How long a robbed place stays shut when friends reload, sleep or join late (#25) */
 
@@ -16,6 +16,7 @@ function standAt(h: AgentHarness, id: string) {
   const me = h.sim.getLocalAgent();
   me.vehicleId = null;
   me.masked = true;
+  if (node.requiredTool) lend(h, node.requiredTool);
   h.cheatTeleport(node.x, node.z, node.baseY);
   return node;
 }
@@ -41,8 +42,8 @@ export const crewHeistScenarios: { name: string; run: () => void }[] = [
       const session = room.click(a, (sim) => new SavedSession(sim));
       room.click(a, () => session.start());
       room.recount(a);
-      const node = rob(room, a, 'heist_apt_breach');
-      earned(a, node.rewardValue);
+      const node = rob(room, a, 'heist_synchem_lab');
+      earned(a, 0, ['cyber_stash']);
       room.click(a, () => session.leave());
       const storage = room.leave(a);
       room.tick(10);
@@ -65,8 +66,8 @@ export const crewHeistScenarios: { name: string; run: () => void }[] = [
     run: coop('server', (room, earned) => {
       const a = room.join('a', { delayMs: 40 }), b = room.join('b', { delayMs: 40 }), c = room.join('c', { delayMs: 40 });
       room.tick(0.3);
-      const node = rob(room, a, 'heist_apt_breach');
-      earned(a, node.rewardValue);
+      const node = rob(room, a, 'heist_synchem_lab');
+      earned(a, 0, ['cyber_stash']);
       room.tick(0.5);
       const same = (when: string) => {
         const all = [a, b, c].map((h) => left(h, node.id));
