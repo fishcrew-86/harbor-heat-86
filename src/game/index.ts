@@ -60,7 +60,7 @@ import { HoldRing } from './render/holdRing';
 import { CriticalHud } from './render/criticalHud';
 import { cuffingOfficers, kneelBeside, wristsBehind } from './sim/critical';
 import { maskHoldView, MaskUpFx } from './render/maskUpFx';
-import { handsOnMask } from './sim/maskUp';
+import { handsBusy } from './sim/maskUp';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
 import { revsAtSpeed, type RunningEngine } from './audio/engineSound';
 import { RadioDisplay } from './render/radioDisplay';
@@ -572,7 +572,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const updateMaskUp = () => {
     const me = poses.agent(sim.getLocalAgent(), true);
     maskUpFx.update(me.maskUp, cameraRig.camera, cameraRig.isFirstPersonInterior && !me.vehicleId && !cameraRig.carryingBulk, sim.career.bayIndex);
-    holdRing.update(overlaysVisible ? maskHoldView(me.maskUp) ?? sim.helpUp.view() : null);
+    holdRing.update(!overlaysVisible ? null : maskHoldView(me.maskUp) ?? (menuOpen() ? null : sim.holdView()));
   };
   const placementPreviewMesh = new PlacementPreviewRenderer(scene);
   let overlaysVisible = true;
@@ -1258,9 +1258,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     glassFx.update(sim.glass, sim.elapsedSec, snap.localAgent.pos, camPos);
     heistFx.update(sim.elapsedSec, snap.localAgent);
     feedbackFx.update(drawnSnap, sim.elapsedSec, itemRigs, vehicleRigs, camPos);
-    // what you carry is put away while both hands are on the mask
+    // what you carry is put away while both hands are busy
     const inHand = snap.localAgent.slots[snap.localAgent.activeSlot];
-    const inHandRig = inHand !== null && !bulkIds.has(inHand) && handsOnMask(snap.localAgent) ? itemRigs.get(inHand) : undefined;
+    const inHandRig = inHand !== null && !bulkIds.has(inHand) && handsBusy(snap.localAgent) ? itemRigs.get(inHand) : undefined;
     if (inHandRig) inHandRig.root.visible = false;
     // Crosshair, shot tracers/flash/sparks/sound
     gunFx.update(snap, sim.elapsedSec, itemRigs, overlaysVisible && !snap.localAgent.vehicleId && !gps.open && !menuOpen() && !cameraRig.debugPreset && !cameraRig.freePose);

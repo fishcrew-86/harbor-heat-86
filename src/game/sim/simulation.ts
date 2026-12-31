@@ -169,7 +169,7 @@ import { CarRadio, type RadioNow } from './carRadio';
 import { coopDeliverySplit, nearbyFishingBuddies, passengersAboard } from './coopLoops';
 import { recordCleanTake, recordHeatEscape, recordReturnLoad, recordScoreMemory, recordStuntMemory } from './worldMemory';
 import { isWallItem, passesOver, wallSpot } from './wallPlacement';
-import { handsOnMask, startMaskUp, stepMaskUp } from './maskUp';
+import { handsBusy, startMaskUp, stepMaskUp } from './maskUp';
 import { RideAlong } from './rideAlong';
 import { CrewChat } from './crewChat';
 import { CAR_THEFT, CHOP_PIN, carsToTow, chopPay, chopPinDone, civilianCarName, isTrafficTheft, stolenCarId, trafficInReach } from './carTheft';
@@ -324,7 +324,6 @@ export interface SimSnapshot {
   /** The item screen that's open (#542) */
   screen: ScreenView | null;
   /** 0..1 while [E] is held to take a held-up person's wallet (#380); null otherwise */
-  robProgress: number | null;
   /** The Gem Exchange robbery (#558), its warning's countdown when you are near, and whether your drill is on the safe */
   store: StoreState;
   storeAlarmSec: number | null;
@@ -1521,6 +1520,13 @@ export class GameSimulation {
   private victimInReach(local: AgentState): Pedestrian | null {
     if ((!this.armedOnFoot(local) && !this.holdingBat(local)) || !local.masked) return null;
     return this.population?.people.find((p) => p.state === 'heldUp' && this.apart(p.pos, local.pos) <= HOLD_UP.reach) ?? null;
+  }
+
+  /** The [E] hold under way, for the ring: a wallet, a till, a store heist's job or a friend you are helping up */
+  public holdView(): { part: number; left: number; label: string } | null {
+    const rob = this.robHold && { sec: this.robHold.sec, need: HOLD_UP.takeSec, label: 'Taking the wallet' };
+    const hold = rob || this.robbery.holding || this.stickUps.holding;
+    return hold ? { part: Math.min(1, hold.sec / hold.need), left: hold.need - hold.sec, label: hold.label.toUpperCase() } : this.helpUp.view();
   }
 
   /**
@@ -3620,7 +3626,7 @@ export class GameSimulation {
         local.masked ? 'gold' : 'info'
       );
     }
-    if (handsOnMask(local)) local.reload = undefined;
+    if (handsBusy(local)) local.reload = undefined;
     if (!local.masked && !local.maskUp && (input.aim || input.fireSidearm) && this.armedOnFoot(local)
         && !this.placementPreview?.active && this.elapsedSec - this.maskHintSec > 6) {
       this.maskHintSec = this.elapsedSec;
@@ -3653,7 +3659,7 @@ export class GameSimulation {
       if (input.drop) this.hideoutTogglePlacementSnap();
       if (input.interact || input.fireSidearm) this.hideoutConfirmPlacement();
     } else {
-      if (input.recover && local.masked && !local.vehicleId && !handsOnMask(local)) this.startReload(local);
+      if (input.recover && local.masked && !local.vehicleId && !handsBusy(local)) this.startReload(local);
       if (input.recover && this.wreckedBoat()) this.liftFromWreck(local);
       if (input.recover) this.towWreckedPlane();
       const flying = local.vehicleId ? this.vehicles.find((v) => v.id === local.vehicleId && VEHICLE_ARCHETYPES[v.archetype].air) : undefined;
@@ -3696,6 +3702,8 @@ export class GameSimulation {
       this.stickUps.step(dt, { pos: local.pos, gunmen: this.gunmen(local), interactHeld: input.interactHeld, walls: this.staticColliders, tills: this.tills, tools: { hasLockpick: local.utilityBelt.lockpick, hasCrowbar: local.utilityBelt.crowbar } });
     }
 
+    local.holdingUse = this.holdView() !== null || undefined;
+
     if (input.trade) {
       this.handleLocalHandOff(local);
     }
@@ -3732,14 +3740,14 @@ export class GameSimulation {
       }
     }
 
-    if (input.toggleSuppressor && local.masked && !local.vehicleId && !handsOnMask(local)) this.toggleSuppressor(local);
+    if (input.toggleSuppressor && local.masked && !local.vehicleId && !handsBusy(local)) this.toggleSuppressor(local);
     this.stepReload(local, dt);
     const inHand = getActiveItem(local, this.items);
     if (input.fireSidearm && inHand && isBat(inHand.kind) && !local.vehicleId && !this.placementPreview?.active && local.shootCooldown <= 0) {
       this.handleSwingBat(local);
     }
     const holdingFire = Boolean(input.fireHeld && inHand?.ammo && isGun(inHand.kind) && GUNS[inHand.kind].fire === 'auto');
-    if (!local.masked || handsOnMask(local) || local.vehicleId || this.placementPreview?.active || local.reload) {
+    if (!local.masked || handsBusy(local) || local.vehicleId || this.placementPreview?.active || local.reload) {
       this.fireBufferSec = 0;
     } else if (input.fireSidearm || holdingFire) {
       // a click is remembered for a moment; a held trigger stops with the button
@@ -4244,7 +4252,8 @@ export class GameSimulation {
         heat: this.career.heat,
         masked: local.masked,
         maskUp: local.maskUp && { ...local.maskUp },
-        aiming: Boolean(!lv && input?.aim && shown && isGun(shown.kind)),
+        holdingUse: local.holdingUse,
+        aiming: Boolean(!lv && input?.aim && shown && isGun(shown.kind) && !handsBusy(local)),
         carryingBulk: Boolean(!lv && activeItem && activeItem.category === 'bulk'),
         heldKind: (!lv && shown?.kind) || undefined,
         heldSuppressed: (!lv && shown?.suppressor === 'fitted') || undefined,
@@ -6527,7 +6536,6 @@ export class GameSimulation {
       currentDistrict: getDistrictAt(this.city, local.pos.x, local.pos.z),
       inOutskirts: isInOutskirts(this.city, local.pos.z),
       contextPrompt: this.computeContextPrompt(local),
-      robProgress: this.robHold ? Math.min(1, this.robHold.sec / HOLD_UP.takeSec) : (this.robbery.progress ?? this.stickUps.progress),
       store: this.robbery.state,
       storeAlarmSec: this.robbery.countdown(local),
       drillOut: this.robbery.drillOut,
