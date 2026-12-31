@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { AgentState } from '../data/types';
 import type { Pedestrian } from '../sim/pedestrians';
 import type { Perception } from '../sim/perception';
+import type { StaffAlert } from '../sim/securityCameras';
 
 /** Depth-tested so a witness behind a wall doesn't give away their location. */
 export class WitnessMarkers extends THREE.Group {
@@ -40,16 +41,16 @@ export class WitnessMarkers extends THREE.Group {
     return material;
   }
 
-  update(sense: Perception, people: readonly Pedestrian[], agents: AgentState[], eye: THREE.Vector3) {
+  update(sense: Perception, people: readonly Pedestrian[], agents: AgentState[], eye: THREE.Vector3, staff: readonly StaffAlert[] = []) {
     let count = 0;
-    const show = (w: Pedestrian | AgentState) => {
+    const show = (w: Pedestrian | AgentState, alert?: StaffAlert) => {
       const call = 'state' in w ? w.call : undefined;
-      const level = sense.suspicion(w);
-      if (!call && !level) return;
+      const level = alert ? alert.level : sense.suspicion(w);
+      if (!call && !alert && !level) return;
       const { x, y, z } = w.pos;
       const range = Math.hypot(x-eye.x, y-eye.y, z-eye.z);
       if (range > 65) return;
-      const label = call ? (call.run ? '!' : '☎') : level === 1 ? '!' : '?';
+      const label = alert ? alert.label : call ? (call.run ? '!' : '☎') : level === 1 ? '!' : '?';
       const badge = this.badge(label, Math.ceil(20*(call ? call.remaining/10 : level)));
       if (!this.sprites[count]) {
         const sprite = new THREE.Sprite(badge);
@@ -65,6 +66,7 @@ export class WitnessMarkers extends THREE.Group {
     };
     for (const p of people) show(p);
     for (const a of agents) if (a.isPolice) show(a);
+    for (const s of staff) show(s.body, s);
     for (let i=count; i<this.sprites.length; i++) this.sprites[i].visible = false;
   }
 

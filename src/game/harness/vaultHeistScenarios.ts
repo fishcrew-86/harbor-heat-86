@@ -306,12 +306,15 @@ export const vaultHeistScenarios: { name: string; run: (h: AgentHarness) => void
         return g.me.pos.y < 6;
       };
       for (const chained of WAYS_IN) {
+        // Scout the entrances in plain sight, masking only for the cut (#801).
+        g.me.masked = false;
         g.night(seedWith(id, (p) => p.chained === chained));
         for (const [way, [out, inside]] of Object.entries(ways)) {
           const open = go(out, inside);
           expect(open === (way !== chained), `chained ${chained}: in by the ${way} ${open}`);
         }
         expect(drop() === (chained !== 'roof'), `chained ${chained}: in by the roof`);
+        g.me.masked = true;
         // it says why, and what helps
         const at = g.places.chains[chained];
         if (chained === 'roof') { const e = g.sim.city.sites.find((x) => x.id === g.def.buildingId)!.nodes.roof_entry; g.me.pos = { x: e.x, y: e.baseY!, z: e.z }; g.face(at); } else g.beside(at, 0, 1.2);
@@ -321,6 +324,7 @@ export const vaultHeistScenarios: { name: string; run: (h: AgentHarness) => void
         g.me.utilityBelt.cutters = true;
         g.hold(VAULT.chainSec + 0.1);
         expect(g.s.chainOff, 'cutters take it off');
+        g.me.masked = false;
         expect(chained === 'roof' ? drop() : go(...ways[chained]), `then the ${chained} is open`);
         // out through it with the chain on
         if (chained !== 'roof') {
