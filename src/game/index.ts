@@ -1,3 +1,4 @@
+import { PassengerCargo } from './render/passengerCargo';
 import { curfewLight, inCurfew } from './data/curfew';
 import { createCoastGuardVisuals } from './render/coastGuardVisuals';
 import { createHeatLadderVisuals } from './render/heatLadderVisuals';
@@ -538,6 +539,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   // Corner GPS minimap with the road route to the pinned waypoint; [M] expands it to the full city (ADR-011)
   const gps = new GpsMinimap(container, sim.city, (point) => sim.pinOnMap(point), hud.gpsCorner);
   // Crew chat [Enter] and quick calls [Y] (#760): the box has the keyboard while it is open
+  const passengerCargo = new PassengerCargo(container, sim.rideAlong, sim.roomSync);
+  hud.phone.onPreview = (label) => {
+    if (hud.phoneOpen && sim.roomSync.peers.size) sim.roomSync.sendNews(sim.getLocalAgent().name + ' is looking at ' + label);
+  };
   const bustHud = new BustHud(container);
   const cabMesh = new QuickCabMesh(scene);
   const crewHud = new CrewChatHud(container, (text) => sim.crewChat.say(text), () => {
@@ -833,6 +838,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         e.preventDefault();
         keys.add(code);
       }
+      return;
+    }
+    if (!hud.isAnyModalBlockingPointer() && passengerCargo.key(code, e.repeat)) {
+      e.preventDefault();
       return;
     }
     // the quick-call row takes its number keys before the hand slots do
@@ -1504,6 +1513,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     if ((menuOpen() || gps.open) && !sim.cashGifts.prompt?.staged) sim.cashGifts.close();
     cashPrompt.update(sim.cashGifts.view());
     crackerBoard.update(sim.lockedCrates.showing(), sim.elapsedSec, snap.localAgent.pos, sim.lockedCrates.ready(snap.localAgent));
+    passengerCargo.update(overlaysVisible && !gps.open && !menuOpen());
     crewHud.update(dt, sim.crewChat.lines, sim.crewChat.pings, cameraRig.camera, snap.localVehicle?.pos ?? snap.localAgent.pos, overlaysVisible && !gps.open);
     textToast.update(snap, sim.elapsedSec, hud.phoneOpen);
     pauseMenu.update();

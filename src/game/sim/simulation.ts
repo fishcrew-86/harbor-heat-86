@@ -881,6 +881,7 @@ export class GameSimulation {
         onPlaced: (peerId, items) => this.sharedPlaced.hear(peerId, items),
         onCrewSay: (peerId, text, n) => this.crewChat.hearSay(peerId, text, n),
         onCrewPing: (peerId, call, at, n) => this.crewChat.hearPing(peerId, call, at, n),
+        onCargoSwap: (peer, swap) => this.rideAlong.swapCargo(peer, swap, this.getLocalVehicle(), this.items),
         onCoopDrop: (peerId) => {
           const aboard = this.roomSync.peers.get(peerId)?.riding?.driverId === this.roomSync.peerId;
           const me = this.getLocalAgent();
@@ -4348,6 +4349,7 @@ export class GameSimulation {
         this.career.activeSmuggleRun &&
         lv.trunkSlots.some((id) => this.items.some((it) => it.id === id && it.kind === 'smuggle_crate' && !it.consumed))
     );
+    const cargo = this.rideAlong.cargo(lv, this.items);
     this.roomSync.broadcastState(
       {
         name: local.name,
@@ -4382,7 +4384,7 @@ export class GameSimulation {
         ...this.sharedPolice.news(local, this.agents, this.vehicles, this.elapsedSec, (id) => this.crewOnFoot.leftCar(id) || id === this.frontRaid.carId),
         ...this.sharedOfficers.news(local, this.agents, this.elapsedSec, (id) => this.crewOnFoot.isOut(id) || isRaidCrew(id)),
         ...ladderNews(this.policeResponse.roadblocks, this.helicopter),
-        car: lv ? { color: lv.color, accent: lv.accentColor, ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, damaged: false, ...tellHealth(lv), ...(lv.flats ? { flats: lv.flats } : {}), ...(hasCrate ? { hasCrate: true } : {}), ...this.carNoise.news(lv) } : undefined,
+        car: lv ? { color: lv.color, accent: lv.accentColor, ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, damaged: false, ...tellHealth(lv), ...(lv.flats ? { flats: lv.flats } : {}), ...(hasCrate ? { hasCrate: true } : {}), ...(cargo ? { cargo } : {}), ...this.carNoise.news(lv) } : undefined,
         radio: lv ? this.carRadio.now() ?? undefined : undefined,
         town: this.townTime.news(this.townClock),
         fallen: this.knockdown.state && !this.knockdown.state.rise ? fallenPose(this.knockdown.state.ragdoll, local.pos) : undefined,

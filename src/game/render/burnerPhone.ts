@@ -171,11 +171,38 @@ export class BurnerPhone {
   private selected = 0;
   private previous = '';
   private homeFocus = 'Jobly';
+  onPreview?: (label: string) => void;
+  private highlighting = '';
+  private previewTimer?: number;
+  private restoringFocus = false;
+
+  /** A deliberate hover or keyboard highlight shares a suggestion, never a job acceptance or GPS change. */
+  private highlight(button?: HTMLButtonElement | null) {
+    const action = button?.dataset.action ?? '';
+    if (action === this.highlighting) return;
+    this.highlighting = action;
+    window.clearTimeout(this.previewTimer);
+    let label = '';
+    if (action.startsWith('freight-')) label = FREIGHT_JOBS[Number(action.slice(8))]?.title;
+    if (action.startsWith('getaway-accept-')) label = 'Getaway: ' + button?.querySelector('span')?.textContent;
+    if (action.startsWith('score-')) label = 'Heist: ' + this.city.heistNodes[Number(action.slice(6))].name;
+    if (action.startsWith('task')) {
+      const entry = journal(this.current, this.city)[Number(action.slice(4))];
+      if (entry?.title === 'Heist') label = entry.detail;
+    }
+    if (label) this.previewTimer = window.setTimeout(() => this.onPreview?.(label.slice(0, 100)), 650);
+  }
+
   private pressing = false;
   private readonly fleet = new FleetApp();
 
   constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onFleet' | 'onCancelJob' | 'onStreetOrder' | 'onTexts' | 'onGetaway' | 'onTrial'>, close: () => void) {
     this.menu = new PhoneMenu(actions, close);
+    root.addEventListener('focusin', e => {
+      if (!this.restoringFocus) this.highlight((e.target as Element).closest('button'));
+    });
+    root.addEventListener('pointermove', e => this.highlight((e.target as Element).closest('button')));
+    root.addEventListener('pointerleave', () => this.highlight());
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-label', 'Burner phone');
     // a redraw between press and release would swallow the click
@@ -185,6 +212,10 @@ export class BurnerPhone {
       const action = (e.target as Element).closest('button')?.dataset.action;
       if (!action) return;
       if (action === 'close') return close();
+      if (action.startsWith('score-')) {
+        const node = city.heistNodes[Number(action.slice(6))];
+        return this.menu.map({ label: node.name, x: node.x, z: node.z });
+      }
       if (action === 'back') this.menu.app = undefined;
       else if (action.startsWith('cab-')) {
         actions.onTaxi(action.slice(4) as TaxiAction);
@@ -298,6 +329,7 @@ export class BurnerPhone {
 
   update(s: SimSnapshot, reset = false) {
     if (this.pressing && !reset) return;
+    if (reset) this.highlight();
     this.current = s;
     const c = s.career;
     const app = this.menu.app;
@@ -362,6 +394,9 @@ export class BurnerPhone {
         </header>
         <p>Night pay +${CURFEW_BONUS}%${inCurfew(hour) ? ' (included)' : ', 22:00–05:00'}. Damage and delays cut pay.${supplied ? ` Town supply ${supplied} today (included).` : ''}${job ? '<br>Press another run twice to swap.' : ''}</p>
         ${rows}
+        <header><small>HEISTS / PLAN WITH CREW</small></header>
+        <p>Highlight a job or heist to share a preview with friends online. Select a heist to pin it on your map.</p>
+        ${this.city.heistNodes.map((node, i) => '<button class="bp-load" data-action="score-' + i + '"><b>' + text(node.name) + '</b><strong>Map</strong><span>' + text(node.district) + '</span></button>').join('')}
         ${getaway.note}
         ${trialRows(c, s.townClock.day)}
         </div>`;
@@ -429,7 +464,9 @@ export class BurnerPhone {
       <button class="bp-return" data-action="${app ? 'back' : 'close'}">${app ? '‹ Back' : 'Close'} <kbd>ESC</kbd></button>`;
     const buttons = this.buttons();
     const target = reset ? (app === 'Journal' ? 'task' + this.selected : app === 'Jobly' ? (s.getaway ? 'getaway-pin' : job ? 'job-pin' : `freight-${s.returnLoadIndex ?? 0}`) : app ? '' : this.homeFocus) : focus;
+    this.restoringFocus = true;
     (buttons.find(b => b.dataset.action === target) ?? buttons.find(b => !b.classList.contains('bp-quiet')) ?? buttons[0]).focus({ preventScroll: true });
+    this.restoringFocus = false;
     if (reset && app === 'Heat') this.root.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
     if (!reset) this.root.querySelector('.bp-content')!.scrollTop = scroll;
   }
