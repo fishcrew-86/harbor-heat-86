@@ -5,6 +5,7 @@ import { riderEye } from '../sim/carSeats';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { thinPropShift, type ThinOccluder } from './cameraThinProps';
 import { StuntCamera } from './stuntCamera';
+import { WallGlide } from './cameraWallGlide';
 import {
   castCameraBoom,
   ceilingOver,
@@ -51,6 +52,17 @@ const FOCUS_SHIFT = 1.0;
 const FOCUS_RAISE = 0.7;
 const FOCUS_BACK = 0.9;
 const FOCUS_AIM = 0.6;
+/**
+ * The last FOCUS_NEAR_DIST metres to the pickup (#547): the lens slides further out, moves in and drops its aim onto
+ * the load, so all of it shows beside the player. It is fully there FOCUS_NEAR_FULL metres from the load.
+ */
+const FOCUS_NEAR_DIST = 7;
+const FOCUS_NEAR_FULL = 1.5;
+const FOCUS_NEAR_SHIFT = 2.1;
+const FOCUS_NEAR_CLOSER = 1.8;
+const FOCUS_NEAR_RAISE = 0.3;
+const FOCUS_NEAR_AIM = 0.15;
+const FOCUS_NEAR_DROP = 0.3;
 /** Carry framing (metres): sideways slide and extra boom length while the player carries a pallet. */
 const CARRY_SHIFT = 1.9;
 const CARRY_BACK = -1.3; // closer in, so the load and the braced stance fill more of the frame
@@ -77,6 +89,10 @@ const CATCH_CLOSER = 1.9;
 const CATCH_LOWER = 0.65;
 /** A wall-squeezed on-foot lens climbs until it is at least this far from the player's body centre. */
 const FOOT_MIN_FRAME_DIST = 4.3;
+/** How quickly (1/s) that climb starts: gently, so turning your back to a wall doesn't throw the view upward (#547) */
+const SQUEEZE_RISE = 5;
+/** The climb stops this far (metres) above the player's feet: under shop awnings, and short of a view from straight above (#547) */
+const SQUEEZE_TOP = 3;
 /** Orbit offsets (radians, tried both ways) when a parked car hides the player from behind. */
 const FOOT_ORBIT_STEPS = [0.45, 0.8, 1.15, 1.6, 2.1] as const;
 /** A car this close (metres, body gap) beside the player swings the lens off its flank. */
@@ -161,11 +177,14 @@ export class CameraRig {
   private footYawOffset = 0;
   private footOrbitTarget = 0;
   private lastFootYaw: number | null = null;
+  private lastFootY = 0;
+  private climbFrames = 0;
   private footTurnHoldSec = 0;
   private nearCarRaise = 0;
   /** Smoothed sideways boom shift (metres, + = right) that slides the lens away from a car beside the player. */
   private nearCarShift = 0;
   private squeezeLift = 0;
+  private readonly wallGlide = new WallGlide();
   /** Which shoulder the on-foot lens rides over (+1 right, -1 left) and its smoothed blend in [-1, 1]. */
   private footShoulder = 1;
   private footShoulderK = 1;
@@ -207,6 +226,8 @@ export class CameraRig {
   private footProbe = new THREE.Vector3();
   /** Smoothed 0..1 weight of the over-the-shoulder interest framing and its smoothed target point. */
   private focusK = 0;
+  /** Smoothed 0..1 weight of the close-in pickup framing (FOCUS_NEAR_*). */
+  private focusNearK = 0;
   /** Set per frame by the game: the local player is carrying bulk cargo (a pallet) in front of them. */
   public carryingBulk = false;
   /** Smoothed 0..1 weight of the carry framing: the lens swings out to a three-quarter view of the load. */
@@ -554,8 +575,8 @@ export class CameraRig {
     const rz = Math.sin(yaw);
     // Carrying a pallet: from straight behind, the body hides the load, so the lens swings out to the shoulder side
     // for a three-quarter view of the load and the braced stance.
-    const freeRight = (FOOT_BOOM_RIGHT + this.focusK * FOCUS_SHIFT + this.carryK * CARRY_SHIFT - this.wallK * WALL_TUCK + this.fishK * FISH_SHIFT) * this.footShoulderK + this.nearCarShift;
-    const freeBack = FOOT_BOOM_BACK + this.focusK * FOCUS_BACK + this.carryK * CARRY_BACK + (this.nearCarRaise / NEAR_CAR_RAISE) * NEAR_CAR_BACK - this.catchK * CATCH_CLOSER;
+    const freeRight = (FOOT_BOOM_RIGHT + this.focusK * FOCUS_SHIFT + this.focusNearK * FOCUS_NEAR_SHIFT + this.carryK * CARRY_SHIFT - this.wallK * WALL_TUCK + this.fishK * FISH_SHIFT) * this.footShoulderK + this.nearCarShift;
+    const freeBack = FOOT_BOOM_BACK + this.focusK * FOCUS_BACK - this.focusNearK * FOCUS_NEAR_CLOSER + this.carryK * CARRY_BACK + (this.nearCarRaise / NEAR_CAR_RAISE) * NEAR_CAR_BACK - this.catchK * CATCH_CLOSER;
     const right = freeRight + (AIM_BOOM_RIGHT - freeRight) * this.aimK;
     const back = freeBack + (AIM_BOOM_BACK - freeBack) * this.aimK;
     return out.set(agent.pos.x - fx * back + rx * right, agent.pos.y + height, agent.pos.z - fz * back + rz * right);
@@ -680,6 +701,10 @@ export class CameraRig {
     if (hasFocus) this.focusPos.lerp(this.scratch3, this.focusK > 0.02 && continuous ? ease(5, true) : 1);
     this.focusK = continuous ? this.focusK + (focusTarget - this.focusK) * ease(focusTarget > this.focusK ? 2.5 : 1.8, true) : focusTarget;
 
+    const focusDist = hasFocus ? Math.hypot(this.scratch3.x - agent.pos.x, this.scratch3.z - agent.pos.z) : Infinity;
+    const nearTarget = focusTarget * Math.max(0, Math.min(1, (FOCUS_NEAR_DIST - focusDist) / (FOCUS_NEAR_DIST - FOCUS_NEAR_FULL)));
+    this.focusNearK = continuous ? this.focusNearK + (nearTarget - this.focusNearK) * ease(nearTarget > this.focusNearK ? 3 : 2, true) : nearTarget;
+
     if (this.waterPoint) this.fishPos.lerp(this.waterPoint, this.fishK > 0.02 && continuous ? ease(4, true) : 1);
     this.catchK = continuous ? this.catchK + ((this.showingCatch ? 1 : 0) - this.catchK) * ease(4, true) : this.showingCatch ? 1 : 0;
     this.fishK = continuous ? this.fishK + ((this.waterPoint ? 1 : 0) - this.fishK) * ease(3, true) : this.waterPoint ? 1 : 0;
@@ -722,7 +747,7 @@ export class CameraRig {
     this.wallK = continuous ? this.wallK + (wallTarget - this.wallK) * ease(3, true) : wallTarget;
     this.footShoulderK = continuous ? this.footShoulderK + (this.footShoulder - this.footShoulderK) * ease(4, true) : this.footShoulder;
 
-    const freeHeight = FOOT_BOOM_UP - agent.pitch * 1.3 + this.nearCarRaise + this.focusK * FOCUS_RAISE + this.wallK * 0.35 - this.carryK * CARRY_LOWER + this.fishK * FISH_RAISE - this.catchK * CATCH_LOWER;
+    const freeHeight = FOOT_BOOM_UP - agent.pitch * 1.3 + this.nearCarRaise + this.focusK * FOCUS_RAISE + this.focusNearK * FOCUS_NEAR_RAISE + this.wallK * 0.35 - this.carryK * CARRY_LOWER + this.fishK * FISH_RAISE - this.catchK * CATCH_LOWER;
     const height = freeHeight + (AIM_BOOM_UP - agent.pitch * 0.7 - freeHeight) * aimK;
     let orbitTarget = 0;
     // Backed against a wall the straight-behind boom is mostly blocked: orbit along the wall instead of
@@ -778,8 +803,8 @@ export class CameraRig {
     // Turn onto the interest point so it sits beside the player rather than behind them.
     if (this.focusK > 0.001) {
       this.scratch2.copy(this.focusPos);
-      this.scratch2.y = agent.pos.y + 0.9;
-      targetLook.lerp(this.scratch2, FOCUS_AIM * this.focusK * freeK);
+      this.scratch2.y = agent.pos.y + 0.9 - this.focusNearK * FOCUS_NEAR_DROP;
+      targetLook.lerp(this.scratch2, Math.min(1, FOCUS_AIM * this.focusK + FOCUS_NEAR_AIM * this.focusNearK) * freeK);
     }
     if (this.fishK > 0.001) targetLook.lerp(this.fishPos, FISH_AIM * this.fishK);
     // Aiming follows the mouse tightly; free walking keeps its softer glide.
@@ -799,6 +824,11 @@ export class CameraRig {
     this.resolveBoom(null, 0.55, FOOT_RAISE_STEPS, dt, continuous, true);
     this.steerPastThinProps(agent, crx, crz, freeK, dt, continuous);
 
+    // Level ground, not stairs, a ramp or a jump: those change height frame after frame, a kerb only once.
+    this.climbFrames = Math.abs(agent.pos.y - this.lastFootY) > 0.01 ? Math.min(6, this.climbFrames + 1) : Math.max(0, this.climbFrames - 0.25);
+    const level = this.climbFrames < 3;
+    this.lastFootY = agent.pos.y;
+
     // 4. Squeezed by a wall: climb until the lens is back at the normal framing distance from the body.
     let lift = 0;
     const bodyY = agent.pos.y + 0.95;
@@ -810,13 +840,18 @@ export class CameraRig {
     if (hx * hx + dy * dy < minFrame * minFrame) {
       lift = Math.max(0, bodyY + Math.sqrt(Math.max(0, minFrame * minFrame - hx * hx)) - this.resolvedPos.y);
     }
-    this.squeezeLift = !continuous || lift > this.squeezeLift ? lift : this.squeezeLift + (lift - this.squeezeLift) * ease(3, true);
+    const top = SQUEEZE_TOP + this.climbFrames * 0.4; // stairs keep the full climb
+    lift = Math.min(lift, Math.max(0, agent.pos.y + top - this.resolvedPos.y));
+    this.squeezeLift += (lift - this.squeezeLift) * ease(lift > this.squeezeLift ? SQUEEZE_RISE : 3, continuous && (level || lift <= this.squeezeLift));
     if (world && this.squeezeLift > 0.01) {
       this.scratch.copy(this.resolvedPos);
       this.scratch.y += this.squeezeLift;
       const up = castCameraBoom(world, this.resolvedPos, this.scratch);
       this.resolvedPos.y += up.len > 1e-3 ? this.squeezeLift * (up.dist / up.len) : 0;
     }
+
+    // A wall that suddenly blocks the boom moves the lens in a short glide, never a snap.
+    if (world) this.wallGlide.apply(world, this.scratch.set(agent.pos.x, agent.pos.y + 1.65, agent.pos.z), this.currentPos, this.resolvedPos, dt, continuous, level);
 
     // Aim: a climbing or orbiting camera turns its look onto the player so the whole body stays framed.
     const squeezeK = Math.min(1, this.squeezeLift / 1.6);

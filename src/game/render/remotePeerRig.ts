@@ -14,6 +14,7 @@ import { FriendHands } from './friendHands';
 import { DownedTag } from './downedTag';
 import { LimpRigs } from './limpRigs';
 import { ragdollFromPose } from '../sim/playerKnockdown';
+import { friendCritical, wristsBehind } from '../sim/critical';
 import type { Ragdoll } from '../sim/ragdoll';
 
 export interface RemotePeerVisual {
@@ -106,7 +107,10 @@ function applyRemotePeerState(vis: RemotePeerVisual, peer: PeerStatePacket, time
   } else {
     vis.vehicleRig.root.visible = false;
     vis.agentRig.root.visible = true;
-    if (peer.fallen !== vis.fallen?.from) vis.fallen = peer.fallen ? { from: peer.fallen, body: ragdollFromPose(peer.fallen, vis.motion.yaw) } : undefined;
+    if (peer.fallen !== vis.fallen?.from) {
+      const body = peer.fallen ? ragdollFromPose(peer.fallen, vis.motion.yaw) : null;
+      vis.fallen = peer.fallen ? { from: peer.fallen, body: body && friendCritical(peer)?.cuffs != null ? wristsBehind(body) : body } : undefined;
+    }
     const body = vis.fallen?.body ?? null;
     vis.limp.before(vis.agentRig, body);
     vis.hands.pose(vis.agentRig, buildSyntheticPeerAgent(vis.motion, peer), peer, time);
