@@ -20,6 +20,7 @@ import { parcelName, parcelStep, type ParcelAt } from '../sim/storeParcel';
 import { offers, type Offer } from '../sim/storefront';
 import { baitShopScreen } from './baitShopScreen';
 import { fuseBoxScreen } from './fuseBoxScreen';
+import { BOOK_PAGES, guidebookScreen, turnLeaf } from './guidebookScreen';
 import { fitToWindow } from './fitToWindow';
 import { FleetBoard } from './fleetBoard';
 import { icon } from './itemScreenIcons';
@@ -30,6 +31,7 @@ import { facePicture, vehiclePicture } from './portraits';
 import './baitShopScreen.css';
 import './fleetBoard.css';
 import './fuseBoxScreen.css';
+import './guidebookScreen.css';
 
 /**
  * The pictures behind [E] (#542, ADR-026). Each usable item's screen is shaped like the item, with the Burner Phone's
@@ -79,6 +81,8 @@ export class ItemScreenUI {
   private html = '';
   private app: LaptopApp | null = null;
   private tab: ShopTab = 'Tools';
+  /** Where the Guidebook was left open */
+  private bookPage = 0;
   private pointerDown = false;
   private readonly board = new FleetBoard({ van: (r) => vehiclePicture(r.van), driver: (r) => facePicture(r.driver.suitColor, r.driver.tieColor) });
 
@@ -96,6 +100,7 @@ export class ItemScreenUI {
       const key = el.dataset.key ?? '';
       if (action === 'app') this.app = (key as LaptopApp) || null;
       else if (action === 'tab') this.tab = key as ShopTab;
+      else if (action === 'page') return this.turnTo(Number(key));
       else if (action.startsWith('fleet_') && !this.board.press(action, key)) {
         this.pointerDown = false;
         return this.draw(false);
@@ -154,11 +159,22 @@ export class ItemScreenUI {
       else if (view.id === 'laptop') buttons[at]?.click();
     } else if (code === 'Enter' || code === 'NumpadEnter' || code === 'Space') {
       if (!repeat) buttons[at]?.click();
+    } else if (view.id === 'security_manual' && (code === 'ArrowLeft' || code === 'ArrowRight')) {
+      if (!repeat) this.turnTo(this.bookPage + (code === 'ArrowLeft' ? -1 : 1));
     } else if (code.startsWith('Arrow')) {
       const step = code === 'ArrowUp' || code === 'ArrowLeft' ? -1 : 1;
       buttons[Math.max(0, Math.min(at + step, buttons.length - 1))]?.focus();
     } else return false;
     return true;
+  }
+
+  private turnTo(page: number): void {
+    const from = this.bookPage;
+    this.pointerDown = false;
+    if (page < 0 || page >= BOOK_PAGES || page === from) return;
+    this.bookPage = page;
+    this.draw(false);
+    turnLeaf(this.root, from, page);
   }
 
   private draw(reset: boolean): void {
@@ -202,6 +218,7 @@ export class ItemScreenUI {
       case 'printer': return this.printer(v);
       case 'rat_pen': return this.ratPen(v);
       case 'fuse_box': return fuseBoxScreen(s.career, v);
+      case 'security_manual': return guidebookScreen(v, this.bookPage);
       case 'front': return this.register(s, v);
       case 'auto_bay': return this.workOrder(s, v);
       case 'bank': return this.teller(s, v);

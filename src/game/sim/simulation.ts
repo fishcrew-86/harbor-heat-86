@@ -1344,7 +1344,7 @@ export class GameSimulation {
       return o.product !== 'mask' && equippedTools(me.utilityBelt).length >= BELT_SLOTS && !this.lockerStatus().placed ? 'Place your Tool Locker to unpack this tool.' : null;
     }
     const kind = this.orderGun(o);
-    if (!kind && isGun(o.product as ItemKind) && !me.slots.some((id) => !id || this.items.some((i) => i.id === id && isParcel(i)))) return `Free a hand to unpack the ${o.label}.`;
+    if (!kind && (isGun(o.product as ItemKind) || o.product === 'security_manual') && !me.slots.some((id) => !id || this.items.some((i) => i.id === id && isParcel(i)))) return `Free a hand to unpack the ${o.label}.`;
     if (!kind || this.carriedGun(me, kind)) return null;
     const owned = this.career.guns?.some((g) => g.kind === kind) || this.career.storedGear.some((g) => 'gun' in g && g.gun.kind === kind);
     return owned ? `Carry your ${GUNS[kind].shortLabel} to unpack this order.` : null; // a lost gun gets a refund
@@ -1367,6 +1367,11 @@ export class GameSimulation {
       where = full ? ' · belt full, it went in your Tool Locker' : '';
     } else if (Object.hasOwn(PRINTER_CATALOG, product)) {
       this.stowPrinter(createItem(product as PrinterKind, me.pos));
+    } else if (product === 'security_manual') {
+      const book = createItem(product, me.pos);
+      this.items.push(book);
+      giveItemToAgent(me, book); // unpackBlocked sees to a free hand
+      where = ' · hold it and press [E] to read';
     } else {
       where = '';
       const forGun = this.orderGun(order);
@@ -3869,6 +3874,7 @@ export class GameSimulation {
     if (input.fireSidearm && inHand && isBat(inHand.kind) && !local.vehicleId && !this.placementPreview?.active && local.shootCooldown <= 0) {
       this.handleSwingBat(local);
     }
+    if (input.fireSidearm && inHand?.kind === 'security_manual' && !local.vehicleId && !this.placementPreview?.active && !handsBusy(local) && !this.screens.open) this.screens.openBook(local);
     const holdingFire = Boolean(input.fireHeld && inHand?.ammo && isGun(inHand.kind) && GUNS[inHand.kind].fire === 'auto');
     if (!local.masked || handsBusy(local) || local.vehicleId || this.placementPreview?.active || local.reload) {
       this.fireBufferSec = 0;
@@ -5220,6 +5226,8 @@ export class GameSimulation {
   private usableStation(local: AgentState): Station | null {
     const [station] = this.screens.stations(local);
     if (!station || this.lootAtFeet(local)) return null;
+    // the book in your hand never comes before loot to pick up or a car to take
+    if (station.id === 'security_manual' && (this.looseLoot(local) || this.trafficToSteal(local))) return null;
     if (station.id === 'fence' && !this.isHoldingKind(local, 'cyber_stash') && !this.isHoldingKind(local, 'lab_sample') && this.looseLoot(local)) return null;
     // these counters take no goods from your hands, so loot by the desk always comes first
     if ((station.id === 'loan_shark' || station.id === 'bait_shop' || station.id === 'cracker') && this.looseLoot(local)) return null;

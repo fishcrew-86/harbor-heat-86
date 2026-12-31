@@ -73,7 +73,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
   /** What a reload must not undo */
   private stamp(): string {
     const s = this.state;
-    return JSON.stringify([s.epoch, s.visit, s.key, s.chainOff, s.gate.open, s.outer && [s.outer.way, s.outer.called, s.outer.slam !== null, s.outer.release !== null], s.taken, s.drill, s.alarm.cut, s.alarm.lid, s.alarm.snips, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
+    return JSON.stringify([s.epoch, s.visit, s.key, s.chainOff, s.gate.open, s.outer && [s.outer.way, s.outer.called, s.outer.slam !== null, s.outer.release !== null], s.taken, s.drill, s.alarm.cut, s.alarm.lid, s.alarm.snips, s.alarm.wrong, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
   }
 
   private save(dt: number): void {

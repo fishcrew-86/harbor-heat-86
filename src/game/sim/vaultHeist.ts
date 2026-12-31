@@ -371,7 +371,7 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
         this.grant(from, { kind: 'loot', value: act.i });
         return true;
       case 'lid': return openLid(s.alarm, () => this.warn('box'));
-      case 'snip': return snipWire(s.alarm, s.seed, act.i, () => this.warn('wire')) !== null;
+      case 'snip': return snipWire(s.alarm, s.seed, this.def.id, act.i, () => this.warn('wire')) !== null;
       case 'jam':
         if (s.alarm.jammed || this.stage !== 'alarm_delay') return false;
         s.alarm.jammed = true;
@@ -556,7 +556,7 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
     offer({ ...places.alarms[plan.alarm], y: places.alarms[plan.alarm].y - 1.5 }, 1.8, true, () => {
       if (s.alarm.cut) return null;
       if (this.ringing) return { key: 'late', label: 'Too late: the alarm has gone out', sec: 0 };
-      return masked({ key: 'wires', label: boxLabel(this.state.alarm, !me.belt.cutters), sec: 0, act: { do: 'lid' }, wires: { at: places.alarms[plan.alarm], byHand: !me.belt.cutters } });
+      return masked({ key: 'wires', label: boxLabel(this.state.alarm, !me.belt.cutters), sec: 0, act: { do: 'lid' }, wires: { at: places.alarms[plan.alarm], site: this.def.id, byHand: !me.belt.cutters } });
     });
     if (this.chainOn) offer(places.chains[plan.chained], plan.chained === 'roof' ? 2.4 : 2, plan.chained !== 'roof', () => me.belt.cutters
       ? masked({ key: 'chain', label: 'Hold to cut the chain', sec: VAULT.chainSec, act: { do: 'chain' } })

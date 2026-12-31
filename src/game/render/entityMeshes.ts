@@ -9,6 +9,7 @@ import type { PrizeId } from '../sim/lockedCrates';
 import { createPrizeRig, prizeShown } from './prizeModels';
 import { createSeizedDuffel } from './bustMeshes';
 import { createArtItem, type FreightCargo } from './itemMeshes';
+import { createGuidebook } from './guidebookMesh';
 import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
@@ -915,6 +916,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
   if (item.kind === 'fleet_screen') return createFleetScreen();
   if (item.kind === 'key_rack') return createKeyRack();
   if (item.kind === 'corkboard') return createCorkboard();
+  if (item.kind === 'security_manual') return createGuidebook();
   if (item.kind === 'power_cooler') return createCooler();
   if (item.kind === 'battery_bank') return createBatteryBank();
   if (item.kind === 'vent_filter') return createVentFilter();
@@ -1143,6 +1145,10 @@ export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEnti
   rig.root.position.set(item.pos.x, item.pos.y, item.pos.z);
   rig.root.rotation.y = item.yaw;
   rig.syncPrinter?.(item.printer, Boolean(item.placedHideoutItemId));
+  if (rig.root.userData.grip) {
+    rig.root.userData.grip.visible = false; // its holder shows the hand again (guidebookHold.ts)
+    if (!item.holderId) rig.root.position.y -= 0.1; // flat on the ground, which is this much below a dropped item's middle
+  }
   const hangs = rig.root.getObjectByName('hangs');
   // carried, its handle is in the fist, just past the wrist; put down, it stands on its base
   if (hangs) hangs.position.set(0, item.holderId ? -0.172 : -0.045, item.holderId ? 0.05 : 0);
