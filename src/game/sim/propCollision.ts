@@ -74,7 +74,8 @@ export class PropField {
   /** Rigid props for the chase camera's collision world */
   readonly cameraBoxes: SolidBox[];
   /** Where the props stand, or stood until they were knocked over */
-  private readonly index: BoxIndex;
+  private index: BoxIndex | null = null;
+  private indexed: readonly PropBody[] = [];
   private solidCache: SolidBox[] | null = null;
   /** Props this player knocked, kicked or saw come to rest since the last `takeOutgoing` */
   private outgoing = new Set<string>();
@@ -88,7 +89,6 @@ export class PropField {
       const rest = { x: p.x, y: p.y, z: p.z, yaw: p.yaw, w: a.variantWidth?.[p.variant] ?? a.collider!.w, h: a.collider!.h, d: a.collider!.d };
       this.bodies.push({ id: p.id, asset: p.asset, box, knockable: a.knockable, knockedUntil: 0, rigid: null, rest });
     }
-    this.index = new BoxIndex(this.bodies.map((b) => b.box));
     this.cameraBoxes = this.bodies.filter((b) => CAMERA_ASSETS.has(b.asset)).map((b) => b.box);
   }
 
@@ -260,6 +260,10 @@ export class PropField {
    * prop a parked car rolled into) and take away its speed into them.
    */
   blockVehicles(vehicles: readonly CarBody[]): void {
+    if (!this.index || this.indexed.length !== this.bodies.length || this.bodies.some((b, i) => b !== this.indexed[i])) {
+      this.indexed = [...this.bodies];
+      this.index = new BoxIndex(this.bodies.map((b) => b.box));
+    }
     for (const v of vehicles) {
       const { x, z } = v.pos, reach = (v.width + v.length) / 2;
       let near = this.index.near(x, z, reach);
