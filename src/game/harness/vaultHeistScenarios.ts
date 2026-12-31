@@ -888,6 +888,8 @@ vaultHeistScenarios.push(
     run: (h) => {
       for (const held of [false, true]) {
         const g = robber(h, 'casino'), { nodes } = g.places.walk;
+        g.sim.career.custody = undefined; // the last round's arrest left you in the cell (#804)
+        g.sim.custody.reset();
         g.me.pos = { ...nodes.vault_gate };
         const wait = (sec: number) => { for (let t = 0; t < sec; t += 0.25) { g.me.health = 100; h.wait(0.25); } };
         g.store.warn();

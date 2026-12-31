@@ -65,7 +65,7 @@ export const friendStepScenarios: { name: string; run: (h: AgentHarness) => void
           const want = localRate(speed);
           expect(Math.abs(perSec - want) <= want * 0.1,
             `${gait} at ${fps} fps: a friend made ${perSec.toFixed(2)} steps a second, you make ${want.toFixed(2)}`);
-          const gaits = [...new Set(played.map((e) => e.sfx.split('_').pop()))];
+          const gaits = [...new Set(played.map((e) => e.sfx.split('_').at(-2)))];
           expect(gaits.length === 1 && gaits[0] === gait, `${gait} at ${fps} fps: a friend's steps played as ${gaits.join(', ')}`);
           const gaps = played.slice(1).map((e, i) => e.t - played[i].t);
           expect(gaps.every((g) => g > 0.7 / want), `${gait} at ${fps} fps: steps bunch up, gaps ${gaps.map((g) => g.toFixed(2)).join(' ')}`);
@@ -118,7 +118,7 @@ export const friendStepScenarios: { name: string; run: (h: AgentHarness) => void
       const steady = mine.filter((e) => e.t >= 0.6 && e.sfx.startsWith('step_'));
       const want = localRate(5.4) * 3;
       expect(Math.abs(steady.length - want) <= 1.5, `your own walk: ${steady.length} steps in 3 s, want ${want.toFixed(1)}`);
-      expect(steady.every((e) => e.sfx === 'step_pavement_walk' && e.volume === 1), `your own steps: ${[...new Set(steady.map((e) => `${e.sfx}@${e.volume}`))].join(', ')}`);
+      expect(steady.every((e) => e.sfx.startsWith('step_pavement_walk_') && e.volume === 1), `your own steps: ${[...new Set(steady.map((e) => `${e.sfx}@${e.volume}`))].join(', ')}`);
       expect(theirs.length > 0 && theirs.every((e) => e.volume < 0.5), `the friend beside you: ${theirs.length} steps, loudest ${Math.max(...theirs.map((e) => e.volume)).toFixed(2)}`);
       const theirSteady = theirs.filter((e) => e.t >= 0.6).length;
       expect(Math.abs(theirSteady - steady.length) <= 2, `walking together you made ${steady.length} steps and the friend ${theirSteady}`);
