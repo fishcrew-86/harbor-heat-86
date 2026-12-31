@@ -2,6 +2,7 @@ import { FISH, FISH_IDS, fightFish, fishPrice, LOANER_ROD, rollWeight, type Caug
 import { BAIT_SHOPS } from '../sim/baitShop';
 import { migrateCareerSave } from '../modes/economy';
 import { FishFight, ROAM_M, TELL_SEC, WRAP_CLEAR_M, type FightInput, type FishMove } from '../sim/fishFight';
+import { createEmptyPlayerInput } from '../sim/botAI';
 import { saleValue } from '../sim/fishing';
 import type { AgentHarness } from './agentHarness';
 
@@ -220,6 +221,8 @@ export const fishingScenarios: { name: string; run: (h: AgentHarness) => void }[
       h.press('interact');
       expect(!fishing.line, '[E] puts it away');
       hook(h, 'mullet', 2);
+      h.press('give');
+      expect(!fishing.showTension, '[F] is for giving things, not for the rod');
       reelIn(h);
       expect(!lineOf(h)!.record && career.fishRecords.mullet === 3, 'a smaller one is no record');
       h.wait(9);
@@ -249,8 +252,8 @@ export const fishingScenarios: { name: string; run: (h: AgentHarness) => void }[
       const { yaw, drag, z } = { yaw: me.yaw, drag: f.drag, z: me.pos.z };
       h.hold({ turnDeg: 40, throttle: 1 }, 0.3);
       expect(me.yaw === yaw && Math.abs(f.rod) > 0.3 && f.drag > drag + 0.1 && Math.abs(me.pos.z - z) < 0.2, 'mouse swings the rod and W tightens the drag, feet planted');
-      h.press('hand_off');
-      expect(!sim.fishing.showTension, '[T] is not for fishing (#893)');
+      h.press('give');
+      expect(!sim.fishing.showTension, '[F] is not for fishing (#893)');
       const said = sim.sandbox.eventLog.length;
       h.press('suppressor');
       expect(sim.fishing.showTension && sim.sandbox.eventLog.length === said, '[Q] shows the tension meter and does nothing else');

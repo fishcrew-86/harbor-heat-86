@@ -40,9 +40,9 @@ export const TICK_DT = 1 / 60;
 export type ButtonAction =
   | 'interact' // E
   | 'hold_interact' // hold E
-  | 'enter_exit' // F
+  | 'enter_exit'
   | 'drop' // G
-  | 'hand_off' // T
+  | 'give' // F
   | 'toggle_mask' // X
   | 'fire' // Left-click on foot (aims along the agent's yaw/pitch; draws a gun if it is in another slot)
   | 'suppressor' // [Q] on foot: fit or remove the held gun's suppressor
@@ -84,7 +84,7 @@ export interface HoldInput {
 }
 
 /** Burner phone actions (the HUD buttons). Usable items and counters have screens: see use() and screen(). */
-export type MenuAction = `freight:${number}` | 'accept_freight' | 'text:accept' | 'text:decline' | `getaway:${string}`;
+export type MenuAction = `freight:${number}` | 'accept_freight' | 'text:accept' | 'text:decline' | `getaway:${string}` | `trial:${string}`;
 
 export interface PointOfInterest {
   id: string;
@@ -294,7 +294,7 @@ export class AgentHarness {
       case 'interact': inp.interact = true; break;
       case 'enter_exit': inp.enterExitVehicle = true; break;
       case 'drop': inp.drop = true; break;
-      case 'hand_off': inp.trade = true; break;
+      case 'give': inp.give = true; break;
       case 'fire': inp.fireSidearm = true; break;
       case 'suppressor': inp.toggleSuppressor = true; break;
       case 'jump': inp.jump = true; break;
@@ -379,6 +379,10 @@ export class AgentHarness {
     else if (action.startsWith('getaway:')) {
       const id = action.slice(8);
       s.dispatchCommand(s.localPlayerId, { type: 'getaway', payload: id === 'cancel' ? { action: id } : { action: 'accept', id } });
+    }
+    else if (action.startsWith('trial:')) {
+      const id = action.slice(6);
+      s.dispatchCommand(s.localPlayerId, { type: 'trial', payload: id === 'cancel' ? { action: id } : { action: 'pin', id } });
     }
     else throw new Error(`Unknown menu action: ${action}`);
     this.wait(0.1);

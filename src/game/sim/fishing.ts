@@ -127,7 +127,7 @@ export class Fishing {
   steer(a: AgentState, input: PlayerInput): PlayerInput {
     const l = this.line;
     if (!l) return input;
-    const quiet = { ...input, interact: false, drop: false, trade: false, fireSidearm: false, fireHeld: false, jump: false };
+    const quiet = { ...input, interact: false, drop: false, give: false, fireSidearm: false, fireHeld: false, jump: false };
     if (l.phase !== 'fight') return quiet;
     // the mouse and W/S belong to the rod now; A and D still walk the dock
     const strafe = this.blocked(a, input.strafe) ? 0 : input.strafe;

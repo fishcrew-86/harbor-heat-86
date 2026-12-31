@@ -78,12 +78,14 @@ function tangle(seed: number): PanelLayout {
   return { sockets, paths, crossings, colors, phone: paths[sockets.indexOf('phone')][ROWS] };
 }
 
-/** Worth tracing: the telephone's wire crosses at least three others, doesn't end under its socket, and isn't the odd colour */
+/** Worth tracing: the telephone's wire crosses three different ones, doesn't end under its socket and isn't the odd colour, and no two wires just wind round each other */
 export function panelLayout(seed: number): PanelLayout {
   for (let i = 0; ; i++) {
-    const p = tangle(seed + i * 7919), wire = p.sockets.indexOf('phone'), path = p.paths[wire];
-    const crossed = path.filter((lane, row) => row > 0 && lane !== path[row - 1]).length;
-    if (i > 200 || crossed >= 3 && p.phone !== wire && p.colors[wire] !== 2) return p;
+    const p = tangle(seed + i * 7919), wire = p.sockets.indexOf('phone');
+    const met = p.crossings.map(({ row, lane }) => p.paths.flatMap((path, w) => (path[row] === lane || path[row] === lane + 1 ? [w] : [])).join());
+    const twisted = met.some((pair) => met.filter((other) => other === pair).length > 2);
+    const others = new Set(met.filter((pair) => pair.includes(String(wire))));
+    if (i > 400 || others.size >= 3 && !twisted && p.phone !== wire && p.colors[wire] !== 2) return p;
   }
 }
 
@@ -168,7 +170,7 @@ export class WirePanel {
   /** What the rest of the game may still do with the player's input */
   steer(input: PlayerInput): PlayerInput {
     return {
-      ...input, throttle: 0, steer: 0, strafe: 0, sprint: false, jump: false, interact: false, interactHeld: false, drop: false, trade: false,
+      ...input, throttle: 0, steer: 0, strafe: 0, sprint: false, jump: false, interact: false, interactHeld: false, drop: false, give: false,
       fireSidearm: false, fireHeld: false, aim: false, lookDeltaX: 0, lookDeltaY: 0, wheel: 0,
     };
   }

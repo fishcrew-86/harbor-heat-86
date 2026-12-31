@@ -210,7 +210,7 @@ export class CanvasCutting {
 
   /** What the rest of the game may still do with the player's input while they cut */
   steer(input: PlayerInput): PlayerInput {
-    return { ...input, throttle: 0, steer: 0, strafe: 0, sprint: false, jump: false, lookDeltaX: 0, lookDeltaY: 0, interact: false, drop: false, trade: false, fireSidearm: false, fireHeld: false, aim: false };
+    return { ...input, throttle: 0, steer: 0, strafe: 0, sprint: false, jump: false, lookDeltaX: 0, lookDeltaY: 0, interact: false, drop: false, give: false, fireSidearm: false, fireHeld: false, aim: false };
   }
 
   /** True while cutting has a use for the player's input */
