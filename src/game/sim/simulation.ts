@@ -3874,6 +3874,7 @@ export class GameSimulation {
     if (input.fireSidearm && inHand && isBat(inHand.kind) && !local.vehicleId && !this.placementPreview?.active && local.shootCooldown <= 0) {
       this.handleSwingBat(local);
     }
+    if (input.fireSidearm && inHand?.kind === 'security_manual' && !local.vehicleId && !this.placementPreview?.active && !handsBusy(local) && !this.screens.open) this.screens.openBook(local);
     const holdingFire = Boolean(input.fireHeld && inHand?.ammo && isGun(inHand.kind) && GUNS[inHand.kind].fire === 'auto');
     if (!local.masked || handsBusy(local) || local.vehicleId || this.placementPreview?.active || local.reload) {
       this.fireBufferSec = 0;

@@ -200,11 +200,17 @@ export class ItemScreens {
         add('casino', 'casino', at, false, 'Pierlight Casino Table');
       }
     }
-    // the book in your hand, only when there is nothing else to use
+    // the book in your hand: [E] offers it only when there is nothing else to use, but once open it stays open
     const held = getActiveItem(me, sim.items);
-    if (!found.length && held?.kind === 'security_manual') add('security_manual', held.id, me.pos, false);
+    if ((!found.length || this.open?.id === 'security_manual') && held?.kind === 'security_manual') add('security_manual', held.id, me.pos, false);
     const score = (s: Station) => s.aim * 1.5 - s.d / 3;
     return found.sort((a, b) => score(b) - score(a));
+  }
+
+  /** Left click with the Guidebook in your hand */
+  public openBook(me: AgentState): void {
+    const held = getActiveItem(me, this.sim.items);
+    if (held?.kind === 'security_manual') this.openStation({ id: 'security_manual', ref: held.id, name: NAMES.security_manual, d: 0, aim: 1, home: false });
   }
 
   public openStation(s: Station): void {
