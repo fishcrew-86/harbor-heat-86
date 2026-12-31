@@ -25,11 +25,13 @@ const NECK = 0.8;
 /** The glove, in chambers for each metre: smaller than the lock is drawn, or it would hide the street */
 const HAND = 15;
 const GLOW = 0.2;
-const STEEL = new THREE.Color(0x48525e);
+const STEEL = new THREE.Color(0xaeb8c4);
+/** The stiff pin's stretch of the line while it drags, brighter the nearer it is */
+const AMBER = new THREE.Color(0xff9d1f);
 const MINT = new THREE.Color(0x3dffb0);
 
 type Part = 'chamber' | 'cap' | 'face' | 'plug' | 'plug_face' | 'driver' | 'key_pin' | 'spring' | 'pick' | 'wrench';
-interface Pin { key: THREE.Object3D; driver: THREE.Object3D; spring: THREE.Object3D; line: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>; lit: number; up: number }
+interface Pin { key: THREE.Object3D; driver: THREE.Object3D; spring: THREE.Object3D; line: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>; lit: number; drag: number; up: number }
 
 export class LockPickView {
   /** How hard the camera should shiver right now, 0 to 1 */
@@ -102,7 +104,7 @@ export class LockPickView {
       mark.position.set(i + 0.5, 0, 0.32);
       mark.renderOrder = 60;
       this.root.add(mark);
-      return { key, driver, spring, line: mark, lit: 0, up: 0 };
+      return { key, driver, spring, line: mark, lit: 0, drag: 0, up: 0 };
     });
     const cap = this.part('cap');
     cap.position.x = n;
@@ -149,7 +151,7 @@ export class LockPickView {
     // it slides away again when they step back or it has opened
     this.inView = THREE.MathUtils.clamp(this.inView + (s === lock ? dt / 0.22 : -dt / 0.25), 0, 1);
     this.kick = Math.max(0, this.kick - dt * 3);
-    if (this.inView === 0 && s !== lock) {
+    if (s !== lock && (this.inView === 0 || isOpen(lock))) { // open: you are already through it
       this.root.visible = false;
       this.shown = null;
       return;
@@ -203,10 +205,15 @@ export class LockPickView {
       pin.driver.position.y += (rest - pin.driver.position.y) * (under ? 1 : ease(24));
       pin.spring.position.y = pin.driver.position.y + 0.95;
       pin.spring.scale.y = Math.max(0.2, TOP - pin.spring.position.y);
-      const lit = under && now.at === 'level' ? 1 : set ? 0.6 : 0;
+      const lit = under && now.at === 'level' ? 1 : set ? 0.6 : 0, drag = under && now.at === 'stiff' ? 0.45 + 0.55 * now.near : 0;
       pin.lit += (lit - pin.lit) * ease(30);
-      pin.line.material.color.lerpColors(STEEL, MINT, Math.min(1, pin.lit * 1.4));
-      pin.line.scale.y = 1 + 1.6 * pin.lit;
+      pin.drag += (drag - pin.drag) * ease(30);
+      pin.line.material.color.lerpColors(STEEL, AMBER, Math.min(1, pin.drag * 1.8)).lerp(MINT, Math.min(1, pin.lit * 1.4));
+      pin.line.scale.y = 1 + 1.6 * Math.max(pin.lit, pin.drag);
+      // the wrench pinches the stiff pin, so it leans in its bore; a loose one stands straight and its spring wobbles
+      pin.driver.rotation.z = -0.13 * pin.drag;
+      pin.key.rotation.z = 0.13 * pin.drag;
+      pin.spring.rotation.z = under && now.at === 'loose' ? Math.sin(this.time * 28) * 0.07 : 0;
     });
     const turn = isOpen(s) ? THREE.MathUtils.smootherstep(Math.min(1, s.turning / (TURN_SEC * 0.8)), 0, 1) * TURN : 0;
     this.plug.rotation.x = turn;
