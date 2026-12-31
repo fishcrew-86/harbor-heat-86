@@ -29,7 +29,7 @@
    - `[M]` expands the minimap into the full-city map. The folded-paper Scouting Map and the 3D waypoint beam are gone (#66). Do not add a second map surface alongside the minimap.
 2. **Automated Verification Required Before Every PR:**
    - `npm run typecheck` — must pass with 0 TypeScript errors.
-   - `npm run verify:spatial` — must pass with **0 spatial errors** (building overlaps, ramp crests, bridge clearances, spawns).
+   - `npm run verify:spatial` — must pass with **0 spatial errors** (building overlaps, ramp crests, bridge clearances, spawns). It also checks that nothing Node runs (map data, sim, scenarios, server) imports a `.glb` or another browser-only file, even through another file (`npm run verify:headless`).
    - `npm run build` — must produce a clean Vite production bundle.
    - `npm run test:scenarios` — headless gameplay scenarios must all pass.
 3. **No Direct Pushes to `main`:**
@@ -92,6 +92,7 @@ src/
       civilianHits.ts         # Vehicles striking civilians
       pathfinding.ts          # A* road graph for AI vehicles
       spatialValidator.ts     # Automated geometry/clearance/ramp invariant checker
+      checkHeadlessImports.ts # `npm run verify:headless`: no browser-only file in anything Node runs
       runSpatialCheck.ts      # CLI runner for `npm run verify:spatial`
       math.ts                 # Vector/angle helpers
     harness/
