@@ -249,6 +249,13 @@ export const fishingScenarios: { name: string; run: (h: AgentHarness) => void }[
       const { yaw, drag, z } = { yaw: me.yaw, drag: f.drag, z: me.pos.z };
       h.hold({ turnDeg: 40, throttle: 1 }, 0.3);
       expect(me.yaw === yaw && Math.abs(f.rod) > 0.3 && f.drag > drag + 0.1 && Math.abs(me.pos.z - z) < 0.2, 'mouse swings the rod and W tightens the drag, feet planted');
+      h.press('hand_off');
+      expect(!sim.fishing.showTension, '[T] is not for fishing (#893)');
+      const said = sim.sandbox.eventLog.length;
+      h.press('suppressor');
+      expect(sim.fishing.showTension && sim.sandbox.eventLog.length === said, '[Q] shows the tension meter and does nothing else');
+      h.press('suppressor');
+      expect(!sim.fishing.showTension, 'and hides it again');
       const x = me.pos.x;
       h.hold({ strafe: 1 }, 0.5);
       expect(Math.abs(me.pos.x - x) > 0.5 && sim.fishing.line, 'A and D still walk the dock');

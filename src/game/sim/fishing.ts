@@ -60,7 +60,7 @@ export class Fishing {
   roll = Math.random;
   /** Sounds and splashes for the renderer to play and clear */
   cues: FishingCue[] = [];
-  /** The optional tension bar, for players who can't hear or read the line */
+  /** The optional tension bar ([Q]), for players who can't hear or read the line */
   showTension = false;
   private dt = 0;
 
@@ -241,7 +241,7 @@ export class Fishing {
 
   private stepFight(l: FishingLine, a: AgentState, c: CareerEconomyState, held: boolean, dt: number, input: PlayerInput, report: Report) {
     const fight = l.fight!;
-    if (input.trade) this.showTension = !this.showTension;
+    if (input.toggleSuppressor) this.showTension = !this.showTension;
     a.yaw = l.yaw;
     fight.step({
       // the press that struck isn't also a pull on the reel

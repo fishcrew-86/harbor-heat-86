@@ -944,7 +944,7 @@ export interface PlayerInput {
   /** The trigger is down: automatic guns keep firing */
   fireHeld?: boolean;
   /** Fit or remove the held gun's suppressor */
-  toggleSuppressor?: boolean;
+  toggleSuppressor?: boolean; // [Q]: the suppressor, or the tension meter while a fish is on
   /** Jump on foot (Space) */
   jump: boolean;
   /** Aim on foot (hold right mouse) */
