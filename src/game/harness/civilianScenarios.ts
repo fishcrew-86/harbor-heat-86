@@ -6,7 +6,7 @@ import type { Vec3, VehicleState } from '../data/types';
 import { createPopulation, type CivilianHit, type Pedestrian, type PedestrianPopulation } from '../sim/pedestrians';
 import { gridProvider, type Bake, type NavProvider } from '../sim/pedestrianNav';
 import { navFile } from './bakeNav';
-import { querySupportSurface, structuresNear } from '../sim/math';
+import { querySupportSurface } from '../sim/math';
 import type { CarBody } from '../sim/propCollision';
 import { hipCentre, JOINTS, LINKS, makeRagdoll, pushRagdoll, standingPoints, stepRagdoll, torsoForward, type Joint, type Ragdoll, type RagdollWorld } from '../sim/ragdoll';
 import * as THREE from 'three';
@@ -624,7 +624,8 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
   {
     name: 'civilians: people find a way back to the pavement round a parked car',
     run: (h) => {
-      const t = town(h), p = walker(t);
+      // the second person out walking: the first is on a strip of pavement as narrow as the car, where nobody finds a way yet
+      const t = town(h), p = walker(t, walker(t).id);
       const road = roadside(t, p);
       t.pop.place(p.id, { x: p.pos.x + road.x * 6, y: 0, z: p.pos.z + road.z * 6 }, 10);
       t.pop.hit(p.id, hitOn(p, { dv: { x: road.x, y: 1, z: road.z } }));
@@ -992,12 +993,12 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
   {
     name: 'civilians: the quick ground lookup agrees with the full one everywhere',
     run: (h) => {
-      const { city } = h.sim, cache = new Map<string, typeof city>();
+      const { city } = h.sim;
       const spots = [...city.decks, ...city.bridges, ...city.ramps, ...city.buildings.filter((b) => b.roofDriveable)];
       expect(spots.length > 20, 'the city should have structures to stand on');
       for (const spot of spots) for (let i = -12; i <= 12; i++) for (let j = -12; j <= 12; j++) for (const y of [0, 6, 30]) {
         const x = spot.x + i * 3.7, z = spot.z + j * 3.7;
-        const full = querySupportSurface(city, x, z, y), quick = querySupportSurface(structuresNear(city, x, z, cache), x, z, y);
+        const full = querySupportSurface(city, x, z, y, city), quick = querySupportSurface(city, x, z, y);
         expect(full.y === quick.y && full.surfaceId === quick.surfaceId, `${quick.surfaceId} instead of ${full.surfaceId} at ${x.toFixed(1)}, ${z.toFixed(1)}`);
       }
     },

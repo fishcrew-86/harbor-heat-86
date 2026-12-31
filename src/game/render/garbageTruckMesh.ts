@@ -7,6 +7,7 @@ import { packCity } from './cityPack';
 import { createFarCar } from './farCar';
 import { CABIN_RANGE, cabinPaint, roadPaint, setNeedle, turnWheel } from './roadVehicles';
 import { batchStaticMeshes } from './staticBatcher';
+import { tyreSwapper } from './shreddedTyre';
 import { mountVehicleModel, softLight } from './vehicleModels';
 import { createDamageSmoke, GARBAGE_TRUCK_ENGINE } from './damageSmoke';
 
@@ -98,7 +99,7 @@ export function createGarbageTruckRig(
   heldBin.visible = false;
   heldBin.add(box(0.68, 0.92, 0.68, flat(0x2d6a4f, 0.68, 0.1)), box(0.74, 0.1, 0.74, flat(0x24282e, 0.6, 0.2), 0, 0.51, 0));
 
-  const rig: Pick<VehicleRig, 'far'> = {}; // filled in once the model has loaded
+  const rig: Pick<VehicleRig, 'far' | 'tyres'> = {}; // filled in once the model has loaded
   let parts: Record<'steer' | 'needle_speed' | 'needle_rpm' | 'glass' | 'boom' | 'forearm' | 'claw' | 'blade' | 'bags', THREE.Object3D> | undefined;
   let armBusy = false;
   mountVehicleModel('garbage_truck', root, bodyGroup, { ...roadPaint(), ...tape(), skin: olive, beaconL, beaconR }, [spec.width, spec.height * 0.6, spec.length], (part) => {
@@ -106,10 +107,12 @@ export function createGarbageTruckRig(
     const cabinPart = part('cabin');
     for (const o of [cabinPart, steer]) o.traverse((m) => { if (m instanceof THREE.Mesh) m.material = cabinPaint(m.material, o === steer); });
     // each part is rigid in itself, so its own pieces can still be merged (after painting: merging bakes the colours in)
-    for (const name of RIGID_PARTS) {
-      batchStaticMeshes(part(name), [olive], { singleCell: true });
-      packCity(part(name), [olive], { singleCell: true, tag: 'car' });
-    }
+    const merge = (o: THREE.Object3D) => {
+      batchStaticMeshes(o, [olive], { singleCell: true });
+      packCity(o, [olive], { singleCell: true, tag: 'car' });
+    };
+    rig.tyres = tyreSwapper(part('wheel'), TRUCK.wheelR, hubs, merge);
+    for (const name of RIGID_PARTS) merge(part(name));
     const wheel = part('wheel');
     wheel.removeFromParent();
     for (const [i, hub] of hubs.entries()) {

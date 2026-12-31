@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
-  exitKey, CABINETS, EXIT_SIGNS, exits, FLOOR, GATE, HALL, HALLS, HARBOR_TUNNELS, MURALS, pieces, QUAY_Y, ROOF, TRUCK, TUNNELS_ID, WIDE, type TunnelPiece,
+  exitKey, CABINETS, DEN, EXIT_SIGNS, exits, FLOOR, GATE, HALL, HALLS, HARBOR_TUNNELS, MURALS, pieces, QUAY_Y, ROOF, TRUCK, TUNNELS_ID, WIDE, type TunnelPiece,
 } from '../data/tunnelNetwork';
+import { crackerMarks, MARK_LINES, type CrackerMark } from '../data/cracker';
 import { MARK, tunnelSigns, type Arrow, type TunnelSign } from '../data/tunnelSigns';
 import type { CityConfig } from '../data/types';
 import { artMaterial, artParts, hasArt, type ArtPlacement } from './artModels';
@@ -174,6 +175,17 @@ const canalWord = (): Decal => ({
   draw: (g, w, h) => { const tall = h * 0.6; sprayWord(g, 'CANAL', (w - wordWidth('CANAL', tall)) / 2, h / 2, tall, pale(EXIT_SIGNS.drain.color), 4); wear(g, w, h, 12, 0.3); },
 });
 
+/** The Cracker's mark (#15), as it is chalked on his crates, and an arrow to him. In chalk white, for nobody else's paint is */
+function crackerDecal(m: CrackerMark): Decal {
+  const right = m.arrow === 'right';
+  return { key: `cracker-${m.arrow}`, w: 2.5, h: 1.6, matrix: at(m.x + m.nx * 0.03, m.y + 1.85, m.z + m.nz * 0.03, yawOf(m.nx, m.nz)), px: 100, draw: (g, w, h) => {
+    const r = h * 0.29, x = right ? h * 0.52 : w - h * 0.52, y = h * 0.57, white = '#fffaf0';
+    for (const line of MARK_LINES) spray(g, white, r * 0.23, () => { for (const [u, v] of line) g.lineTo(x + u * r, y + v * r); });
+    arrow(g, m.arrow, right ? w - h * 0.33 : h * 0.33, y, h * 0.26, white);
+    wear(g, w, h, 7, 0.15);
+  } };
+}
+
 /** Spray paint: fat letters with a dark edge, a shine and a few runs */
 const tag = (g: Pen, text: string, x: number, y: number, size: number, fill: string, edge: string, tilt = -0.06) => {
   g.save();
@@ -251,7 +263,8 @@ export function addTunnelArt(root: THREE.Object3D, tunnels: THREE.Group, city: C
         if (p.id.includes('stairs')) above.push(streetPlace('tn_stair_rail', p.x + (alongX ? t : 0), p.height, p.z + (alongX ? 0 : t), alongX ? 0 : quarter, long / n, 1, 1));
       }
     } else if (p.y > FLOOR) above.push(streetPlace(p.model === 'sluice' ? 'tn_sluice' : 'tn_bollard', p.x, p.y, p.z, yaw));
-    else if (p.model === 'table') { put('tn_table', p.x, p.y, p.z, yaw); put(p.x < TRUCK.x - 0.5 ? 'tn_goods_a' : 'tn_goods_b', p.x, p.y + 0.775, p.z, Math.PI); }
+    else if (p.model === 'table' && p.x > DEN.x0 && p.x < DEN.x1 && p.z > DEN.z0 && p.z < DEN.z1 && hasArt('ck_den_bench')) continue; // the Cracker's bench is his own (crackerDen.ts)
+    else if (p.model === 'table') { put('tn_table', p.x, p.y, p.z, yaw); if (p.x < TRUCK.x + 2) put(p.x < TRUCK.x - 0.5 ? 'tn_goods_a' : 'tn_goods_b', p.x, p.y + 0.775, p.z, Math.PI); }
     else put({ truck: 'tn_truck', work_light: 'tn_work_light', cable_drum: 'tn_spool', drum_flat: 'tn_spool_flat', pipe_stack: 'tn_pipes', pipe_elbow: 'tn_riser', crates: 'tn_crates', column: 'tn_column' }[p.model as string] ?? 'tn_bollard', p.x, p.y, p.z, yaw);
   }
 
@@ -295,7 +308,7 @@ export function addTunnelArt(root: THREE.Object3D, tunnels: THREE.Group, city: C
   // fresher than the rest, so you can still find your way between two lamps
   const beside = (s: TunnelSign) => s.kind === 'junction' && s.lines.length === 1;
   paint(group, signs.filter((s) => !beside(s)).map(signDecal), 0.34, 4096, true);
-  paint(group, [...signs.filter(beside).map(signDecal), canalWord()], 0.34, 512);
+  paint(group, [...signs.filter(beside).map(signDecal), canalWord(), ...crackerMarks(city).map(crackerDecal)], 0.34, 512);
   tunnels.add(group);
   mergeStreetArt(root, above);
 }

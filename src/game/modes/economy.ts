@@ -1,6 +1,7 @@
 import { deliveryPay } from '../data/curfew';
 import { FISH, FISH_IDS, type FishId } from '../data/fishConfig';
 import { activeEssential, isBed, isEssential, stashRoom } from '../data/essentials';
+import { isPowerGear } from '../data/powerGear';
 import { freeSlot, hirePrice, newContract } from '../data/fleetConfig';
 import { HEAT } from '../data/heatRules';
 import { freightRate, supplyMultiplier } from '../sim/townSupply';
@@ -9,9 +10,10 @@ import { isPrinter, ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, cashInFrontSafes, launderSecLeft, launderTimeLeft, putInFrontSafe, returnLostFrontSafes, seizeFrontSafe, tickFrontSafes } from './frontSafe';
 import { newFrontRaid } from './frontRaid';
 import { mendCareer, MOST } from './saveGuard';
+import { rigRaidChance } from './coolerPower';
 import { resetPrinterDay, tickPrinters } from './printers';
 import { tickRatPens } from './ratPens';
-import { FREIGHT_JOBS, REAL_ESTATE_TIERS, WORK_WEEK_RENT } from '../data/economyConfig';
+import { FREIGHT_JOBS, REAL_ESTATE_TIERS, WEEK_DAYS } from '../data/economyConfig';
 import { hiddenRoom, getHideoutListing, type HideoutListing } from '../data/hideoutCatalog';
 import { findPlacement } from '../data/sites';
 import type { FleetContract, BuildingDef, CareerEconomyState, CityConfig, ItemKind, UtilityToolId } from '../data/types';
@@ -84,7 +86,6 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     launderedTodayByFront: {},
     frontSafes: {},
     loanSharkDebt: 0,
-    dailyRent: WORK_WEEK_RENT[1],
     realEstateTier: 1,
     ownedHideoutIds: [],
     activeHideoutId: null,
@@ -345,8 +346,14 @@ export function migrateCareerForCity(state: CareerEconomyState, city: CityConfig
 
 /** Clean Cash you can spend: the Bank plus your Wallet. */
 export function cleanFunds(state: CareerEconomyState): number {
-  return state.bankCash + state.cleanCash;
+  return (bankFrozen(state) ? 0 : state.bankCash) + state.cleanCash;
 }
+
+/** The police hold your account until your community service is done (#804). Money still arrives; none can leave. */
+export function bankFrozen(state: CareerEconomyState): boolean {
+  return Boolean(state.custody?.service);
+}
+export const BANK_FROZEN = 'Your account is frozen until your community service is done.';
 
 /**
  * Pays clean cash from the Bank first, then the Wallet (crew decision on #43). Returns which pocket paid, for
@@ -354,13 +361,13 @@ export function cleanFunds(state: CareerEconomyState): number {
  */
 export function payClean(state: CareerEconomyState, cost: number): 'Bank' | 'Wallet' | 'Bank + Wallet' | null {
   if (cleanFunds(state) < cost) return null;
-  const fromBank = Math.min(state.bankCash, cost);
+  const fromBank = bankFrozen(state) ? 0 : Math.min(state.bankCash, cost);
   state.bankCash -= fromBank;
   state.cleanCash -= cost - fromBank;
   return fromBank === cost ? 'Bank' : fromBank === 0 ? 'Wallet' : 'Bank + Wallet';
 }
 
-/** Bust fine (#44, ADR-015): a base charge per heat level, plus a charge per illicit item seized */
+/** What a bust is worth (#44, ADR-015), the start of the bond: a base charge per heat level, plus a charge per illicit item seized */
 export const BUST_FINE_PER_HEAT = 250;
 
 export function isIllicit(kind: ItemKind): boolean {
@@ -371,7 +378,7 @@ export function bustFine(heat: number, seized: ItemKind[]): number {
   return heat * BUST_FINE_PER_HEAT + seized.reduce((sum, k) => sum + (ITEM_TEMPLATES[k]?.bustFine ?? 0), 0);
 }
 
-/** Pay a fine from clean cash (Bank first, then Wallet); whatever you can't cover becomes Loan Shark Debt */
+/** Pay a bill from clean cash (Bank first, then Wallet); whatever you can't cover becomes Loan Shark Debt */
 export function chargeFine(state: CareerEconomyState, amount: number): { paid: number; toDebt: number } {
   const paid = Math.min(amount, cleanFunds(state));
   if (paid > 0) payClean(state, paid);
@@ -412,6 +419,7 @@ export const BANK_WITHDRAWAL = 1000;
 
 /** At the bank: deposits `wanted` from the Wallet (clamped to balance), or the whole Wallet when omitted */
 export function depositWallet(state: CareerEconomyState, wanted?: number): { ok: boolean; msg: string } {
+  if (bankFrozen(state)) return { ok: false, msg: BANK_FROZEN };
   const amount = wanted !== undefined && Number.isFinite(wanted) && wanted > 0
     ? Math.min(Math.floor(wanted), state.cleanCash)
     : state.cleanCash;
@@ -424,6 +432,7 @@ export function depositWallet(state: CareerEconomyState, wanted?: number): { ok:
 
 /** At the bank: up to this much comes out into the Wallet */
 export function withdrawFromBank(state: CareerEconomyState, wanted: number): { ok: boolean; msg: string } {
+  if (bankFrozen(state)) return { ok: false, msg: BANK_FROZEN };
   const amount = Math.min(wanted, state.bankCash);
   if (!(amount > 0)) return { ok: false, msg: 'Your Bank account is empty.' };
   state.bankCash -= amount;
@@ -531,6 +540,11 @@ export function updateBridgeRoadblocks(
     state.blockedBridgeIds = [];
     return;
   }
+  // Citywide lockdown (#47): every exit bridge closes
+  if (heat >= HEAT.citywide) {
+    state.blockedBridgeIds = exitBridges.map((b) => b.id);
+    return;
+  }
   if (state.blockedBridgeIds.length === 2) return;
   // Dynamically barricade 2 of the 3 Exit Bridges, leaving 1 shifting bridge open!
   const openIdx = Math.floor((clock.timeSec / 35 + clock.day) % exitBridges.length);
@@ -562,7 +576,7 @@ export function tickCareerEconomy(
 
   // City Front Raids (Raids ONLY hit City Fronts—never Outskirts Hideout!). The officers and the safe timer are
   // sim/frontRaidTeam.ts (#517); this only starts one.
-  if (!state.activeRaid && state.ownedFrontIds.length > 0 && state.heat >= HEAT.lockdown && !inOutskirts && roll() < dt * 0.012) {
+  if (!state.activeRaid && state.ownedFrontIds.length > 0 && state.heat >= HEAT.frontRaid && !inOutskirts && roll() < dt * 0.012) {
     const frontId = state.ownedFrontIds[Math.floor(roll() * state.ownedFrontIds.length)];
     const front = city.frontBusinesses.find((f) => f.id === frontId);
     if (front) {
@@ -587,7 +601,7 @@ export function tickCareerEconomy(
   return { raidTriggered };
 }
 
-/** Hideout Raid odds per day (#45): 6% per point of Exposure, +30% when the day ends at heat 5 */
+/** Hideout Raid odds per day (#45): 6% per point of Exposure, +30% when the day ends at heat 5, plus loud printers (#806) */
 export const RAID_CHANCE_PER_EXPOSURE = 0.06;
 export const RAID_CHANCE_AT_HEAT_5 = 0.3;
 /** A tipped-off raid lands this far into the next day, so there's time to get home and hide things */
@@ -596,13 +610,13 @@ export const RAID_AT_DAY_FRACTION = 0.4;
 export const RAID_EXPOSURE_RELIEF = 3;
 
 export function hideoutRaidChance(state: CareerEconomyState): number {
-  return Math.min(1, state.exposure * RAID_CHANCE_PER_EXPOSURE + (state.heat >= HEAT.hideoutRisk ? RAID_CHANCE_AT_HEAT_5 : 0));
+  return Math.min(1, state.exposure * RAID_CHANCE_PER_EXPOSURE + (state.heat >= HEAT.hideoutRisk ? RAID_CHANCE_AT_HEAT_5 : 0) + rigRaidChance(state));
 }
 
 /** All your cash, also while it's packed for a move, plus your Fronts, vans and hideout tier at their price, minus your debt */
 export function netWorth(state: CareerEconomyState, city: CityConfig): number {
   const packed = (state.moving ?? []).reduce((sum, load) => sum + load.cash, 0);
-  const cash = cleanFunds(state) + state.dirtyCash + state.hideoutDirtyCash + state.safeDirtyCash + packed + cashInFrontSafes(state);
+  const cash = state.bankCash + state.cleanCash + state.dirtyCash + state.hideoutDirtyCash + state.safeDirtyCash + packed + cashInFrontSafes(state);
   const fronts = city.frontBusinesses.reduce((sum, f) => sum + (state.ownedFrontIds.includes(f.id) ? f.costClean : 0), 0);
   const vans = state.fleetContracts.reduce((sum, _, i) => sum + hirePrice(i), 0);
   return cash + fronts + vans + REAL_ESTATE_TIERS[state.realEstateTier].costClean - state.loanSharkDebt;
@@ -646,20 +660,7 @@ export function advanceWorkDay(
     pushEvent(`UNPAID LOAN SHARK DEBT COMPOUNDED: $${state.loanSharkDebt.toLocaleString()}`, 'alert');
   }
 
-  // Collect Daily Rent in Clean Cash (or add Loan Shark Debt—never hard-locks save!)
-  const rent = state.dailyRent;
-  const paidFrom = payClean(state, rent);
-  if (paidFrom) {
-    pushEvent(`DAY ${state.day} RENT PAID: -$${rent.toLocaleString()} Clean Cash (${paidFrom})`, 'gold');
-  } else {
-    const shortfall = rent - cleanFunds(state);
-    state.bankCash = 0;
-    state.cleanCash = 0;
-    state.loanSharkDebt = Math.min(MOST, state.loanSharkDebt + Math.round(shortfall * 1.25));
-    pushEvent(`RENT SHORTFALL! Added $${Math.round(shortfall * 1.25).toLocaleString()} to Loan Shark Debt.`, 'alert');
-  }
-
-  if (state.day >= 5) {
+  if (state.day >= WEEK_DAYS) {
     const worth = netWorth(state, city);
     state.lastWeekSummary = `WEEK ${state.week} AUDIT COMPLETE — Net Worth: ${worth < 0 ? '-' : ''}$${Math.abs(worth).toLocaleString()} · Fronts: ${state.ownedFrontIds.length} · AI Fleet: ${state.aiFleetCount} · Debt: $${state.loanSharkDebt.toLocaleString()}`;
     pushEvent(state.lastWeekSummary, 'gold');
@@ -669,7 +670,6 @@ export function advanceWorkDay(
     state.day++;
   }
   state.dayTimeSec = 0;
-  state.dailyRent = WORK_WEEK_RENT[state.day] ?? 18000;
 
   // Hideout Raid tip-off (#45): the more the police can tie to you, the likelier they come for your hideout
   if (state.hideoutRaidAtSec === null && roll() < hideoutRaidChance(state)) {
@@ -677,7 +677,7 @@ export function advanceWorkDay(
     pushEvent('TIP-OFF: police will raid your hideout later today. Hide what you can, and move cash to the Hidden Safe.', 'alert');
   }
   saveCareerToStorage(state);
-  pushEvent(`WEEK ${state.week} · DAY ${state.day}/5 BEGINS — Next Clean Rent: $${state.dailyRent.toLocaleString()}`, 'gold');
+  pushEvent(`WEEK ${state.week} · DAY ${state.day}/${WEEK_DAYS} BEGINS`, 'gold');
 }
 
 export const BELT_SLOTS = 3;
@@ -700,7 +700,7 @@ function packHome(c: CareerEconomyState) {
   const origin = c.activeHideoutId;
   if (!origin) return;
   const moving = c.moving ??= [];
-  const bulky = (kind: typeof c.hiddenItems[number]['kind']) => isPrinter(kind) || kind === 'power_cooler' || kind === 'tool_locker' || kind === 'rat_pen';
+  const bulky = (kind: typeof c.hiddenItems[number]['kind']) => isPrinter(kind) || isPowerGear(kind) || kind === 'tool_locker' || kind === 'rat_pen';
   for (const kind of ['moving_box', 'moving_crate'] as const) {
     const large = kind === 'moving_crate';
     const furniture = c.placedHideoutItems.filter(i => bulky(i.kind) === large)

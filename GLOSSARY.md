@@ -21,7 +21,7 @@ Money from crime that can't be spent openly until it is **Laundered**. It is phy
 _Avoid_: Black money, illegal cash
 
 **Laundering**:
-Turning **Dirty Cash** into **Clean Cash** through a **Front**, bit by bit over time.
+Turning **Dirty Cash** into **Clean Cash**: bit by bit through a **Front**, or by gambling it at the casino.
 _Avoid_: Washing, cleaning
 
 **Front**:
@@ -59,19 +59,46 @@ Items and **Dirty Cash** the police will confiscate, such as heist loot, stolen 
 _Avoid_: Contraband (when meaning all of it), loot
 
 **Bust**:
-An arrest. The police confiscate the **Illicit Goods** on the player and in their vehicle.
+An arrest. The police confiscate all **Dirty Cash** and the **Illicit Goods** on the player and in an impounded vehicle, and lock the player in a cell.
 _Avoid_: Arrest, caught
+
+**Bond**:
+Clean Cash paid to leave the cell at once after a **Bust**.
+_Avoid_: Fine, bail
+
+**Break-out**:
+A friend opening a cell door with a Lockpick or a Crowbar. The player inside walks out with no **Bond** and no **Community Service**, and both are wanted.
+_Avoid_: Jailbreak, rescue
+
+**Community Service**:
+Finding six pieces of litter in the streets, in an orange vest, and putting the bag in a city bin, to leave the cell without paying a **Bond**. Until it is done the player's vehicle keys are held and their **Bank** is frozen.
+
+**Seized Duffel**:
+A bag near the spot of a **Bust** with the goods the police took. Any player can take them back before its time runs out. It never holds cash.
+_Avoid_: Loot bag, evidence bag
 
 **Police Stop**:
 Police searching a player who is not wearing a **Mask**. Finding **Illicit Goods** ends in a **Bust**.
 _Avoid_: Frisk, traffic stop, search (on its own)
 
 **Impound**:
-Where the police hold a busted player's vehicle until a fee is paid.
+Where the police hold a vehicle the player was caught in, or drove while wanted and left nearby, until a fee is paid.
 
 **Hideout Raid**:
 A police search of a player's **Hideout** that confiscates **Illicit Goods** not in **Hidden Storage**.
 _Avoid_: Raid (on its own)
+
+**Knocked Down**:
+Thrown off your feet by a hit you survived. The player gets up by themselves.
+_Avoid_: Downed, stunned
+
+**Critically Injured**:
+At 0 health and bleeding out, when a friend can still help the player up. If nobody does, it ends in a **Bust** or at the hospital, depending on the cause.
+_Avoid_: Knocked down, downed, dying
+
+**Cracker**:
+The hidden man in the tunnels who opens locked crates for a fee.
+_Avoid_: Decrypter, locksmith
 
 **Front Raid**:
 A police raid on one of a player's **Fronts**: officers walk in and work on the safe to seize the Dirty Cash not yet laundered. Taking the officers down, or emptying the safe and getting away, beats it.
@@ -105,7 +132,7 @@ A hidden pickup spot in the city where orders and goods are left to be collected
 _Avoid_: Drop point, mailbox
 
 **Street Order**:
-A customer's text on the burner phone asking for a package, collected at a **Dead-Drop** and handed over or left for them in time for **Dirty Cash**.
+A customer's text on the burner phone asking for a package, collected at a **Dead-Drop** and handed over or left for them in time for **Clean Cash**.
 _Avoid_: Drug deal, broker job
 
 **Item Screen**:
@@ -240,9 +267,25 @@ _Avoid_: Spawn point (for anything that isn't a spawn), tag
 A **Site** with a full walkable interior in three zones (public, staff and secure), front, side, rear and roof access, and a secure room such as a vault or strongroom. See ADR-020.
 _Avoid_: Heist building, big job
 
+**Vault Door**:
+The thick outer door of a vault. It stands open in business hours until an alarm or a call to the police slams it shut.
+_Avoid_: Blast door, time lock
+
+**Bar Door**:
+The barred gate in front of the loot in a vault or evidence cage. It is always locked.
+_Avoid_: Day gate, cage door
+
+**Key Guard**:
+The one guard who carries the key to a **Bar Door**. They are on duty only on some days.
+_Avoid_: Keycard guard, manager
+
 **Quiet Run**:
 A **Big Score** robbed from entry to getaway without its alarm ringing.
 _Avoid_: Ghost run, pure stealth
+
+**Alarm Box**:
+The box on a wall that rings a building's alarm out to the police. Opening its lid starts a 15-second countdown. Behind it, eight wires cross; cutting the telephone's one stops the call, and a wrong one costs time.
+_Avoid_: Fuse box, alarm panel
 
 **Security Shutter**:
 A door that drops inside a **Big Score** when its alarm rings, and can be pried or drilled open.
@@ -311,3 +354,11 @@ _Avoid_: Sky hideout, tower base
 **Skybridge**:
 An elevated enclosed or open walkway connecting upper floors (`F2–F4`) or rooftops between neighbouring buildings.
 _Avoid_: Catwalk bridge, air tunnel
+
+**Time Trial**:
+A run against the clock, or for drift points, through the gates of a marked circuit, started by stopping at its start line.
+_Avoid_: Street race, race mission
+
+**Medal**:
+Gold, silver or bronze for a finished Time Trial. It pays Clean Cash once a day on each circuit.
+_Avoid_: Trophy, star rating

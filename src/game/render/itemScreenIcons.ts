@@ -26,6 +26,8 @@ export const ICONS: Record<string, string> = {
   printer_small: PRINTER, printer_medium: PRINTER, printer_huge: PRINTER,
   fleet_screen: 'M2 4h20v13H2z M8 21h8 M12 17v4 M5 13l4-4 3 2 6-4',
   power_cooler: 'M4 3h16v18H4z M12 12m-5 0a5 5 0 1 0 10 0a5 5 0 1 0-10 0 M12 7v10 M7 12h10',
+  battery_bank: 'M2 8h20v12H2z M5 8V5h3v3 M16 8V5h3v3 M4 14h5 M15 14h5 M17.500 11.500v5',
+  vent_filter: 'M4 3h16v18H4z M7 6h10 M7 9h10 M12 15.500m-3.500 0a3.500 3.500 0 1 0 7 0a3.500 3.500 0 1 0-7 0 M12 12v7 M8.500 15.500h7',
   rat_pen: 'M3 16c0-6 5-9 10-8l3-3 1 3c2 1 4 3 5 5l-3 2c-1 2-3 3-5 3H6c-3 0-4 1-4 4 M18 11h.2 M8 18v2 M14 18v2',
   Sell: 'M3 4h8l10 10-7 7L3 11z M7 8h.2',
   tool_locker: 'M5 2h14v20H5z M12 2v20 M7 5h3 M7 7h3 M14 5h3 M14 7h3 M10 13v2 M14 13v2',

@@ -72,7 +72,7 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
 - [ ] **Standalone `src/game/sim/onFootAI.ts` (+ unit tests):** Stateless on-foot cop/guard loop (`patrol → LOS → Search Zone inspect / chase / shoot`) behind a thin interface so ADR-029 can replace it post-MVP. *(Note: `botAI.ts` is currently vehicle-only.)*
 - [ ] **Standalone `src/game/sim/heistEngine.ts` (+ unit tests):** Big Score state machine (2–3 randomized micro-nodes, fail-forward quiet → Search Zone → loud escalation, greed-curve extra loot bags) + lightweight Quick Stop template, bound strictly to ADR-020 Site nodes.
 - [x] **Standalone `src/game/sim/streetOrders.ts` (+ unit tests):** Burner-Deck NPC order generator + shared curfew payout helper.
-- [ ] **Colyseus `server/` scaffold (`#25`, `#227`):** Crew-code room, persistent disk save loader, 8-bay offline Hideout ownership, and message validators.
+- [ ] **Crew server (`server/`, `#25`, `#227`):** Crew-code room, persistent disk save loader, 8-bay offline Hideout ownership, and message validators.
 - [ ] **Remote peer & passenger visuals (`#342`, `#238`):** Render remote friends on foot via `crewMeshes.ts` (replacing hardcoded sedan rig in `entityMeshes.ts`) + add passenger seat transforms to cars, vans, boats, and bush plane.
 - [ ] **Big Score pass, Art Gallery and Armored Depot first (`#799`, ADR-037, ADR-038):** can start now: the new Gallery building (`#858`), cameras (`#801`), the canvas-cutting minigame (`#859`) and security shutters (`#860`). After `#836`: the Gallery heist (`#861`), the Depot heist (`#862`), then its truck (`#863`). After `#845`: town weather (`#864`).
 - [ ] **Regression & co-op scenarios (`scenarios.ts`):** Play-Your-Way checks (Freight, Taxi, Fishing, AI Fleet, Dirty → Clean Laundering `#21`) + 2–3 client headless co-op smoke test + launcher/Docker updates.
@@ -103,7 +103,7 @@ Once the MVP Exit Gate is locked, expand each system in this order:
 
 1. **Reusable Hustle Station Template (`src/game/sim/hustles/` registry):** Build one placeable-station framework (`input → process/mini-check → output crate → sell`) so independent agents can roll out M2/M3 hustles in parallel:
    - [ ] **Player Hustle Specialties (`#8`):** Starting specialty perks with zero hard lockouts.
-   - [ ] **Chemistry Lab & Purifying (`#9`):** Cook & purify cyber-stims/compounds through purity tiers.
+   - [ ] **Chemistry Lab & Purifying (`#9`):** Cook & purify stimulants/compounds through purity tiers.
    - [ ] **Indoor Hydroponic Farms & Plant Genetics (`#10`):** Grow strains & select genetics traits (yield, potency, growth speed).
    - [ ] **Water Purity / Hydro-Farming (`#11`):** Filter & purify water for direct sale or optional farm boosts.
    - [ ] **Aquaculture / Fish Farming (`#12`):** Raise exotic fish species in hideout tanks.

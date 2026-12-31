@@ -10,9 +10,12 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { saveCareerToStorage } from '../modes/economy';
 import { FRONT_DAILY_LAUNDER_CAP, putInFrontSafe } from '../modes/frontSafe';
 import { isRaidCrew } from '../sim/frontRaidTeam';
+import { moveItem, stow, togglePack } from '../sim/inventory';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { distXZ, querySupportSurface } from '../sim/math';
 import { createPopulation } from '../sim/pedestrians';
+import { TYRE_COST } from '../sim/flatTyres';
+import { repairCost } from '../sim/simulation';
 import { RESUME_WITHIN_MS, SavedSession } from '../sim/savedSession';
 import { AgentHarness } from './agentHarness';
 import { giveParcel } from './storeFixture';
@@ -166,6 +169,64 @@ function expectRaidLost(p: Page, when: string): void {
 }
 
 export const savedSessionScenarios = [
+  scenario('inventory (#896): full grid is atomic, bulk stays out and a bust checks both grids and weapons', p => {
+    if (p.me.vehicleId) p.h.press('enter_exit');
+    for (let i = 0; i < 4; i++) {
+      const gun = p.hold('shotgun');
+      expect(stow(p.me, p.sim.items, gun.id), 'long gun fits');
+    }
+    const pistol = p.hold('sidearm');
+    expect(!stow(p.me, p.sim.items, pistol.id) && p.me.slots.includes(pistol.id), 'failed transfer preserves original slot');
+    expect(moveItem(p.me, p.sim.items, pistol.id, { space: 'holster', cell: 0, rotated: false }), 'holster');
+    const pallet = p.hold('freight_pallet');
+    togglePack(p.me);
+    expect(!stow(p.me, p.sim.items, pallet.id) && p.me.slots.includes(pallet.id), 'pallet stays in hand');
+    for (const kind of ['bat', 'lab_sample'] as const) {
+      const item = p.hold(kind);
+      expect(stow(p.me, p.sim.items, item.id), 'overflow into backpack');
+    }
+    p.sim['triggerBusted'](p.me);
+    expect(p.me.backpack && p.me.packed?.length === 1 && p.me.slots.includes(pallet.id), 'legal possessions remain');
+    expect(p.sim.items.find(i => i.id === p.me.packed![0].id)?.kind === 'bat', 'legal bat retained');
+    expect(pistol.consumed, 'holster searched');
+  }),
+  scenario('inventory (#896): legacy save preserves active hand and balances', p => {
+    p.hold('lab_sample');
+    const before = p.inHands(), slot = p.me.activeSlot;
+    const { cleanCash, dirtyCash } = p.career;
+    p.session.leave();
+    edit(save => { delete save.session.me.packed; delete save.session.me.backpack; });
+    p.reload({ killed: true });
+    expect(p.resumed && p.me.activeSlot === slot && p.inHands().join() === before.join(), 'legacy hand loadout');
+    expect(p.career.cleanCash === cleanCash && p.career.dirtyCash === dirtyCash, 'legacy balances');
+  }),
+  scenario('inventory (#896): stacks retain individual IDs, rotation and backpack survive reload', p => {
+    if (p.me.vehicleId) p.h.press('enter_exit');
+    p.me.slots = [null, null, null];
+    const gun = p.hold('shotgun');
+    expect(!moveItem(p.me, p.sim.items, gun.id, { space: 'pockets', cell: 10, rotated: true }), 'no row wrapping');
+    expect(togglePack(p.me), 'equip');
+    expect(moveItem(p.me, p.sim.items, gun.id, { space: 'backpack', cell: 17, rotated: true }), 'rotate into last row');
+    expect(!togglePack(p.me), 'full pack cannot come off');
+    for (let j = 0; j < 6; j++) {
+      const sample = p.hold('lab_sample');
+      expect(stow(p.me, p.sim.items, sample.id), 'pack sample');
+    }
+    expect(p.me.packed?.filter(x => x.cell === 0).length === 5, 'five per stack');
+    p.reload();
+    expect(p.resumed && p.me.backpack && p.me.packed?.length === 7, 'all seven objects resume');
+    const saved = p.me.packed!.find(x => x.space === 'backpack')!;
+    expect(saved.rotated && saved.cell === 17, 'orientation retained');
+    expect(moveItem(p.me, p.sim.items, saved.id, { space: 'holster', cell: 1, rotated: false }), 'holster weapon');
+    expect(togglePack(p.me), 'empty pack comes off');
+    expect(moveItem(p.me, p.sim.items, saved.id, { space: 'quick', cell: 2 }), 'equip weapon');
+    p.sim.dropInventoryItem(saved.id);
+    expect(!p.me.slots[2] && !p.sim.items.find(i => i.id === saved.id)?.holderId, 'drop weapon');
+    const legal = p.hold('bat');
+    expect(stow(p.me, p.sim.items, legal.id), 'legal item fits');
+    p.sim.wakeAtHospital(p.me, null);
+    expect(p.me.packed?.slice().length === 1 && p.me.packed[0].id === legal.id, 'only legal items stay');
+  }),
   scenario('time away counts against a Front Raid: a quick reload finds the officer that much further (#517)', (p) => {
     raidOn(p, 'at_safe', 100);
     const left = p.career.activeRaid!.timeRemainingSec;
@@ -314,6 +375,28 @@ export const savedSessionScenarios = [
     p.reload();
     expect(p.resumed && p.car?.garbageLoad === bin.fillValue, 'the load should survive a reload');
     expect(p.sim.getSnapshot().collectedBinIds.includes(bin.id), 'the bin should stay empty until tomorrow');
+  }),
+  scenario('burst tyres (#47) survive a reload, even the next day, until the garage fits new ones', (p) => {
+    const car = p.sim.vehicles.find((v) => v.ownerId === p.me.id && !VEHICLE_ARCHETYPES[v.archetype].air && !VEHICLE_ARCHETYPES[v.archetype].water)!;
+    const again = () => p.sim.vehicles.find((v) => v.id === car.id)!;
+    car.flats = 0b0011;
+    expect(repairCost(car) === 2 * TYRE_COST, `two tyres on an undamaged car cost ${repairCost(car)}`);
+    p.h.wait(0.2);
+    p.reload();
+    expect(p.resumed && again().flats === 0b0011, `back within two hours (${again().flats})`);
+    p.reload({ awayMs: RESUME_WITHIN_MS * 12 });
+    expect(!p.resumed && again().flats === 0b0011, `and the next day (${again().flats})`);
+    p.drive(car.id);
+    const bay = p.sim.city.frontBusinesses.find((f) => f.kind === 'auto_respray')!;
+    p.h.cheatTeleport(bay.x, bay.z, 0);
+    p.career.cleanCash = 1000;
+    p.sim.hideoutRepairAndRespray();
+    expect(!again().flats && p.career.cleanCash === 1000 - 2 * TYRE_COST, `Quick-Spray fits new ones (${again().flats}, $${p.career.cleanCash})`);
+    p.reload();
+    expect(!again().flats, 'and they stay fitted');
+    edit((save) => { for (const c of Object.values<any>(save.vehicleCondition)) c.flats = 'x'; });
+    p.reload({ awayMs: RESUME_WITHIN_MS * 12, killed: true });
+    expect(!again().flats, 'a damaged save has whole tyres');
   }),
   scenario('on foot with goods in hand: same spot, same hands, nothing twice', (p) => {
     expect(!p.resumed && atBed(p), 'a new player wakes up in bed');
@@ -481,11 +564,12 @@ export const savedSessionScenarios = [
     expect(p.sim.perception.tracked && p.sim.perception.zones.length === 1, 'they still know where to look');
     const again = p.sim.vehicles.find((v) => v.id === cruiser.id)!;
     expect(Math.abs(distXZ(again.pos, p.me.pos) - distance) < 1.5 && again.driverId === cop.id, 'the cruiser is still beside you');
+    const dirty = p.career.dirtyCash;
     for (let i = 0; i < 6 && p.heat; i++) {
       p.h.wait(1);
       p.reload();
     }
-    expect(p.heat === 0 && p.events().length > 0 && p.career.dirtyCash === 0, 'reloading over and over does not stop the arrest');
+    expect(dirty > 0 && p.heat === 0 && p.events().length > 0 && p.career.dirtyCash === 0, 'reloading over and over does not stop the arrest');
   }),
 
   scenario('a witness on the phone still gets through, and nobody can be robbed again', (p) => {
@@ -517,9 +601,10 @@ export const savedSessionScenarios = [
     expect(p.resumed && p.career.heat === 3, `Heat ${p.career.heat} after a kill`);
     p.hold('cyber_stash');
     p.h.wait(1 / 60);
+    const dirty = p.career.dirtyCash;
     p.sim['triggerBusted'](p.me);
     p.reload({ killed: true });
-    expect(p.career.dirtyCash === 0 && !p.inHands().includes('cyber_stash') && !p.inHands().includes('sidearm'), `still in hand: ${p.inHands()}`);
+    expect(dirty > 0 && p.career.dirtyCash === 0 && p.career.custody?.cell && !p.inHands().includes('cyber_stash') && !p.inHands().includes('sidearm'), `$${p.career.dirtyCash} of $${dirty} left, still in hand: ${p.inHands()}`);
   }),
 
   scenario('a police stop, a front raid and an impounded car wait for you', (p) => {
@@ -651,17 +736,17 @@ export const savedSessionScenarios = [
   }),
 
   scenario('a heist goes on where it was, and its cooldown is not reset', (p) => {
-    const node = p.sim.city.heistNodes.find((n) => n.kind === 'apartment_breach')!;
+    const node = p.sim.city.heistNodes.find((n) => n.kind === 'lab_vault')!;
     p.walkTo(node);
     p.sim.activeHeist = { nodeId: node.id, label: node.name, progress: 0.5, durationSec: node.durationSec, jammed: false };
     p.reload();
     expect(p.sim.activeHeist?.progress === 0.5, 'half-way through');
-    const cash = p.career.dirtyCash;
+    const crates = p.live('cyber_stash').length;
     p.h.wait(node.durationSec / 2 + 0.5);
-    expect(p.career.dirtyCash === cash + node.rewardValue && !p.sim.activeHeist, 'finished and paid');
+    expect(p.live('cyber_stash').length === crates + 1 && p.inHands().includes('cyber_stash') && !p.sim.activeHeist, 'finished and paid');
     p.reload();
     p.h.wait(1);
-    expect(p.career.dirtyCash === cash + node.rewardValue && !p.sim.activeHeist, 'paid once');
+    expect(p.live('cyber_stash').length === crates + 1 && p.inHands().includes('cyber_stash') && !p.sim.activeHeist, 'paid once');
     expect(p.sim.sharedHeists.lockdown(node.id) > 40, 'and still locked down');
   }),
 

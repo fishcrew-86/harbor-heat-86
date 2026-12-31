@@ -1,3 +1,4 @@
+import { VAULT_GAPS } from '../data/casino';
 import * as THREE from 'three';
 import { HARBOR_CITY } from '../data/harborCity';
 import { hasArt, type Tint } from './artModels';
@@ -347,6 +348,7 @@ function vault(room: RoomArt, at: Props): void {
       room.box(0xd6a62c, 0.02, 0.06, d, x + face * (w / 2 + 0.005), y, z);
       for (let i = 0; i < 12; i++) {
         const u = z + ((i + 0.5) / 12 - 0.5) * (d - 0.2);
+        if (VAULT_GAPS.some((gap) => gap.row === row && Math.abs(gap.lz - u) < 0.58)) continue; // where the bags stand
         const kind = (i * 5 + row * 3 + (face > 0 ? 1 : 0)) % 7;
         // blocks of notes, a few strapped bags and trays of coin
         if (kind === 6) continue;

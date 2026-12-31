@@ -1,10 +1,16 @@
-import type { BuildingDef, CityConfig, DeckSlabDef, InteriorDef, PropDef, RampDef, RoadGraphNode } from './types';
+import type { BuildingDef, CityConfig, DeckSlabDef, InteriorDef, ParapetDef, PropDef, RampDef, RoadGraphNode } from './types';
 import type { Site } from './sites';
+import { counterX } from './oldTownShops';
 import { dressedShopProps } from './exchangeShops';
 
 const DISTRICT = 'Old Town';
-const roofY = 5.5;
+const roofY = 5.35;
 const deckZ = -83;
+/** The ramp and the walkover are wide enough to swing round onto the way down without braking hard (#642) */
+const laneZ = -81;
+const laneWidth = 11;
+/** Where cars jump onto the foundry: clear of the jump onto the hotel, which faces it across the street */
+const jumpX = -345;
 const returnRoad = -44;
 const yardRoad = -116;
 const garage: DeckSlabDef = {
@@ -13,7 +19,7 @@ const garage: DeckSlabDef = {
 };
 const connector: DeckSlabDef = {
   id: 'old_town_foundry_link', label: 'Foundry Walkover', x: -320, z: deckZ,
-  topY: roofY, thickness: 0.45, width: 6, depth: 7, color: 0x7c8580,
+  topY: roofY, thickness: 0.45, width: 6, depth: 18, color: 0x7c8580,
 };
 const foundry: BuildingDef = {
   id: 'old_town_foundry', name: 'West Foundry', district: DISTRICT, x: -338, z: deckZ,
@@ -30,16 +36,29 @@ const buildings: BuildingDef[] = [
     width: 13, depth: 13, height: 8, color: 0xb7a68d, accentColor: 0x78a899 },
 ];
 const rampStyle = {
-  width: 7, baseY: 0, topY: roofY, solidBase: true,
+  width: laneWidth, baseY: 0, topY: roofY, solidBase: true,
   color: 0x857c73, stripeColor: 0xebbd5e, approachClearance: 7,
 };
 const ramps: RampDef[] = [
   { ...rampStyle, id: 'old_town_garage_ramp', name: 'Foundry Garage Approach', category: 'garage',
-    x: -281, z: deckZ, length: 24, dirX: -1, dirZ: 0, landingTargetId: garage.id },
-  { ...rampStyle, id: 'old_town_foundry_return', name: 'Foundry Street Descent', category: 'return',
-    x: foundry.x, z: -61, length: 20, dirX: 0, dirZ: -1, landingTargetId: foundry.id },
-  { ...rampStyle, id: 'old_town_yard_drop', name: 'Foundry Yard Drop', category: 'stunt',
-    x: -303, z: -91, length: 8, dirX: 0, dirZ: -1, baseY: roofY, topY: 6.75 },
+    x: -280, z: laneZ, length: 26, ease: 4, dirX: -1, dirZ: 0, landingTargetId: garage.id },
+  // short of the foundry, so you have to jump the gap to its roof
+  { ...rampStyle, id: 'old_town_foundry_jump', build: 'slabs', name: 'Foundry Roof Jump', category: 'stunt',
+    x: jumpX, z: -57, length: 11, width: 6.5, topY: 2.8, dirX: 0, dirZ: -1, landingTargetId: foundry.id },
+  { ...rampStyle, id: 'old_town_yard_drop', build: 'slabs', name: 'Foundry Yard Drop', category: 'stunt',
+    x: -303, z: -91, length: 8, width: 7, dirX: 0, dirZ: -1, baseY: roofY, topY: roofY + 1.25 },
+];
+/** Low walls along the open edges, outside the lane */
+const wall = (id: string, minX: number, maxX: number, z: number): ParapetDef => (
+  { id: `old_town_garage_wall_${id}`, x: (minX + maxX) / 2, z, baseY: roofY, height: 0.85, width: maxX - minX, depth: 0.4, color: 0x8d8272 });
+const south = deckZ + 12 - 0.2, north = deckZ - 12 + 0.2;
+const walls: ParapetDef[] = [
+  wall('deck_s', garage.x - 12, garage.x + 12, south),
+  wall('deck_nw', garage.x - 12, -306.5, north), wall('deck_ne', -299.5, garage.x + 12, north),
+  // the short sides beside the walkover, where the deck is wider than it
+  ...([['link_se', south, connector.z + 9], ['link_ne', connector.z - 9, north]] as const).map(([id, to, from]): ParapetDef => ({
+    ...wall(id, 0, 0, (from + to) / 2), x: garage.x - 12 + 0.2, width: 0.4, depth: Math.abs(to - from) + 0.4 })),
+  wall('link_s', connector.x - 3, connector.x + 3, connector.z + 8.8), wall('link_n', connector.x - 3, connector.x + 3, connector.z - 8.8),
 ];
 const exitRoadNode = 'old_town_foundry_exit';
 const roadNodes: RoadGraphNode[] = [
@@ -54,7 +73,7 @@ const foundrySite: Site = {
   id: foundry.id, district: DISTRICT, tierHint: 'exterior',
   nodes: {
     roof: { x: foundry.x, z: deckZ, baseY: roofY, yaw: 0 },
-    garage_approach: { x: -262, z: deckZ, baseY: 0, yaw: -Math.PI / 2 },
+    garage_approach: { x: -262, z: laneZ, baseY: 0, yaw: -Math.PI / 2 },
     recovery_yard: { x: -303, z: -109, baseY: 0.025, yaw: Math.PI },
   },
 };
@@ -85,7 +104,7 @@ const shopSites: Site[] = shops.map(({ id, x, z, width, depth }) => {
         approach: { roadNodeId: exitRoadNode, via: [
           { x: outsideX, y: 0, z: returnRoad }, { x: outsideX, y: 0, z: rearZ - 1.5 }, { x, y: 0, z: rearZ - 1.5 },
         ] } },
-      counter: { x: x + 2, z: z + 1.2, baseY: 0, yaw: Math.PI / 2 },
+      counter: { x: x + counterX(id) - 1.6, z: z + 1.2, baseY: 0, yaw: Math.PI / 2 },
       back_room: { x, z: z - 4, baseY: 0, yaw: Math.PI },
     },
   };
@@ -94,7 +113,7 @@ const liquorShelves: PropDef[] = [
   { id: 'last_call_bench', kind: 'table', x: -379.6, z: -52.6, baseY: 0, width: 2.4, depth: 0.65, height: 0.58, yaw: 0, color: 0x8a5a3a, solid: true },
 ];
 const shopFixtures = shops.flatMap(({ id, x, z, width }): PropDef[] => [
-  { id: `${id}_counter`, kind: 'counter', x: x + 3.6, z: z + 1.2, baseY: 0, width: 1.3, depth: 3.4,
+  { id: `${id}_counter`, kind: 'counter', x: x + counterX(id), z: z + 1.2, baseY: 0, width: 1.3, depth: 3.4,
     height: 1.08, yaw: 0, color: 0x927053, solid: true },
   { id: `${id}_shelf`, kind: 'crate', x: x - width / 2 + 1.2, z: z - 3.7, baseY: 0, width: 1, depth: 2.4,
     height: 1.6, yaw: 0, color: 0x796650, solid: true },
@@ -107,8 +126,8 @@ const shopFixtures = shops.flatMap(({ id, x, z, width }): PropDef[] => [
 ]).concat(dressedShopProps(shops));
 
 export function addOldTown(city: CityConfig): CityConfig {
-  const descent = { x: foundry.x, y: roofY, z: -71 };
-  const terrace = { x: foundry.x, y: roofY, z: deckZ };
+  // off the roof the way you came: over the walkover and down the garage ramp
+  const down = [{ x: foundry.x, y: roofY, z: deckZ }, { x: garage.x, y: roofY, z: laneZ }, { x: -293, y: roofY, z: laneZ }, { x: -266, y: 0, z: laneZ }];
   return {
     ...city,
     districts: [...city.districts, {
@@ -142,22 +161,25 @@ export function addOldTown(city: CityConfig): CityConfig {
       id: `old_town_garage_pier_${x}_${z}`, x, z, baseY: 0, topY: roofY - garage.thickness,
       width: 1.1, depth: 1.1, color: 0x827669,
     })))],
+    parapets: [...city.parapets, ...walls],
     props: [...city.props, ...shopFixtures, ...liquorShelves,
       { id: 'old_town_foundry_west_rail', kind: 'partition', yaw: 0, solid: true, x: -352.7, z: deckZ, baseY: roofY, height: 0.9, width: 0.45, depth: 24, color: 0x7d776a },
+      // open where the jump lands
+      ...[[foundry.x - 15, jumpX - 5], [jumpX + 5, foundry.x + 15]].map(([from, to], i): PropDef => ({ id: `old_town_foundry_south_rail_${i}`, kind: 'partition', yaw: 0, solid: true,
+        x: (from + to) / 2, z: -71.25, baseY: roofY, height: 0.9, width: to - from, depth: 0.45, color: 0x7d776a })),
       { id: 'old_town_foundry_north_rail', kind: 'partition', yaw: 0, solid: true, x: foundry.x, z: -94.75, baseY: roofY, height: 0.9, width: 30, depth: 0.45, color: 0x7d776a },
     ],
+    // the ramp's mouth on Casting Street
+    kerbGates: [...(city.kerbGates ?? []), { axis: 'z', at: -263, from: laneZ - laneWidth / 2 - 1, to: laneZ + laneWidth / 2 + 1 }],
     wayfindingSigns: [...(city.wayfindingSigns ?? []),
-      { label: 'FOUNDRY GARAGE', sublabel: 'ROOF AND STREET EXIT', pos: { x: -269, y: 2.7, z: -89.4 }, baseY: 0, yaw: Math.PI / 2, width: 4.4, color: '#694732' },
-      { label: 'FOUNDRY ROOF', sublabel: 'STRAIGHT ACROSS WALKOVER', pos: { x: -315, y: 7.6, z: -89 }, baseY: roofY, yaw: Math.PI / 2, width: 4.6, color: '#694732' },
-      { label: 'YARD DROP', sublabel: 'LOWER RECOVERY LANE', pos: { x: -298, y: 7.4, z: -91.5 }, baseY: roofY, yaw: 0, width: 3.8, color: '#674a39' },
-      { label: 'STREET EXIT', sublabel: 'TURN TOWARD FOUNDRY STREET', pos: { x: -343.5, y: 7.6, z: -74 }, baseY: roofY, yaw: Math.PI, width: 4.2, color: '#38534b' },
+      { label: 'FOUNDRY GARAGE', sublabel: 'ROOF PARKING', pos: { x: -267, y: 2.7, z: -89.6 }, baseY: 0, yaw: Math.PI / 2, width: 4.4, color: '#694732' },
+      { label: 'FOUNDRY ROOF', sublabel: 'STRAIGHT ACROSS WALKOVER', pos: { x: -315, y: 7.45, z: -92.4 }, baseY: roofY, yaw: Math.PI / 2, width: 4.6, color: '#694732' },
+      { label: 'YARD DROP', sublabel: 'LOWER RECOVERY LANE', pos: { x: -297, y: 7.25, z: -92.5 }, baseY: roofY, yaw: 0, width: 3.8, color: '#674a39' },
     ],
     gpsExits: {
       ...city.gpsExits,
-      [garage.id]: { roadNodeId: exitRoadNode, via: [{ x: -316, y: roofY, z: deckZ }, terrace, descent] },
-      [connector.id]: { roadNodeId: exitRoadNode, via: [terrace, descent] },
-      [foundry.id]: { roadNodeId: exitRoadNode, via: [descent] },
-      old_town_foundry_return: { roadNodeId: exitRoadNode, via: [] },
+      ...Object.fromEntries([garage.id, connector.id, foundry.id].map((id) => [id, { roadNodeId: 'old_town_approach', via: down }])),
+      old_town_garage_ramp: { roadNodeId: 'old_town_approach', via: down.slice(-1) },
     },
   };
 }

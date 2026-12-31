@@ -1,14 +1,17 @@
+import { spokenName } from './lockedCrates';
+import { flatCount, needsRepair } from './flatTyres';
 import { ESSENTIALS, activeEssential, isEssential, stashRoom } from '../data/essentials';
 import { inFenceBackRoom } from '../data/fenceShop';
-import { getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos, type HideoutListing } from '../data/hideoutCatalog';
+import { getHideoutFuseBoxWorldPos, getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos, type HideoutListing } from '../data/hideoutCatalog';
 import { ITEM_TEMPLATES } from '../data/itemConfig';
 import { resolveCityPlacementVec3 } from '../data/sites';
-import type { AgentState, FrontBusinessDef, ItemEntity, ItemKind, PrinterKind } from '../data/types';
+import type { AgentState, FrontBusinessDef, ItemEntity, ItemKind, LockedCrateKind, PrinterKind } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import {
-  BANK_WITHDRAWAL, FIRST_FRONT_DIRTY_MULTIPLIER, FRONT_REFUSES_AT_HEAT, IMPOUND_FEE, buyFrontBusiness, depositWallet, hiddenCashCap,
+  BANK_WITHDRAWAL, bankFrozen, cleanFunds, FIRST_FRONT_DIRTY_MULTIPLIER, FRONT_REFUSES_AT_HEAT, IMPOUND_FEE, buyFrontBusiness, depositWallet, hiddenCashCap,
   launderAtFront, payImpoundFee, payLoanSharkDebt, saveCareerToStorage, withdrawFromBank,
 } from '../modes/economy';
+import { flipBreaker, powerLimit, powerNow, poweredItems, raiseBreaker } from '../modes/coolerPower';
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, launderSecLeft } from '../modes/frontSafe';
 import { baitCounter, baitShopMain, baitShopNote, baitShopView, buyRod, sellCatch, type BaitShopView } from './baitShop';
 import { fleetDesk } from './fleetApp';
@@ -23,8 +26,8 @@ import { CASINO_BETS, gambleDirtyCash } from '../modes/casinoGamble';
  * main action, Esc closes it, and so does walking away. The game keeps running behind it. Only one is open at a time.
  */
 export type StationId =
-  | 'laptop' | 'tool_locker' | 'key_rack' | 'corkboard' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer' | 'rat_pen'
-  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'casino' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk' | 'bait_shop';
+  | 'laptop' | 'tool_locker' | 'key_rack' | 'corkboard' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer' | 'rat_pen' | 'fuse_box'
+  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'casino' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk' | 'bait_shop' | 'cracker';
 
 export interface Station {
   id: StationId;
@@ -63,7 +66,7 @@ export interface ScreenView {
     /** What the police took from this safe in the last raid, until the next drop */
     seized?: number;
   };
-  vehicle?: { label: string; archetype: string; health: number; disabled: boolean; cost: number; bumper: 'fitted' | 'fits' | 'none'; driving: boolean } | null;
+  vehicle?: { label: string; archetype: string; health: number; disabled: boolean; flats: number; cost: number; bumper: 'fitted' | 'fits' | 'none'; driving: boolean } | null;
   goods?: { label: string; value: number }[];
   impounded?: { id: string; label: string; archetype: string }[];
   printer?: PrinterCard & { kind: PrinterKind };
@@ -88,9 +91,9 @@ export const SETTLE_SEC = 0.5;
 const SELLABLE = ['cyber_stash', 'lab_sample'] as const;
 const NAMES: Record<StationId, string> = {
   laptop: 'Laptop', tool_locker: 'Tool Locker', key_rack: 'Key Rack', corkboard: 'Corkboard', cash_stash: 'Cash Stash', hidden_safe: 'Hidden Safe', bed: 'Bed',
-  fleet_screen: 'Fleet Screen', printer: 'Money Printer', rat_pen: 'Rat Pen', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Harbor Credit Bank',
+  fleet_screen: 'Fleet Screen', printer: 'Money Printer', rat_pen: 'Rat Pen', fuse_box: 'Fuse Box', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Harbor Credit Bank',
   fence: 'Fence', casino: 'Casino Table', precinct: 'Impound window', keypad: 'For Sale Keypad', loan_shark: 'Loan Shark', trunk: 'Vehicle Trunk',
-  bait_shop: 'Bait Shop',
+  bait_shop: 'Bait Shop', cracker: 'The Cracker',
 };
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
@@ -112,14 +115,15 @@ export class ItemScreens {
     const found: Station[] = [];
     const add = (id: StationId, ref: string, at: { x: number; z: number }, home: boolean, name = NAMES[id]) => {
       const dx = at.x - me.pos.x, dz = at.z - me.pos.z, d = Math.hypot(dx, dz);
-      const aim = d < 0.5 ? 1 : (dx * Math.sin(me.yaw) + dz * Math.cos(me.yaw)) / d;
+      // what you stand on has no direction: it gives way to anything you face
+      const aim = d < 0.5 ? 0.4 : (dx * Math.sin(me.yaw) + dz * Math.cos(me.yaw)) / d;
       found.push({ id, ref, name, d, aim, home });
     };
     const car = sim.getLocalVehicle();
     const c = sim.career;
     if (car) {
       const bay = sim.city.frontBusinesses.find((f) => f.kind === 'auto_respray');
-      const work = car.health < car.maxHealth || car.disabled || (sim.takesBumper(car) && !car.hasRamBumper);
+      const work = needsRepair(car) || (sim.takesBumper(car) && !car.hasRamBumper);
       // once open it stays until you drive off or close it, so you see the job is done
       if (bay && (work || this.open?.id === 'auto_bay') && flat(car.pos, bay) < 7) add('auto_bay', bay.id, bay, false, bay.name);
       return found;
@@ -145,6 +149,8 @@ export class ItemScreens {
       const printer = sim.printerInSight(me);
       if (printer) add('printer', printer.id, printer.pos, true, ITEM_TEMPLATES[printer.kind].shortLabel ?? NAMES.printer);
       for (const pen of pensInReach(c, me)) if (sim.sameRoom(me, pen)) add('rat_pen', pen.id, pen, true);
+      const fuses = getHideoutFuseBoxWorldPos(building);
+      if (flat(me.pos, fuses) < 1.9 && Math.abs(me.pos.y - building.baseY) < 1.5) add('fuse_box', building.id, fuses, true);
       if (sim.nearHideoutHiddenStorage(me, building)) {
         add('hidden_safe', building.id, getHideoutStorageWorldPos(building), true, getHideoutListing(building)?.storageLabel);
       }
@@ -186,6 +192,7 @@ export class ItemScreens {
         add('fence', 'tunnel_truck', at, false, 'Tunnel Fence Truck');
       }
     }
+    if (sim.lockedCrates.atBench(me) && sim.lockedCrates.benchPrompt(me)) add('cracker', 'cracker', resolveCityPlacementVec3(sim.city, 'cracker'), false);
     if (sim.city.placements.casino_counter) {
       const at = resolveCityPlacementVec3(sim.city, 'casino_counter');
       if (me.insideBuildingId === sim.city.placements.casino_counter.siteId && flat(me.pos, at) < 4.5 && Math.abs(me.pos.y - at.y) < 2.5) {
@@ -197,6 +204,7 @@ export class ItemScreens {
   }
 
   public openStation(s: Station): void {
+    if (s.id === 'cracker') return this.sim.lockedCrates.use(this.sim.getLocalAgent()); // no screen: the reel floats over his bench (#15)
     this.open = { id: s.id, ref: s.ref, atSec: this.sim.elapsedSec };
     this.put = false;
     this.turned = null;
@@ -240,7 +248,7 @@ export class ItemScreens {
       case 'cash_stash': return `[E] ${s.name} · ${usd(c.hideoutDirtyCash)} inside`;
       case 'hidden_safe': {
         const hide = sim.hideableInHands(me);
-        return `[E] ${s.name}${hide ? ` · hide the ${ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label}` : ''}`;
+        return `[E] ${s.name}${hide ? ` · hide the ${spokenName(hide)}` : ''}`;
       }
       case 'front': return `[E] ${s.name}${c.activeRaid?.frontId === s.ref && cashInFrontSafe(c, s.ref) > 0 ? ' · empty the safe' : c.ownedFrontIds.includes(s.ref) ? ' · launder' : ' · for sale'}`;
       case 'auto_bay': return `[E] ${s.name} · repairs and bumpers`;
@@ -252,6 +260,7 @@ export class ItemScreens {
         const pen = penById(c, s.ref);
         return `[E] ${s.name}${pen ? penNote(pen) : ''}`;
       }
+      case 'fuse_box': return `[E] ${s.name} · ${poweredItems(c).used} of ${powerLimit(c)} power used`;
       case 'keypad': {
         const listing = this.listing(s.ref);
         return sim.whyNotForSale(s.ref) ?? `[E] For sale: ${listing?.name} · ${usd(listing?.costClean ?? 0)} Clean`;
@@ -263,6 +272,7 @@ export class ItemScreens {
       }
       case 'loan_shark': return `[E] ${s.name}${c.loanSharkDebt > 0 ? ` · you owe ${usd(c.loanSharkDebt)}` : ''}`;
       case 'bait_shop': return `[E] Shop at ${s.name}${baitShopNote(sim, me)}`;
+      case 'cracker': return sim.lockedCrates.benchPrompt(me) ?? '';
       case 'fence': return this.goods(me).length ? '[E] Show the Fence your goods' : '[E] Talk to the Fence';
       default: return `[E] ${s.name}`;
     }
@@ -301,11 +311,14 @@ export class ItemScreens {
         const hide = sim.hideableInHands(me);
         const last = c.hiddenItems.at(-1);
         const cash = Math.min(c.dirtyCash, this.safeCashRoom());
-        if (hide) main('hide_item', `Hide the ${ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label}`, sim.hiddenSlotsFree() <= 0 && 'Every slot is full');
+        if (hide) main('hide_item', `Hide the ${spokenName(hide)}`, sim.hiddenSlotsFree() <= 0 && 'Every slot is full');
         else if (cash > 0) main('hide_cash', `Hide ${usd(cash)}`);
-        else if (last && !this.put) main('take_item', `Take the ${ITEM_TEMPLATES[last.kind]?.shortLabel ?? last.kind}`, false, String(c.hiddenItems.length - 1));
+        else if (last && !this.put) main('take_item', `Take the ${spokenName(last)}`, false, String(c.hiddenItems.length - 1));
         break;
       }
+      case 'fuse_box':
+        main('close', 'Done');
+        break;
       case 'corkboard':
         main('close', 'Step back');
         break;
@@ -348,7 +361,7 @@ export class ItemScreens {
           main('launder', amount ? `Launder ${usd(amount)}` : 'Launder',
             refuses ? 'Too hot. Lose the cops first' : !left ? 'Full for today. Come back tomorrow' : !amount && 'No Dirty Cash on you');
         } else {
-          const clean = c.cleanCash + c.bankCash >= def.costClean;
+          const clean = this.canPayClean(def.costClean);
           main('buy', `Buy · ${usd(def.costClean)} Clean`,
             !clean && 'Not enough Clean Cash — clean Dirty Cash at the Casino first', 'clean');
         }
@@ -361,7 +374,8 @@ export class ItemScreens {
         break;
       }
       case 'bank':
-        if (c.cleanCash > 0) main('deposit', `Deposit ${usd(c.cleanCash)}`);
+        if (bankFrozen(c)) main('deposit', 'Account frozen', 'Finish your community service first');
+        else if (c.cleanCash > 0) main('deposit', `Deposit ${usd(c.cleanCash)}`);
         else if (!this.put) main('withdraw', `Withdraw ${usd(Math.min(BANK_WITHDRAWAL, c.bankCash))}`, c.bankCash <= 0 && 'Your account is empty', String(BANK_WITHDRAWAL));
         break;
       case 'fence': {
@@ -386,7 +400,7 @@ export class ItemScreens {
         break;
       }
       case 'loan_shark': {
-        const owed = c.loanSharkDebt, have = c.cleanCash + c.bankCash;
+        const owed = c.loanSharkDebt, have = cleanFunds(c);
         if (owed > 0) main('pay', have >= owed ? `Pay it all · ${usd(owed)} Clean` : have > 0 ? `Pay ${usd(have)} · all you have` : 'Pay', have <= 0 && 'No Clean Cash');
         break;
       }
@@ -406,7 +420,7 @@ export class ItemScreens {
           .map((i) => ({
             id: i.id,
             kind: i.kind,
-            label: ITEM_TEMPLATES[i.kind]?.shortLabel ?? i.label,
+            label: spokenName(i),
             bulk: i.category === 'bulk',
             illicit: Boolean(ITEM_TEMPLATES[i.kind]?.illicit),
             needsTruck: i.needsTruck,
@@ -427,7 +441,7 @@ export class ItemScreens {
           && trunkItems.length < spec.trunkCapacity
           && !(activeItem.needsTruck && v.archetype !== 'truck')
           && !(activeItem.category === 'bulk' && !spec.canHoldBulk);
-        if (canLoad) main('load', `Load ${ITEM_TEMPLATES[activeItem.kind]?.shortLabel ?? activeItem.label}`, false, activeItem.id);
+        if (canLoad) main('load', `Load ${spokenName(activeItem)}`, false, activeItem.id);
         else if (!this.put && trunkItems.length > 0) {
           const last = trunkItems.at(-1)!;
           main('unload', `Take ${last.label}`, !me.slots.includes(null) && 'Hands are full (3/3)', last.id);
@@ -522,6 +536,12 @@ export class ItemScreens {
         return this.ranch(action === 'feed' ? feedPen(c, pen, key) : action === 'box' ? boxPen(pen) : packPen(c, pen));
       }
 
+      case 'fuse_box:flip':
+      case 'fuse_box:up':
+      case 'fuse_box:power':
+        if ((action === 'flip' ? flipBreaker : action === 'up' ? raiseBreaker : powerNow)(c, key)) saveCareerToStorage(c);
+        return;
+
       case 'front:buy': return say(buyFrontBusiness(c, sim.city, open.ref, key === 'dirty' ? 'dirty' : key === 'clean' ? 'clean' : undefined));
       case 'front:empty': {
         if (c.activeRaid?.frontId !== open.ref) return;
@@ -553,7 +573,7 @@ export class ItemScreens {
           item.consumed = true;
           c.cleanCash += item.value;
           saveCareerToStorage(c);
-          return sim.sandbox.pushEvent(`FENCE PAID: Sold ${ITEM_TEMPLATES[item.kind]?.shortLabel ?? item.label} for +${usd(item.value)} Clean Cash`, 'success');
+          return sim.sandbox.pushEvent(`FENCE PAID: Sold ${spokenName(item)} for +${usd(item.value)} Clean Cash`, 'success');
         }
         const res = cashInCarriedItems(me, sim.items, [...SELLABLE]);
         if (!res.total) return sim.sandbox.pushEvent('The Fence buys Tech Crates and Sample Cases. Bring some.', 'info');
@@ -577,6 +597,7 @@ export class ItemScreens {
         const res = payImpoundFee(c, car);
         if (res.ok) {
           car.impounded = false;
+          sim.floatReleasedBoat(car);
           if (!sim.vehicles.some((v) => v.impounded && v.ownerId === me.id) && c.pinnedWaypoint?.label.startsWith('IMPOUND ·')) {
             c.pinnedWaypoint = null;
           }
@@ -607,7 +628,7 @@ export class ItemScreens {
   }
 
   private canPayClean(amount: number): boolean {
-    return this.sim.career.cleanCash + this.sim.career.bankCash >= amount;
+    return cleanFunds(this.sim.career) >= amount;
   }
 
   private heldCash(me: AgentState): number {
@@ -635,7 +656,7 @@ export class ItemScreens {
     const v = sim.shopCar();
     if (!v) return null;
     return {
-      label: v.label, archetype: v.archetype, health: Math.max(0, v.health / v.maxHealth), disabled: v.disabled, cost: repairCost(v),
+      label: v.label, archetype: v.archetype, health: Math.max(0, v.health / v.maxHealth), disabled: v.disabled, flats: flatCount(v), cost: repairCost(v),
       bumper: v.hasRamBumper ? 'fitted' : sim.takesBumper(v) ? 'fits' : 'none', driving: sim.getLocalVehicle() === v,
     };
   }

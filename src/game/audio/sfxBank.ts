@@ -14,14 +14,18 @@
  */
 
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { crash, loadCarSounds, previewFriendPass, previewOwn } from './carNoiseAudio';
 import { PREVIEW_SEC, previewEngine } from './engineAudio';
+import { CANVAS_SFX } from './canvasSounds';
 import { FISHING_SFX } from './fishingSounds';
 import { FOOTSTEP_PREVIEWS, FOOTSTEP_SFX } from './footstepSounds';
 import { FRIEND_STEP_PREVIEWS } from './friendStepPreviews';
 import { GUN_SFX } from './gunSounds';
 import { HEIST_SFX } from './heistSounds';
+import { PANEL_SFX } from './panelSounds';
 import { MASK_SFX } from './maskSounds';
 import { horn, previewPass } from './trafficAudio';
+import { TYRE_SFX } from './tyreSounds';
 
 const FEEDBACK_FILES = import.meta.glob<string>('../../assets/sounds/feedback/*.ogg', { eager: true, query: '?url', import: 'default' });
 
@@ -173,9 +177,17 @@ const ENGINE_PREVIEWS: Record<string, SfxDef> = Object.fromEntries(Object.values
 }]));
 
 export const SFX_BANK: Record<string, SfxDef> = {
+  ...CANVAS_SFX,
   ...FISHING_SFX,
+  ...TYRE_SFX,
   traffic_pass: { description: 'Civilian sedan accelerating past the listener', durationSec: 8.2, render: previewPass },
   traffic_horn: { description: 'Short two-tone civilian horn', durationSec: 0.3, render: horn },
+  car_horn: { description: 'Your own car horn held at [F]: a short toot, then a long one (#782)', durationSec: 1.8, load: loadCarSounds, render: previewOwn('horn') },
+  car_skid: { description: 'Your tyres sliding, from a hard slide dying away (#782)', durationSec: 2.0, load: loadCarSounds, render: previewOwn('skid') },
+  car_crash: { description: 'A hard crash into a wall: thump, crumpling metal, bits falling (#782)', durationSec: 1.6, load: loadCarSounds, render: (ctx, out, t0) => crash(ctx, out, t0, 0.9) },
+  car_crash_light: { description: 'A light knock into a wall (#782)', durationSec: 0.9, load: loadCarSounds, render: (ctx, out, t0) => crash(ctx, out, t0, 0.2) },
+  friend_car_pass: { description: "A friend's car 6 m away: honks coming in, slides past and hits a wall 30 m off (#782)", durationSec: 7.6, load: loadCarSounds, render: previewFriendPass() },
+  friend_car_pass_far: { description: 'The same friend, 40 m away (#782)', durationSec: 7.6, load: loadCarSounds, render: previewFriendPass(40) },
   ui_click: {
     description: 'Short neon UI blip for HUD buttons and phone menus',
     durationSec: 0.12,
@@ -252,14 +264,14 @@ export const SFX_BANK: Record<string, SfxDef> = {
     },
   },
   garage_door_open: {
-    description: 'Roll-up garage door opening: motor hum, slats rattling up onto the drum, a clunk at the top',
-    durationSec: 1.9,
-    render: (ctx, out, t0) => rollupDoor(ctx, out, t0, 1.55, 1),
+    description: 'Roll-up garage door opening: a real motor and rattling panels, then the same thud as the closing as it stops at the top',
+    durationSec: 2.5,
+    ...sampleOrFallback('garage_door_open', (ctx, out, t0) => rollupDoor(ctx, out, t0, 1.55, 1), 0.75),
   },
   garage_door_close: {
-    description: 'Roll-up garage door closing: the slats rattle down, then a rubber-edged thud on the concrete',
-    durationSec: 2.7,
-    render: (ctx, out, t0) => rollupDoor(ctx, out, t0, 2.15, -1),
+    description: 'Roll-up garage door closing: a real motor and rattling panels, then a thud on the concrete',
+    durationSec: 3.1,
+    ...sampleOrFallback('garage_door_close', (ctx, out, t0) => rollupDoor(ctx, out, t0, 2.15, -1), 0.75),
   },
   shop_glass: {
     description: 'Shop pane breaking, followed by shards scattering on paving',
@@ -318,6 +330,7 @@ export const SFX_BANK: Record<string, SfxDef> = {
   ...GUN_SFX,
   ...ENGINE_PREVIEWS,
   ...HEIST_SFX,
+  ...PANEL_SFX,
   ...MASK_SFX,
   ...FOOTSTEP_SFX,
   ...FOOTSTEP_PREVIEWS,
@@ -390,6 +403,44 @@ export const SFX_BANK: Record<string, SfxDef> = {
       noise(ctx, out, t0, 0.11, 'lowpass', 540, 0.28, 0.9);
       noise(ctx, out, t0 + 0.04, 0.08, 'bandpass', 1180, 0.14, 1.5);
     }, 0.85),
+  },
+  trial_light: {
+    description: 'A start light comes on: a heavy relay and a short low buzzer',
+    durationSec: 0.32,
+    render: (ctx, out, t0) => {
+      noise(ctx, out, t0, 0.02, 'bandpass', 1800, 0.4, 1.4);
+      tone(ctx, out, 'square', 220, t0, 0.004, 0.13, 0.22);
+      tone(ctx, out, 'triangle', 440, t0, 0.004, 0.2, 0.2);
+    },
+  },
+  trial_go: {
+    description: 'Lights out: the same buzzer an octave up, and longer',
+    durationSec: 0.75,
+    render: (ctx, out, t0) => {
+      noise(ctx, out, t0, 0.02, 'bandpass', 2400, 0.4, 1.4);
+      tone(ctx, out, 'square', 440, t0, 0.004, 0.15, 0.6);
+      tone(ctx, out, 'triangle', 880, t0, 0.004, 0.22, 0.55);
+    },
+  },
+  trial_gate: {
+    description: 'Through a gate: a flag snaps past and a small bright bell',
+    durationSec: 0.4,
+    render: (ctx, out, t0) => {
+      noise(ctx, out, t0, 0.07, 'bandpass', 900, 0.34, 0.7);
+      tone(ctx, out, 'sine', 1046.5, t0 + 0.02, 0.003, 0.22, 0.3);
+      tone(ctx, out, 'sine', 2093, t0 + 0.02, 0.003, 0.07, 0.16);
+    },
+  },
+  trial_medal: {
+    description: 'A medal: three rising brass notes, the last one held',
+    durationSec: 1.3,
+    render: (ctx, out, t0) => {
+      for (const [at, f, hold] of [[0, 392, 0.13], [0.13, 523.25, 0.13], [0.26, 784, 0.85]]) {
+        tone(ctx, out, 'sawtooth', f, t0 + at, 0.012, 0.09, hold);
+        tone(ctx, out, 'triangle', f, t0 + at, 0.01, 0.2, hold);
+        tone(ctx, out, 'triangle', f * 1.5, t0 + at, 0.014, 0.05, hold);
+      }
+    },
   },
   smooth_chime: {
     description: 'Warm two-note chime confirming a clean, undamaged, on-time delivery',

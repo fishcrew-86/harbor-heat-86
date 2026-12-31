@@ -12,6 +12,7 @@ import { resolveCityPlacementVec3 } from '../data/sites';
 import { findConnectedRoadPath, findNearestRoadNode } from '../sim/pathfinding';
 import { drawLevel, drawTunnelExits, drawTunnels, isUnder, showsTunnels, TUNNEL_COLOR } from './gpsTunnels';
 import { fitToWindow } from './fitToWindow';
+import { CRACKER_ID, crackerSpot } from '../data/cracker';
 import { unknownTunnelNodes, waysInFound } from '../sim/shortcutDiscovery';
 import { InteriorFogMap, layerOpacities, shouldShowPlace, shouldShowPlaceLabel, type MapLayer } from './mapLayers';
 
@@ -36,7 +37,9 @@ export function gpsRoute(city: CityConfig, from: Vec3, waypoint: { x: number; z:
   const exit = gpsExit(city, from);
   const start = exit ? city.roadGraph.find((node) => node.id === exit.roadNodeId) : findNearestRoadNode(city, from, onFoot);
   if (!start) return [];
-  const way = (avoidNodeIds?: ReadonlySet<string>) => findConnectedRoadPath(city, { x: start.x, y: start.baseY ?? 0, z: start.z }, { x: waypoint.x, y: 0, z: waypoint.z }, closedBridgeIds, { onFoot, tunnelCost: TUNNEL_COST, avoidNodeIds });
+  // the one place on the map that is under the street
+  const goalY = pinnedCracker(city, waypoint)?.y ?? 0;
+  const way = (avoidNodeIds?: ReadonlySet<string>) => findConnectedRoadPath(city, { x: start.x, y: start.baseY ?? 0, z: start.z }, { x: waypoint.x, y: goalY, z: waypoint.z }, closedBridgeIds, { onFoot, tunnelCost: TUNNEL_COST, avoidNodeIds });
   // it keeps quiet about tunnels you haven't found, unless there is no other way (or you are lost down there)
   const route = (found && start.zone !== 'tunnel' && way(unknownTunnelNodes(city, found))) || way();
   if (!route) return [];
@@ -46,8 +49,18 @@ export function gpsRoute(city: CityConfig, from: Vec3, waypoint: { x: number; z:
   return approach ? [...approach, ...route] : route;
 }
 
+function pinnedCracker(city: CityConfig, waypoint: { x: number; z: number }): Vec3 | undefined {
+  const him = crackerSpot(city);
+  return him && Math.hypot(him.x - waypoint.x, him.z - waypoint.z) < 0.5 ? him : undefined;
+}
+
 function gpsExit(city: CityConfig, from: Vec3) {
-  return city.gpsExits?.[querySupportSurface(city, from.x, from.z, from.y).surfaceId];
+  const exit = city.gpsExits?.[querySupportSurface(city, from.x, from.z, from.y).surfaceId];
+  if (!exit) return undefined;
+  // part-way along the way out already: carry on from the nearest point of it on your floor, not from its start (#642)
+  const far = exit.via.map((p) => (Math.abs(p.y - from.y) < 2 ? Math.hypot(p.x - from.x, p.z - from.z) : Infinity));
+  const nearest = Math.min(...far);
+  return nearest < Infinity ? { ...exit, via: exit.via.slice(far.indexOf(nearest)) } : exit;
 }
 
 /**
@@ -55,6 +68,8 @@ function gpsExit(city: CityConfig, from: Vec3) {
  * nearest road, so the last leg runs along that road instead of cutting across a block.
  */
 export function gpsCurbPoint(city: CityConfig, waypoint: { x: number; z: number }): { x: number; z: number } {
+  const him = pinnedCracker(city, waypoint);
+  if (him) { const { x, z } = findNearestRoadNode(city, him); return { x, z }; } // no street down there
   let best = { x: waypoint.x, z: waypoint.z };
   let bestDist = Infinity;
   for (const road of city.roads) {
@@ -103,6 +118,8 @@ export function gpsPlaces(city: CityConfig, found?: ReadonlySet<string>): GpsPla
     const hideout = resolveCityPlacementVec3(city, 'hideout');
     places.push({ kind: 'hideout', label: 'Your Hideout', x: hideout.x, z: hideout.z });
   }
+  const cracker = crackerSpot(city);
+  if (cracker && isKnown({ id: CRACKER_ID })) places.push({ kind: 'cracker', label: 'The Cracker', x: cracker.x, z: cracker.z });
   if (city.placements.loan_shark) {
     const shark = resolveCityPlacementVec3(city, 'loan_shark');
     places.push({ kind: 'loan_shark', label: 'Loan Shark', x: shark.x, z: shark.z });
@@ -1155,9 +1172,11 @@ export class GpsMinimap {
     }
     // the pinned one goes first and stays on its place: the route ends there
     for (const marker of [...this.own].sort((a, b) => Number(isPinned(b, waypoint)) - Number(isPinned(a, waypoint)))) {
-      const x = mapX(marker.x), y = mapZ(marker.z);
+      let x = mapX(marker.x), y = mapZ(marker.z);
+      // goods on a clock stay on the corner map's edge, so you always see which way and how long
+      if (marker.kind === 'seized' && !this.open) ({ x, y } = clampToEdge(x, y, width, height, r + 14));
       if (x < 0 || y < 0 || x > width || y > height) continue;
-      const jobStop = marker.kind === 'pickup' || marker.kind === 'dropoff';
+      const jobStop = marker.kind === 'pickup' || marker.kind === 'dropoff' || marker.kind === 'seized' || marker.kind === 'cab';
       if (!this.open && !jobStop) {
         if (Math.hypot(x - me.x, y - me.y) < me.r + r) continue; // you're standing at it
         if (this.scale < 0.5 && marker.kind !== 'hideout') continue; // up in a plane: only the big things
@@ -1195,6 +1214,17 @@ export class GpsMinimap {
         ctx.stroke();
       }
       drawOwnIcon(ctx, marker.kind, at.x, at.y, at.r);
+      if (marker.note) {
+        ctx.font = `800 ${Math.round(at.r * 1.25)}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.lineWidth = 4;
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = '#141127';
+        ctx.strokeText(marker.note, at.x, at.y + at.r + 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(marker.note, at.x, at.y + at.r + 2);
+      }
     }
   }
 

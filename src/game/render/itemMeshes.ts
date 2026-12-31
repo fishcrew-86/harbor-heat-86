@@ -40,6 +40,23 @@ const ITEM_BOUNDS: Partial<Record<ItemKind, [[number, number, number], [number, 
   garbage_bag: [[-0.3265, -0.179, -0.3157], [0.3265, 0.38, 0.3157]],
 };
 
+/**
+ * Cargo glows on its own under a van's lamp (feedbackFx setGlow), so it can't share the city's paint.
+ * Street lamps light it like the people beside it: without them a bag on the pavement is black at night.
+ */
+export function ownPaint(root: THREE.Object3D): void {
+  const paint = new Map<THREE.Material, THREE.Material>();
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const shared = o.material as THREE.Material;
+    if (!paint.has(shared)) {
+      const own = shared.clone();
+      paint.set(shared, own instanceof THREE.MeshStandardMaterial ? catchesLamps(own) : own);
+    }
+    o.material = paint.get(shared)!;
+  });
+}
+
 /** The Blender-built model of a carried item (art/baku/items.js), or null when it has none or it didn't load */
 export function createArtItem(kind: ItemKind, cargo?: FreightCargo): ItemRig | null {
   const special = kind === 'freight_pallet' && cargo ? FREIGHT_MODELS[cargo] : undefined;
@@ -55,18 +72,7 @@ export function createArtItem(kind: ItemKind, cargo?: FreightCargo): ItemRig | n
     for (const part of chute.children) part.receiveShadow = false; // its two skins are thin enough to shade each other
     root.add(chute);
   }
-  // Cargo glows on its own under a van's lamp (feedbackFx setGlow), so it can't share the city's paint.
-  // Street lamps light it like the people beside it: without them a bag on the pavement is black at night.
-  const paint = new Map<THREE.Material, THREE.Material>();
-  root.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    const shared = o.material as THREE.Material;
-    if (!paint.has(shared)) {
-      const own = shared.clone();
-      paint.set(shared, own instanceof THREE.MeshStandardMaterial ? catchesLamps(own) : own);
-    }
-    o.material = paint.get(shared)!;
-  });
+  ownPaint(root);
   const [min, max] = size;
   return { root, bounds: new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)) };
 }

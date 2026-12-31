@@ -8,7 +8,7 @@ function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
 }
 
-/** Both on foot on an open road, `b` `gap` m ahead of `a`, then `b` knocked out cold where they stand */
+/** Both on foot on an open road, `b` `gap` m ahead of `a`, then `b` critically injured where they stand */
 function downBeside(room: CoopRoom, a: AgentHarness, b: AgentHarness, gap: number): void {
   const road = a.sim.city.roads.find((q) => q.id === 'road_central_blvd_n')!;
   for (const [h, ahead] of [[a, 0], [b, gap]] as const) {
@@ -19,8 +19,7 @@ function downBeside(room: CoopRoom, a: AgentHarness, b: AgentHarness, gap: numbe
   }
   room.tick(0.5);
   const you = b.sim.getLocalAgent();
-  you.health = 0;
-  b.sim.knockdown.knock(you, { ...you.pos, y: you.pos.y + 1 }, { x: 0, y: 0.3, z: 0 }, true);
+  b.sim.injure(you, 'accident');
   room.tick(0.5);
   expect(a.sim.getSnapshot().peers.find((p) => p.peerId === b.sim.roomSync.peerId)?.fallen, 'a should see b lying there');
 }
@@ -56,13 +55,32 @@ export const helpUpScenarios: { name: string; run: (h: AgentHarness) => void }[]
       expect(helpUps(room) === 1, `one message once the hold is full, not ${helpUps(room)}`);
       const rising = b.sim.knockdown.state;
       expect(rising && rising.rise > 0, 'b is getting up');
-      expect(rising.sec < KNOCKDOWN.downSec + KNOCKDOWN.outSec, `sooner than alone (${rising.sec.toFixed(1)} s after the fall)`);
+      expect(!b.sim.career.critical, 'and no longer bleeding out');
       const hp: number = you.health;
       expect(hp === HELP_UP.health, `b gets up on ${HELP_UP.health} HP, not ${hp}`);
       expect(b.sim.sandbox.eventLog.some((e) => e.text.startsWith(`${a.sim.getLocalAgent().name} helped you up`)), 'b is told who helped');
       room.tick(KNOCKDOWN.riseSec + 0.5);
       expect(!b.sim.knockdown.down && (you.health as number) === HELP_UP.health, 'b is back on their feet');
       expect(!a.sim.getSnapshot().peers.find((p) => p.peerId === b.sim.roomSync.peerId)?.fallen, 'and a sees them standing');
+    }),
+  },
+  {
+    name: 'help up (#859): a friend down beside a painting comes before cutting it, but not once you are cutting',
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      room.tick(0.5);
+      downBeside(room, a, b, 1.2);
+      const me = a.sim.getLocalAgent(), { canvases } = a.sim;
+      canvases.hang({ id: 'beside', x: me.pos.x, y: me.pos.y + 1.6, z: me.pos.z + 1, yaw: Math.PI, w: 1.6, h: 1.1 });
+      expect(canvases.prompt(me), 'the painting is in reach');
+      const said = a.sim.getSnapshot().contextPrompt;
+      expect(said?.includes('Hold to help'), `the friend comes first, not "${said}"`);
+      holdE(room, a, HELP_UP.holdSec + 0.1);
+      room.tick(0.2);
+      expect(!canvases.active && helpUps(room) === 1, 'and [E] helps them rather than cutting');
+      room.tick(KNOCKDOWN.riseSec + 1);
+      room.together([[a, { interact: true }]]);
+      expect(canvases.active, 'once they are up, [E] cuts');
     }),
   },
   {
@@ -79,9 +97,8 @@ export const helpUpScenarios: { name: string; run: (h: AgentHarness) => void }[]
       room.tick(0.3);
       const you = b.sim.getLocalAgent();
       expect(helpUps(room) === 1 && b.sim.knockdown.down && b.sim.knockdown.state!.rise === 0 && you.health === 0, 'b, 7 m away, stays down');
-      for (let t = 0; t < KNOCKDOWN.maxSec + 2 && b.sim.knockdown.down; t += 0.25) room.tick(0.25);
-      const hp: number = you.health;
-      expect(hp === KNOCKDOWN.wakeHealth, `b gets up alone, on ${KNOCKDOWN.wakeHealth} HP, not ${hp}`);
+      room.tick(KNOCKDOWN.maxSec);
+      expect(b.sim.knockdown.down && b.sim.career.critical && you.health === 0, 'b does not get up alone (#47)');
     }),
   },
   {
@@ -104,8 +121,7 @@ export const helpUpScenarios: { name: string; run: (h: AgentHarness) => void }[]
       }
       room.tick(0.5);
       const you = b.sim.getLocalAgent();
-      you.health = 0;
-      b.sim.knockdown.knock(you, { ...you.pos, y: you.pos.y + 1 }, { x: 0, y: 0.3, z: 0 }, true);
+      b.sim.injure(you, 'accident');
       room.tick(0.3);
       room.click(a, (sim) => sim.roomSync.sendHelpUp(b.sim.roomSync.peerId)); // no time to have held [E]
       room.tick(HELP_UP.holdSec);

@@ -50,7 +50,7 @@ export const UTILITY_TOOL_SHOP: Record<
     label: 'Lockpick Kit',
     costDirty: 1200,
     costClean: 1500,
-    description: 'Quietly breaches Tier-1 Chrome Alley apartments & storefronts.',
+    description: 'Quietly opens parked cars and shop tills.',
   },
   keycard: {
     label: 'Cloned Keycard',
@@ -62,19 +62,19 @@ export const UTILITY_TOOL_SHOP: Record<
     label: 'Alarm Jammer',
     costDirty: 3800,
     costClean: 4500,
-    description: 'Silences Harbor Credit Bank & Lab police alarms during drills.',
+    description: 'Holds back police alarms at the bank, the lab, the casino and the precinct.',
   },
   drill: {
     label: 'Thermal Vault Drill',
     costDirty: 5500,
     costClean: 6500,
-    description: 'Cracks the Harbor Credit Bank Vault for Heavy Gold Duffels.',
+    description: "Opens the vaults at the bank, the Gem Exchange and the casino, and the precinct's evidence cage.",
   },
   cutters: {
     label: 'Wire Cutters',
     costDirty: 700,
     costClean: 900,
-    description: "Cuts a store's alarm wires at the alarm box, if you can find it.",
+    description: "Cuts alarm wires at the alarm box, if you can find it, and chains on doors.",
   },
   crowbar: {
     label: 'Crowbar',
@@ -198,6 +198,8 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     bustFine: 200,
     shortLabel: 'Street Package',
   },
+  // left behind by an arrest (#804): [E] takes the goods out, so nobody ever carries the bag itself
+  seized_duffel: { kind: 'seized_duffel', category: 'compact', label: 'Seized Goods', shortLabel: 'Seized Goods', value: 0, colorHex: 0x2b3a55 },
   // a laptop order on its way home (#672): named after what is in it, and bulk when that is
   order_parcel: { kind: 'order_parcel', category: 'compact', label: 'Parcel', value: 0, colorHex: 0xb47846 },
   order_parcel_illicit: { kind: 'order_parcel_illicit', category: 'compact', label: 'Parcel', value: 0, colorHex: 0xb47846, illicit: true },
@@ -258,6 +260,20 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     shortLabel: 'Air Crate',
     weightKg: 75,
   },
+  // Locked Smuggled Crates (#15). Illicit (ADR-015): smuggled goods, so a bust takes them and Hidden Storage hides them.
+  // `value` is about what the crate pays on average (expectedCrateValue in lockedCrates.ts). Nobody buys one unopened.
+  crate_dockside: {
+    kind: 'crate_dockside', category: 'compact', label: 'Dockside Crate (Locked)', shortLabel: 'Dockside Crate',
+    value: 770, colorHex: 0x9a6b3a, illicit: true,
+  },
+  crate_syndicate: {
+    kind: 'crate_syndicate', category: 'compact', label: 'Syndicate Tech Crate (Locked)', shortLabel: 'Syndicate Crate',
+    value: 860, colorHex: 0x2b3442, illicit: true, bustFine: 500,
+  },
+  crate_vault: {
+    kind: 'crate_vault', category: 'compact', label: 'Black-Market Vault Crate (Locked)', shortLabel: 'Vault Crate',
+    value: 940, colorHex: 0x1a1a1f, illicit: true, bustFine: 1000,
+  },
   fleet_screen: {
     kind: 'fleet_screen', category: 'bulk', label: 'Fleet Screen', shortLabel: 'Fleet Screen',
     value: 800, colorHex: 0xc8bda1, weightKg: 35,
@@ -288,6 +304,14 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     colorHex: 0x38bdf8,
     shortLabel: 'Power Cooler',
     weightKg: 55,
+  },
+  battery_bank: {
+    kind: 'battery_bank', category: 'bulk', label: 'Battery Bank', shortLabel: 'Battery Bank',
+    value: 6000, colorHex: 0xd9a441, weightKg: 90,
+  },
+  vent_filter: {
+    kind: 'vent_filter', category: 'bulk', label: 'Vent Filter', shortLabel: 'Vent Filter',
+    value: 1800, colorHex: 0x8d979c, weightKg: 40,
   },
   rat_pen: {
     kind: 'rat_pen', category: 'bulk', label: 'Rat Pen', shortLabel: 'Rat Pen',
