@@ -443,7 +443,8 @@ export function vehicleContact(a: VehicleState, b: VehicleState) {
   return { nx, nz, overlap };
 }
 
-export function resolveVehicleToVehicleCollisions(vehicles: VehicleState[]): VehicleCollisionEvent[] {
+/** `joined`: two that are fixed together, so they can't collide */
+export function resolveVehicleToVehicleCollisions(vehicles: VehicleState[], joined?: (a: VehicleState, b: VehicleState) => boolean): VehicleCollisionEvent[] {
   const events: VehicleCollisionEvent[] = [];
 
   for (let i = 0; i < vehicles.length; i++) {
@@ -455,7 +456,7 @@ export function resolveVehicleToVehicleCollisions(vehicles: VehicleState[]): Veh
       const specA = VEHICLE_ARCHETYPES[a.archetype];
       const specB = VEHICLE_ARCHETYPES[b.archetype];
       const contact = vehicleContact(a, b);
-      if (contact) {
+      if (contact && !joined?.(a, b)) {
         const { nx, nz, overlap } = contact;
         const totalMass = specA.mass + specB.mass;
         const ratioA = specB.mass / totalMass;

@@ -1,5 +1,5 @@
 /** The road vehicles whose keys hang on a Key Rack */
-export const RACK_CARS: readonly string[] = ['spawn_player_sedan', 'spawn_freight_truck'];
+export const RACK_CARS: readonly string[] = ['spawn_player_sedan', 'spawn_freight_truck', 'spawn_player_tow_truck'];
 
 /**
  * What a driver reads in a car that won't move any more, and where it can be fixed. `fee` is what the Key Rack asks, tow

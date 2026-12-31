@@ -1015,6 +1015,8 @@ export interface PlayerInput {
   horn?: boolean;
   /** Turn the radio's dial: -1 back, +1 on (#404) */
   tuneRadio?: number;
+  /** At a tow truck's wheel, [Q] and [Z] held: 1 reels the winch in, -1 lets it out (#865) */
+  winch?: -1 | 0 | 1;
   selectSlot: number | null;
   /** A plane's pitch (#255): +1 pulls the nose up, -1 pushes it down (mouse up/down, or R/F) */
   flightPitch?: number;

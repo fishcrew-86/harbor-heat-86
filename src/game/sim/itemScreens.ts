@@ -122,7 +122,8 @@ export class ItemScreens {
     const c = sim.career;
     if (car) {
       const bay = sim.city.frontBusinesses.find((f) => f.kind === 'auto_respray');
-      const work = needsRepair(car) || (sim.takesBumper(car) && !car.hasRamBumper);
+      const towed = sim.towedForRepair();
+      const work = (towed && needsRepair(towed)) || needsRepair(car) || (sim.takesBumper(car) && !car.hasRamBumper);
       // once open it stays until you drive off or close it, so you see the job is done
       if (bay && (work || this.open?.id === 'auto_bay') && flat(car.pos, bay) < 7) add('auto_bay', bay.id, bay, false, bay.name);
       return found;
