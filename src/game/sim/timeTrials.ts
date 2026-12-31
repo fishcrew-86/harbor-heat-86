@@ -7,6 +7,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { saveCareerToStorage } from '../modes/economy';
 import type { SimCommand, SimContext, SimFeatureModule } from './featureModule';
 import { distXZ } from './math';
+import { setRacerText } from './racerTexts';
 import type { GameSimulation } from './simulation';
 
 /**
@@ -46,7 +47,7 @@ export interface TrialRecord {
   paid: number;
 }
 export type TrialRecords = Record<string, TrialRecord>;
-export type TrialAction = 'pin' | 'cancel';
+export type TrialAction = 'pin' | 'cancel' | 'read-text' | 'delete-text';
 
 export interface TrialResult {
   value: number | null;
@@ -164,6 +165,8 @@ export class TimeTrials implements SimFeatureModule {
     const { action, id } = cmd.payload as { action: TrialAction; id?: string };
     const circuit = trialById(id);
     if (action === 'cancel') this.off('Trial cancelled.');
+    else if (action === 'read-text') setRacerText(this.sim.career, 'read');
+    else if (action === 'delete-text') setRacerText(this.sim.career, 'gone');
     else if (circuit) {
       const { x, z } = gatePose(this.sim.city, circuit, 0);
       this.sim.career.pinnedWaypoint = { label: pinLabel(circuit), x, z };

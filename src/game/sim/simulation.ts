@@ -29,6 +29,7 @@ import { TimeTrials, type TrialView } from './timeTrials';
 import { CabBoard, type CabCall } from './cabBoard';
 import { cabStandPrompt, createTaxiModule, pressCabStand, type TaxiAction, type TaxiShift } from './taxi';
 import { createWelcomeModule } from './welcomeTexts';
+import { createRacerTexts } from './racerTexts';
 import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
 import { HEAT } from '../data/heatRules';
 import { HOST_GRACE_SEC, PropField, VEHICLE_KG } from './propCollision';
@@ -863,6 +864,7 @@ export class GameSimulation {
     this.registerModule(this.getaway);
     this.registerModule(this.trials);
     this.registerModule(createWelcomeModule(this));
+    this.registerModule(createRacerTexts(this));
     this.registerModule(this.crewChat = new CrewChat(() => this.roomSync, () => this.career.bayIndex, (text, tone) => this.sandbox.pushEvent(text, tone)));
     this.resetWorld();
     this.roomSync.open();

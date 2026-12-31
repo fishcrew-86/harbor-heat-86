@@ -3,6 +3,8 @@ import { MEDALS, TRIAL_CIRCUITS, trialById, type TrialCircuit } from '../data/ti
 import type { VehicleState } from '../data/types';
 import { migrateCareerSave } from '../modes/economy';
 import { splitText, trialRows } from '../render/trialHud';
+import { RACER_WAIT, racerPins } from '../sim/racerTexts';
+import { readTexts, startWelcomeTexts } from '../sim/welcomeTexts';
 import { gatePose, medalFor, showValue, TRIAL, totalGates, trialPay } from '../sim/timeTrials';
 import { AgentHarness } from './agentHarness';
 import { driveStep, toStart, trialPath } from './trialDriver';
@@ -299,6 +301,49 @@ export const timeTrialScenarios: { name: string; run: (h: AgentHarness) => void 
       expect(trialPay(street, 'gold', record, 4) === street.pay.gold - street.pay.silver && trialPay(street, 'gold', record, 5) === street.pay.gold, 'today counts, yesterday does not');
       const rows = trialRows({ ...h.sim.career, trials: { [street.id]: { best: 38.25, medal: 'gold', splits: [], day: 4, paid: street.pay.gold } } }, 4);
       expect(rows.includes('Paid today') && rows.includes('0:38.25') && rows.includes('up to $'), 'the rows show the best, and what is left');
+    },
+  },
+];
+
+export const racerTextScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
+  {
+    name: 'time trial (#810): a career that never heard of the circuits gets one text about them, and its buttons lead there',
+    run: (h) => {
+      const c = h.sim.career;
+      h.wait(RACER_WAIT - 2);
+      expect(!c.racerText, 'not the moment you arrive');
+      h.wait(3);
+      expect(c.racerText === 'new', 'after a quiet while it comes');
+      const pins = racerPins(h.sim.city, h.sim.getLocalAgent().pos);
+      expect(pins.map((p) => p.kind).join() === 'street,drift', `it covers both kinds, not ${pins.map((p) => p.id)}`);
+      const trial = (action: string, id?: string) => h.sim.dispatchCommand(h.sim.localPlayerId, { type: 'trial', payload: { action, id } });
+      trial('pin', pins[1].id);
+      expect(c.pinnedWaypoint?.label.includes(pins[1].name), 'the button pins the start line');
+      trial('read-text');
+      expect(c.racerText === 'read', 'looked at');
+      expect(migrateCareerSave(JSON.parse(JSON.stringify(c)))!.racerText === 'read', 'and that is remembered');
+      trial('delete-text');
+      h.wait(RACER_WAIT + 2);
+      expect((c.racerText as string) === 'gone', 'deleted, it never comes again');
+    },
+  },
+  {
+    name: 'time trial (#810): the text about the circuits never talks over the freight office or a police chase',
+    run: (h) => {
+      const c = h.sim.career;
+      startWelcomeTexts(c);
+      h.wait(RACER_WAIT + 5);
+      expect(!c.racerText, 'a new player hears from Sal first');
+      c.freightCompleted = 1;
+      h.wait(RACER_WAIT + 5);
+      expect(!c.racerText, 'and reads the last of it');
+      readTexts(c);
+      c.heat = 2;
+      h.wait(3);
+      expect(!c.racerText, 'nobody texts about racing in a chase');
+      c.heat = 0;
+      h.wait(RACER_WAIT + 1);
+      expect(c.racerText === 'new', 'then it comes');
     },
   },
 ];
