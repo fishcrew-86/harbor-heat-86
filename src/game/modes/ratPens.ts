@@ -39,7 +39,7 @@ export function boxGrown(pen: RatPenState): number {
 const ALERTS: Partial<Record<RatPenStatus, string>> = {
   full: 'Your Rat Pen is full. Box up the rats to keep them breeding.',
   no_feed: 'Your Rat Pen is out of feed.',
-  no_power: 'Your Rat Pen has no power. Your hideout is at its Power Limit.',
+  no_power: 'Your Rat Pen has no power. Check your fuse box.',
 };
 
 /** Runs your placed pens wherever you are. Nothing dies or leaves: without feed, power or room they just stop breeding. */
@@ -54,7 +54,7 @@ export function tickRatPens(state: CareerEconomyState, dt: number, pushEvent: Pu
     const alert = ALERTS[status];
     // a pen you just boxed up or placed doesn't need a text about its empty hopper: you're standing there
     const news = status !== pen.status && (status !== 'no_feed' || pen.status === 'breeding');
-    if (news && alert) pushEvent(`PHONE: ${alert}`, status === 'no_power' ? 'alert' : 'gold');
+    if (news && alert && !(status === 'no_power' && placed.powerOff)) pushEvent(`PHONE: ${alert}`, status === 'no_power' ? 'alert' : 'gold');
     pen.status = status;
   }
 }

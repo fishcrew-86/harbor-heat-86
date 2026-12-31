@@ -184,7 +184,7 @@ export const CITY_CONFIG: CityConfig = {
         label: 'LAUNDROMAT FRONT',
       },
     },
-    // Buyable Front #2 + Tier-1 Breachable Apartments
+    // Buyable Front #2 + Apartments
     {
       id: 'bldg_front_pawn',
       name: 'Apex Pawn & Tech Flats',
@@ -213,7 +213,7 @@ export const CITY_CONFIG: CityConfig = {
       color: 0xb2b8bf,
       accentColor: 0xef4444,
     },
-    // Chrome Alley West Flank (Tier-1 Breachable Apartments)
+    // Chrome Alley West Flank (Apartments)
     {
       id: 'bldg_alley_west',
       name: 'West Exchange Apartments',
@@ -653,34 +653,6 @@ export const CITY_CONFIG: CityConfig = {
   ],
 
   heistNodes: [
-    {
-      id: 'heist_apt_breach',
-      name: 'West Exchange Apt Breach',
-      district: 'Chrome Alley',
-      tier: 1,
-      kind: 'apartment_breach',
-      ...resolvePlacementPosition('heist_apt_breach'),
-      requiredTool: 'lockpick',
-      jammerSupported: false,
-      durationSec: 4.5,
-      rewardKind: 'dirty_cash',
-      rewardValue: 4500,
-      heatGain: 1,
-    },
-    {
-      id: 'heist_shop_extort',
-      name: 'Apex Strip Protection Shakedown',
-      district: 'Chrome Alley',
-      tier: 1,
-      kind: 'shop_extort',
-      ...resolvePlacementPosition('heist_shop_extort'),
-      requiredTool: null,
-      jammerSupported: false,
-      durationSec: 3.5,
-      rewardKind: 'dirty_cash',
-      rewardValue: 3200,
-      heatGain: 1,
-    },
     {
       id: 'heist_synchem_lab',
       name: 'SynChem Lab Vault',

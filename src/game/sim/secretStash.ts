@@ -1,4 +1,5 @@
 import type { CareerEconomyState, CityConfig, ItemEntity, SecretTriggerDef } from '../data/types';
+import { WEEK_DAYS } from '../data/economyConfig';
 import { createItem } from './itemSystem';
 
 /**
@@ -22,7 +23,7 @@ const TIPS: Record<string, { fromDay: number; text: string; ramp?: string }> = {
   secret_mezzanine_stash: { fromDay: 4, text: 'Credit Plaza. Hit the steel plates flat out and land on the annex roof.', ramp: 'ramp_plaza' },
 };
 
-export const careerDay = (c: Pick<Career, 'week' | 'day'>): number => (c.week - 1) * 5 + c.day;
+export const careerDay = (c: Pick<Career, 'week' | 'day'>): number => (c.week - 1) * WEEK_DAYS + c.day;
 
 /** 0..1 from the stash and the day it was last emptied, so reloading can't change what is in it */
 function roll(id: string, day: number, salt: number): number {

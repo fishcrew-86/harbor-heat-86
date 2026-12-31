@@ -1,5 +1,6 @@
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
+import { getContainingInteriorBuilding } from '../sim/math';
 import type { AgentHarness } from './agentHarness';
 
 /** From the cracked vault to the getaway car. Discovered and run by scenarios.ts. */
@@ -27,6 +28,21 @@ function rob(h: AgentHarness, id: string, crowdedHands = false) {
 }
 
 export const heistGetawayScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
+  {
+    name: 'heists: every one is inside a building you have to get into, never on the pavement',
+    run: (h) => {
+      const { city } = h.sim;
+      const outside = city.heistNodes.filter((n) => !getContainingInteriorBuilding(city, { x: n.x, y: n.baseY, z: n.z })).map((n) => n.id).join();
+      expect(city.heistNodes.length > 0 && !outside, `started from outside: ${outside}`);
+      if (h.sim.getLocalVehicle()) h.press('enter_exit');
+      h.sim.getLocalAgent().masked = true;
+      const flats = city.buildings.find((b) => b.id === 'bldg_alley_west')!;
+      h.cheatTeleport(flats.x + flats.width / 2 + 2, 14);
+      expect(!/\[E\] Start/.test(h.observe().prompt ?? ''), `prompt outside the flats: ${h.observe().prompt}`);
+      h.press('interact');
+      expect(!h.sim.activeHeist, 'nothing to rob outside the flats');
+    },
+  },
   ...(['heist_bank_vault', 'heist_synchem_lab'] as const).map((id) => ({
     name: `heist getaway: with your gun out, [E] at the van loads the loot from ${id} and not the gun`,
     run: (h: AgentHarness) => {

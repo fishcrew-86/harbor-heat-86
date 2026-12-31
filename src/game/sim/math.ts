@@ -94,7 +94,7 @@ export function getContainingInteriorBuilding(city: CityConfig, pos: Vec3): Buil
       pos.z >= b.z - hd &&
       pos.z <= b.z + hd &&
       pos.y >= b.baseY - 0.2 &&
-      pos.y < b.baseY + b.height - 0.5
+      pos.y < b.baseY + b.height - (b.interior.openAbove ? 0.2 : 0.5)
     ) {
       return b;
     }

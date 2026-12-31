@@ -39,12 +39,6 @@ export function formatMinimalPrompt(rawPrompt: string, hasPrinterCard: boolean):
   return rawPrompt;
 }
 
-export function formatRentFooter(dailyRent: number, paused: boolean, expanded: boolean): string | null {
-  if (paused) return 'RENT PAUSED';
-  if (expanded) return `RENT $${dailyRent.toLocaleString('en-US')}/DAY`;
-  return null;
-}
-
 export function formatSlotLabel(text: string): string {
   if (text === 'Hidden · Hold [X]') return 'Concealed';
   return text;

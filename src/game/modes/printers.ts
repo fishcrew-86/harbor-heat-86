@@ -1,5 +1,6 @@
 import { isPrinter, PRINTER_CATALOG } from '../data/itemConfig';
 import type { CareerEconomyState, PrinterState, PrinterStatus } from '../data/types';
+import { COOLER_RANGE } from '../data/powerGear';
 import { poweredItems } from './coolerPower';
 
 /** Money printer rules (ADR-019, #287): what prints, how fast, and who gets power. */
@@ -18,15 +19,15 @@ export const printerCash = (printer: PrinterState): number => Math.floor(printer
 const ALERTS: Partial<Record<PrinterStatus, string>> = {
   daily_max: 'hit its Daily Max. Come and collect.',
   full: 'is full. Collect to keep it printing.',
-  no_power: 'has no power. Your hideout is at its Power Limit.',
+  no_power: 'has no power. Check your fuse box.',
 };
 
 /**
- * Runs your placed printers in real play time, wherever you are. Power goes out in the order they were placed;
+ * Runs your placed printers in real play time, wherever you are. Power goes out from the top of the fuse box down;
  * one that doesn't fit under the hideout's Power Limit stays off until there is room.
  */
 export function tickPrinters(state: CareerEconomyState, dt: number, pushEvent: PushEvent): void {
-  // Allocate in placement order, then apply powered coolers even to earlier machines.
+  // Share out the power, then apply powered coolers even to earlier machines.
   const { powered, used } = poweredItems(state);
   const coolers = state.placedHideoutItems.filter((p) => p.kind === 'power_cooler' && powered.has(p.id));
   for (const placed of state.placedHideoutItems) {
@@ -35,7 +36,7 @@ export function tickPrinters(state: CareerEconomyState, dt: number, pushEvent: P
     const printer = (placed.printer ??= newPrinterState());
     let status: PrinterStatus = 'no_power';
     printer.cooled = coolers.some(p => p.hideoutId === placed.hideoutId &&
-      Math.hypot(p.x - placed.x, p.z - placed.z, p.y - placed.y) <= 3);
+      Math.hypot(p.x - placed.x, p.z - placed.z, p.y - placed.y) <= COOLER_RANGE);
     const dailyMax = printer.cooled ? base * 1.25 : base;
     if (powered.has(placed.id)) {
       const made = Math.max(0, Math.min(dailyMax - Math.max(printer.stored, printer.printedToday), (dailyMax / PRINTER_FILL_SEC) * dt));
@@ -44,7 +45,7 @@ export function tickPrinters(state: CareerEconomyState, dt: number, pushEvent: P
       status = printer.printedToday >= dailyMax - EPS ? 'daily_max' : printer.stored >= dailyMax - EPS ? 'full' : 'printing';
     }
     const alert = ALERTS[status];
-    if (status !== printer.status && alert) pushEvent(`PHONE: Your ${label} ${alert}`, status === 'no_power' ? 'alert' : 'gold');
+    if (status !== printer.status && alert && !placed.powerOff) pushEvent(`PHONE: Your ${label} ${alert}`, status === 'no_power' ? 'alert' : 'gold');
     printer.status = status;
   }
   state.powerUsed = used;

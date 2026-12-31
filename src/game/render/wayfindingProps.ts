@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CityConfig } from '../data/types';
-import { airDropBeacons, gasTotem, marshTrailGate, WAYFINDING_POST_ID, type WayfindingSpot } from '../data/wayfindingPosts';
+import { airDropBeacons, gasTotem, marshTrailGate, rodRacks, WAYFINDING_POST_ID, type WayfindingSpot } from '../data/wayfindingPosts';
 import { glowsAtNight } from './atmosphere';
 import { batchStaticMeshes, fillsLater } from './staticBatcher';
 import { prewarmAsyncSubtree } from './shaderWarmup';
 import airDropBeaconUrl from '../../assets/models/airDropBeacon.glb?url';
 import gasTotemUrl from '../../assets/models/gasTotem.glb?url';
 import atmKioskUrl from '../../assets/models/atmKiosk.glb?url';
+import rodRackUrl from '../../assets/models/rodRack.glb?url';
 import marshTrailGateUrl from '../../assets/models/marshTrailGate.glb?url';
 
 const REPLACED_LABELS = new Set(['AIR DROP', 'SOUTH MARSH', 'ATM', 'GAS']);
@@ -113,6 +114,9 @@ export function buildBakuWayfindingProps(city: CityConfig): THREE.Group {
   // 4. Weathered timber trailhead gate over the South Marsh dirt track, a foot on either side of it
   const gate = marshTrailGate(city);
   if (gate) mountModel(group, marshTrailGateUrl, gate);
+
+  // 5. Racks of free loaner rods outside the bait shops (#811)
+  for (const rack of rodRacks(city)) mountModel(group, rodRackUrl, rack);
 
   return group;
 }

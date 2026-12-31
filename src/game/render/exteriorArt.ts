@@ -39,7 +39,7 @@ interface Put {
 }
 
 /** These belong to a Big Score, or are the lab */
-const LEAVE = new Set(['synchem_lab', 'casino', 'jewelry_exchange', 'art_gallery', 'armored_depot', 'evidence_lockup', 'prison']);
+const LEAVE = new Set(['synchem_lab', 'casino', 'jewelry_exchange', 'art_gallery', 'art_gallery_first', 'art_gallery_second', 'armored_depot', 'evidence_lockup', 'prison']);
 
 type Style = 'brick' | 'office' | 'works' | 'sea' | 'tower' | 'shop' | 'house' | 'unit';
 const BRICK = /linden_flats|union_press|cinema|courtyard|engine_house|foundry|pattern_shop|alley_west|front_pawn|needle|exchange_arcade/;
