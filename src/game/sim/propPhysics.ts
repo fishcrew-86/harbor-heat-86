@@ -1,3 +1,4 @@
+import { fixedNear } from './nearby';
 import type { CityConfig } from '../data/types';
 import { querySupportSurface, type SolidBox } from './math';
 
@@ -178,7 +179,9 @@ export function stepRigidProp(b: RigidProp, city: CityConfig, walls: readonly So
     b.q = { w: nq.w / ql, x: nq.x / ql, y: nq.y / ql, z: nq.z / ql };
 
     touching = false;
-    const near = walls.filter((c) => b.pos.x > c.minX - reach && b.pos.x < c.maxX + reach && b.pos.z > c.minZ - reach && b.pos.z < c.maxZ + reach && b.pos.y > c.minY - reach && b.pos.y < c.maxY + reach);
+    const fixed = fixedNear(walls, b.pos.x, b.pos.z, reach);
+    const nearby = fixed ? [...Array.from(fixed.near, (i) => walls[i]), ...walls.slice(fixed.count)] : walls;
+    const near = nearby.filter((c) => b.pos.x > c.minX - reach && b.pos.x < c.maxX + reach && b.pos.z > c.minZ - reach && b.pos.z < c.maxZ + reach && b.pos.y > c.minY - reach && b.pos.y < c.maxY + reach);
     for (const c of corners(b)) {
       // the ground (or the canal bed a little under the water)
       const surf = querySupportSurface(city, c.x, c.z, b.pos.y);
