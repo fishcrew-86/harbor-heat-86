@@ -28,9 +28,9 @@ const FACE_UP: [number, number, number] = [-Math.PI / 2, 0, Math.PI];
 const LOOKS: Record<PrizeId, Look> = {
   deluxe_phone: { size: 0.4, laid: FACE_UP, held: AHEAD, hand: [0, 0.04, 0] },
   deluxe_camera: { size: 0.62, laid: AHEAD, held: AHEAD, hand: [0, -0.1, 0.06] }, // by its top handle
-  proto_console: { size: 0.5, laid: BACK, held: AHEAD, hand: [0, 0.03, 0.24] }, // by its back edge, clear of the cartridge
-  proto_laptop: { size: 0.42, laid: BACK, held: BACK, hand: [0, 0.1, 0.19] }, // by the front edge, its screen to the holder
-  mythic_watch: { size: 0.24, laid: FACE_UP, held: AHEAD, hand: [0, 0, 0] },
+  proto_console: { size: 0.5, laid: BACK, held: AHEAD, hand: [0, -0.01, 0.27] }, // by its back edge, clear of the cartridge
+  proto_laptop: { size: 0.42, laid: BACK, held: AHEAD, hand: [0, -0.13, 0.17] }, // by the top of its screen, out of your view
+  mythic_watch: { size: 0.17, laid: FACE_UP, held: AHEAD, hand: [0, 0, 0] },
   mythic_guitar: { size: 0.8, laid: FACE_UP, held: [0, -Math.PI / 2, 0], hand: [0, -0.05, 0] },
 };
 /** The middle of an item lying loose is this far above the floor (stepWorldItems) */
