@@ -1148,6 +1148,8 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
   let lastHour = Number.NaN;
   let lastCover = Number.NaN;
   let lastLit = Number.NaN;
+  let lastGlow = Number.NaN;
+  let glowing = 0;
   let lastFx = Number.NaN;
   let lastFz = Number.NaN;
   let dirtyQuality = true;
@@ -1220,6 +1222,9 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
     lampGlowU.value = glow;
     const nightVisible = glow > 0.001;
     for (const obj of nightOnlyObjects) obj.visible = nightVisible;
+    if (glow === lastGlow && glowing === glowRegistry.length) return; // the same all day and most of the night
+    lastGlow = glow;
+    glowing = glowRegistry.length;
     for (const g of glowRegistry) g.target[g.key] = g.day + (g.night - g.day) * glow;
   };
   const applyQuality = (preset: QualityPreset) => {

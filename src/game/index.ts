@@ -8,6 +8,7 @@ import { createDeadDrop } from './render/deadDrop';
 import { StreetOrderMeshes } from './render/streetOrders';
 import { createWirePanelRig } from './render/wirePanelRig';
 import { createTrialGates } from './render/trialGates';
+import { skipHidden } from './render/hiddenWalk';
 import { createTrialHud } from './render/trialHud';
 import { createCanvasHud, createCanvasPractice, createCanvasRig } from './render/canvasRig';
 import { LockPickView } from './render/lockPickView';
@@ -44,6 +45,7 @@ import {
   type VehicleRig,
   moveVehicleParts,
 } from './render/entityMeshes';
+import { castShadows } from './render/interiorCuller';
 import { sitInCar } from './render/carCrew';
 import { CABIN_RANGE } from './render/roadVehicles';
 import { createRemotePeerVisual, updateRemotePeerVisual, type RemotePeerVisual } from './render/remotePeerRig';
@@ -318,6 +320,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
+  skipHidden(scene);
   const environment = createHarborEnvironment(renderer);
   scene.environment = environment.texture;
   const syncDeadDrop = createDeadDrop(scene, sim.city);
@@ -1288,6 +1291,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       syncAgentRig(rig, drawn, cameraRig.hidesLocalBody, bulk, gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
       // the store around them is too far off to be drawn; within a rifle's reach they stay, as they can still be shot
       if (a.storeCrew && rig.root.position.distanceTo(cameraRig.camera.position) > CREW_RANGE && cityScene.inHiddenInterior(a.pos)) rig.root.visible = false;
+      if (a.storeCrew) castShadows(rig.root, !cityScene.shadedIndoors(a.pos, cameraRig.camera.position));
       // Apply visible seated posture when using Inn / tower sit furniture (#713)
       if (a.isLocal && sim.tower.pose?.kind === 'sit' && !a.vehicleId && !cameraRig.hidesLocalBody) {
         rig.body.position.y = -0.38;
@@ -1485,11 +1489,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       }
     }
 
-    // Animated ASCII billboards (#224)
     for (const [id, { panel, closed }] of roomPanels) {
       panel.position.x = closed + (id === sim.roomDoor.home ? sim.roomDoor.open * ROOM_SLIDE : 0);
     }
-    cityScene.updateBillboards(sim.elapsedSec, camPos);
     cityScene.updateProps(sim.props.bodies);
     placementPreviewMesh.update(sim.placementPreview);
     cityScene.updateLitter(snap.collectedLitterIds);
@@ -1578,6 +1580,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const updateStreetLife = () => {
     const { camera } = cameraRig, people = (cachedSnap ?? sim.getSnapshot()).pedestrians;
     crowd.update(people, camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha, camera);
+    cityScene.updateBillboards(sim.elapsedSec, camera);
     if (traffic?.root.visible && sim.traffic)
       traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, townHours(sim.townClock), camera);
   };

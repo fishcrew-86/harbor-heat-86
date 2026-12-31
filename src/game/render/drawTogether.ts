@@ -1,4 +1,14 @@
 import * as THREE from 'three';
+import { copyNightGlow } from './atmosphere';
+
+/** The same surface, for the batch alone: shared with ordinary meshes, three.js would look its shader up again at every change between them */
+function ownCopy(material: THREE.Material): THREE.Material {
+  const copy = copyNightGlow(material, material.clone());
+  copy.onBeforeCompile = (shader, renderer) => material.onBeforeCompile(shader, renderer);
+  const key = material.customProgramCacheKey();
+  copy.customProgramCacheKey = () => key;
+  return copy;
+}
 
 /**
  * Draws many small meshes that share a surface with one call for the lot, though each can still move or be hidden on
@@ -14,8 +24,9 @@ export class DrawnTogether {
     const different = [...new Set(geometries)];
     const corners = different.reduce((n, g) => n + g.attributes.position.count, 0);
     const indices = different.reduce((n, g) => n + (g.index?.count ?? 0), 0);
-    this.batch = new THREE.BatchedMesh(count, corners, indices, material);
+    this.batch = new THREE.BatchedMesh(count, corners, indices, ownCopy(material));
     this.batch.name = 'drawn-together';
+    Object.assign(this.batch, { colorTexture: null }); // three.js r174 looks here for whether they are tinted, finds nothing, and looks the shader up again every frame
     this.batch.sortObjects = false;
     this.batch.frustumCulled = false; // it checks each of its meshes instead
     this.batch.castShadow = !!look.castShadow;
@@ -44,5 +55,6 @@ export class DrawnTogether {
   dispose(): void {
     this.batch.removeFromParent();
     this.batch.dispose();
+    (this.batch.material as THREE.Material).dispose();
   }
 }

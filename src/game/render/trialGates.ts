@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import url from '../../assets/models/trialPosts.glb?url';
 import { circuitsOn, START_TOWER, type TrialCircuit } from '../data/timeTrials';
 import type { CityConfig } from '../data/types';
+import { packCity } from './cityPack';
 import { gatePose, type GatePose, type TrialView } from '../sim/timeTrials';
 
 /**
@@ -52,7 +53,8 @@ function paint(): THREE.CanvasTexture {
   return texture;
 }
 
-interface Start { root: THREE.Group; lamps: THREE.Object3D[][]; circuit: TrialCircuit }
+/** `working`: the posts with lamps that light. `resting`: the same posts with their lamps off, in one piece, for the rest of the time. */
+interface Start { root: THREE.Group; lamps: THREE.Object3D[][]; circuit: TrialCircuit; working: THREE.Group; resting: THREE.Group }
 interface Gate { root: THREE.Group; glow: THREE.MeshStandardMaterial[]; flags: THREE.Object3D[] }
 
 export function createTrialGates(scene: THREE.Scene, city: CityConfig) {
@@ -87,7 +89,10 @@ export function createTrialGates(scene: THREE.Scene, city: CityConfig) {
     }
     root.add(lines);
     scene.add(root);
-    starts.push({ root, lamps: [], circuit });
+    const working = new THREE.Group(), resting = new THREE.Group();
+    working.visible = false;
+    root.add(working, resting);
+    starts.push({ root, lamps: [], circuit, working, resting });
   }
   for (let i = 0; i < 2; i++) {
     const root = new THREE.Group();
@@ -95,6 +100,13 @@ export function createTrialGates(scene: THREE.Scene, city: CityConfig) {
     scene.add(root);
     gates.push({ root, glow: [], flags: [] });
   }
+
+  const light = (lamp: THREE.Object3D, on: boolean) => lamp.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const lens = o.material as THREE.MeshStandardMaterial;
+    lens.emissiveIntensity = on ? 1.1 : 0;
+    lens.color.copy(lens.userData.lit as THREE.Color).multiplyScalar(on ? 0.4 : 0.12);
+  });
 
   void new GLTFLoader().loadAsync(url).then(({ scene: made }) => {
     const part = (name: string) => made.getObjectByName(name)!;
@@ -118,8 +130,12 @@ export function createTrialGates(scene: THREE.Scene, city: CityConfig) {
           post.add(lamp);
           return lamp;
         }));
-        s.root.add(post);
+        s.working.add(post);
       }
+      for (const lamp of s.lamps.flat()) light(lamp, false);
+      s.resting.add(...s.working.clone().children);
+      packCity(s.resting, [], { singleCell: true, tag: 'trial' });
+      s.resting.traverse((o) => { if (o instanceof THREE.Mesh && o.geometry.attributes.paint) garbage.push(o.geometry); });
     }
     for (const g of gates) for (const side of [-1, 1]) {
       const post = new THREE.Group();
@@ -142,12 +158,6 @@ export function createTrialGates(scene: THREE.Scene, city: CityConfig) {
     }
   }).catch((error) => console.warn('Time trial posts unavailable', error));
 
-  const light = (lamp: THREE.Object3D, on: boolean) => lamp.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    const lens = o.material as THREE.MeshStandardMaterial;
-    lens.emissiveIntensity = on ? 1.1 : 0;
-    lens.color.copy(lens.userData.lit as THREE.Color).multiplyScalar(on ? 0.4 : 0.12);
-  });
   let sec = 0;
   return {
     sync(trial: TrialView | null, eye: THREE.Vector3, dt: number): void {
@@ -158,7 +168,9 @@ export function createTrialGates(scene: THREE.Scene, city: CityConfig) {
         const mine = trial?.circuit === s.circuit ? trial : null;
         const lit = mine?.stage === 'count' ? 4 - Math.ceil(mine.countSec) : 0;
         const go = mine?.stage === 'run' && mine.sec < 2.5;
-        for (const lamps of s.lamps) lamps.forEach((lamp, i) => light(lamp, i === 3 ? go : i < lit));
+        s.working.visible = lit > 0 || go;
+        s.resting.visible = !s.working.visible;
+        if (s.working.visible) for (const lamps of s.lamps) lamps.forEach((lamp, i) => light(lamp, i === 3 ? go : i < lit));
       }
       const live = trial && trial.stage !== 'done' ? trial : null;
       gates.forEach(({ root, glow, flags }, i) => {
