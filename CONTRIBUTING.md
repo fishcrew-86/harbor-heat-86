@@ -17,17 +17,17 @@ Welcome! This project is co-developed by a small group of friends and their AI c
    Pick only from the AVAILABLE list. Review the PRs that are ready for review first.
 3. **Work on the Draft PR:**
    - Push as often as you like. A draft means "in progress": nobody reviews or merges it yet.
-   - Run all local checks:
+   - Run the local checks. For scenarios, only those for what you changed: GitHub runs all of them on every push.
    ```bash
    npm run typecheck
    npm run verify:spatial
    npm run build
-   npm run test:scenarios
+   npm run test:scenarios -- <words in their names>
    ```
 4. **Blind-Review Player-Facing Changes:**
    - Visuals, HUD, motion, sound, feel and map changes are accepted only after a blind reviewer picks them in a randomized A/B (see `AGENTS.md` §2 rule 7).
 5. **Mark It Ready When the Developer Is Happy:**
-   - Agents show the result to their developer and keep the PR a draft. Once the developer approves it or moves on without asking for tweaks, the agent runs `npm run work:ready`. That re-runs the checks, marks the PR ready for review, turns on auto-merge (squash) and requests the reviewer.
+   - Agents show the result to their developer and keep the PR a draft. Once the developer approves it or moves on without asking for tweaks, the agent runs `npm run work:ready`. That re-runs the quick checks, waits for GitHub's, marks the PR ready for review, turns on auto-merge (squash) and requests the reviewer.
    - Fill out the PR template; tick every box or delete the lines that don't apply.
    - GitHub Actions CI runs `typecheck`, `verify:spatial`, `test:scenarios` and `build`, and moves the card on the project board.
 6. **Review, Then It Lands Itself:**

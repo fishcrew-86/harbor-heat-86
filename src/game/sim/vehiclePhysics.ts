@@ -67,7 +67,10 @@ function solidAround(city: CityConfig, x: number, z: number, y: number): boolean
 
 export function stepVehiclePhysics(
   v: VehicleState,
-  input: Pick<PlayerInput, 'throttle' | 'steer' | 'handbrake' | 'shiftUp' | 'shiftDown' | 'recover' | 'flightPitch'>,
+  input: Pick<PlayerInput, 'throttle' | 'steer' | 'handbrake' | 'shiftUp' | 'shiftDown' | 'recover' | 'flightPitch'> & {
+    /** on a winch's hook: a wreck's wheels roll instead of staying locked (#865) */
+    towed?: boolean;
+  },
   city: CityConfig,
   colliders: SolidBox[],
   dt: number,
@@ -110,7 +113,7 @@ export function stepVehiclePhysics(
 
   // Disabled vehicle coasts to a halt until repaired
   const effThrottle = v.disabled ? 0 : input.throttle;
-  const effHandbrake = v.disabled ? true : input.handbrake;
+  const effHandbrake = v.disabled ? !input.towed : input.handbrake;
 
   if (input.shiftUp && v.gear < 5) v.gear = v.gear === -1 ? 1 : v.gear + 1;
   else if (input.shiftDown && v.gear > -1) v.gear = v.gear === 1 ? -1 : v.gear - 1;
@@ -131,7 +134,7 @@ export function stepVehiclePhysics(
   const cargo = computeGroundCargoFactors(computeCargoLoadRatio(v));
   const healthFactor = v.disabled ? 0 : 0.72 + 0.28 * (v.health / v.maxHealth);
   const rims = flatHandling(v);
-  const maxSpeed = Math.min(rims.topSpeed, spec.maxSpeed * healthFactor * cargo.maxSpeedScale);
+  const maxSpeed = input.towed && v.disabled ? 11 : Math.min(rims.topSpeed, spec.maxSpeed * healthFactor * cargo.maxSpeedScale);
   const reverseMax = 11.0;
 
   const targetSteer = clamp(input.steer, -1, 1);

@@ -38,7 +38,7 @@ Solo play starts with 15 civilian cars. Use `?traffic=0` to turn them off or cho
 npm run typecheck       # TypeScript strict check
 npm run verify:spatial  # Automated 3D map, ramp, bridge & clearance invariants (must be 0 errors)
 npm run build           # Production Vite bundle
-npm run test:scenarios  # Headless gameplay scenarios (all must pass)
+npm run test:scenarios -- fence  # Headless gameplay scenarios with "fence" in their name (GitHub runs all of them on every PR)
 ```
 
 ---
@@ -82,7 +82,7 @@ Later-milestone ideas live in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 ### How to help
 1. Read [`AGENTS.md`](AGENTS.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md).
 2. Branch off `main` (`feat/<short-name>`); never push straight to `main`.
-3. Before opening a PR, run `npm run typecheck`, `npm run verify:spatial` (0 errors), `npm run build` and `npm run test:scenarios`.
+3. Before opening a PR, run `npm run typecheck`, `npm run verify:spatial` (0 errors), `npm run build` and the scenarios for what you changed. GitHub runs every scenario on the PR.
 4. Use `npm run look` / `npm run record -- freight` to capture screenshots or video for your PR.
 
 ---

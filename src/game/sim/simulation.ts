@@ -1,4 +1,5 @@
 import { flatCount, needsRepair, newTyres, TYRE_COST } from './flatTyres';
+import { fixSolids, joinSolids } from './nearby';
 import { createIdGen, createSimRng, createTownClock, restoreTownClock, townHours, type SimIdGen, type SimRng, type TownClock } from './simClock';
 import { BAT_COOLDOWN, BAT_DAMAGE, BAT_RANGE, inBatCone, isBat } from './meleeBat';
 import { CAR_ALARM_SEC, startCarLockpick, stepCarLockpick, strikeCarLockpick, type CarLockpickState } from './carLockpick';
@@ -243,7 +244,7 @@ import {
   getDistrictAt,
   isInOutskirts,
   type SolidBox,
-  querySupportSurface, structuresNear,
+  querySupportSurface,
 } from './math';
 import { isBelowGround, sameLevel } from './belowGround';
 import { CHOP_ID } from '../data/chopShop';
@@ -456,7 +457,7 @@ function getCityColliders(city: CityConfig): Pick<CachedCityColliders, 'staticCo
   ) {
     return hit;
   }
-  const staticColliders = buildSolidColliders(city);
+  const staticColliders = fixSolids(buildSolidColliders(city));
   const shotColliders = [...staticColliders, ...buildShotFloorBoxes(city)];
   const entry: CachedCityColliders = {
     pillars: city.pillars,
@@ -656,7 +657,6 @@ export class GameSimulation {
   /** Cars the local player is driving, or jumped out of and that haven't stopped since */
   private setRolling = new Set<string>();
   /** Structures by area, for the many ground lookups of falling people */
-  private areas = new Map<string, CityConfig>();
   public policeStop: PoliceStop | null = null;
   /** Injectable for repeatable discretionary Search Zone checks. */
   public stopRoll: () => number;
@@ -830,7 +830,7 @@ export class GameSimulation {
     this.beaconBoxes = beaconFootBoxes(this.city);
     this.doorColliders = buildDoorColliders(this.doors);
     this.elevators = new Elevators(this.city);
-    this.solidColliders = [...this.staticColliders, ...this.doorColliders, ...this.elevators.colliders()];
+    this.solidColliders = joinSolids(this.staticColliders, this.doorColliders, this.elevators.colliders());
 
     this.roomSync = new RoomSyncAdapter(
       roomId,
@@ -2381,7 +2381,7 @@ export class GameSimulation {
     const grilles = this.vaults.solidsMoved;
     if (!doorsMoved && !lifts.moved && !grilles) return;
     if (doorsMoved || grilles) this.doorColliders = [...buildDoorColliders(this.doors), ...this.vaults.solids()];
-    this.solidColliders = [...this.staticColliders, ...this.doorColliders, ...this.elevators.colliders()];
+    this.solidColliders = joinSolids(this.staticColliders, this.doorColliders, this.elevators.colliders());
   }
 
   public isOwnedHideout(buildingId: string | null): boolean {
@@ -3681,9 +3681,9 @@ export class GameSimulation {
     }
     // vehicles meet props through their footprint (blockVehicles below); people on foot hit every standing prop
     this.stepWorldDoors(local, dt);
-    const activeColliders = barricadeColliders.length > 0 ? [...this.solidColliders, ...barricadeColliders] : this.solidColliders;
+    const activeColliders = barricadeColliders.length > 0 ? joinSolids(this.solidColliders, barricadeColliders) : this.solidColliders;
     this.stepRoomDoor(dt);
-    const footColliders = [...activeColliders, ...this.props.solid(), ...this.beaconBoxes];
+    const footColliders = joinSolids(activeColliders, this.props.solid(), this.beaconBoxes);
     const interior = this.currentHideoutBuilding(local);
     const room = interior && hiddenRoom(interior);
     if (interior) footColliders.push(...hideoutFixtures(interior));
@@ -3983,7 +3983,7 @@ export class GameSimulation {
           if (cmd && this.apart(v.pos, local.pos) > 10) cmd = unwedge(v, cmd, dt);
           this.noCarBoxes ??= closedToCars(this.city);
             const extraWalls = bot.isFleetDriver ? [] : closedTo(v, this.noCarBoxes);
-            const walls = extraWalls.length > 0 ? [...activeColliders, ...extraWalls] : activeColliders;
+            const walls = extraWalls.length > 0 ? joinSolids(activeColliders, extraWalls) : activeColliders;
             if (cmd) stepVehiclePhysics(v, bot.botState === 'police_pursuit' ? cmd : this.policeResponse.holdShort(v, cmd), this.city, walls, dt, false);
         }
       } else if (!sleeping) {
@@ -4937,7 +4937,7 @@ export class GameSimulation {
     return {
       // the 0.9 keeps a body beside a deck from popping up onto it; the pavement stands a little above the street
       groundAt: (x, z, y) => {
-        const { y: base, isWater } = querySupportSurface(structuresNear(this.city, x, z, this.areas), x, z, y - 0.9);
+        const { y: base, isWater } = querySupportSurface(this.city, x, z, y - 0.9);
         const pavement = this.population?.pavementAt(x, z, y);
         return pavement !== undefined && pavement > base && pavement <= y + 0.35 ? { y: pavement, isWater: false } : { y: base, isWater };
       },
