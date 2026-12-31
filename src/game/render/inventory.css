@@ -75,7 +75,7 @@
 .inv-shell kbd { color:white; background:#46405d; border-bottom:2px solid #827799; padding:4px 8px; border-radius:4px; margin-right:5px; }
 .inv-shell footer span:last-child { color:var(--mint); }
 .inv-dial {
-  --angle:0deg; --selected:#100d28e8; width:min(65vh,75vw); aspect-ratio:1; position:relative;
+  --angle:0deg; --selected:#100d28e8; width:min(61vh,75vw); aspect-ratio:1; position:relative; top:6vh;
   border:3px solid var(--mint); border-radius:50%; box-shadow:0 0 0 9px #0c0929aa;
   background:conic-gradient(from calc(var(--angle) - 60deg),var(--selected) 119deg,#78ffeb 119deg 120deg,#100d28e8 120deg 239deg,#716e92 239deg 240deg,#100d28e8 240deg 359deg,#78ffeb 359deg);
 }

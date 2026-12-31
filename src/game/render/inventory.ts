@@ -99,8 +99,15 @@ export class InventoryScreen {
   }
 
   point(x: number, y: number, relative: boolean) {
-    this.dx = relative ? this.dx + x : x - window.innerWidth/2;
-    this.dy = relative ? this.dy + y : y - window.innerHeight/2;
+    const dial = this.root.querySelector<HTMLElement>('.inv-dial')!;
+    if (relative) {
+      this.dx += x;
+      this.dy += y;
+    } else {
+      const rect = dial.getBoundingClientRect();
+      this.dx = x - rect.left - rect.width / 2;
+      this.dy = y - rect.top - rect.height / 2;
+    }
     const distance = Math.hypot(this.dx,this.dy);
     if (distance > 90) {
       this.dx *= 90/distance;
@@ -110,7 +117,6 @@ export class InventoryScreen {
     const index = distance < 14 ? -1 : (Math.round(angle * 3 / (2*Math.PI)) + 3) % 3;
     if (index === this.choice) return;
     this.choice = index;
-    const dial = this.root.querySelector<HTMLElement>('.inv-dial')!;
     dial.dataset.choice = String(index);
     const item = this.owned(this.sim.getLocalAgent().slots[index]);
     dial.querySelector('b')!.textContent = index < 0 ? 'Move to select' : item?.label ?? 'Empty';
