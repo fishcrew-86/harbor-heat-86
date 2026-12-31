@@ -18,7 +18,7 @@ const AWAY = 3;
 /** Where the pins rest, and how far a full lift takes them, in chambers */
 const REST = -1.15;
 const TRAVEL = 0.75;
-const TOP = 2.19;
+const TOP = 2.13;
 const PLUG_Y = -0.85;
 const TURN = 1.05;
 const NECK = 0.8;

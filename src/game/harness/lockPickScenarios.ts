@@ -138,6 +138,7 @@ export const lockPickScenarios: { name: string; run: (h: AgentHarness) => void |
         h.hold({ mouseX: Math.sign(s.order[0] - s.on) * 600, mouseY: s.on === s.order[0] ? -2400 : 0 }, DT);
       }
       expect(second.locked && (second.alarmSec ?? 0) > CAR_ALARM_SEC - 2 && !me.vehicleId, 'one slip and its alarm goes, still locked');
+      expect(String(h.observe().prompt).includes('Pick the lock'), `and you can try again: ${h.observe().prompt}`);
     },
   },
   {

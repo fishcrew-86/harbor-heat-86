@@ -1439,6 +1439,7 @@ export class GameSimulation {
     local.yaw = this.locks.turn(local.pos, local.yaw, dt);
     const news = this.locks.step(local.pos, input, dt);
     if (news === 'slip' && car) {
+      this.sandbox.pushEvent('Lifted too far: the pick slipped.', 'alert');
       this.locks.stop();
       this.triggerCarAlarm(car);
     } else if (news === 'slip') {
@@ -6328,6 +6329,7 @@ export class GameSimulation {
             ? `Too big for the cabin · [E] Load it at the ${v.label} rear doors`
             : `Too big for the cabin · load it into a pickup, van or truck`;
         }
+        if (v.locked && !v.ownerId) return local.utilityBelt.lockpick ? `[E] Pick the lock · ${v.label}` : `${v.label} is locked`;
         return `[E] Enter ${v.label}`;
       }
       const tooMany = this.nearestLoose(local);
