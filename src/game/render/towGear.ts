@@ -37,10 +37,9 @@ export function createTowGear(part: (name: string) => THREE.Object3D, lamps: Ret
       // paying out turns the top of the drum back towards the hook
       drum.rotation.x = -out / DRUM_R;
       pulley.rotation.x = -out / PULLEY_R;
-      hook.visible = !working; // out on the cable it is drawn with the cable
       hook.rotation.x += (THREE.MathUtils.clamp(-v.speed * 0.012 + Math.sin(elapsed * 5) * Math.min(0.05, Math.abs(v.speed) * 0.01), -0.3, 0.3) - hook.rotation.x) * 0.1;
       const angle = w?.mode === 'lifted' ? LADEN * w.raised : FOLDED;
-      lift.rotation.x += (angle - lift.rotation.x) * (1 - Math.exp(-5 * dt));
+      lift.rotation.x += (angle - lift.rotation.x) * (1 - Math.exp(-2.5 * dt));
       if (working) lastTurn += dt * 6;
       beaconL.rotation.y = lastTurn;
       beaconR.rotation.y = Math.PI - lastTurn;

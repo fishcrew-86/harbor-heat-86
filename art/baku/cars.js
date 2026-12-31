@@ -516,8 +516,8 @@ if (K === 'tow_truck') {
   both((s) => { lampF(s * 0.7, gy + 0.035, 0.21, 0.16); lampF(s * 0.7, gy - 0.1, 0.21, 0.06, s > 0 ? 'turnL' : 'turnR');
     for (const [z0, z1] of [[-0.3, 1.42], [2.46, 2.76]]) { stripe('accent', s, z0, z1, 0.8, 0.12); stripe('white', s, z0, z1, 0.725, 0.03); }
     rod('body', 'chrome', [s * 0.97, 0.47, -0.2], [s * 0.97, 0.47, 1.36], 0.1, 0.07, [0, 1, 0], 0.02); // step
-    const at = (h) => (u, v) => onSide(s, 0.62 - s * u, h + v, 0.012); // the door leans in towards its top, and the words with it
-    text('white', 'HARBOR', 0.13, at(1.03), [s, 0, 0]); text('white', 'TOWING', 0.13, at(0.885), [s, 0, 0]);
+    const at = (h) => (u, v) => onSide(s, 0.55 - s * u, h + v, 0.016); // the door leans in towards its top, and the word with it
+    text('white', 'TOWING', 0.24, at(0.905), [s, 0, 0]);
     turned('body', 'chrome', 'z', [s * 0.34, C.yr + 0.12, 0.2], [[0, 0.03], [0.34, 0.03], [0.42, 0.075]], 10); // twin air horns
   });
   plate(0.66, half + 0.18);
