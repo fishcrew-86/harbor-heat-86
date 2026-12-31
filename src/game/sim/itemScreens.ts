@@ -8,7 +8,7 @@ import { resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, FrontBusinessDef, ItemEntity, ItemKind, LockedCrateKind, PrinterKind } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import {
-  BANK_WITHDRAWAL, FIRST_FRONT_DIRTY_MULTIPLIER, FRONT_REFUSES_AT_HEAT, IMPOUND_FEE, buyFrontBusiness, depositWallet, hiddenCashCap,
+  BANK_WITHDRAWAL, bankFrozen, cleanFunds, FIRST_FRONT_DIRTY_MULTIPLIER, FRONT_REFUSES_AT_HEAT, IMPOUND_FEE, buyFrontBusiness, depositWallet, hiddenCashCap,
   launderAtFront, payImpoundFee, payLoanSharkDebt, saveCareerToStorage, withdrawFromBank,
 } from '../modes/economy';
 import { flipBreaker, powerLimit, powerNow, poweredItems, raiseBreaker } from '../modes/coolerPower';
@@ -361,7 +361,7 @@ export class ItemScreens {
           main('launder', amount ? `Launder ${usd(amount)}` : 'Launder',
             refuses ? 'Too hot. Lose the cops first' : !left ? 'Full for today. Come back tomorrow' : !amount && 'No Dirty Cash on you');
         } else {
-          const clean = c.cleanCash + c.bankCash >= def.costClean;
+          const clean = this.canPayClean(def.costClean);
           main('buy', `Buy · ${usd(def.costClean)} Clean`,
             !clean && 'Not enough Clean Cash — clean Dirty Cash at the Casino first', 'clean');
         }
@@ -374,7 +374,8 @@ export class ItemScreens {
         break;
       }
       case 'bank':
-        if (c.cleanCash > 0) main('deposit', `Deposit ${usd(c.cleanCash)}`);
+        if (bankFrozen(c)) main('deposit', 'Account frozen', 'Finish your community service first');
+        else if (c.cleanCash > 0) main('deposit', `Deposit ${usd(c.cleanCash)}`);
         else if (!this.put) main('withdraw', `Withdraw ${usd(Math.min(BANK_WITHDRAWAL, c.bankCash))}`, c.bankCash <= 0 && 'Your account is empty', String(BANK_WITHDRAWAL));
         break;
       case 'fence': {
@@ -399,7 +400,7 @@ export class ItemScreens {
         break;
       }
       case 'loan_shark': {
-        const owed = c.loanSharkDebt, have = c.cleanCash + c.bankCash;
+        const owed = c.loanSharkDebt, have = cleanFunds(c);
         if (owed > 0) main('pay', have >= owed ? `Pay it all · ${usd(owed)} Clean` : have > 0 ? `Pay ${usd(have)} · all you have` : 'Pay', have <= 0 && 'No Clean Cash');
         break;
       }
@@ -596,6 +597,7 @@ export class ItemScreens {
         const res = payImpoundFee(c, car);
         if (res.ok) {
           car.impounded = false;
+          sim.floatReleasedBoat(car);
           if (!sim.vehicles.some((v) => v.impounded && v.ownerId === me.id) && c.pinnedWaypoint?.label.startsWith('IMPOUND ·')) {
             c.pinnedWaypoint = null;
           }
@@ -626,7 +628,7 @@ export class ItemScreens {
   }
 
   private canPayClean(amount: number): boolean {
-    return this.sim.career.cleanCash + this.sim.career.bankCash >= amount;
+    return cleanFunds(this.sim.career) >= amount;
   }
 
   private heldCash(me: AgentState): number {

@@ -47,6 +47,12 @@ export interface PeerStatePacket extends HeistNews {
   /** What opens security doors for them (#513): a Cloned Keycard, or today's SynChem staff badge. Missing means neither. */
   keycard?: boolean;
   labBadge?: boolean;
+  /** On community service (#804): in the orange vest, and whether their bag is full */
+  serviceVest?: boolean;
+  serviceFull?: boolean;
+  /** Locked in a police cell, and asking to be broken out (sim/breakOut.ts) */
+  jailed?: boolean;
+  wantsOut?: boolean;
   /** The police cars after them (sim/sharedPolice.ts) */
   police?: CruiserWire[];
   /** Their officers on foot (sim/friendOfficers.ts) */
@@ -168,6 +174,9 @@ export type RoomSyncMessage =
   | { type: 'coop_payout'; peerId: string; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   /** Helped the friend `to` up off the ground (#753) */
   | { type: 'help_up'; peerId: string; to: string }
+  /** Picked up a piece of litter for the friend `to`, who is on community service (#804) */
+  | { type: 'litter_help'; peerId: string; to: string; litter: string }
+  | { type: 'break_out'; peerId: string; to: string }
   | { type: 'leave'; peerId: string };
 
 /** Carries messages to friends some other way than tabs or a relay: the crew server (net/crewLink.ts) */
@@ -244,6 +253,8 @@ export interface RoomSyncCallbacks {
   onCoopPayout?: (peerId: string, amount: number, currency: 'clean' | 'dirty', label: string) => void;
   /** A friend held [E] over this player lying on the ground (#753) */
   onHelpUp?: (peerId: string) => void;
+  onLitterHelp?: (peerId: string, litter: string) => void;
+  onBreakOut?: (peerId: string) => void;
 }
 
 /** False for a packet this game can't show, such as a vehicle only a newer version has: using it would stop the game */
@@ -473,6 +484,10 @@ export class RoomSyncAdapter {
       }
     } else if (msg.type === 'help_up') {
       if (msg.peerId !== this.peerId && msg.to === this.peerId && this.peers.has(msg.peerId)) this.callbacks.onHelpUp?.(msg.peerId);
+    } else if (msg.type === 'litter_help') {
+      if (msg.peerId !== this.peerId && msg.to === this.peerId && typeof msg.litter === 'string') this.callbacks.onLitterHelp?.(msg.peerId, msg.litter);
+    } else if (msg.type === 'break_out') {
+      if (msg.peerId !== this.peerId && msg.to === this.peerId) this.callbacks.onBreakOut?.(msg.peerId);
     } else if (msg.type === 'leave') {
       this.peers.delete(msg.peerId);
       this.clock.forget(msg.peerId);
@@ -569,6 +584,14 @@ export class RoomSyncAdapter {
 
   public sendHelpUp(to: string): void {
     this.transmit({ type: 'help_up', peerId: this.peerId, to });
+  }
+
+  public sendBreakOut(to: string): void {
+    this.transmit({ type: 'break_out', peerId: this.peerId, to });
+  }
+
+  public sendLitterHelp(to: string, litter: string): void {
+    this.transmit({ type: 'litter_help', peerId: this.peerId, to, litter });
   }
 
   /** Loot is shared through the crew server only: without one nobody could say who was first */

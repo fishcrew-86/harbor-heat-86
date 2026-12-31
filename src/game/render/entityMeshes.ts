@@ -7,11 +7,13 @@ import { createBatteryBank, createVentFilter } from './powerGearMesh';
 import { createJewelryBag } from './storeHeistFx';
 import type { PrizeId } from '../sim/lockedCrates';
 import { createPrizeRig, prizeShown } from './prizeModels';
+import { createSeizedDuffel } from './bustMeshes';
 import { createArtItem, type FreightCargo } from './itemMeshes';
 import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
 import * as THREE from 'three';
+import { wearServiceVest } from './serviceVest';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { batchStaticMeshes } from './staticBatcher';
 import { isGun } from '../data/gunConfig';
@@ -537,6 +539,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   rig.root.scale.setScalar(1); // and full height again after a low car
   rig.head.rotation.x = 0;
   setMasked(rig, a.masked);
+  wearServiceVest(rig, Boolean(a.serviceVest));
   if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = true;
   if (rig.stance) rememberArms(rig);
 
@@ -905,6 +908,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
   if (item.kind === 'battery_bank') return createBatteryBank();
   if (item.kind === 'vent_filter') return createVentFilter();
   if (item.kind === 'jewelry_bag') return createJewelryBag();
+  if (item.kind === 'seized_duffel') return createSeizedDuffel();
   if (item.kind === 'tool_locker') return createLocker();
   if (isLockedCrateMesh(item.kind)) return createLockedCrateRig(item.kind);
   if (item.kind === 'rat_pen') return createRatPen();

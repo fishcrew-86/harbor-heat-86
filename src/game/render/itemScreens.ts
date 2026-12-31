@@ -6,7 +6,7 @@ import { RAT_FEEDS, RAT_PEN, RATS, type RatFeed, type RatKind, type RatPenStatus
 import { isPowerGear } from '../data/powerGear';
 import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import type { ItemKind, PrinterStatus, UtilityToolId } from '../data/types';
-import { DEBT_DAILY_GROWTH, IMPOUND_FEE, debtTomorrow, equippedTools, hiddenCashCap, isIllicit } from '../modes/economy';
+import { DEBT_DAILY_GROWTH, IMPOUND_FEE, bankFrozen, cleanFunds, debtTomorrow, equippedTools, hiddenCashCap, isIllicit } from '../modes/economy';
 import { powerLimit } from '../modes/coolerPower';
 import { FRONT_DAILY_LAUNDER_CAP, launderTimeLeft } from '../modes/frontSafe';
 import { CASINO_BETS } from '../modes/casinoGamble';
@@ -250,7 +250,7 @@ export class ItemScreenUI {
     if (this.tab === 'Sell') return `<div class="is-tabs">${tabs}</div>${this.sell(s)}`;
     const cards = offers(c, held, !!s.locker.placed).filter((o) => o.tab === this.tab).map((o) => {
       const picture = o.product.startsWith('suppressor:') ? 'suppressor' : o.product;
-      const short = (o.dirty ? c.dirtyCash : c.cleanCash + c.bankCash) < o.price;
+      const short = (o.dirty ? c.dirtyCash : cleanFunds(c)) < o.price;
       let label = o.label;
       let specLine = '';
       let extraTags = '';
@@ -577,16 +577,17 @@ export class ItemScreenUI {
 
   private teller(s: SimSnapshot, v: ScreenView): string {
     const c = s.career;
+    const frozen = bankFrozen(c);
     const putAmounts = [500, 1000, 5000];
     const takeAmounts = [1000, 5000, 20000];
     return `<div class="is-atm"><div class="is-marquee">HARBOR CREDIT <b>BANK</b></div>
       <div class="is-atmrow">
-        <div class="is-side"><small>PUT IN</small>${putAmounts.map((n) => btn('deposit', usd(n), { key: String(n), off: c.cleanCash < n })).join('')}
-          ${btn('deposit', 'All', { key: '', off: !c.cleanCash })}</div>
+        <div class="is-side"><small>PUT IN</small>${putAmounts.map((n) => btn('deposit', usd(n), { key: String(n), off: frozen || c.cleanCash < n })).join('')}
+          ${btn('deposit', 'All', { key: '', off: frozen || !c.cleanCash })}</div>
         <div class="is-lcd"><div class="is-status">WELCOME <span data-clock></span></div>
-          <div class="is-content"><small>IN THE BANK</small><h2>${usd(c.bankCash)}</h2>${row('Clean Cash on you', usd(c.cleanCash))}<p class="is-dim">Bank money is safe from robbers and busts.</p></div></div>
-        <div class="is-side"><small>TAKE OUT</small>${takeAmounts.map((n) => btn('withdraw', usd(n), { key: String(n), off: c.bankCash < n })).join('')}
-          ${btn('withdraw', 'All', { key: String(c.bankCash), off: !c.bankCash })}</div></div>
+          <div class="is-content"><small>IN THE BANK</small><h2>${usd(c.bankCash)}</h2>${row('Clean Cash on you', usd(c.cleanCash))}<p class="is-dim">${frozen ? 'FROZEN by the police until your community service is done.' : 'Bank money is safe from robbers and busts.'}</p></div></div>
+        <div class="is-side"><small>TAKE OUT</small>${takeAmounts.map((n) => btn('withdraw', usd(n), { key: String(n), off: frozen || c.bankCash < n })).join('')}
+          ${btn('withdraw', 'All', { key: String(c.bankCash), off: frozen || !c.bankCash })}</div></div>
       <div class="is-cashslot"><i></i></div>${mainBtn(v)}</div>`;
   }
 
@@ -642,7 +643,7 @@ export class ItemScreenUI {
   }
 
   private loanShark(s: SimSnapshot, v: ScreenView): string {
-    const c = s.career, owed = c.loanSharkDebt, have = c.cleanCash + c.bankCash;
+    const c = s.career, owed = c.loanSharkDebt, have = cleanFunds(c);
     const part = [500, 1000, 5000].map((n) => btn('pay', usd(n), { key: String(n), off: n >= owed || n > have })).join('');
     return `<div class="is-clip"></div><div class="is-paper"><div class="is-head"><b>I.O.U.</b><span>PRIVATE LOANS</span></div>
         <div class="is-owed"><small>You owe</small><strong>${usd(owed)}</strong></div>
