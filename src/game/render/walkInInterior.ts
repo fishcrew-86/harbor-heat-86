@@ -11,7 +11,7 @@ import { createFitter, drawFittings, face, hasRoomArt, hungAt, leanOn, placed, t
 import { floorMap, FLOORS, mapToMetres, shadeMap, SHADES, sharedMap, type Shade } from './roomPatterns';
 import { PRINTS, type PrintName } from './roomPrints';
 import { neonText } from './shopInteriorKit';
-import { STYLES } from './walkInStyles';
+import { finishPick, roomFloor, STYLES } from './walkInStyles';
 
 /** How the buildings in data/walkIns.ts look: real walls with see-through windows round one furnished floor. */
 const N = Math.PI;
@@ -71,7 +71,7 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
   const top = house ? b.height : ceil + 0.05;
   const { kind } = spec.look;
   const style = STYLES[kind];
-  const pick = b.id.length + Number(b.id.replace(/\D/g, ''));
+  const pick = finishPick(b.id);
   const finish = style.walls[pick % style.walls.length];
   const plain = !hasRoomArt();
   /** A shared pattern in this room's colour, giving off a little of it so the corners between the lamps aren't black */
@@ -134,7 +134,7 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
   });
 
   const [hw, hd] = [W / 2 - WALL_T, D / 2 - WALL_T];
-  const { pattern, colors } = style.floors[pick % style.floors.length];
+  const { pattern, colors } = roomFloor(b.id, kind);
   const map = floorMap(pattern, ...(colors ?? spec.look.floor));
   if (map) {
     const geo = new THREE.PlaneGeometry(hw * 2, hd * 2);
