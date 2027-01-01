@@ -1,3 +1,5 @@
+import { gantryLines } from '../data/gantrySigns';
+import { drawGantryBoard } from './gantryBoard';
 import { getContainingInteriorBuilding, rampProfile } from '../sim/math';
 import { frontWindowHoles, wallWithOpenings } from './shopInteriorKit';
 import { SHOP_INTERIORS } from './shopInteriors';
@@ -893,14 +895,19 @@ function createStreetGantryMesh(g: StreetGantryDef): THREE.Group {
   beam.position.set(0, topY, 0);
   if (!hasExteriorArt()) group.add(beam);
 
-  const hexStr = `#${g.color.toString(16).padStart(6, '0')}`;
-  const tex = createSignTexture(g.label, g.sublabel, hexStr);
-  const boardMat = tex
-    ? new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, metalness: 0.1, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.6 })
-    : flatMat(g.color, 0.5, 0.15);
   const boardW = Math.min(14, g.spanWidth - 2.5);
   const boardY = g.height - 0.1;
-  const board = new THREE.Mesh(new THREE.BoxGeometry(boardW, 2.3, 0.28), boardMat);
+  const edge = flatMat(0x475569, 0.55, 0.5);
+  // each face is its own board: left and right swap between them
+  const face = (side: 1 | -1) => {
+    const canvas = drawGantryBoard(g.label, gantryLines(g, side), boardW, 2.3);
+    if (!canvas) return edge;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, metalness: 0.1, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.45 });
+  };
+  const board = new THREE.Mesh(new THREE.BoxGeometry(boardW, 2.3, 0.28), [edge, edge, edge, edge, face(1), face(-1)]);
   board.position.set(0, boardY, 0);
   board.castShadow = true;
   group.add(board);

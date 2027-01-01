@@ -1,3 +1,4 @@
+import { gantryLines } from '../data/gantrySigns';
 import type { RampDef } from '../data/types';
 import * as THREE from 'three';
 import { HALL_COLUMN_ID } from '../data/cityHall';
@@ -46,7 +47,23 @@ function throughPosts(h: AgentHarness, posts: Spot[], body: { pos: { x: number; 
 
 const spot = (r: RampDef, up: number, side: number) => ({ x: r.x + r.dirX * up - r.dirZ * side, z: r.z + r.dirZ * up + r.dirX * side });
 
-export const worldSolidsScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
+export const worldSolidsScenarios: { name: string; run: (h: AgentHarness) => void }[
+  {
+    name: 'world: a street gantry points each way round for whoever reads that face',
+    run: (h) => {
+      for (const g of h.sim.city.gantries) for (const face of [1, -1] as const) {
+        expect(gantryLines(g, face).length >= 1, `${g.id} tells a driver nothing`);
+        for (const { name, arrow } of gantryLines(g, face)) {
+          const other = gantryLines(g, face === 1 ? -1 : 1).find((l) => l.name === name);
+          // seen from the other side, left and right swap, and straight on is behind you
+          expect(arrow === '↑' ? !other : !other || other.arrow === (arrow === '←' ? '→' : '←'), `${g.id}: ${name} is ${arrow} on one face and ${other?.arrow} on the other`);
+        }
+      }
+      const blvd = h.sim.city.gantries.find((g) => g.id === 'gantry_central_city')!;
+      // heading north up Chrome Blvd, Credit Row is to the north-west
+      expect(gantryLines(blvd, 1).some((l) => l.name === 'CREDIT ROW' && l.arrow === '←'), 'northbound, Credit Row should be on the left');
+    },
+  },] = [
   {
     name: "world: nobody walks or drives through the overhead signs' legs or City Hall's columns",
     run: (h) => {

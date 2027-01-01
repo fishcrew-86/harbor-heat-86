@@ -57,10 +57,10 @@ export const CITY_CONFIG: CityConfig = {
 
   gantries: [
     // Bold skyline-readable street & district overhead gantries
-    { id: 'gantry_central_city', label: 'CHROME BLVD', sublabel: 'HARBOR CREDIT ROW ↑  |  NEON PIER ↓', x: 0, baseY: 0, z: -26, spanWidth: 20, height: 7.5, yaw: 0, color: 0x1e3a5f },
-    { id: 'gantry_midtown_west', label: 'CHROME ALLEY', sublabel: 'LAUNDROMAT ROW & FENCE', x: -69, baseY: 0, z: -44, spanWidth: 20, height: 7.5, yaw: Math.PI / 2, color: 0x7c2d12 },
-    { id: 'gantry_midtown_east', label: 'INDUSTRIAL LABS', sublabel: 'SYNCHEM & FREIGHT DOCK', x: 64, baseY: 0, z: -44, spanWidth: 20, height: 7.5, yaw: Math.PI / 2, color: 0x164e63 },
-    { id: 'gantry_outskirts_hq', label: 'OUTSKIRTS SETTLEMENT', sublabel: 'GARAGE BAYS 1-4  ·  CHOP SHOP  ·  FREIGHT YARD', x: 0, baseY: 0, z: 112, spanWidth: 22, height: 8.5, yaw: 0, color: 0x065f46 },
+    { id: 'gantry_central_city', label: 'CHROME BLVD', to: [{ name: 'CREDIT ROW', x: -74, z: -70 }, { name: 'SCRAPYARD', x: 100, z: -88 }, { name: 'NORTH EXCHANGE', x: 60, z: -300 }, { name: 'NEON PIER', x: 0, z: 56 }], x: 0, baseY: 0, z: -26, spanWidth: 20, height: 7.5, yaw: 0, color: 0x1e3a5f },
+    { id: 'gantry_midtown_west', label: 'CHROME ALLEY', to: [{ name: 'HARBOR BANK', x: -82, z: -66 }, { name: 'LAUNDROMAT', x: -88, z: -16 }, { name: 'OLD TOWN', x: -297, z: -65 }, { name: 'SCRAPYARD', x: 100, z: -88 }], x: -69, baseY: 0, z: -44, spanWidth: 20, height: 7.5, yaw: Math.PI / 2, color: 0x7c2d12 },
+    { id: 'gantry_midtown_east', label: 'INDUSTRIAL LABS', to: [{ name: 'SCRAPYARD', x: 100, z: -88 }, { name: 'SYNCHEM LAB', x: 91, z: 14 }, { name: 'FREIGHT DOCK', x: 164, z: 12 }, { name: 'CHROME ALLEY', x: -88, z: -30 }], x: 64, baseY: 0, z: -44, spanWidth: 20, height: 7.5, yaw: Math.PI / 2, color: 0x164e63 },
+    { id: 'gantry_outskirts_hq', label: 'OUTSKIRTS SETTLEMENT', to: [{ name: 'CHOP SHOP', x: -158, z: 150 }, { name: 'GARAGE BAYS', x: 20, z: 152 }, { name: 'FREIGHT YARD', x: 158, z: 150 }, { name: 'DOWNTOWN', x: 0, z: -40 }], x: 0, baseY: 0, z: 112, spanWidth: 22, height: 8.5, yaw: 0, color: 0x065f46 },
   ],
 
   buildings: [
