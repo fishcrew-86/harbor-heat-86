@@ -422,7 +422,8 @@ export function validateCitySpatialInvariants(city: CityConfig): SpatialValidati
     for (let j = i + 1; j < city.spawns.length; j++) {
       const other = city.spawns[j];
       const d = Math.hypot(sp.x - other.x, sp.z - other.z);
-      if (d < 5.5) {
+      // one on a deck may stand over one on the floor below
+      if (d < 5.5 && Math.abs(sp.baseY - other.baseY) < 3) {
         issues.push({ severity: 'error', code: 'SPAWN_OVERLAP', entityId: sp.id, message: `Spawn ${sp.id} too close (${d.toFixed(1)}m) to ${other.id}` });
       }
     }

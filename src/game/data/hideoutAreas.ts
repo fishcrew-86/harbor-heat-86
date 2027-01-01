@@ -1,7 +1,7 @@
 import { ISLAND_DOCK_Y } from './exchangeTerrain';
 import type { Site } from './sites';
 import { starterBayPlacementIds } from './starterGarages';
-import type { BuildingDef, CityConfig, DeckSlabDef, DistrictDef, DoorSide, PillarDef, PropDef, RampDef, RoadDef } from './types';
+import type { BuildingDef, CityConfig, DeckSlabDef, DistrictDef, DoorSide, PillarDef, PropDef, RampDef, RoadDef, VehicleArchetypeId } from './types';
 
 type SiteNode = Site['nodes'][string];
 
@@ -59,7 +59,10 @@ export interface HideoutArea {
   level?: number;
   /** a boardwalk behind the units with a slip out over the water from each one */
   jetty?: boolean;
+  /** cars left parked here that can be driven off (#942), on the compound's own ground or on the street level under its podium */
+  cars?: ParkedCar[];
 }
+interface ParkedCar { id: string; archetype: VehicleArchetypeId; label: string; color: number; accentColor: number; u: number; v: number; nose: 'units' | 'road' | 'along'; under?: boolean }
 
 const FENCE = 0x8a9396;
 /** the sea's surface, where the boats at the jetty float */
@@ -160,8 +163,6 @@ export const HIDEOUT_AREAS: HideoutArea[] = [
     roadNode: 'exchange_coast_junction', roadVia: [[272, -224]], units: 4, unitW: 14, unitD: 16, unitH: 8, yard: 22, gateU: 2, level: 4,
     color: 0xb7b9b4, roofColor: 0x5d6266, accents: [0xd04a8a, 0x3fb0c8, 0xe0a030, 0x8a6ad0],
     cover: [
-      ...car('car_a', -18, 8, false, 0x2f3a4a),
-      ...car('car_b', 14, 9, true, 0x8a2f2f),
       box('planter_a', 'planter', -9, 2.5, 3.2, 1.1, 0.9, 0x6b6a62),
       box('planter_b', 'planter', 12, 2.5, 3.2, 1.1, 0.9, 0x6b6a62),
       box('vent_stack', 'crate', -26, 18, 2.2, 2.2, 2.2, 0xa9aca6),
@@ -170,9 +171,17 @@ export const HIDEOUT_AREAS: HideoutArea[] = [
       box('crates', 'crate', -26, 4, 2.4, 1.6, 1.4, 0x8a6a4a),
       pallets('fence_e', 18.5, 2.6),
       drums('yard_w', -13, 3, 0x6a4a8a),
-      van('van', -21.8, 4.2, true, 0xe2ddcc),
       pallets('yard_w', -14.5, 6.2),
       tyres('yard_e', 8.5, 9.5),
+    ],
+    cars: [
+      { id: 'deck_sedan', archetype: 'sedan', label: 'Loft Sedan', color: 0x6d8fb5, accentColor: 0xb9b4a8, u: -17, v: 8, nose: 'units' },
+      { id: 'deck_coupe', archetype: 'coupe', label: 'Loft Coupe', color: 0xd23a30, accentColor: 0xe8e6df, u: 14, v: 9, nose: 'along' },
+      { id: 'deck_van', archetype: 'van', label: 'Harbor Freight Van', color: 0xe2ddcc, accentColor: 0x3fb0c8, u: -22.5, v: 5, nose: 'units' },
+      // residents' cars under the podium, between its columns and clear of the ramp
+      { id: 'under_sedan', archetype: 'sedan', label: 'Resident\'s Sedan', color: 0x6b2f2f, accentColor: 0xb9b4a8, u: -15.7, v: 6.5, nose: 'road', under: true },
+      { id: 'under_coupe', archetype: 'coupe', label: 'Resident\'s Coupe', color: 0x2f4a6b, accentColor: 0xd8c48c, u: 7.2, v: 6.5, nose: 'road', under: true },
+      { id: 'under_pickup', archetype: 'pickup', label: 'Resident\'s Pickup', color: 0x8a8478, accentColor: 0x2f3a4a, u: 26, v: 6.5, nose: 'road', under: true },
     ],
   },
   {
@@ -408,8 +417,6 @@ function build(area: HideoutArea, firstBay: number) {
     // a guard booth at the foot of the ramp, beside its boom: the only way in for cars is watched
     props.push(prop(box('booth', 'crate', gateU - 6, -RAMP + 1.6, 2.2, 2.2, 2.7, 0xc9c6bd), 0));
     pillars.push(post('side_landing_post', -hw - 2.9, landing.v1 - 0.3, G - 0.25, 0.3));
-    // residents' cars parked under the podium, between the columns
-    props.push(...[-15.7, 5.2, 26].flatMap((u, i) => car(`under_car_${i}`, u, 6.5, false, [0x6b2f2f, 0x2f4a6b, 0x8a8478][i]).map((b) => prop(b, 0))));
   }
   if (area.jetty) {
     decks.push(deck('boardwalk', `${area.name} boardwalk`, -hw, hw, back, back + WALK, JETTY_Y, 0.3, 0x8e7453),
@@ -459,7 +466,12 @@ function build(area: HideoutArea, firstBay: number) {
     sites.find(({ id }) => id === area.id)!.nodes[nodeId] = { ...at(u + 3.2, back + WALK + SLIP / 2), baseY: WATER_Y + 0.05, yaw: inward };
     return { placementId: `${area.id}_boat_${i + 1}`, siteId: area.id, nodeId, label: `${area.name.split(' ')[0]} Speedboat ${i + 1}` };
   }) : [];
-  return { buildings: area.landmark ? [...buildings, area.landmark] : buildings, sites, props, decks, ramps, pillars, district, bays, signs, boats };
+  const cars = (area.cars ?? []).map(({ id, u, v, nose, under, ...car }) => {
+    const nodeId = `parked_${id}`;
+    sites.find((s) => s.id === area.id)!.nodes[nodeId] = { ...at(u, v), baseY: under ? 0 : G, yaw: { units: inward, road: outward, along: yaw(rx, rz) }[nose] };
+    return { ...car, placementId: `parked_${area.id}_${id}`, siteId: area.id, nodeId };
+  });
+  return { buildings: area.landmark ? [...buildings, area.landmark] : buildings, sites, props, decks, ramps, pillars, district, bays, signs, boats, cars };
 }
 
 export function addHideoutAreas(city: CityConfig): CityConfig {
@@ -485,11 +497,16 @@ export function addHideoutAreas(city: CityConfig): CityConfig {
   const boats = [...areas.flatMap(({ boats }) => boats), ...islandBoats];
   for (const b of boats) placements[b.placementId] = { siteId: b.siteId, nodeId: b.nodeId };
   const sites = areas.flatMap(({ sites }) => sites);
+  const cars = areas.flatMap(({ cars }) => cars);
+  for (const c of cars) placements[c.placementId] = { siteId: c.siteId, nodeId: c.nodeId };
   return {
     ...city,
     spawns: [...city.spawns, ...boats.map((b) => {
       const node = [...sites, ...city.sites].find(({ id }) => id === b.siteId)!.nodes[b.nodeId];
       return { id: `spawn_${b.placementId}`, kind: 'vehicle' as const, archetype: 'boat' as const, x: node.x, z: node.z, baseY: node.baseY, yaw: node.yaw, label: b.label };
+    }), ...cars.map(({ placementId, siteId, nodeId, ...car }) => {
+      const { x, z, baseY, yaw } = sites.find(({ id }) => id === siteId)!.nodes[nodeId];
+      return { ...car, id: placementId, kind: 'street_car' as const, x, z, baseY, yaw };
     })],
     roads: [...city.roads, ...HIDEOUT_AREAS.flatMap(({ street }) => street ? [street] : [])],
     districts: [...city.districts, ...areas.map(({ district }) => district)],

@@ -172,6 +172,9 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
   moveVehicleParts(rig, v, elapsed);
 }
 
+/** What the town's lights give a road car's paint after dark, so its colour still reads in the street (#942) */
+const paintGlow = glowsAtNight({ emissiveIntensity: 0 }, 'emissiveIntensity', 0, 0.06);
+
 /** Everything about a vehicle that moves or changes on it, wherever it stands */
 export function moveVehicleParts(rig: VehicleRig, v: VehicleState, elapsed: number): void {
   rig.ramBumperMesh.visible = v.hasRamBumper;
@@ -204,8 +207,14 @@ export function moveVehicleParts(rig: VehicleRig, v: VehicleState, elapsed: numb
     rig.sirenBarL.emissiveIntensity = v.sirenActive ? (flash ? 1.8 : 0.2) : 0.25;
     rig.sirenBarR.emissiveIntensity = v.sirenActive ? (!flash ? 1.8 : 0.2) : 0.25;
   }
-  rig.chassisMat.emissive.setHex(v.impactFlash > 0.1 ? 0x552211 : 0x000000);
-  rig.chassisMat.emissiveIntensity = v.impactFlash;
+  const { chassisMat } = rig;
+  if (chassisMat.userData.litAtNight && v.impactFlash <= 0.1) {
+    chassisMat.emissive.copy(chassisMat.color);
+    chassisMat.emissiveIntensity = paintGlow.emissiveIntensity;
+  } else {
+    chassisMat.emissive.setHex(v.impactFlash > 0.1 ? 0x552211 : 0x000000);
+    chassisMat.emissiveIntensity = v.impactFlash;
+  }
 }
 
 function hashColor(n: number): number {
