@@ -47,7 +47,7 @@ function throughPosts(h: AgentHarness, posts: Spot[], body: { pos: { x: number; 
 
 const spot = (r: RampDef, up: number, side: number) => ({ x: r.x + r.dirX * up - r.dirZ * side, z: r.z + r.dirZ * up + r.dirX * side });
 
-export const worldSolidsScenarios: { name: string; run: (h: AgentHarness) => void }[
+export const worldSolidsScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
     name: 'world: a street gantry points each way round for whoever reads that face',
     run: (h) => {
@@ -63,7 +63,7 @@ export const worldSolidsScenarios: { name: string; run: (h: AgentHarness) => voi
       // heading north up Chrome Blvd, Credit Row is to the north-west
       expect(gantryLines(blvd, 1).some((l) => l.name === 'CREDIT ROW' && l.arrow === '←'), 'northbound, Credit Row should be on the left');
     },
-  },] = [
+  },
   {
     name: "world: nobody walks or drives through the overhead signs' legs or City Hall's columns",
     run: (h) => {
