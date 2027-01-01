@@ -98,14 +98,14 @@ export class StoreHeistFx {
   constructor(private readonly store: StoreHeist, doors: readonly DoorState[], private readonly playSfx: (id: string, volume?: number) => void = () => {}) {
     const { places } = store;
     this.loot = new THREE.Mesh(join([
-      ...Array.from({ length: 6 }, (_, i) => block(GOLD, 0.2, 0.07, 0.1, -0.2 + (i % 3) * 0.22, 0.19 + Math.floor(i / 3) * 0.075, 0.05)),
+      ...Array.from({ length: 6 }, (_, i) => block(GOLD, 0.2, 0.07, 0.1, -0.2, 0.19 + (i % 3) * 0.075, i < 3 ? 0.14 : 0.03)),
       ...Array.from({ length: 6 }, (_, i) => block(i % 2 ? 0x5f8a55 : 0x76a368, 0.18, 0.06, 0.1, -0.22 + (i % 3) * 0.21, 0.665 + Math.floor(i / 3) * 0.065, 0.02)),
       ...GEMS.map((c, i) => stone(c, 0.05, -0.24 + i * 0.12, 0.68, 0.16)),
     ]), this.solid);
     this.alarm = new AlarmRig();
     this.drill.root.position.set(0, 0.15, 0.88); // its bit against the door, its back to you
     this.drill.root.rotation.y = Math.PI;
-    this.case.position.z = 0.03;
+    this.case.position.set(0.1, 0.155, 0.05); // on the floor of the safe, beside the gold
     this.case.scale.setScalar(0.72);
     this.safe.add(prop(safeUrl, (m) => { this.safeDoor = m.getObjectByName('door'); const dial = m.getObjectByName('dial'); if (dial) this.safeDoor?.attach(dial); }), this.loot, this.case, this.drill.root);
     this.flying.frustumCulled = false;
@@ -177,7 +177,6 @@ export class StoreHeistFx {
     if (this.safeDoor) this.safeDoor.rotation.y += ((s.safe.open ? -1.9 : 0) - this.safeDoor.rotation.y) * ease;
     this.loot.visible = s.safe.loot;
     this.case.visible = !s.partsTaken;
-    this.case.position.y = s.safe.loot ? 0.3 : 0.155; // on the gold, or on the floor without it
     this.jammer.update(time, s.alarm.jam);
     this.drill.update(time, dt, s.drill, this.store.drillLeft);
 

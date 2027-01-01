@@ -6,7 +6,7 @@ await ba.session.reset({});
 const { box, turned, rod, path, finish } = kit({
   olive: 0x5d6a3f, dark: 0x2b2f36, black: 0x17191e, steel: 0x8f989f, bright: 0xd3dade, cream: 0xe9dec0, red: 0xd23a2c, yellow: 0xf0b429,
   felt: 0x7f8a4a, strap: 0x6b3f24, copper: 0xd9793a, brass: 0xc9a55a, oil: 0x2f5d50, glass: 0xffc04a, blue: 0x2f7fd0, teal: 0x2fb5a8, board: 0x2c7a45, gold: 0xf2c24a,
-  navy: 0x3f5f78, rubber: 0x23262b, maroon: 0x7c2f36, walnut: 0x7a4b2a, foam: 0x2f3338, lens: 0x7fe3d6,
+  navy: 0x3f5f78, rubber: 0x23262b, maroon: 0x7c2f36, walnut: 0x7a4b2a, foam: 0x2f3338, lens: 0x7fe3d6, tin: 0x87949c,
 });
 const at = (g) => ({ b: (mat, ...a) => box(g, mat, ...a), t: (mat, axis, p, prof, n = 12) => turned(g, mat, axis, p, prof, n) });
 const can = (t, mat, x, z, r, h, y = 0) => {
@@ -115,10 +115,10 @@ const coil = (g, x, y, r, l) => {
   t('lens', 'z', [0, 0.2, -0.243], [[0, 0.052], [0.012, 0.052]], 16);
   for (const a of [0, 1, 2, 3, 4, 5]) b('bright', 0.014, 0.014, 0.014, Math.cos(a * 1.047) * 0.064, 0.2 + Math.sin(a * 1.047) * 0.064, -0.238);
 }
-{ // Air Turbine: two chrome intakes with red rims and their fans showing, on a yoke
+{ // Air Turbine: two steel intakes with red rims and their fans showing, on a yoke
   const { b, t } = at('drill_fast_3');
   for (const x of [-0.27, 0.27]) {
-    t('bright', 'z', [x, 0.15, -0.23], [[0, 0.15], [0.05, 0.135], [0.16, 0.12], [0.34, 0.095], [0.44, 0.06]], 16);
+    t('tin', 'z', [x, 0.15, -0.23], [[0, 0.15], [0.05, 0.135], [0.16, 0.12], [0.34, 0.095], [0.44, 0.06]], 16);
     t('red', 'z', [x, 0.15, -0.25], [[0, 0.158], [0.035, 0.158]], 16);
     t('black', 'z', [x, 0.15, -0.254], [[0, 0.132], [0.01, 0.132]], 16);
     for (let i = 0; i < 8; i++) {
@@ -174,7 +174,8 @@ const coil = (g, x, y, r, l) => {
   for (const x of [-0.14, 0.14]) b('brass', 0.045, 0.045, 0.012, x, 0.075, 0.153, 0.004);
   rod('case', 'black', [-0.06, 0.06, 0.17], [0.06, 0.06, 0.17], 0.022, 0.022);
   for (const [x, z, r, mat] of [[-0.13, 0.03, 0.062, 'brass'], [0.01, -0.05, 0.05, 'bright'], [0.02, 0.07, 0.036, 'brass'], [0.14, 0.02, 0.055, 'bright']]) {
-    t(mat, 'y', [x, 0.1, z], [[0, r], [0.028, r]], 14);
+    t(mat, 'y', [x, 0.1, z], [[0, r * 0.84], [0.028, r * 0.84]], 14);
+    for (let i = 0; i < 5; i++) b(mat, r * 2.1, 0.022, r * 0.26, x, 0.114, z, 0, i * Math.PI / 5); // ten teeth: cogs, not coins
     t('dark', 'y', [x, 0.129, z], [[0, r * 0.62], [0.002, r * 0.62]], 12);
     t(mat, 'y', [x, 0.131, z], [[0, r * 0.34], [0.012, r * 0.34]], 10);
   }

@@ -182,7 +182,15 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
   loot(i: number): LootDef { return this.def.loot[i]; }
   shelf(i: number): Spot { return this.places!.shelves[this.state.plan.shelves[i]]; }
   /** The shelf no bag stands on, where the case of Precision Parts is */
-  get caseShelf(): Spot { return this.places!.shelves.find((_, i) => !this.state.plan.shelves.includes(i))!; }
+  get caseShelf(): Spot {
+    const { shelves } = this.places!, i = shelves.findIndex((_, k) => !this.state.plan.shelves.includes(k));
+    const s = shelves[i], rack = shelves.slice(i < 3 ? 0 : 3, i < 3 ? 3 : 6);
+    // clear of the rack's own steel: in front of the evidence cage's rail, and beside the casino's posts, towards the rack's middle
+    if (this.def.id === 'lockup') return { ...s, x: s.x + Math.sin(s.yaw) * 0.27, z: s.z + Math.cos(s.yaw) * 0.27 };
+    const side = (p: Spot) => p.x * Math.cos(s.yaw) - p.z * Math.sin(s.yaw);
+    const by = 0.21 * Math.sign(rack.reduce((sum, p) => sum + side(p), 0) / 3 - side(s));
+    return { ...s, x: s.x + Math.cos(s.yaw) * by, z: s.z - Math.sin(s.yaw) * by };
+  }
 
   /** Which day it is in town, for a place set out before its first step */
   today(day: number): void { this.day = day; }
