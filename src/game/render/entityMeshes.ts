@@ -21,7 +21,7 @@ import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
 import { poseLockPick } from './lockPickPose';
 import { poseMaskUp } from './maskPose';
-import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, walkPose, wristsAt, STRAP, STAND, FIST_ON_HIP, ARM_SWING_SEC, easeStance, plantedFoot, stepRound, type BulkHold, type Feet, type Hands, type Stance } from './crewPose';
+import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, legHeading, walkPose, wristsAt, STRAP, STAND, FIST_ON_HIP, ARM_SWING_SEC, easeStance, plantedFoot, stepRound, type BulkHold, type Feet, type Hands, type Stance } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
 import { createFleetScreen } from './fleetScreenMesh';
 import { createCorkboard } from './corkboardMesh';
@@ -549,7 +549,8 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   const moving = Math.min(1, Math.max(0, (speed - 0.2) / 2));
   const stride = bulkCarry ? 0.38 : 0.55 + 0.2 * Math.min(1, speed / 7); // longer stride when sprinting, short under a load
   const phase = stridePhase(a.walkPhase);
-  const swing = Math.sin(phase) * stride * moving;
+  const way = legHeading(a.yaw, a.vel.x, a.vel.z);
+  const swing = Math.sin(phase) * stride * moving * (way.back ? -1 : 1);
   // Under a bulk load the torso leans back over a wide stance with the knees bent: thighs forward, shins back.
   const brace = bulkCarry ? BULK_LEAN - 0.45 : 0;
   rig.rightLeg.rotation.x = swing + brace;
@@ -559,7 +560,8 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   const pose = walkPose({ phase, speed, time, hands });
   (rig.rightLeg.userData.knee as THREE.Group | undefined)?.rotation.set(bulkCarry ? 0.85 : pose.kneeR, 0, 0);
   (rig.leftLeg.userData.knee as THREE.Group | undefined)?.rotation.set(bulkCarry ? 0.85 : pose.kneeL, 0, 0);
-  rig.leftLeg.rotation.y = rig.rightLeg.rotation.y = 0;
+  rig.leftLeg.rotation.order = rig.rightLeg.rotation.order = 'YXZ'; // so the stride swings the way the legs are turned
+  rig.leftLeg.rotation.y = rig.rightLeg.rotation.y = way.turn * moving;
   rig.leftLeg.rotation.z = bulkCarry ? -0.16 : 0;
   rig.rightLeg.rotation.z = bulkCarry ? 0.16 : 0;
   // bob twice per stride, lean slightly into the run
@@ -568,7 +570,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   // Under a heavy load the walk turns into a side-to-side waddle, so the weight reads at a glance.
   rig.body.rotation.z = bulkCarry ? Math.sin(phase) * 0.07 * moving : pose.sway;
   poseTorso(rig.torso, pose);
-  rig.hips.rotation.y = pose.hipsYaw;
+  rig.hips.rotation.y = pose.hipsYaw + way.turn * moving * 0.3;
   syncStrap(rig, holding && bulkCarry && bulkCarry !== true ? bulkCarry : null, walkBob(phase) * moving);
   bendElbow(rig.leftArm, pose.elbowL);
   bendElbow(rig.rightArm, pose.elbowR);
