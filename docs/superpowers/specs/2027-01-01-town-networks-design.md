@@ -27,8 +27,8 @@ Players click through mail without thinking, every building feels the same by th
 2. Which mug? One email on the showroom computer would tell you, but you need the clerk's password to read it. Or you walk in during opening hours and look at the appraiser's desk.
 3. You read the mug through the office window, go to the phone booth outside, and log in as the appraiser.
 4. The manager's email holds half the safe code. The other half is taped inside the desk drawer, or in an email on the security computer, two machines further in.
-5. Your log-on is in the log, at an hour when the appraiser had gone home. You change the name to the manager, who was still in.
-6. That night your friend opens the safe without a drill, while you hold the cameras from the booth.
+5. Your log-on is in the log, at an hour when the appraiser had gone home. The manager was still in, but was logged on at their own computer that minute, so blaming them would not hold. The clerk was in and on a break. You put the clerk's name on it.
+6. That night your friend opens the safe without a sound, while you hold the cameras from the booth. Nobody knows until the manager opens it in the morning.
 
 ## How it plays
 
@@ -42,27 +42,30 @@ One green text screen, used on every computer, drawn on the real monitor with th
 | `go office` | Moves to a connected computer |
 | `login moss` | Asks for the password |
 | `mail`, `read 3` | Lists and opens mail |
+| `write moss as tully` | Sends a request in somebody else's name |
 | `log`, `name 4 tully`, `erase 4` | Shows the log and changes your own lines |
-| `copy`, `run` | Takes a file, or starts a program |
+| `copy 3`, `run` | Takes proof or a file, or starts a program |
 | `bye` | Hangs up |
 
-Tab finishes a word, the up arrow repeats, and every word on screen can be clicked instead of typed. Passwords are always typed. Anything you read is kept as a page in your **Notebook**, which never points out what matters.
+Tab finishes a word, the up arrow repeats, and every word on screen can be clicked instead of typed. Passwords are always typed. Anything you read is noted in your **Notebook**, which never points out what matters. A note is only your word: **proof** is a copied file, or a paper taken from a desk.
 
 ### Networks
 - Each building has 2 to 8 computers, joined in a shape that differs by building. Each computer has an owner.
 - The outermost one answers the phone. Deeper ones are reached through the ones before them. Cameras, alarm and safe records are deepest.
 - Every password comes from facts about its owner: usually a rule ("boat, then slip number") and a fact that may be out of date ("moved to slip 46").
 - Every password and code has at least two routes: one that never leaves the phone, and a shorter one in the room.
+- **The puzzles move on.** Each owner keeps their habit, such as the boat and slip number, so knowing people is what you get better at. The fact behind it changes: one owner per building every second town day, and everyone's after a robbery there. The mail and the desk change with it, and old pages stay true only for old passwords.
 
 ### In the building
-Hacking uses what the player can see and do in the world:
+Each way in can do something the other can't. **On foot** you can take papers, clip taps, flip breakers and start deep inside, but people can see you. **By phone** you can work in several buildings in one evening and nobody can grab you, but you have to come in through every machine, and calls can be traced.
 
 | You do this | It gives you |
 |---|---|
 | Look at a desk: sticky notes, photos, mugs, calendars, bills | The facts behind a password. Some are old or belong to someone else |
+| Take a paper from it | Proof for a job with no copying and no trace, but its owner misses it at their next shift |
 | Look through a window, or stand behind someone typing | The same, without going in |
 | Sit at a computer | You start there and skip every machine before it. No call means no trace |
-| Clip a **line tap** on a computer | That machine answers your calls directly until the systems person finds it |
+| Clip a **line tap** on a computer | That machine answers your calls directly until the systems person finds it, at their next shift or the one after. One per building |
 | Take the backup tape | Read one computer's mail at home, as it was last night |
 | Flip the breaker (#798) | Everyone is logged off for about 20 seconds, and the staff go to look |
 | Follow or call a member of staff | Learn when their desk is empty |
@@ -71,35 +74,53 @@ Rooms follow the existing zones (ADR-027). Staff walk unmasked visitors out of p
 
 ### People and time
 - Staff have shifts, breaks and a desk. Mail mentions their real routines, and those help a heist as much as a hack.
-- A town day lasts 6 real minutes, so routines are set in real seconds: a break is at least 25, a night shift about 100. Staff sit at their desk in both the world and the network, or in neither.
+- A town day lasts 6 real minutes, so routines are set in real seconds: a break is 45 to 60, a night shift about 100. Breaks fall at the same town hours every day, so you can learn them. Staff sit at their desk in both the world and the network, or in neither.
 - Logging in as someone who is already at their desk gets you noticed.
+- **You can lie to them.** `write` sends one of a few requests in a colleague's name: come to another room, read me that number again, log in and check something. It works only if the sender would really ask that person for it, is in the building, and is not standing next to them. Mail tells you who asks whom for what. A lie that doesn't fit makes that person wary of you, and they mention it to the systems person.
 
 ### Getting caught
-1. **Reading is free.** There is no time limit on a call.
-2. **Changing something starts a live trace:** copying a file, turning off a camera, or too many wrong passwords. It crawls back along your route. Each stop adds time, and a sharper systems person is faster. Hang up before it reaches you.
-3. **The log is the slow danger.** The systems person reads the logs on each shift. A line is believable if that person was in the building then and is allowed on that computer. An unbelievable one gets the password changed, and they follow the call back stop by stop. Fixing your line at any stop ends the trail there. Erasing a line also ends it, but the gap shows, and the password changes.
-4. **If they reach the end,** police drive to where you dialed from. At the hideout this becomes a raid with the usual tip-off, so there is time to hide things. At a phone booth it opens a Search Zone. The first time, a contact phones to warn you and explains the log.
+1. **Reading is free.** There is no time limit on a call. But jobs pay for proof, and proof has to be taken.
+2. **Taking or changing something starts a live trace:** copying, turning off a camera, or too many wrong passwords. It crawls back along your route. Each stop adds time, and a sharper systems person is faster. Hanging up **pauses** it: until the next town morning, your next call into that building starts where it stopped. So each building gives you a budget for the day, and a longer route buys more of it.
+3. **The log is the slow danger.** The systems person reads the logs on each shift. A line is believable if that person was in the building, is allowed on that computer, **and was not logged on or seen somewhere else that minute**. So first you work out who was in, free and plausible. Sometimes nobody was, and then the good move was to wait. An unbelievable line gets the password changed, and they follow the call back stop by stop. Fixing your line at any stop ends the trail there. Erasing a line also ends it, but the gap shows: the password changes and that building is wary.
+4. **If they reach the end,** police drive to where you dialed from. At the hideout this becomes a raid with the usual tip-off, so there is time to hide things. At a phone booth it opens a Search Zone, and that booth and the others in its district are watched for a town day. The first time, a contact phones to warn you and explains the log.
 
 ### Live support
-During a heist, the same network is played as a chase: the building's operator hunts you from machine to machine while you hold something for your friends. This is the Break-In prototype, on the building's real network.
-- **You can** loop a camera, hold a shutter, delay the alarm call, see guards, or ring a desk phone to pull a guard away. Each lasts only while you hold that machine, so you choose which one your friends need most.
-- **Preparation carries over.** Passwords you already have open those machines at once, and a line tap gives a second way in.
-- **Solo:** set one thing in advance from a computer inside, such as one camera loop on a timer.
+During a heist the network is played live, as a chase across the building's own map of machines.
+
+- **The operator** is the building's systems person, or an alarm company when nobody is on duty. They start at the security computer once something odd happens, and step to a neighbouring machine every 4 seconds, towards the last one where you did something. You always see where they are. If they reach your machine, they throw you out and that machine is closed to you for 30 seconds.
+- **You** sit on one machine and hold what it controls: loop a camera, keep a shutter up, delay the alarm call, watch the guards, ring a desk phone to pull a guard away. It works only while you stay. Moving takes a second between machines you have a password for, and longer where you have to work one out.
+- **You push back** with what you prepared: a password lets you lock one door behind you, a line tap gives you a second place to come in, and a false line sends the operator the wrong way. Each is used up.
+- **The choice** is always the same and always different: the crew needs the camera and the shutter, they are three machines apart, and the operator is between them.
+- **When it goes badly** the crew loses your help for a while. It never raises the alarm by itself.
+- **Solo players get it too.** Some Switchboard jobs are live: hold three machines long enough to move money or wipe a tape. On a heist alone, you can set one thing beforehand from a computer inside, such as one camera loop on a timer.
+
+This is the Break-In prototype, on the building's real network. Step 5 starts with its own small test on the Gem Exchange's four machines.
 
 ### The Switchboard
-An app on the laptop with a few jobs at a time. Crooked jobs pay Dirty Cash and police jobs pay Clean Cash. The culprit is always a townsperson. A wrong name loses the job.
+An app on the laptop with a few jobs at a time. Crooked jobs pay Dirty Cash and police jobs pay Clean Cash. The culprit is always a townsperson.
 
-Each mystery type has its own kind of thinking, at least two routes to the answer, and false leads:
+**Naming someone takes a name and two pieces of proof that fit together.** The client reads them. A wrong name or weak proof loses the job, and that client stops calling for a few days.
+
+Every job writes its own records, suspects and false leads into the network, so a building you know well still has something new in it. Each mystery type has its own kind of thinking and at least two routes to the answer:
 - **The till:** who was there every time?
 - **The call:** follow a break-in back through two buildings, one of which has a slow clock.
 - **The bill:** which supplier is really an employee?
 
+We start with these three, at about 25 written clue pieces each. Two more follow with the rest of town: **the leak** (who wrote this unsigned letter?) and **the swap** (which record was changed, and what did it say before?).
+
 Some answers leave a choice: tell the client, warn the culprit, or ask them for money. Warned people remember, and may tip you off later.
 
+### What it pays
+- **Per real minute, a hacker should earn about what a Quick Stop robber does,** with less risk and no driving. Exact numbers come with the balance pass.
+- **Time targets:** 3 to 5 real minutes for a code or a simple job, 8 to 12 for a mystery across two buildings.
+- **A code beats the drill by being quiet, not quick.** Nobody hears it, and the safe is closed again behind you, so the store stays open and no alarm or Heat follows until somebody looks inside.
+
 ### What keeps it interesting
-- **Buildings differ.** Each Big Score is written by hand and has one habit of its own: the Gem Exchange splits its codes, the precinct checks every log twice, the casino calls you back.
-- **Programs** are the gear: disks found in offices or bought. Examples: one warns you when the owner comes back, one slows a trace, one copies mail to read later. Two can run at once. None of them guesses a password.
-- **Places remember.** After a break-in, staff change habits: notes come off the desk, a second person checks the log, a line tap is looked for. It fades over a few days.
+- **You get better at people.** The facts change and the habits stay, so an experienced player reads one email and knows where to look.
+- **Buildings differ.** Each Big Score is written by hand and has one habit of its own: the Gem Exchange splits its codes, the precinct checks every log twice, the casino calls you back at the number you dialed from.
+- **Locks differ too.** Besides passwords: machines that only answer calls from another building, ones that only open during the owner's shift, and ones that need two people logged on at once.
+- **Programs** are the gear: disks found in offices or bought. One warns you when the owner comes back, one makes a stop on your route take longer, one waits on a machine and copies what its owner opens next. Two can run at once. None of them guesses a password.
+- **Places remember.** After a break-in, staff change habits: notes come off the desk, a second person checks the log, line taps are looked for. It fades over about an hour of real play in town.
 - **Later jobs** cross more buildings and mix mystery types.
 
 ## Approaches
@@ -118,9 +139,9 @@ Changes agreed after studying an existing game in this genre: build the town fro
 
 ## Order of work, one PR each
 1. **The network and its checker.** No screen yet.
-2. **The Gem Exchange on foot:** terminal, desks, notebook, and a dial on the safe (drilling, 60 s, stays).
-3. **The phone:** laptop and booths, routes, both dangers, police.
-4. **The Switchboard** with the three mysteries.
+2. **The Gem Exchange on foot:** terminal, desks, notebook, logs, and a dial on the safe (drilling, 60 s, stays).
+3. **The phone:** laptop and booths, routes, both dangers, police, and lying by mail.
+4. **The Switchboard** with the three mysteries, and proof.
 5. **Live support** at the Gem Exchange.
 6. **The rest of town,** then the other Big Scores. Harbor Credit waits for #594.
 
@@ -130,12 +151,14 @@ Before step 1: an ADR for the above, changes to ADR-026 (two more laptop apps) a
 - Random play wiped the target record on 63% of nights in the first version and 0% once passwords had to be worked out. In the town prototype it never opened the safe.
 - Every password, code and job in 120 test towns can be solved both ways.
 - Bots opened the safe in 2.3 minutes on foot and 3.3 by phone. Travel there took 14 seconds, so this must be measured again in the real town.
+- Not yet tried: changing facts, traces that resume, proof, lying by mail, and live support on a real building's network.
 - Not yet shown: that people enjoy it. Bots cannot tell us.
 
 ## Done when
-- Random play opens a safe or names a culprit in under 5% of runs.
+- Random play opens a safe or proves a culprit in under 5% of runs.
+- Blaming the same role every time leaves a believable log on under half of nights.
 - On foot is quicker than by phone for most targets, travel included, and neither is under half or over twice the other.
-- The checker finds no unsolvable town in 500 seeds, and the same seed gives two players the same town.
+- The checker finds no unsolvable town in 500 seeds, including after facts have changed, and the same seed gives two players the same town.
 - Noah and a friend have each played a phone run, a walk-in and a live heist, and want to play again.
 - Each visible step passes its own blind review.
 
