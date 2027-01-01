@@ -77,7 +77,7 @@ import { revsAtSpeed, type RunningEngine } from './audio/engineSound';
 import type { NoisyCar } from './audio/carNoiseSound';
 import { RadioDisplay } from './render/radioDisplay';
 import { ABOARD, radioFrom } from './audio/radioNearby';
-import { bindAudioUnlock, createCarNoiseAudio, createEngineAudio, createRadioPlayer, createRimAudio, createTrafficAudio, playGameSfx, setMasterVolume } from './audio/sfxPlayer';
+import { bindAudioUnlock, createCarNoiseAudio, createDrillVoice, createEngineAudio, createRadioPlayer, createRimAudio, createTrafficAudio, playGameSfx, setMasterVolume } from './audio/sfxPlayer';
 import { CivilianSounds } from './audio/civilianSounds';
 import { RimSparks } from './render/rimSparks';
 import { flatCount } from './sim/flatTyres';
@@ -481,13 +481,13 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   scene.add(tillCard.root);
   const labFx = createLabStationFx(sim.city);
   scene.add(labFx.root);
-  const heistFx = new StoreHeistFx(sim.robbery.store, sim.doors, playGameSfx);
+  const heistFx = new StoreHeistFx(sim.robbery.store, sim.doors, playGameSfx, createDrillVoice());
   scene.add(heistFx.root);
   const towCables = new TowCables(sim.towing, playGameSfx);
   scene.add(towCables.root);
   const cctvFx = new CctvFx(sim.cameras, playGameSfx);
   scene.add(cctvFx.root);
-  const vaultFx = createVaultHeistFx(sim.vaults, sim.doors, playGameSfx, container);
+  const vaultFx = createVaultHeistFx(sim.vaults, sim.doors, playGameSfx, createDrillVoice, container);
   scene.add(vaultFx.root);
   const scopeRim = document.createElement('div');
   scopeRim.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;background:radial-gradient(circle at center,transparent 0 41vmin,#050505 43vmin)';
@@ -644,7 +644,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const updateMaskUp = () => {
     const me = poses.agent(sim.getLocalAgent(), true);
     maskUpFx.update(me.maskUp, cameraRig.camera, cameraRig.isFirstPersonInterior && !me.vehicleId && !cameraRig.carryingBulk, sim.career.bayIndex);
-    holdRing.update(!overlaysVisible ? null : maskHoldView(me.maskUp) ?? (menuOpen() ? null : sim.holdView()));
+    holdRing.update(!overlaysVisible ? null : maskHoldView(me.maskUp) ?? (menuOpen() ? null : sim.holdView() ?? sim.drillGauge()));
   };
   const placementPreviewMesh = new PlacementPreviewRenderer(scene);
   let overlaysVisible = true;
@@ -1639,8 +1639,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const camSteps = Math.max(1, Math.min(180, Math.round((sim.elapsedSec - lastRenderSimSec) * 60)));
     lastRenderSimSec = sim.elapsedSec;
     updateCameraFocus(camSteps / 60);
-    for (let i = 1; i < camSteps; i++) cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle() ?? rideView(), sim.vehicles[0], 1 / 60);
-    cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle() ?? rideView(), sim.vehicles[0], 1 / 60);
+    for (let i = 1; i < camSteps; i++) cameraRig.update(sim.tower.seated(sim.getLocalAgent()), sim.getLocalVehicle() ?? rideView(), sim.vehicles[0], 1 / 60);
+    cameraRig.update(sim.tower.seated(sim.getLocalAgent()), sim.getLocalVehicle() ?? rideView(), sim.vehicles[0], 1 / 60);
     leanToLock(sim.getLocalAgent(), 1 / 60);
     updateStreetLife();
     skyDome.position.copy(cameraRig.camera.position);
@@ -1928,7 +1928,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         : me;
     cameraRig.knockedDown = sim.knockdown.down;
     cameraRig.towed = simVeh ? sim.towing.trailing(simVeh, sim.vehicles) : null;
-    cameraRig.update(viewAgent, localVeh, sim.vehicles[0] && poses.vehicle(sim.vehicles[0]), frameDt);
+    cameraRig.update(sim.tower.seated(viewAgent), localVeh, sim.vehicles[0] && poses.vehicle(sim.vehicles[0]), frameDt);
     leanToLock(viewAgent, frameDt);
     updateStreetLife();
     const tCam = prof ? performance.now() : 0;

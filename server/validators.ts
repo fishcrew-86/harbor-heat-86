@@ -582,8 +582,8 @@ function validateTills(raw: unknown): TillsWire | null {
   return tills;
 }
 
-const STORE_ACTS = new Set(['smash', 'small', 'tray', 'fit', 'fix', 'safe', 'lid', 'snip', 'jam', 'drop', 'bag', 'cover', 'tie', 'hurt', 'noise']);
-const VAULT_ACTS = new Set(['lift', 'open', 'fitOuter', 'fitGate', 'fix', 'lid', 'snip', 'jam', 'chain', 'release', 'called', 'take', 'drop', 'bag', 'cover', 'tie', 'hurt', 'noise']);
+const STORE_ACTS = new Set(['smash', 'small', 'tray', 'fit', 'fix', 'safe', 'lid', 'snip', 'jam', 'drop', 'bag', 'cover', 'tie', 'hurt', 'noise', 'push', 'flip']);
+const VAULT_ACTS = new Set(['lift', 'open', 'fitOuter', 'fitGate', 'fix', 'lid', 'snip', 'jam', 'chain', 'release', 'called', 'take', 'drop', 'bag', 'cover', 'tie', 'hurt', 'noise', 'push', 'flip']);
 const VAULTS = new Set(['casino', 'lockup']);
 
 /** Faster than any vehicle closes on another (m/s) */

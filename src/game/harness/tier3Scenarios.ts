@@ -71,6 +71,29 @@ export const tier3Scenarios: { name: string; run: (h: AgentHarness) => void }[] 
     },
   },
   {
+    name: 'tier 3 (#24): pushed until it seizes (#798), a drill is heard too, but not in a Submarine Gearbox, and an Air Turbine seizes only once',
+    run: (h) => {
+      const g = robber(h, 'casino', { tools: ['drill'] }), lock = g.places.locks.gate;
+      for (const [part, heard, again] of [[undefined, true, true], ['drill_quiet_3', false, true], ['drill_fast_3', true, false]] as [PartId | undefined, boolean, boolean][]) {
+        g.night(4);
+        const s = g.store.state, far: number[] = [], { crew } = g.store, hear = crew.hear.bind(crew);
+        s.outer!.way = 'open';
+        s.gate.jams = [70];
+        g.me.pos = { ...g.places.center, z: g.places.center.z + 60 };
+        expect(g.act({ do: 'fitGate', value: partCode(part) }), 'fitted');
+        crew.hear = (at, range) => { if (range === JAM_HEARD.vault && Math.hypot(at.x - lock.x, at.z - lock.z) < 0.1) far.push(range); return hear(at, range); };
+        const seizes = () => {
+          for (let t = 0; t < 90 && !s.drill!.jammed; t += 0.1) { s.crew = []; s.empty = 0; s.gate.drilled = 5; s.drill!.heat = 1; g.act({ do: 'push', value: 1 }); h.wait(0.1); }
+          return s.drill!.jammed;
+        };
+        expect(seizes() && far.length === (heard ? 1 : 0), `${part ?? 'stock'}: seized, heard ${far.length} times`);
+        g.act({ do: 'fix' });
+        expect(seizes() === again, `${part ?? 'stock'}: a second time ${!again}`);
+        crew.hear = hear;
+      }
+    },
+  },
+  {
     name: 'tier 3 (#24): an Air Turbine jams once where another drill jams twice',
     run: (h) => {
       const g = robber(h, 'casino', { tools: ['drill'] }), gem = h.sim.robbery.store;

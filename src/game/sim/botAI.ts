@@ -79,12 +79,28 @@ function streetsOf(city: CityConfig): Street[] {
   return list;
 }
 
+interface StreetPoint { readonly point: Readonly<Point>; readonly near: RoadGraphNode; readonly far: RoadGraphNode }
+/** The last few places asked about: a parked car, and the goal several cars share, ask again every step */
+const asked = new WeakMap<Street[], { at: { x: number; z: number; below: boolean; found: StreetPoint | undefined }[]; next: number }>();
+
 /** The nearest point on any street to `pos`, with the ends of that street (nearer one first) */
-export function nearestStreet(city: CityConfig, pos: Point & { y?: number }) {
-  const below = pos.y !== undefined && isBelowGround(city, pos as Vec3);
-  let best: { point: Point; near: RoadGraphNode; far: RoadGraphNode } | undefined, bestD = Infinity;
-  for (const { a, b, tunnel } of streetsOf(city)) {
+export function nearestStreet(city: CityConfig, pos: Point & { y?: number }): StreetPoint | undefined {
+  const below = pos.y !== undefined && isBelowGround(city, pos as Vec3), list = streetsOf(city);
+  let recent = asked.get(list);
+  if (!recent) asked.set(list, recent = { at: [], next: 0 });
+  for (const r of recent.at) if (r.x === pos.x && r.z === pos.z && r.below === below) return r.found;
+  const { x, z } = pos, found = findNearestStreet(list, pos, below);
+  recent.at[recent.next] = { x, z, below, found };
+  recent.next = (recent.next + 1) % 32;
+  return found;
+}
+
+function findNearestStreet(list: readonly Street[], pos: Point, below: boolean): StreetPoint | undefined {
+  let best: StreetPoint | undefined, bestD = Infinity;
+  for (const { a, b, tunnel } of list) {
     if (tunnel !== below) continue;
+    // all of it is further off than the best so far
+    if (Math.min(a.x, b.x) - pos.x > bestD || pos.x - Math.max(a.x, b.x) > bestD || Math.min(a.z, b.z) - pos.z > bestD || pos.z - Math.max(a.z, b.z) > bestD) continue;
     const t = along(a, b, pos);
     if (t > 0.5) continue; // found again from the other end
     const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
@@ -112,13 +128,23 @@ function along(a: Point, b: Point, pos: Point): number {
   return clamp(((pos.x - a.x) * dx + (pos.z - a.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
 }
 
+const between = new WeakMap<CityConfig['roadGraph'], { nodes: number; paths: Map<string, readonly RoadGraphNode[]> }>();
+/** The road from one junction to another. A car asks for the same one many times over, so they are remembered. */
+function betweenJunctions(city: CityConfig, a: RoadGraphNode, b: RoadGraphNode, avoidBridgeIds: string[], avoidTunnels: boolean): readonly RoadGraphNode[] {
+  const { roadGraph } = city, key = `${a.id}|${b.id}|${avoidTunnels}|${avoidBridgeIds.join()}`;
+  let known = between.get(roadGraph);
+  if (known?.nodes !== roadGraph.length || known.paths.size > 5000) between.set(roadGraph, known = { nodes: roadGraph.length, paths: new Map() });
+  let path = known!.paths.get(key);
+  if (!path) known!.paths.set(key, path = findRoadPath(city, { ...a, y: a.baseY ?? 0 }, { ...b, y: b.baseY ?? 0 }, avoidBridgeIds, { avoidTunnels }));
+  return path;
+}
+
 /** The way there by road: from the car's place on its own street to the point on a street nearest the goal */
 export function roadRoute(city: CityConfig, from: Vec3, to: Vec3, avoidBridgeIds: string[] = []): Point[] {
   const start = nearestStreet(city, from), end = nearestStreet(city, to);
   if (!start || !end) return [to];
   if (start.near === end.near && start.far === end.far || start.near === end.far && start.far === end.near) return [start.point, end.point];
-  const nodes = findRoadPath(city, { ...start.near, y: start.near.baseY ?? 0 }, { ...end.near, y: end.near.baseY ?? 0 }, avoidBridgeIds,
-    { avoidTunnels: !isBelowGround(city, from) && !isBelowGround(city, to) }); // nobody goes underground to get around (#643)
+  const nodes = [...betweenJunctions(city, start.near, end.near, avoidBridgeIds, !isBelowGround(city, from) && !isBelowGround(city, to))]; // nobody goes underground to get around (#643)
   // No going back to the junction behind the car (#371), or past the goal to the junction after it
   if (nodes[1] === start.far) nodes.shift();
   if (nodes.length > 1 && nodes[nodes.length - 2] === end.far) nodes.pop();

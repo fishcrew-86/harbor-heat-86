@@ -4,6 +4,7 @@ import { findPlacement } from '../data/sites';
 import { sampleHeightfield } from '../data/terrain';
 import { findConnectedRoadPath } from './pathfinding';
 import { buildSolidColliders, querySupportSurface, sampleRampSurface, type SolidBox } from './math';
+import { BoxIndex } from './nearby';
 import { streetLayout } from '../data/streetLayout';
 import { propColliderBox } from '../data/propLibrary';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -187,6 +188,14 @@ export function validateCitySpatialInvariants(city: CityConfig): SpatialValidati
   }
   // routes must also clear the street props placed by the shared layout: they collide from #115 on (#121)
   const routeColliders: SolidBox[] = [...colliders, ...streetLayout(city).props.map(propColliderBox).filter((box): box is SolidBox => box !== null)];
+  const routeIndex = new BoxIndex(routeColliders), nearRoute = (x: number, z: number) => routeIndex.near(x, z, 0.3)?.values() ?? routeColliders.keys();
+  const inTheWay = (x: number, y: number, z: number) => {
+    for (const i of nearRoute(x, z)) {
+      const box = routeColliders[i];
+      if (y + 1.8 > box.minY && y + 0.05 < box.maxY && x >= box.minX - 0.3 && x <= box.maxX + 0.3 && z >= box.minZ - 0.3 && z <= box.maxZ + 0.3) return true;
+    }
+    return false;
+  };
   const roadOrigin = city.roadGraph[0];
   for (const site of city.sites) {
     for (const [nodeId, node] of Object.entries(site.nodes)) {
@@ -223,9 +232,7 @@ export function validateCitySpatialInvariants(city: CityConfig): SpatialValidati
           const y = start.y + (end.y - start.y) * t;
           const z = start.z + (end.z - start.z) * t;
           const support = querySupportSurface(city, x, z, y + 0.2);
-          blocked = support.isWater || Math.abs(support.y - y) > 0.25 ||
-            routeColliders.some((box) => y + 1.8 > box.minY && y + 0.05 < box.maxY &&
-              x >= box.minX - 0.3 && x <= box.maxX + 0.3 && z >= box.minZ - 0.3 && z <= box.maxZ + 0.3);
+          blocked = support.isWater || Math.abs(support.y - y) > 0.25 || inTheWay(x, y, z);
         }
       }
       if (blocked) {

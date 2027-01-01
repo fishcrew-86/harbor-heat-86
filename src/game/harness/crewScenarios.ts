@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { CREW_JOINTS, CREW_LOOKS, crewColor, crewLookIndex, type CrewPaint } from '../render/crewLooks';
 import { HARBOR_CITY } from '../data/harborCity';
-import { easeStance, lightItemPos, plantedFoot, poseTorso, SPRINT_SPEED, STAND, stepRound, stridePhase, WALK_SPEED, WAIST, walkBob, walkPose, type Feet, type Hands } from '../render/crewPose';
+import { easeStance, lightItemPos, plantedFoot, poseTorso, SPRINT_SPEED, STAND, stepRound, stridePhase, WALK_SPEED, WAIST, walkBob, walkPose, legHeading, type Feet, type Hands } from '../render/crewPose';
 import type { AgentState } from '../data/types';
 import { stepAgentOnFoot } from '../sim/agentPhysics';
 import { createItem, stepWorldItems } from '../sim/itemSystem';
@@ -26,6 +26,16 @@ interface Gltf {
 }
 
 export const crewScenarios: { name: string; run: () => void }[] = [
+  {
+    name: 'crew: the legs run the way you move, not the way you face (#946)',
+    run: () => {
+      const east = legHeading(0, 5, 0), west = legHeading(0, -5, 0);
+      expect(east.turn > 1 && !east.back && west.turn < -1 && !west.back, `a strafe should turn the legs sideways: ${east.turn}, ${west.turn}`);
+      const reverse = legHeading(0, 0, -5);
+      expect(reverse.back && Math.abs(reverse.turn) < 0.01, 'backing up strides in reverse, facing ahead');
+      expect(legHeading(0, 0, 5).turn === 0 && legHeading(1, 0, 0).turn === 0, 'straight ahead and standing still leave the legs square');
+    },
+  },
   {
     name: 'crew: every starter bay has its own look',
     run: () => {

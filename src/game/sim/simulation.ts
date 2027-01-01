@@ -1741,6 +1741,12 @@ export class GameSimulation {
     return this.population?.people.find((p) => p.state === 'heldUp' && this.apart(p.pos, local.pos) <= HOLD_UP.reach) ?? null;
   }
 
+  /** How hot the drill in front of you is, for the same ring (#798) */
+  public drillGauge(): ReturnType<VaultRobberies['gauge']> {
+    const me = this.getLocalAgent();
+    return this.robbery.gauge(me) ?? this.vaults.gauge(me);
+  }
+
   /** The [E] hold under way, for the ring: a wallet, a till, a camera, a store or vault heist's job, litter or a friend you are helping up */
   public holdView(): { part: number; left: number; label: string } | null {
     const rob = this.robHold && { sec: this.robHold.sec, need: HOLD_UP.takeSec, label: 'Taking the wallet' };
@@ -3974,7 +3980,7 @@ export class GameSimulation {
 
     local.pickingLock = this.locks.active !== null || undefined;
     local.atWires = this.wires.box !== null || this.benchHands.bench !== null || undefined;
-    local.holdingUse = this.holdView() !== null || local.pickingLock || local.atWires || this.towing.carrying(local, this.vehicles) !== null || undefined;
+    local.holdingUse = this.holdView() !== null || this.robbery.pushing || this.vaults.pushing || local.pickingLock || local.atWires || this.towing.carrying(local, this.vehicles) !== null || undefined;
 
     if (input.give && !this.towing.prompt(local, this.vehicles, false)) this.handleGive(local);
 
@@ -4611,25 +4617,12 @@ export class GameSimulation {
   /**
    * One shot of the gun in hand. The aim ray (camera through the crosshair, or the agent's own yaw/pitch for the
    * headless harness) finds the point under the crosshair; the bullet then flies from the shooter to that point, so
-   * a wall or car between the gun and the target still stops it. Clicking without a gun in hand draws one from
-   * another slot instead of firing.
+   * a wall or car between the gun and the target still stops it. A click with no gun in hand does not draw one:
+   * it does only what the held thing does (#946).
    */
   private handleFireGun(local: AgentState, aimOrigin: PlayerInput['aimOrigin'], aimDir: PlayerInput['aimDir']): void {
     const held = getActiveItem(local, this.items);
-    if (!held || !isGun(held.kind)) {
-      const inSlots = local.slots.map((id) => this.items.find((i) => id !== null && i.id === id));
-      const gunSlot = inSlots.findIndex((i) => i && isGun(i.kind));
-      if (gunSlot >= 0) {
-        if (held && held.category === 'bulk') this.setDownHeld(local, 'Set down', 1.5);
-        local.activeSlot = gunSlot;
-        local.shootCooldown = 0.25; // draw time
-        this.sandbox.pushEvent(`Drew the ${inSlots[gunSlot]!.label}.`, 'info');
-      } else {
-        local.shootCooldown = 0.6;
-        this.sandbox.pushEvent('No gun in hand. Order one on your laptop.', 'info');
-      }
-      return;
-    }
+    if (!held || !isGun(held.kind)) return;
     if (local.shootCooldown > 0 || local.reload) return;
 
     const gun = held.kind;

@@ -83,11 +83,15 @@ interface Brain {
   leaving: boolean;
   /** The visitor they are seeing off the staff side: how long for, and how long since they last saw them */
   visitor: { id: string; sec: number; lost: number } | null;
+  /** Something to put right, and where: nothing to do with any robber, as far as they know */
+  errand: { at: Vec3 & { yaw: number }; sec: number; done: () => void } | null;
 }
 
 /** How far a voice, a gunshot or breaking glass carries through the building */
 const HEARS = 40;
 const GAIT = 0.42;
+/** On the way to put something right: brisk, not running */
+const ERRAND_GAIT = 0.62;
 /** A visitor on the staff side gets this long to walk away before a guard beside them takes them out */
 const SHOO_SEC = 3, SHOO_FORGET_SEC = 5;
 
@@ -139,7 +143,7 @@ export class StoreCrew {
   private brain(n: CrewMember): Brain {
     let b = this.brains.get(n.id);
     if (!b) {
-      b = { body: crewBody(n), ai: createOnFootGuard(n.id, n.role === 'guard' ? 'guard' : 'police', []), route: [], goal: null, pause: 2, surrender: GEM.surrenderSec, work: 0, stuck: 0, leaving: false, visitor: null };
+      b = { body: crewBody(n), ai: createOnFootGuard(n.id, n.role === 'guard' ? 'guard' : 'police', []), route: [], goal: null, pause: 2, surrender: GEM.surrenderSec, work: 0, stuck: 0, leaving: false, visitor: null, errand: null };
       this.brains.set(n.id, b);
     }
     return b;
@@ -161,9 +165,40 @@ export class StoreCrew {
     if (!n.alert) ai.fireCooldownSec = 0.7; // a moment to draw
     n.alert = true;
     this.brain(n).visitor = null;
+    this.brain(n).errand = null;
     ai.lastSeenPos = { ...at };
     ai.loseSightSec = 0;
     this.store.dirty = true;
+  }
+
+  /** Sends the nearest guard who suspects nothing to see to something at `at`, which takes them `sec` once there. Their id, if anyone can go. */
+  lure(at: Vec3 & { yaw: number }, sec: number, done: () => void): string | null {
+    const away = (n: CrewMember) => gap(n.pos, at) + Math.abs(n.pos.y - at.y) * 4;
+    const [n] = this.store.state.crew.filter((m) => m.role === 'guard' && !m.pose && !m.alert).sort((a, b) => away(a) - away(b));
+    if (!n) return null;
+    Object.assign(this.brain(n), { errand: { at, sec, done }, visitor: null, goal: null, route: [] });
+    return n.id;
+  }
+
+  /** A guard is seeing to something */
+  get onErrand(): boolean { return this.store.state.crew.some((n) => !n.pose && this.brains.get(n.id)?.errand); }
+
+  /** Over to it, and then busy with their back to the room */
+  private runErrand(n: CrewMember, b: Brain, dt: number, places: { walk: Walk }, world: CrewWorld): Vec3 | null {
+    const job = b.errand!, { at } = job;
+    b.ai.mode = 'investigate';
+    const stand = { x: at.x + Math.sin(at.yaw) * 0.75, y: n.pos.y, z: at.z + Math.cos(at.yaw) * 0.75 };
+    if (Math.abs(n.pos.y - at.y) > 1.8) stand.y = at.y - 1.5; // another floor
+    if (gap(stand, n.pos) > 0.45 || stand.y !== n.pos.y) return this.toward(b, n.pos, stand, places, world);
+    b.body.yaw = at.yaw + Math.PI;
+    if ((job.sec -= dt) > 0) return null;
+    job.done();
+    b.errand = null;
+    b.goal = null;
+    b.pause = 1;
+    b.ai.mode = 'patrol';
+    this.store.dirty = true;
+    return null;
   }
 
   /** Someone has a gun on them. They give up only if it comes from behind, before they know. */
@@ -260,6 +295,7 @@ export class StoreCrew {
     const seen = targets.length || ai.lastSeenPos ? stepOnFootGuard(ai, body, targets, [], 12, world.rays, dt) : null;
     const target = seen?.targetId ? world.players.find((p) => p.id === seen.targetId)! : null;
     if (target) {
+      b.errand = null;
       if (!knew) {
         ai.fireCooldownSec = 0.7; // a moment to draw
         n.alert = true;
@@ -285,7 +321,7 @@ export class StoreCrew {
       to = this.toward(b, n.pos, target?.pos ?? ai.lastSeenPos!, places, world);
       run = target !== null;
     } else {
-      const off = officer ? undefined : this.seeOff(n, b, dt, places, world);
+      const off = officer ? undefined : b.errand ? this.runErrand(n, b, dt, places, world) : this.seeOff(n, b, dt, places, world);
       to = off !== undefined ? off : officer ? this.police(n, b, dt, places, world) : this.patrol(n, b, dt, places, world);
     }
 
@@ -293,7 +329,7 @@ export class StoreCrew {
     const turn = Math.atan2(Math.sin(look - body.yaw), Math.cos(look - body.yaw));
     body.yaw += Math.max(-7 * dt, Math.min(7 * dt, turn));
     const before = { ...body.pos };
-    const pace = run || officer || n.alert || b.visitor ? 1 : GAIT;
+    const pace = run || officer || n.alert || b.visitor ? 1 : b.errand ? ERRAND_GAIT : GAIT;
     stepAgentOnFoot(body, { throttle: to && Math.abs(turn) < 0.9 ? pace : 0, steer: 0, strafe: 0, lookDeltaX: 0, lookDeltaY: 0, sprint: false }, world.city, world.solids, dt);
     const moved = Math.hypot(body.pos.x - before.x, body.pos.z - before.z);
     b.stuck = to && Math.abs(turn) < 0.9 && moved < 0.3 * dt ? b.stuck + dt : 0;

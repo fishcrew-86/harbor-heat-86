@@ -2691,7 +2691,7 @@ const scenarios: Scenario[] = [
         if (from < 0 && !me.insideBuildingId) expect(Math.abs(door.open) > 0.9, `${def.id} should not close across the camera, open ${door.open}`);
         stand(9); // out in the street: 9 m inside can be the far doorway
         if (gallery) me.pos = { ...street };
-        h.wait(3.2);
+        for (let t = 0; t < 3.2 && (door.open !== 0 || door.moving !== 0); t += 0.1) h.wait(0.1);
         expect(door.open === 0 && door.moving === 0, `${def.id} should settle shut, open ${door.open}`);
       });
     },
@@ -4322,7 +4322,7 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'pistol: hits the target under the crosshair, walls stop bullets, click draws the gun',
+    name: 'pistol: hits the target under the crosshair, walls stop bullets, a click never draws a gun',
     run: (h) => {
       const s = h.sim;
       h.press('toggle_mask');
@@ -4393,13 +4393,14 @@ const scenarios: Scenario[] = [
         expect(lastShot().hit === 'agent' && bot.health === Math.max(0, hp - 38), `point-blank shot at ${gap} m should hit (hit ${lastShot().hit}, bot ${bot.health} HP)`);
       }
 
-      // 4. Clicking with empty hands draws the pistol instead of firing.
+      // 4. Clicking with empty hands does nothing (#946): the gun is drawn with its number key.
       h.wait(0.4);
       h.press('slot_2');
       const shots = s.shotEvents.length;
       const ammoBefore = gun.ammo;
       h.press('fire');
-      expect(me.activeSlot === 0 && gun.ammo === ammoBefore && s.shotEvents.length === shots, 'fire with an empty hand should draw the pistol, not shoot');
+      expect(me.activeSlot === 1 && gun.ammo === ammoBefore && s.shotEvents.length === shots, 'fire with an empty hand should neither draw nor shoot');
+      h.press('slot_1');
 
       // 5. Empty magazine: a dry click, no shot.
       gun.ammo = 0;

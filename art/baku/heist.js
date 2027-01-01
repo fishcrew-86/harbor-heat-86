@@ -1,9 +1,10 @@
-// The Gem Exchange robbery's props (#558). Rebuild one (kind: drill, safe, alarmBox, wireCutters or jewelryBag) from the repo root:
+// The Gem Exchange robbery's props (#558). Rebuild one (kind: drill, safe, alarmBox, breakerBox, wireCutters or jewelryBag) from the repo root:
 //   ba --session heist script --params '{"kind":"drill","out":"<abs path>/src/assets/models/drill.glb"}' art/baku/heist.js
-// Fronts face +Z and bases stand on y = 0, except the alarm box, whose back is on z = 0 with its middle at y = 0, and the
+// Fronts face +Z and bases stand on y = 0, except the alarm and breaker boxes, whose backs are on z = 0 with their middles at y = 0, and the
 // wire cutters (kind wireCutters): jaws meet at the origin, handles along +y, halves `left` and `right` turn about z at y = 0.045.
 // storeHeistFx.ts moves these by name: drill `bit` and `chuck` (about z), safe `door` (about y, hinged at its left edge) and
-// `dial` (about z), alarm box `lid` (about y).
+// `dial` (about z), alarm box `lid` (about y), breaker box `door` (about y, hinged at its left edge, modelled shut), `lever` (about x,
+// modelled up, which is on) and `lock` (shown once the guards have locked it).
 import { kit } from './kit.js';
 await ba.session.reset({});
 const { box, turned, rod, path, pivot, finish } = kit({
@@ -97,6 +98,41 @@ const KINDS = {
     box('lid', 'red', 0.34, 0.12, 0.006, 0, 0.17, 0.161);
     for (let i = 0; i < 4; i++) box('lid', 'dark', 0.2, 0.012, 0.006, 0, -0.06 - i * 0.04, 0.161);
     turned('lid', 'steel', 'z', [0.16, -0.02, 0.158], [[0, 0.022], [0.012, 0.022]], 10);
+  },
+  /** A building's breaker box (#798), 0.5 x 0.72: two rows of switches behind its door, the main lever on its right side */
+  breakerBox() {
+    const b = (mat, ...a) => box('frame', mat, ...a);
+    b('dark', 0.47, 0.69, 0.066, 0, 0, 0.033);                                      // thick enough to cover any trim on the wall
+    for (const x of [-0.24, 0.24]) b('steel', 0.02, 0.72, 0.16, x, 0, 0.08);
+    for (const y of [-0.35, 0.35]) b('steel', 0.5, 0.02, 0.16, 0, y, 0.08);
+    for (const x of [-0.13, 0.13]) b('steel', 0.055, 0.45, 0.055, x, 0.58, 0.05);   // conduits up the wall
+    b('steel', 0.055, 0.5, 0.055, 0, -0.6, 0.05);
+    b('cream', 0.4, 0.6, 0.02, 0, 0, 0.06);                                         // the dead front the switches stand in
+    for (let i = 0; i < 14; i++) {
+      const x = i % 2 ? 0.075 : -0.075, y = 0.15 - Math.floor(i / 2) * 0.062;
+      b('black', 0.12, 0.05, 0.03, x, y, 0.082, 0.003);
+      b('bright', 0.03, 0.02, 0.024, x + (i % 2 ? -0.025 : 0.025), y, 0.104, 0.003);
+      b('yellow', 0.022, 0.034, 0.004, x + (i % 2 ? 0.085 : -0.085), y, 0.071);     // the circuits' labels
+    }
+    b('red', 0.26, 0.04, 0.03, 0, 0.212, 0.082, 0.004);
+    turned('frame', 'black', 'z', [0, 0.268, 0.068], [[0, 0.027], [0.016, 0.025]], 16); // the lamp's seat
+    pivot('door', -0.25, 0, 0.16);
+    box('door', 'steel', 0.5, 0.72, 0.016, 0, 0, 0.168, 0.004);
+    box('door', 'yellow', 0.24, 0.24, 0.006, 0, 0.12, 0.178);                       // HIGH VOLTAGE, as a bolt on a yellow plate
+    rod('door', 'black', [0.045, 0.205, 0.182], [-0.035, 0.115, 0.182], 0.034, 0.006, [0, 0, 1], 0);
+    rod('door', 'black', [-0.04, 0.12, 0.182], [0.045, 0.125, 0.182], 0.03, 0.006, [0, 0, 1], 0);
+    rod('door', 'black', [0.04, 0.13, 0.182], [-0.045, 0.035, 0.182], 0.034, 0.006, [0, 0, 1], 0);
+    box('door', 'dark', 0.03, 0.09, 0.02, 0.2, -0.08, 0.184, 0.004);
+    // the main lever: a yoke on the right side with a red grip
+    b('dark', 0.05, 0.3, 0.1, 0.275, 0, 0.08, 0.006);
+    pivot('lever', 0.32, 0, 0.08);
+    turned('lever', 'steel', 'x', [0.3, 0, 0.08], [[0, 0.035], [0.04, 0.035]], 16);
+    rod('lever', 'steel', [0.325, 0, 0.08], [0.325, 0.16, 0.15], 0.022, 0.03, [1, 0, 0], 0.003);
+    rod('lever', 'red', [0.325, 0.14, 0.141], [0.325, 0.25, 0.189], 0.04, 0.045, [1, 0, 0], 0.01);
+    pivot('lock', 0.2, -0.08, 0.2);
+    box('lock', 'brass', 0.075, 0.065, 0.03, 0.2, -0.13, 0.21, 0.006);
+    for (const x of [0.178, 0.222]) rod('lock', 'bright', [x, -0.1, 0.21], [x, -0.065, 0.21], 0.01, 0.01, [0, 0, 1], 0.002);
+    box('lock', 'bright', 0.054, 0.01, 0.01, 0.2, -0.063, 0.21, 0.002);
   },
   wireCutters() {
     for (const [half, d] of [['left', -1], ['right', 1]]) {

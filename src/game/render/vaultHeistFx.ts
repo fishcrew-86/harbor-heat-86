@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { drillSound } from '../audio/drillSound';
+import { drillTone, type DrillVoice } from '../audio/drillSound';
 import { drillRates } from '../data/benchParts';
+import { drillHeard } from '../sim/drillPush';
 import { jamOn } from '../sim/jammer';
 import { JammerRig, piece } from './benchParts';
 import { GATE_X, VAULT_BARS } from '../data/casino';
@@ -10,7 +11,7 @@ import type { DoorState } from '../sim/doors';
 import type { VaultRobberies, VaultRobbery } from '../sim/vaultRobbery';
 import { createItemRig } from './entityMeshes';
 import { AlarmRig } from './alarmRig';
-import { block, board, closedSigns, DrillRig, join, tinted } from './heistRigs';
+import { block, board, closedSigns, BreakerRig, DrillRig, join, tinted } from './heistRigs';
 import { holdStill } from './nearDetail';
 
 /**
@@ -111,6 +112,7 @@ export class VaultHeistFx {
   private readonly keys: THREE.Mesh;
   private readonly drillAt = new Map<DoorId, { x: number; y: number; z: number; yaw: number }>();
   private readonly alarm = new AlarmRig();
+  private readonly breaker = new BreakerRig();
   private readonly chain = new THREE.Group();
   private readonly grille = new THREE.Group();
   private readonly drill = new DrillRig();
@@ -125,9 +127,9 @@ export class VaultHeistFx {
   private readonly loose = new Map<number, THREE.Group>();
   private readonly signs: { door: DoorState; sign: THREE.Group }[];
   private heard?: ReturnType<VaultHeistFx['facts']>;
-  private readonly next = { drill: 0, bell: 0, beep: 0, jam: 0 };
+  private readonly next = { bell: 0, beep: 0, jam: 0 };
 
-  constructor(private readonly job: VaultRobbery, doors: readonly DoorState[], private readonly playSfx: (id: string, volume?: number) => void = () => {}) {
+  constructor(private readonly job: VaultRobbery, doors: readonly DoorState[], private readonly playSfx: (id: string, volume?: number) => void = () => {}, private readonly drillVoice: DrillVoice = () => {}) {
     const { store, id, vaultDoor, gate } = job, { places, def } = store;
     const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material = this.solid) => {
       const m = new THREE.Mesh(geo, mat);
@@ -140,7 +142,7 @@ export class VaultHeistFx {
     this.shelf = def.loot.map((_, i) => this.bagModel(i));
     // the wall's painted stripe stands proud of it, so the box sits on a plate of its own
     this.alarm.root.add(mesh(block(DARK, 0.42, 0.56, 0.05, 0, 0, -0.025)));
-    this.root.add(this.keys, this.alarm.root, this.chain, this.grille, this.drill.root, this.jammer.root, this.case, this.lamp, ...this.shelf);
+    this.root.add(this.keys, this.alarm.root, this.breaker.root, this.chain, this.grille, this.drill.root, this.jammer.root, this.case, this.lamp, ...this.shelf);
     if (places && gate) {
       if (vaultDoor) {
         const { x, z } = vaultDoor.def, y = vaultDoor.def.baseY;
@@ -243,7 +245,7 @@ export class VaultHeistFx {
     const far = (p: Vec3) => Math.hypot(p.x - me.pos.x, (p.y - me.pos.y) * 1.5, p.z - me.pos.z);
     this.near = this.root.visible = far(places.center) < NEAR;
     const play = (id: string, at: Vec3, reach = 30, loud = 1) => { const v = 1 - far(at) / reach; if (v > 0) this.playSfx(id, v * v * loud); };
-    this.sounds(time, play);
+    this.sounds(time, play, far);
     if (!this.near) return;
     const ease = 1 - Math.exp(-dt * 4), { plan, outer } = s, shut = s.closed > 0;
 
@@ -272,6 +274,7 @@ export class VaultHeistFx {
       this.keys.position.set(keeper.pos.x + Math.sin(keeper.yaw) * 0.55, keeper.pos.y + 0.07, keeper.pos.z + Math.cos(keeper.yaw) * 0.55);
       this.keys.rotation.set(-Math.PI / 2, 0, keeper.yaw);
     }
+    this.breaker.update(time, dt, places.breaker, s.breaker, (id) => play(id, places.breaker, 26));
     const box = places.alarms[plan.alarm];
     this.alarm.update(time, dt, { ...box, x: box.x + Math.sin(box.yaw) * 0.04, z: box.z + Math.cos(box.yaw) * 0.04 }, s.seed, store.def.id, s.alarm, store.ringing || store.stage === 'alarm_delay', (id, loud) => play(id, box, 12, loud));
 
@@ -313,7 +316,7 @@ export class VaultHeistFx {
     this.drill.update(time, dt, s.drill, store.drillLeft);
   }
 
-  private sounds(time: number, play: (id: string, at: Vec3, reach?: number, loud?: number) => void): void {
+  private sounds(time: number, play: (id: string, at: Vec3, reach?: number, loud?: number) => void, far: (p: Vec3) => number): void {
     const now = this.facts(), was = this.heard, { store, state: s } = this.job, places = store.places!, lock = places.locks.gate, outer = places.locks.outer ?? lock, drill = s.drill ? places.locks[s.drill.on]! : lock;
     this.heard = now;
     const shutNow = s.closed > 0;
@@ -335,15 +338,13 @@ export class VaultHeistFx {
       play('cargo_thud', outer, 80, 1.6);
     }
     if (now.tied > was.tied) play('gem_tie', s.crew.find((n) => n.pose === 'tied')!.pos, 10);
-    const every = (key: 'drill' | 'bell' | 'beep' | 'jam', sec: number, go: () => void) => {
+    const every = (key: 'bell' | 'beep' | 'jam', sec: number, go: () => void) => {
       if (time < this.next[key] && this.next[key] - time <= sec) return;
       this.next[key] = time + sec;
       go();
     };
-    if (now.drill && !now.jammed) {
-      const { id, every: sec } = drillSound(s.drill?.part);
-      every('drill', sec, () => play(id, drill, 40 * drillRates(s.drill?.part).heard, 0.8));
-    }
+    const running = s.drill && !s.drill.jammed ? s.drill : null;
+    this.drillVoice(running && drillTone(running), running ? 0.8 * Math.max(0, 1 - far(drill) / (40 * drillHeard(running))) ** 2 : 0);
     const jam = s.alarm.jam, holding = jamOn(s.alarm);
     if (jam && (!this.held && holding || jam.warm > 0 && !this.warming)) play('jam_on', jam.pos, 20);
     if (jam && this.held && !holding) play(was.stage === 'alarm_delay' && now.stage === 'quiet' ? 'jam_wipe' : 'jam_off', jam.pos, 25);
@@ -361,8 +362,8 @@ export class VaultHeistFx {
   }
 }
 
-export const createVaultHeistFx = (vaults: VaultRobberies, doors: readonly DoorState[], play: (id: string, volume?: number) => void, screen: HTMLElement): { root: THREE.Group; update: VaultHeistFx['update'] } => {
-  const root = new THREE.Group(), all = vaults.all.map((job) => new VaultHeistFx(job, doors, play)), white = document.createElement('div');
+export const createVaultHeistFx = (vaults: VaultRobberies, doors: readonly DoorState[], play: (id: string, volume?: number) => void, drillVoice: () => DrillVoice, screen: HTMLElement): { root: THREE.Group; update: VaultHeistFx['update'] } => {
+  const root = new THREE.Group(), all = vaults.all.map((job) => new VaultHeistFx(job, doors, play, drillVoice())), white = document.createElement('div');
   root.add(...all.map((fx) => fx.root));
   white.style.cssText = 'position:absolute;inset:0;pointer-events:none;background:#fff;opacity:0;z-index:30';
   screen.append(white);

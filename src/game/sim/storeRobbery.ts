@@ -1,3 +1,5 @@
+import { breakerLocked } from './breaker';
+import { OVERDRIVE } from './drillPush';
 import { GEM, GEM_ID } from '../data/jewelryHeist';
 import type { AgentState, Vec3 } from '../data/types';
 import { saveCareerToStorage } from '../modes/economy';
@@ -12,7 +14,7 @@ import { recordCleanTake } from './worldMemory';
 /** Joins the Gem Exchange's robbery (storeHeist.ts) to the local player, their items and the other players (#558) */
 export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> {
   private lastGrant = 0;
-  private told: { epoch: number; visit: number; stage: string; cut: boolean; wrong: number; jam: number; jamming: boolean; dead: number; drillJam: boolean; safe: boolean; closed: boolean; officers: boolean; haul: number };
+  private told: { epoch: number; visit: number; stage: string; cut: boolean; wrong: number; jam: number; jamming: boolean; dead: number; drillJam: boolean; breakerOff: boolean; guards: number; safe: boolean; closed: boolean; officers: boolean; haul: number };
   /** You took something in this robbery */
   private took = false;
   private askSec = 0;
@@ -53,7 +55,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
   /** What a reload must not undo: loot taken, doors shut, bags about */
   private stamp(): string {
     const s = this.state;
-    return JSON.stringify([s.epoch, s.visit, s.cases, s.safe.open, s.safe.loot, s.partsTaken, s.drill, s.alarm.jam?.by, s.alarm.jams, s.alarm.cut, s.alarm.lid, s.alarm.snips, s.alarm.wrong, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
+    return JSON.stringify([s.epoch, s.visit, s.cases, s.safe.open, s.safe.loot, s.partsTaken, s.drill && [s.drill.by, s.drill.jammed], s.breaker, s.alarm.jam?.by, s.alarm.jams, s.alarm.cut, s.alarm.lid, s.alarm.snips, s.alarm.wrong, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
   }
 
   /** Saves the robbery with the career on every such change, and now and then for its clocks */
@@ -195,7 +197,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
   private facts() {
     const s = this.state;
     return {
-      epoch: s.epoch, visit: s.visit, stage: this.store.stage as string, cut: s.alarm.cut, wrong: wrongSnips(s.alarm), jam: s.alarm.jams ?? 0, jamming: jamOn(s.alarm), dead: s.alarm.jam?.calls ?? 0, drillJam: Boolean(s.drill?.jammed), safe: s.safe.open, closed: s.closed > 0,
+      epoch: s.epoch, visit: s.visit, stage: this.store.stage as string, cut: s.alarm.cut, wrong: wrongSnips(s.alarm), jam: s.alarm.jams ?? 0, jamming: jamOn(s.alarm), dead: s.alarm.jam?.calls ?? 0, drillJam: Boolean(s.drill?.jammed), breakerOff: Boolean(s.breaker?.off), guards: s.crew.filter((n) => n.role === 'guard' && !n.pose).length, safe: s.safe.open, closed: s.closed > 0,
       officers: s.crew.some((n) => n.role === 'officer'), haul: this.store.haul,
     };
   }
@@ -226,7 +228,9 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
     if (now.jam > was.jam) this.w.say(`Alarm Jammer: ${this.state.alarm.jam?.warm ? `starts in ${Math.ceil(this.state.alarm.jam.warm)} s, then ` : ''}no call gets out for ${Math.ceil(this.state.alarm.jam?.on ?? 0)} s`, 'gold');
     if (now.dead > was.dead) this.w.say('Somebody tried to call the police. The line was dead.', 'success');
     if (was.jamming && !now.jamming) this.w.say('The Alarm Jammer has stopped. Pick it up before you go.', 'alert');
-    if (now.drillJam && !was.drillJam) this.w.say('The drill has jammed!', 'alert');
+    if (now.drillJam && !was.drillJam) this.w.say((this.state.drill?.heat ?? 0) > OVERDRIVE.safe ? 'Pushed too hard: the drill has jammed!' : 'The drill has jammed!', 'alert');
+    if (now.breakerOff && !was.breakerOff) this.w.say(now.guards ? 'The breaker is off. The nearest guard is going to look.' : 'The breaker is off, but there is no guard left to come.', now.guards ? 'success' : 'info');
+    if (was.breakerOff && !now.breakerOff) this.w.say(breakerLocked(this.state.breaker) ? 'The guard put the power back on and locked the box.' : 'The guard put the power back on.', 'info');
     if (now.safe && !was.safe) this.w.say('The safe is open.', 'success');
     if (now.officers && !was.officers) this.w.say('Two officers are coming in.', 'alert');
     if (now.closed && !was.closed) this.w.say('The Gem Exchange has closed. It reopens in 10 minutes.', 'info');
