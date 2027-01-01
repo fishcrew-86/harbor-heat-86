@@ -643,6 +643,8 @@ export interface VehicleState {
 }
 
 export interface AgentState {
+  /** Blinded by a flash for this much longer (s, #952) */
+  blindSec?: number;
   id: string;
   name: string;
   isLocal: boolean;
@@ -819,7 +821,7 @@ export interface PlacementPreviewState {
   rangeRadiusM: number | null;
 }
 
-export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'battery_bank' | 'vent_filter' | 'cyber_bench' | 'tool_locker' | 'rat_pen' | 'corkboard' | 'security_manual' | PartId
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'battery_bank' | 'vent_filter' | 'cyber_bench' | 'tool_locker' | 'rat_pen' | 'corkboard' | 'security_manual' | PartId | import('../sim/escapeKit').VestKind | import('../sim/escapeKit').KitKind
   | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
 
 export interface StoreOrder {
@@ -887,6 +889,8 @@ export interface CareerEconomyState {
   casinoOwes?: number;
   /** Lying at 0 health (#47), so a reload is no way out of it */
   critical?: import('../sim/critical').CriticalInjury;
+  /** Vest, bandages, smoke and flashes on you (#952) */
+  escapeKit?: import('../sim/escapeKit').EscapeKit;
   /** Carrying a free loaner rod from a bait shop's rack (#811) */
   loanerRod?: boolean;
   /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
@@ -1042,6 +1046,10 @@ export interface PlayerInput {
   interactHeld: boolean;
   /** [J] is down: a hold sets the Alarm Jammer down (#24) */
   jam?: boolean;
+  /** [4] is down: patches you up with a bandage or medkit (#952) */
+  heal?: boolean;
+  /** [5] throws smoke, [6] a flash */
+  throwKit?: 'smoke' | 'flash' | null;
   drop: boolean;
   /** [F] on foot: gives what you hold to someone close, or opens the give-cash prompt beside a friend with an empty hand (#778) */
   give: boolean;

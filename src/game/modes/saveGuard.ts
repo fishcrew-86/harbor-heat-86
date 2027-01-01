@@ -1,3 +1,4 @@
+import { cleanKit } from '../sim/escapeKit';
 import { isPart } from '../data/benchParts';
 import { FISH } from '../data/fishConfig';
 import { FREIGHT_JOBS, WEEK_DAYS } from '../data/economyConfig';
@@ -110,6 +111,7 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     hiddenItems: owned(shape(thing), isKnown),
     loosePrinters: owned(shape(thing), isKnown),
     storedGear: gear,
+    escapeKit: (v) => (v === undefined ? undefined : cleanKit(v)),
     bench: (v) => (v === undefined ? undefined : mendBench(v)),
     guns: (v, key) => {
       const guns = owned(gun, (x) => typeof x.kind !== 'string' || has(GUNS, x.kind))(v, key) as unknown[];

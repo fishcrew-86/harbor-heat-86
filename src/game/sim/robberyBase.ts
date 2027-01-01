@@ -26,6 +26,8 @@ export interface RobberyWorld {
   shotBoxes: readonly SolidBox[];
   walls: readonly SolidBox[];
   doorBoxes: () => readonly SolidBox[];
+  /** Smoke about, which the crew can't see through (#952) */
+  smoke: () => RayWorld['smoke'];
   random: () => number;
   say: (text: string, tone: EventTone) => void;
   armed: (a: AgentState) => boolean;
@@ -245,7 +247,7 @@ export abstract class RobberyBase<S, A extends { do: string }, H extends HostedH
       ...[...net.peers.values()].map((p) => ({ id: p.peerId, pos: p.pos, masked: Boolean(p.masked), heat: p.heat, onFoot: !p.inVehicle && !p.riding && !friendCritical(p) })),
     ];
     const doors = this.w.doorBoxes();
-    const rays: RayWorld = { colliders: [...this.shotBoxes, ...doors], ramps: this.ramps, vehicles: [], agents: [], ignoreAgentId: null };
+    const rays: RayWorld = { colliders: [...this.shotBoxes, ...doors], ramps: this.ramps, vehicles: [], agents: [], ignoreAgentId: null, smoke: this.w.smoke() };
     return { city: this.w.city, players, rays, solids: [...this.walls, ...doors], random: this.w.random };
   }
 

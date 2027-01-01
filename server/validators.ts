@@ -285,6 +285,12 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
     const ids = searched.ids.slice(0, MAX_SEARCHED).filter(isValidId);
     if (ids.length) out.searched = { week: searched.week, ids };
   }
+  const t = p.thrown as Record<string, unknown> | null | undefined;
+  if (t && Number.isInteger(t.n) && within(t.n, 1, 1e6) && (t.kind === 'smoke' || t.kind === 'flash') && isVec(t.from, 10_000) && isVec(t.vel, 25)) {
+    out.thrown = { n: t.n, kind: t.kind, from: { ...t.from }, vel: { ...t.vel } };
+  }
+  if (p.vest === 'light_vest' || p.vest === 'heavy_vest') out.vest = p.vest;
+  if (p.patching === true) out.patching = true;
   if (Array.isArray(p.fallen) && p.fallen.length === FALLEN_JOINTS * 3 && p.fallen.every((v) => Number.isInteger(v) && Math.abs(v) <= MAX_FALLEN_CM)) {
     out.fallen = [...p.fallen];
     const critical = p.critical as Record<string, unknown> | null | undefined;

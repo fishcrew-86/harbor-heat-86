@@ -1,3 +1,4 @@
+import type { ThrowWire, VestKind } from '../sim/escapeKit';
 import type { BotBulletWire, CarRamWire, ClientMessage, CopHitWire, CrewCallWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorsWire, LootWire, ParkedWire, PlacedWire, ServerMessage, ShotWire, TownCarWire, TowWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
 import type { CrackNews } from '../sim/lockedCratesModule';
 import type { HeistNews } from '../sim/sharedHeists';
@@ -89,6 +90,10 @@ export interface PeerStatePacket extends HeistNews {
   fallen?: number[];
   /** Lying there at 0 health (#47): seconds left to help them up, and 0..1 while an officer cuffs them. Read it with friendCritical. */
   critical?: { left: number; cuffs?: number };
+  /** The smoke or flash they threw last, while it is about; the vest they wear, and patching themselves up (sim/escapeKit.ts) */
+  thrown?: ThrowWire;
+  vest?: VestKind;
+  patching?: boolean;
   /** What time it is in their game (sim/townTime.ts). Missing through a crew server, which has its own clock. */
   town?: TownTimeNews;
   /** Their clock when they sent it, and the last clock they heard from each friend with how long ago (net/peerClock.ts) */

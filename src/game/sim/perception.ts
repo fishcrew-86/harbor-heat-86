@@ -1,5 +1,6 @@
 import type { AgentState, Vec3 } from '../data/types';
 import { castRay, type RayWorld } from './ballistics';
+import { smokeBetween } from './escapeKit';
 import type { Pedestrian } from './pedestrians';
 
 // ADR-027, rule 1. Tune the night multiplier and drain time during balancing.
@@ -23,6 +24,7 @@ export function canHear(listener: Vec3, sound: Sound, source: Vec3): boolean {
 }
 
 export function canSee(observer: Witness, target: Vec3, hour: number, world: RayWorld): boolean {
+  if ('blindSec' in observer && observer.blindSec) return false; // a flash went off in their face
   const { pos, yaw } = observer;
   const dx = target.x-pos.x, dz = target.z-pos.z;
   const lookout = 'lookout' in observer && observer.lookout;
@@ -32,7 +34,7 @@ export function canSee(observer: Witness, target: Vec3, hour: number, world: Ray
   const eye = pos.y + ('vehicleId' in observer && observer.vehicleId ? 1.2 : 1.6);
   const dy = target.y-eye;
   const distance = Math.hypot(dx, dy, dz);
-  if (distance > range) return false;
+  if (distance > range || smokeBetween(world.smoke, { x: pos.x, y: eye, z: pos.z }, target)) return false;
   const dir = { x: dx/distance, y: dy/distance, z: dz/distance };
   return castRay(world, { x: pos.x, y: eye, z: pos.z }, dir, distance).kind === 'none';
 }
