@@ -85,12 +85,12 @@ export class BenchHands {
     }
     if (fitted[tool] === pick) return { kind: null, text: `${label} is in your ${UTILITY_TOOL_SHOP[tool].label}` };
     if (needs === undefined) return { kind: null, text: `${label} · ${about} · on the laptop for $${price}, or in a dumpster` };
-    return scrap >= needs ? { kind: 'build', verb: `Build a ${label}`, text: `${about} · ${needs} of your ${scrap} Scrap` } : { kind: null, text: `${label} · ${about} · needs ${needs} Scrap, you have ${scrap}` };
+    return scrap >= needs ? { kind: 'build', verb: `Build a ${label}`, text: `${needs} of your ${scrap} Scrap · ${about.slice(about.indexOf(':') + 2)}` } : { kind: null, text: `${label} · ${about} · needs ${needs} Scrap, you have ${scrap}` };
   }
 
   prompt(): string | null {
     const job = this.job();
-    return job && `${job.kind ? `Hold click: ${job.verb} · ` : ''}${job.text} · [E] Step back · [G] Pack up the bench`;
+    return job && `${job.kind ? `Hold click: ${job.verb} · ` : ''}${job.text} · [E] Step back · [G] Pack up`;
   }
 
   steer(input: PlayerInput): PlayerInput { return handsBusyInput(input); }

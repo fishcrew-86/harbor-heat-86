@@ -1622,7 +1622,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     cameraRig.showingCatch = fishingRig.showing;
     const table = rouletteRig.sync({ career: sim.career, peers: sim.roomSync.peers, me: sim.getLocalAgent(), simSec: sim.elapsedSec, camera: cameraRig.camera, dt });
     canvasPractice?.sync(sim.getLocalAgent(), dt);
-    cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt) ?? table ?? wireRig.sync(cameraRig.camera, dt, sim.getLocalAgent().utilityBelt.cutters) ?? benchRig.sync(cameraRig.camera, dt);
+    cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt) ?? table ?? wireRig.sync(cameraRig.camera, dt, sim.getLocalAgent().utilityBelt.cutters) ?? benchRig.sync(cameraRig.camera, dt, sim.benchNear, sim.career);
   };
   // Cull against the final camera for this frame, including debug camera jumps.
   const updateStreetLife = () => {

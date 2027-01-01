@@ -5,7 +5,7 @@ import { kit } from './kit.js';
 await ba.session.reset({});
 const { box, turned, rod, path, finish } = kit({
   olive: 0x5d6a3f, dark: 0x2b2f36, black: 0x17191e, steel: 0x8f989f, bright: 0xd3dade, cream: 0xe9dec0, red: 0xd23a2c, yellow: 0xf0b429,
-  felt: 0x7d8578, strap: 0x6b3f24, copper: 0xd9793a, brass: 0xc9a55a, oil: 0x2f5d50, glass: 0xffc04a, blue: 0x2f7fd0, teal: 0x2fb5a8, board: 0x2c7a45, gold: 0xf2c24a,
+  felt: 0x7f8a4a, strap: 0x6b3f24, copper: 0xd9793a, brass: 0xc9a55a, oil: 0x2f5d50, glass: 0xffc04a, blue: 0x2f7fd0, teal: 0x2fb5a8, board: 0x2c7a45, gold: 0xf2c24a,
 });
 const at = (g) => ({ b: (mat, ...a) => box(g, mat, ...a), t: (mat, axis, p, prof, n = 12) => turned(g, mat, axis, p, prof, n) });
 const can = (t, mat, x, z, r, h, y = 0) => {
@@ -38,6 +38,7 @@ const can = (t, mat, x, z, r, h, y = 0) => {
 { // Felt Sleeve: a thick blanket belted round the motor, open at the front
   const { b } = at('drill_quiet_1');
   b('felt', 0.37, 0.31, 0.29, 0, 0.155, 0, 0.05);
+  for (const y of [0.07, 0.24]) b('red', 0.374, 0.022, 0.294, 0, y, 0, 0.05); // an army blanket's stripes
   for (const z of [-0.07, 0.07]) {
     b('strap', 0.385, 0.325, 0.03, 0, 0.155, z, 0.05);
     b('brass', 0.05, 0.012, 0.045, 0.06, 0.322, z, 0.003);
@@ -45,12 +46,12 @@ const can = (t, mat, x, z, r, h, y = 0) => {
 }
 { // Oil-Bath Housing: the motor sunk in a fat tank
   const { b, t } = at('drill_quiet_2');
-  t('oil', 'x', [-0.23, 0.18, 0], [[0, 0.13], [0.04, 0.18], [0.42, 0.18], [0.46, 0.13]], 16);
-  for (const x of [-0.17, 0.155]) t('brass', 'x', [x, 0.18, 0], [[0, 0.187], [0.015, 0.187]], 16);
-  t('brass', 'z', [0, 0.18, -0.2], [[0, 0.062], [0.03, 0.062]], 14);
-  t('glass', 'z', [0, 0.18, -0.208], [[0, 0.045], [0.012, 0.045]], 14);
-  t('brass', 'y', [0.13, 0.345, 0], [[0, 0.035], [0.035, 0.035]], 8);
-  b('black', 0.07, 0.016, 0.02, 0.13, 0.386, 0);
+  t('oil', 'x', [-0.23, 0.18, 0], [[0, 0.14], [0.04, 0.198], [0.42, 0.198], [0.46, 0.14]], 16);
+  for (const x of [-0.17, 0.155]) t('brass', 'x', [x, 0.18, 0], [[0, 0.206], [0.015, 0.206]], 16);
+  t('brass', 'z', [0, 0.18, -0.215], [[0, 0.062], [0.03, 0.062]], 14);
+  t('glass', 'z', [0, 0.18, -0.223], [[0, 0.045], [0.012, 0.045]], 14);
+  t('brass', 'y', [0.13, 0.36, 0], [[0, 0.035], [0.035, 0.035]], 8);
+  b('black', 0.07, 0.016, 0.02, 0.13, 0.401, 0);
 }
 /** A bare copper winding lying along z */
 const coil = (g, x, y, r, l) => {
@@ -61,8 +62,8 @@ const coil = (g, x, y, r, l) => {
   b('black', 0.03, 0.05, 0.05, x, y + r, -l / 4);
 };
 { // Hot-Wound Motor: one bare winding strapped on
-  coil('drill_fast_1', 0, 0.1, 0.095, 0.3);
-  path('drill_fast_1', 'red', [[0, 0.22, -0.07], [0.05, 0.26, 0], [0, 0.22, 0.09]], 0.016);
+  coil('drill_fast_1', 0, 0.12, 0.118, 0.3);
+  path('drill_fast_1', 'red', [[0, 0.25, -0.07], [0.05, 0.3, 0], [0, 0.25, 0.09]], 0.016);
 }
 { // Twin-Coil Motor: two of them in a finned red cradle
   for (const x of [-0.235, 0.235]) {

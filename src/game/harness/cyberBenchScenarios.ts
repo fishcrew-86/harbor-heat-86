@@ -148,6 +148,7 @@ export const cyberBenchScenarios: { name: string; run: (h: AgentHarness) => void
       expect(!bench(c).fitted.jammer && hands.prompt()?.includes('bring your Alarm Jammer'), `no jammer, no fitting: ${hands.prompt()}`);
       work('jam_repeat_2');
       expect(bench(c).scrap === 1 && hands.prompt()?.includes('needs 4 Scrap, you have 1'), `not enough scrap: ${hands.prompt()}`);
+      expect(!h.observe().events.some((e) => e.includes('draw a weapon')), 'clicks at the bench are not for a gun');
       const before = now();
       move('drill_fast_1');
       h.wait(1, { fireHeld: true });

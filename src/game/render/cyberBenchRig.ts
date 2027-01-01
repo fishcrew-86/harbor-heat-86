@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import drillUrl from '../../assets/models/drill.glb?url';
 import { PART_IDS, PARTS, type PartId } from '../data/benchParts';
+import type { CareerEconomyState, PlacedHideoutItem } from '../data/types';
 import { bench } from '../modes/bench';
 import { SPOTS, WORK_SEC, type BenchHands } from '../sim/cyberBench';
 import { FittedPart, JammerRig, MOUNTS, piece } from './benchParts';
@@ -11,9 +12,9 @@ import { prop } from './heistRigs';
 const TOP = 0.918;
 const LEAN_SEC = 0.4;
 /** How big each lies in its place in the tray */
-const LOOSE: Record<PartId, number> = { drill_quiet_1: 0.36, drill_quiet_2: 0.31, drill_fast_1: 0.42, drill_fast_2: 0.22, jam_long_1: 0.55, jam_long_2: 0.4, jam_repeat_1: 0.58, jam_repeat_2: 0.5 };
+const LOOSE: Record<PartId, number> = { drill_quiet_1: 0.36, drill_quiet_2: 0.3, drill_fast_1: 0.38, drill_fast_2: 0.22, jam_long_1: 0.55, jam_long_2: 0.4, jam_repeat_1: 0.58, jam_repeat_2: 0.42 };
 const TOOLS = { drill: { scale: 0.55, yaw: Math.PI - 0.55 }, jammer: { scale: 0.68, yaw: -0.12 } } as const;
-const EYE = new THREE.Vector3(0, 1.72, 0.92), LOOK = new THREE.Vector3(0, 0.95, 0.06);
+const EYE = new THREE.Vector3(0, 1.72, 0.92), LOOK = new THREE.Vector3(0, 1.02, 0.03);
 
 export function createCyberBenchRig(scene: THREE.Scene, hands: BenchHands, play: (id: string, volume?: number) => void) {
   const root = new THREE.Group();
@@ -23,8 +24,6 @@ export function createCyberBenchRig(scene: THREE.Scene, hands: BenchHands, play:
   const loose = new Map<PartId, { solid: THREE.Group; ghost: THREE.Group }>();
   const scrap = Array.from({ length: 4 }, () => piece('scrap'));
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd35a, transparent: true, opacity: 0.9, depthWrite: false }));
-  const lamp = new THREE.PointLight(0xfff0d2, 0.25, 3, 1.6);
-  lamp.position.set(0, 1.9, 0.35);
   let built = false;
   const build = () => {
     built = true;
@@ -42,7 +41,7 @@ export function createCyberBenchRig(scene: THREE.Scene, hands: BenchHands, play:
       root.add(both.solid, both.ghost);
     }
     scrap.forEach((g, i) => { g.position.set(0.805 + (i % 2 ? 0.015 : -0.015), 0.92 + i * 0.022, 0.27); g.rotation.y = i * 2.1; g.scale.setScalar(0.8); });
-    root.add(drill, jammer.root, ...scrap, ring, lamp);
+    root.add(drill, jammer.root, ...scrap, ring);
   };
 
   const view = { pos: new THREE.Vector3(), look: new THREE.Vector3() }, from = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
@@ -60,19 +59,35 @@ export function createCyberBenchRig(scene: THREE.Scene, hands: BenchHands, play:
   }
 
   return {
-    /** Call before the camera moves. Returns the close view, or null to leave the camera alone. */
-    sync(camera: THREE.PerspectiveCamera, dt: number): { pos: THREE.Vector3; look: THREE.Vector3 } | null {
+    /** Call before the camera moves. Returns the close view, or null to leave the camera alone. `standing`: your bench, when you are near it: its parts stay in the tray. */
+    sync(camera: THREE.PerspectiveCamera, dt: number, standing: PlacedHideoutItem | undefined, career: Pick<CareerEconomyState, 'bench'>): { pos: THREE.Vector3; look: THREE.Vector3 } | null {
       const on = hands.bench;
       time += dt;
-      root.visible = on !== null;
-      if (!on) {
+      const at = on?.at ?? standing;
+      root.visible = at !== undefined;
+      if (!at) {
         id = '';
         return null;
       }
       if (!built) build();
-      root.position.set(on.at.x, on.at.y, on.at.z);
-      root.rotation.y = on.at.yaw;
+      root.position.set(at.x, at.y, at.z);
+      root.rotation.y = at.yaw;
       root.updateMatrixWorld();
+      const { fitted, parts, scrap: pieces } = bench(career);
+      scrap.forEach((g, i) => { g.visible = pieces > i * 2; });
+      drill.visible = Boolean(on?.has('drill'));
+      jammer.root.visible = Boolean(on?.has('jammer'));
+      ring.visible = on !== null;
+      if (!on) {
+        id = '';
+        for (const part of PART_IDS) {
+          const { solid, ghost } = loose.get(part)!;
+          solid.visible = parts.includes(part);
+          ghost.visible = false;
+          carry(part, 0);
+        }
+        return null;
+      }
       if (id !== on.id) {
         id = on.id;
         near = 0;
@@ -84,25 +99,22 @@ export function createCyberBenchRig(scene: THREE.Scene, hands: BenchHands, play:
         finished = hands.finished;
         play('gem_drill_fit', 0.5);
       }
-      const { fitted, parts, scrap: pieces } = bench(on.career), { pick, work } = hands, job = hands.job(), t = work === null ? 0 : Math.min(1, work / WORK_SEC);
+      const { pick, work } = hands, job = hands.job(), t = work === null ? 0 : Math.min(1, work / WORK_SEC);
       if (work === null) nextWork = 0;
       else if (time > nextWork) {
         nextWork = time + 2.5;
         play('bench_work', 0.6);
       }
       const taking = job?.kind === 'take' && work !== null && (pick === 'drill' || pick === 'jammer') ? fitted[pick] : undefined;
-      drill.visible = on.has('drill');
-      jammer.root.visible = on.has('jammer');
       drillPart.set(taking === fitted.drill ? undefined : fitted.drill);
       jammer.show(time, taking === fitted.jammer ? undefined : fitted.jammer, 'off');
       for (const part of PART_IDS) {
         const { solid, ghost } = loose.get(part)!, here = parts.includes(part), building = pick === part && job?.kind === 'build' && work !== null;
         solid.visible = here || building || taking === part;
-        ghost.visible = !here && !building && taking !== part;
+        ghost.visible = !here && !building && fitted[PARTS[part].tool] !== part;
         carry(part, taking === part ? 1 - t : pick === part && job?.kind === 'fit' ? t : 0);
         if (building) solid.scale.multiplyScalar(0.15 + 0.85 * t);
       }
-      scrap.forEach((g, i) => { g.visible = pieces > i * 2; });
       const big = pick === 'drill' || pick === 'jammer';
       ring.position.set(SPOTS[pick].x, TOP + 0.006, SPOTS[pick].z);
       ring.scale.set(big ? 0.4 : 0.11, 1, big ? 0.24 : 0.125);

@@ -3859,7 +3859,7 @@ export class GameSimulation {
       );
     }
     if (handsBusy(local)) local.reload = undefined;
-    if (!local.masked && !local.maskUp && !this.roulette.seat && (input.aim || input.fireSidearm) && this.armedOnFoot(local)
+    if (!local.masked && !local.maskUp && !this.roulette.seat && !local.atWires && (input.aim || input.fireSidearm) && this.armedOnFoot(local)
         && !this.placementPreview?.active && !this.locks.active && this.elapsedSec - this.maskHintSec > 6) {
       this.maskHintSec = this.elapsedSec;
       this.sandbox.pushEvent('Hold [X] to put on your mask and draw a weapon.', 'info');
@@ -6203,6 +6203,12 @@ export class GameSimulation {
     const on = [this.robbery, ...this.vaults.all].flatMap(({ state: { alarm } }) => (alarm.jam && jamOn(alarm) ? [alarm.jam.pos] : []));
     const [at] = on.sort((a, b) => distXZ(a, me) - distXZ(b, me));
     return at ? { x: at.x, z: at.z, radius: JAMMER_RADIUS } : null;
+  }
+
+  /** Your Cyber Bench, while you are in the room with it */
+  public get benchNear(): CareerEconomyState['placedHideoutItems'][number] | undefined {
+    const me = this.getLocalAgent();
+    return this.career.placedHideoutItems.find((p) => p.kind === 'cyber_bench' && p.hideoutId === me.insideBuildingId && distXZ(me.pos, p) < 20);
   }
 
   private openBench(me: AgentState, id: string): void {
