@@ -51,7 +51,7 @@ function reels(ctx: Ctx, out: AudioNode, t: number, stops: readonly number[]) {
 export const SLOT_SFX: Record<string, SfxDef> = {
   slot_lever: { description: "A slot machine's arm pulled down against its spring, then let go", durationSec: 0.95, render: (ctx, out, t) => {
     for (let i = 0; i < 7; i++) knock(ctx, out, t + 0.03 + i * 0.042, 700 + i * 45, 0.16, 0.03);
-    thud(ctx, out, t + 0.33, 95, 0.5, 0.14); knock(ctx, out, t + 0.33, 520, 0.3, 0.07);
+    thud(ctx, out, t + 0.33, 95, 0.34, 0.14); knock(ctx, out, t + 0.33, 520, 0.2, 0.07);
     knock(ctx, out, t + 0.56, 880, 0.14, 0.09); thud(ctx, out, t + 0.56, 150, 0.2, 0.08); knock(ctx, out, t + 0.72, 840, 0.05, 0.06);
   } },
   slot_reels: { description: 'Three reels spinning, one stopping after another', durationSec: 2.85, render: (ctx, out, t) => reels(ctx, out, t, [1.35, 2.05, 2.75]) },
@@ -62,13 +62,13 @@ export const SLOT_SFX: Record<string, SfxDef> = {
   slot_stop: { description: 'A reel caught by its stop', durationSec: 0.2, render: (ctx, out, t) => {
     thud(ctx, out, t, 120, 0.5, 0.1); knock(ctx, out, t, 640, 0.3, 0.05); knock(ctx, out, t + 0.05, 900, 0.08, 0.04);
   } },
-  slot_coins: { description: 'A few coins back in the tray', durationSec: 1.1, render: (ctx, out, t) => coins(ctx, out, t, 9, 0.8, 0.12) },
+  slot_coins: { description: 'A few coins back in the tray', durationSec: 1.1, render: (ctx, out, t) => coins(ctx, out, t, 9, 0.8, 0.17) },
   slot_win: { description: 'A winning line: the bell rings and coins pour out', durationSec: 2, render: (ctx, out, t) => {
     for (let i = 0; i < 6; i++) bell(ctx, out, t + i * 0.13, i % 2 ? 1245 : 1046, 0.13, 0.5);
-    coins(ctx, out, t + 0.15, 24, 1.6, 0.11);
+    coins(ctx, out, t + 0.15, 24, 1.6, 0.15);
   } },
   slot_jackpot: { description: 'The jackpot: the bell hammers and the tray fills with coins', durationSec: 5, render: (ctx, out, t) => {
     for (let i = 0; i < 44; i++) bell(ctx, out, t + i * 0.085, i % 2 ? 1390 : 1318, 0.1 * (1 - i / 70), 0.35);
-    coins(ctx, out, t + 0.2, 74, 4.4, 0.1);
+    coins(ctx, out, t + 0.2, 74, 4.4, 0.14);
   } },
 };
