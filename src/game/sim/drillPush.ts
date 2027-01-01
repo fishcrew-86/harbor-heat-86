@@ -9,7 +9,7 @@ export const OVERDRIVE = {
   /** At full heat, next to a drill left alone */
   speed: 1.8, heard: 1.8,
   heatSec: 6, coolSec: 4,
-  /** Below this it never seizes from heat; at full heat it does this often a second */
+  /** Below this a stock drill never seizes from heat (the fast parts take more, data/benchParts.ts); at full heat any does this often a second */
   safe: 0.35, jamsPerSec: 0.12,
   /** What is left of the heat once it has been freed */
   freed: 0.3,
@@ -22,11 +22,16 @@ export interface RunningDrill { jammed: boolean; part?: PartId; push?: true; hea
 export const drillSpeed = (d: RunningDrill) => (1 + (OVERDRIVE.speed - 1) * (d.heat ?? 0)) / drillRates(d.part).time;
 /** Times as far off as a stock drill is heard */
 export const drillHeard = (d: RunningDrill) => drillRates(d.part).heard * (1 + (OVERDRIVE.heard - 1) * (d.heat ?? 0));
+/** How hot it gets before heat can seize it */
+export const safeHeat = (part?: PartId) => drillRates(part).safe ?? OVERDRIVE.safe;
+/** 0..1: how far past that it is */
+export const strain = (heat: number, part?: PartId) => Math.max(0, heat - safeHeat(part)) / (1 - safeHeat(part));
 /** The chance a second that it seizes */
-export const jamRisk = (heat: number) => OVERDRIVE.jamsPerSec * (Math.max(0, heat - OVERDRIVE.safe) / (1 - OVERDRIVE.safe)) ** 2;
+export const jamRisk = (heat: number, part?: PartId) => OVERDRIVE.jamsPerSec * strain(heat, part) ** 2;
 
 /** Its temperature, which every game runs for itself */
 export function warmDrill(d: RunningDrill, dt: number): void {
+  if (!d.push && !d.jammed && drillRates(d.part).keepsHeat) return;
   const heat = d.push && !d.jammed ? Math.min(1, (d.heat ?? 0) + dt / OVERDRIVE.heatSec) : Math.max(0, (d.heat ?? 0) - dt / OVERDRIVE.coolSec);
   if (heat) d.heat = heat;
   else delete d.heat;
@@ -53,14 +58,12 @@ export class DrillPush {
     return true;
   }
 
-  /** True if something changed: it was let go of, or it has seized. `jams`: the ones this door still has in store. A drill that
-   *  jams only once (an Air Turbine, #24) uses them all up, and then no heat seizes it either. */
-  step(d: RunningDrill, dt: number, random: () => number, jams: number[] = []): boolean {
+  /** True if something changed: it was let go of, or it has seized. */
+  step(d: RunningDrill, dt: number, random: () => number): boolean {
     if (d.jammed) return this.set(d, false);
-    const { oneJam } = drillRates(d.part), risk = oneJam && !jams.length ? 0 : jamRisk(d.heat ?? 0);
+    const risk = jamRisk(d.heat ?? 0, d.part);
     if (risk > 0 && random() < risk * dt) {
       d.jammed = true;
-      if (oneJam) jams.length = 0;
       this.set(d, false);
       return true;
     }
@@ -74,10 +77,13 @@ export function freeDrill(d: RunningDrill): void {
   if (d.heat) d.heat = Math.min(d.heat, OVERDRIVE.freed);
 }
 
+/** From this far past its safe heat the gauge is red */
+export const HOT = 0.54;
+
 /** The gauge in the middle of the screen */
 export function drillGauge(d: RunningDrill): { part: number; left: number; label: string; text: string; risk: number } | null {
-  const heat = d.heat ?? 0;
+  const heat = d.heat ?? 0, past = strain(heat, d.part);
   if (d.jammed || (!d.push && heat < 0.02)) return null;
-  const label = !d.push ? 'COOLING' : heat < OVERDRIVE.safe ? 'PUSHING THE DRILL' : heat < 0.7 ? 'RUNNING HOT' : 'ABOUT TO JAM';
-  return { part: heat, left: 0, label, text: `${(1 + (OVERDRIVE.speed - 1) * heat).toFixed(1)}×`, risk: OVERDRIVE.safe };
+  const keeps = drillRates(d.part).keepsHeat, label = !d.push && !keeps ? 'COOLING' : past >= HOT ? 'ABOUT TO JAM' : past > 0 ? 'RUNNING HOT' : d.push ? 'PUSHING THE DRILL' : 'HOLDING ITS SPEED';
+  return { part: heat, left: 0, label, text: `${(1 + (OVERDRIVE.speed - 1) * heat).toFixed(1)}×`, risk: safeHeat(d.part) };
 }

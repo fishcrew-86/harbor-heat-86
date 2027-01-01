@@ -376,12 +376,12 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
     }
     const { drill, safe } = s;
     const ran = drill && !drill.jammed;
-    if (drill && this.push.step(drill, dt, world.random, safe.jams)) this.dirty = true;
+    if (drill && this.push.step(drill, dt, world.random)) this.dirty = true;
     this.heard(dt);
     this.breaker.step(s, this.places.breaker, this.crew, dt);
     if (drill && !drill.jammed) {
       if (safe.jams.length && safe.drilled >= safe.jams[0]) {
-        safe.jams.splice(0, drillRates(drill.part).oneJam ? safe.jams.length : 1);
+        safe.jams.shift();
         drill.jammed = true;
         this.dirty = true;
       } else if (safe.drilled >= GEM.drillSec) {

@@ -4,6 +4,7 @@ import { VAULT, VAULT_IDS } from '../data/vaultHeist';
 import type { UtilityToolId, Vec3 } from '../data/types';
 import { bench, newBench } from '../modes/bench';
 import { createEmptyPlayerInput } from '../sim/botAI';
+import { drillGauge, drillHeard, drillSpeed, jamRisk, safeHeat } from '../sim/drillPush';
 import { holdsLeft, jamOn } from '../sim/jammer';
 import type { GameSimulation } from '../sim/simulation';
 import { member } from '../sim/storeCrew';
@@ -71,10 +72,10 @@ export const tier3Scenarios: { name: string; run: (h: AgentHarness) => void }[] 
     },
   },
   {
-    name: 'tier 3 (#24): pushed until it seizes (#798), a drill is heard too, but not in a Submarine Gearbox, and an Air Turbine seizes only once',
+    name: 'tier 3 (#24): pushed until it seizes (#798), a drill is heard too, but not in a Submarine Gearbox',
     run: (h) => {
       const g = robber(h, 'casino', { tools: ['drill'] }), lock = g.places.locks.gate;
-      for (const [part, heard, again] of [[undefined, true, true], ['drill_quiet_3', false, true], ['drill_fast_3', true, false]] as [PartId | undefined, boolean, boolean][]) {
+      for (const [part, heard] of [[undefined, true], ['drill_quiet_3', false], ['drill_fast_3', true]] as [PartId | undefined, boolean][]) {
         g.night(4);
         const s = g.store.state, far: number[] = [], { crew } = g.store, hear = crew.hear.bind(crew);
         s.outer!.way = 'open';
@@ -87,45 +88,59 @@ export const tier3Scenarios: { name: string; run: (h: AgentHarness) => void }[] 
           return s.drill!.jammed;
         };
         expect(seizes() && far.length === (heard ? 1 : 0), `${part ?? 'stock'}: seized, heard ${far.length} times`);
-        g.act({ do: 'fix' });
-        expect(seizes() === again, `${part ?? 'stock'}: a second time ${!again}`);
         crew.hear = hear;
       }
     },
   },
   {
-    name: 'tier 3 (#24): an Air Turbine jams once where another drill jams twice',
+    name: 'drill parts (#24): the fast ones take a harder push before heat can seize them, and the quiet ones stay quiet when pushed',
+    run: () => {
+      for (const [part, safe] of [[undefined, 0.35], ['drill_quiet_1', 0.35], ['drill_quiet_2', 0.35], ['drill_quiet_3', 0.35], ['drill_fast_1', 0.5], ['drill_fast_2', 0.65], ['drill_fast_3', 0.65]] as [PartId | undefined, number][]) {
+        expect(safeHeat(part) === safe && jamRisk(safe, part) === 0 && jamRisk(safe + 0.1, part) > 0, `${part}: safe to ${safeHeat(part)}`);
+        expect(Math.abs(jamRisk(1, part) - 0.12) < 1e-9, 'flat out, all are as likely to');
+        const gauge = drillGauge({ jammed: false, part, push: true, heat: safe - 0.01 })!;
+        expect(gauge.risk === safe && gauge.label === 'PUSHING THE DRILL' && drillGauge({ jammed: false, part, push: true, heat: safe + 0.05 })!.label === 'RUNNING HOT', `${part}: ${gauge.label}`);
+      }
+      const at = (part: PartId | undefined, heat: number) => ({ jammed: false, part, heat });
+      expect(drillSpeed(at('drill_fast_1', 0.5)) > drillSpeed(at(undefined, 0.35)) * 1.25, 'even the Hot-Wound Motor is well ahead of a stock drill pushed as far as is safe');
+      expect(drillHeard(at('drill_quiet_3', 1)) < 0.4, 'a Submarine Gearbox flat out');
+    },
+  },
+  {
+    name: 'tier 3 (#24): an Air Turbine keeps its heat and speed when it is let go of, and loses them when it seizes',
     run: (h) => {
-      const g = robber(h, 'casino', { tools: ['drill'] }), gem = h.sim.robbery.store;
-      const count = (fit: () => void, drill: () => { jammed: boolean } | null) => {
-        let n = 0;
-        fit();
-        for (let t = 0; t < 200 && drill(); t += 0.1) {
-          h.wait(0.1);
-          const d = drill();
-          if (d?.jammed) { n++; d.jammed = false; }
-        }
-        return n;
-      };
-      const vault = (part?: PartId) => {
+      const g = robber(h, 'casino', { tools: ['drill'] });
+      const run = (part: PartId) => {
         g.night(4);
-        g.s.outer!.way = 'open';
-        g.s.gate.jams = [10, 50];
-        return count(() => g.act({ do: 'fitGate', value: partCode(part) }), () => g.s.drill);
+        const s = g.store.state;
+        s.outer!.way = 'open';
+        s.gate = { open: false, drilled: 0, jams: [] };
+        h.sim.career.bench = { ...newBench(), fitted: { drill: part } };
+        g.me.utilityBelt.drill = true;
+        g.atGate();
+        g.hold(1.6);
+        expect(s.drill?.part === part, `fitted: ${g.prompt()}`);
+        h.wait(1 / 60, { interact: true, interactHeld: true });
+        h.wait(3, { interactHeld: true });
+        h.wait(0.1);
+        const hot = s.drill!.heat!, label = h.sim.drillGauge()?.label;
+        h.wait(4.5);
+        return { s, hot, label, later: s.drill?.heat ?? 0 };
       };
-      const store = (part?: PartId) => {
-        gem.restock();
-        gem.state.crew = [];
-        gem.state.safe.jams = [10, 40];
-        return count(() => gem.act(h.sim.roomSync.peerId, { do: 'fit', value: partCode(part) }), () => gem.state.drill);
-      };
-      // the crew of both is about, or the places would close
-      const stay = (at: Vec3) => { g.me.pos = { ...at }; };
-      stay(g.places.walk.nodes.yard_s);
-      const a = [vault('drill_fast_2'), vault('drill_fast_3')];
-      stay({ ...gem.places!.safe });
-      const b = [store('drill_fast_2'), store('drill_fast_3')];
-      expect(a.join() === '2,1' && b.join() === '2,1', `casino ${a}, Gem Exchange ${b}`);
+      const coil = run('drill_fast_2'), air = run('drill_fast_3');
+      expect(coil.hot > 0.4 && coil.later === 0 && coil.label === 'COOLING', `a Twin-Coil Motor cools: ${JSON.stringify([coil.hot, coil.later, coil.label])}`);
+      expect(air.hot > 0.4 && air.later === air.hot && air.label === 'HOLDING ITS SPEED', `it holds: ${JSON.stringify([air.hot, air.later, air.label])}`);
+      // it still jams as others do, and a hot one seizes with nobody near it
+      const { s } = air;
+      s.gate.jams = [s.gate.drilled + 0.5];
+      h.wait(1);
+      expect(s.drill!.jammed, 'an ordinary jam');
+      h.wait(3);
+      g.act({ do: 'fix' });
+      expect((s.drill!.heat ?? 0) < air.hot, 'cooler once it is freed');
+      let sec = 0;
+      for (; sec < 120 && !s.drill!.jammed; sec += 0.1) { s.drill!.heat ??= 1; s.drill!.heat = Math.max(s.drill!.heat, 1); s.gate.drilled = 5; s.crew = []; h.wait(0.1); }
+      expect(s.drill!.jammed && !s.drill!.push, `left at its limit it seizes by itself: ${sec.toFixed(1)} s`);
     },
   },
   {

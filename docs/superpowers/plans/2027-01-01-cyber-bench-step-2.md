@@ -24,7 +24,7 @@
 | Part | Effect | Extra | From |
 |---|---|---|---|
 | `drill_quiet_3` Submarine Gearbox | time ×1, heard ×0.2 | a jam is silent | 6 scrap, 3 precision |
-| `drill_fast_3` Air Turbine | time ×0.5, heard ×1 | one jam at most on each door or safe | 6 scrap, 3 precision |
+| `drill_fast_3` Air Turbine | time ×0.5, heard ×1 | keeps its heat, and so its speed, when it is let go of | 6 scrap, 3 precision |
 | `jam_long_3` Switchboard Tap | 90 s, at once | wipes a warning that waited until the hold ran out | 6 scrap, 3 precision |
 | `jam_repeat_3` Hand Dynamo | 3 holds of 25 s | full again once a job when picked up | 6 scrap, 3 precision |
 
@@ -44,7 +44,7 @@ A case holds 3 Precision Parts in the casino and the precinct, 2 in the Gem Exch
 
 **Files:** `data/benchParts.ts`, `modes/bench.ts`, `harness/cyberBenchScenarios.ts`
 
-**Produces:** the four ids above; `PartInfo.precision?: number`; `DrillRates.quietJam?`, `DrillRates.oneJam?`; `JammerRates.wipes?`, `JammerRates.recharges?`; `BenchSave.precision: number`; `CASE_PARTS: Record<'casino' | 'lockup' | 'gem', number>`; `JAM_HEARD: { vault: 18; gem: 12 }`.
+**Produces:** the four ids above; `PartInfo.precision?: number`; `DrillRates.quietJam?`, `DrillRates.safe?`, `DrillRates.keepsHeat?`; `JammerRates.wipes?`, `JammerRates.recharges?`; `BenchSave.precision: number`; `CASE_PARTS: Record<'casino' | 'lockup' | 'gem', number>`; `JAM_HEARD: { vault: 18; gem: 12 }`.
 
 - [ ] Scenario: 6 scrap and 2 precision builds nothing; 6 and 3 builds `drill_quiet_3` and leaves 0 and 0; a save without `precision` loads as 0, one with -2 as 0. Fails, implement, passes, commit.
 
@@ -54,7 +54,7 @@ A case holds 3 Precision Parts in the casino and the precinct, 2 in the Gem Exch
 
 **Produces:** `wipeWarning(alarm): boolean` (host only, called on the tick a hold ends); `JammedAlarm.charged?: number`, the holds already used when it was recharged.
 
-- [ ] Scenarios, casino, precinct and Gem Exchange: a stock drill's jam alerts a guard in range and not one beyond it; `drill_quiet_3`'s alerts nobody; `drill_fast_3` jams once on a seed where the stock drill jams twice.
+- [ ] Scenarios, casino, precinct and Gem Exchange: a stock drill's jam alerts a guard in range and not one beyond it; `drill_quiet_3`'s alerts nobody; `drill_fast_3` keeps its heat when it is let go of, and `drill_fast_2` cools.
 - [ ] Scenarios: `jam_long_3` with a tripped warning ends quiet, `jam_long_2` goes on counting, picking it up early goes on counting; `jam_repeat_3` holds three times, recharges once on pick-up, and not a second time. Implement, pass, commit.
 
 ### Task 3: The case of Precision Parts

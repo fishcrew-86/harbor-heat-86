@@ -1,3 +1,5 @@
+import { HOT } from '../sim/drillPush';
+
 /** What a press-and-hold shows while the key is down */
 export interface HoldView {
   /** 0..1 */
@@ -58,7 +60,7 @@ export class HoldRing {
       this.danger.style.strokeDasharray = `${RING * (1 - risk)} ${RING}`;
       this.danger.style.strokeDashoffset = String(-RING * risk);
     }
-    this.arc.style.stroke = hold.risk === undefined ? '' : hold.part < risk ? '#7dff9b' : hold.part < 0.7 ? '#ffc83a' : '#ff5040';
+    this.arc.style.stroke = hold.risk === undefined ? '' : hold.part < risk ? '#7dff9b' : hold.part < risk + (1 - risk) * HOT ? '#ffc83a' : '#ff5040';
     const left = hold.text ?? Math.max(0, hold.left).toFixed(1);
     if (this.left.textContent !== left) this.left.textContent = left;
     if (this.label.textContent !== hold.label) this.label.textContent = hold.label;

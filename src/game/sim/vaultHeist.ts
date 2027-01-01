@@ -475,11 +475,11 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
       return false;
     }
     const ran = drill && !drill.jammed;
-    if (drill && this.push.step(drill, dt, world.random, s[drill.on]!.jams)) this.dirty = true;
+    if (drill && this.push.step(drill, dt, world.random)) this.dirty = true;
     if (drill && !drill.jammed) {
       const bore = s[drill.on]!;
       if (bore.jams.length && bore.drilled >= bore.jams[0]) {
-        bore.jams.splice(0, drillRates(drill.part).oneJam ? bore.jams.length : 1);
+        bore.jams.shift();
         drill.jammed = true;
         this.dirty = true;
       } else if (bore.drilled >= DRILL[drill.on].sec) {

@@ -1,5 +1,5 @@
 import { breakerLocked } from './breaker';
-import { OVERDRIVE } from './drillPush';
+import { strain } from './drillPush';
 import { GEM, GEM_ID } from '../data/jewelryHeist';
 import type { AgentState, Vec3 } from '../data/types';
 import { saveCareerToStorage } from '../modes/economy';
@@ -228,7 +228,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
     if (now.jam > was.jam) this.w.say(`Alarm Jammer: ${this.state.alarm.jam?.warm ? `starts in ${Math.ceil(this.state.alarm.jam.warm)} s, then ` : ''}no call gets out for ${Math.ceil(this.state.alarm.jam?.on ?? 0)} s`, 'gold');
     if (now.dead > was.dead) this.w.say('Somebody tried to call the police. The line was dead.', 'success');
     if (was.jamming && !now.jamming) this.w.say('The Alarm Jammer has stopped. Pick it up before you go.', 'alert');
-    if (now.drillJam && !was.drillJam) this.w.say((this.state.drill?.heat ?? 0) > OVERDRIVE.safe ? 'Pushed too hard: the drill has jammed!' : 'The drill has jammed!', 'alert');
+    if (now.drillJam && !was.drillJam) this.w.say(strain(this.state.drill?.heat ?? 0, this.state.drill?.part) > 0 ? 'Pushed too hard: the drill has jammed!' : 'The drill has jammed!', 'alert');
     if (now.breakerOff && !was.breakerOff) this.w.say(now.guards ? 'The breaker is off. The nearest guard is going to look.' : 'The breaker is off, but there is no guard left to come.', now.guards ? 'success' : 'info');
     if (was.breakerOff && !now.breakerOff) this.w.say(breakerLocked(this.state.breaker) ? 'The guard put the power back on and locked the box.' : 'The guard put the power back on.', 'info');
     if (now.safe && !was.safe) this.w.say('The safe is open.', 'success');

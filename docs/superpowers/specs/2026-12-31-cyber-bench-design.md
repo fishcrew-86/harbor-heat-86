@@ -137,3 +137,12 @@ The bench earns no money itself. That is a deliberate exception to "every hustle
 - Blind review of the bench and the modified tools, with sound previews for the quiet and loud drills.
 
 **Playtest signal:** before a second casino job, players change their setup because of what happened on the first. **What would challenge it:** everyone settles on one part and never swaps, or nobody can tell which part is fitted from the sound.
+
+## Parts and pushing the drill (#798, decided 2027-01-01)
+
+Pushing gives speed by hand, so the two drill lines split by play style:
+
+- **Fast parts are for pushing.** They keep their speeds and take more heat before it can seize them: 35% stock, 50% Hot-Wound Motor, 65% Twin-Coil Motor and Air Turbine.
+- **The Air Turbine's extra is that it keeps its heat.** Push it to a speed, let go, and it stays there. Left too hot, it seizes with nobody near it. This replaces "jams at most once", which made pushing flat out free.
+- **Quiet parts are for leaving it alone.** They stay quiet when pushed: that is the reward for building one.
+- A drill that seizes from being pushed is heard like any other jam, except in a Submarine Gearbox.

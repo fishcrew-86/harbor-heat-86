@@ -6,7 +6,7 @@ import breakerUrl from '../../assets/models/breakerBox.glb?url';
 import drillUrl from '../../assets/models/drill.glb?url';
 import { breakerLocked, type Breaker } from '../sim/breaker';
 import type { DoorState } from '../sim/doors';
-import { drillSpeed, type RunningDrill } from '../sim/drillPush';
+import { drillSpeed, type RunningDrill, HOT, strain } from '../sim/drillPush';
 
 export { prop };
 /** The pieces every heist's drawing shares (storeHeistFx.ts, vaultHeistFx.ts): models, boards, the drill, CLOSED signs */
@@ -86,14 +86,14 @@ export class DrillRig {
   update(time: number, dt: number, drill: RunningDrill | null, left: number): void {
     this.root.visible = Boolean(drill);
     if (!drill) return;
-    const running = !drill.jammed, heat = drill.heat ?? 0, smoking = !running || heat > 0.4;
+    const running = !drill.jammed, heat = drill.heat ?? 0, past = strain(heat, drill.part), smoking = !running || heat > 0.4;
     for (const m of this.hot) m.emissiveIntensity = heat * heat * 2.4;
     this.fitted.set(drill.part);
     if (running) for (const o of this.turning) o.rotation.z += dt * 26 * drillSpeed(drill);
     this.shake.position.x = running ? Math.sin(time * 90) * 0.003 * (1 + heat * 1.6) : 0;
     this.shake.position.y = running ? Math.sin(time * 71) * 0.003 * (1 + heat * 1.6) : 0;
     const flash = !running && time % 0.8 < 0.4; // black on red, then red on black, so it always says why it stopped
-    this.readout.write(running ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'JAMMED', running ? heat < 0.35 ? '#7dff9b' : heat < 0.7 ? '#ffc83a' : '#ff5040' : flash ? '#10181a' : '#ff5040', flash ? '#ff5040' : '#10181a');
+    this.readout.write(running ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'JAMMED', running ? past <= 0 ? '#7dff9b' : past < HOT ? '#ffc83a' : '#ff5040' : flash ? '#10181a' : '#ff5040', flash ? '#ff5040' : '#10181a');
     this.sparks.visible = running;
     if (running) for (let i = 0; i < 28; i++) {
       const t = (time * 2.2 + i * 0.37) % 1, a = i * 2.4 + Math.floor(time * 2.2 + i * 0.37), out = (0.35 + (i % 5) * 0.12) * (1 + heat * 0.9);

@@ -1,5 +1,5 @@
 import { breakerLocked } from './breaker';
-import { OVERDRIVE } from './drillPush';
+import { strain } from './drillPush';
 import { BLAST_DOOR, DRILL, VAULT, VAULT_IDS, type VaultId } from '../data/vaultHeist';
 import type { AgentState, ItemEntity, Vec3, VehicleState } from '../data/types';
 import { saveCareerToStorage } from '../modes/economy';
@@ -322,7 +322,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
     if (now.dead > was.dead) say('Somebody tried to call the police. The line was dead.', 'success');
     if (was.jamming && !now.jamming) say('The Alarm Jammer has stopped. Pick it up before you go.', 'alert');
     if (now.chain && !was.chain && now.stage !== 'loud') say('The chain is off.', 'success');
-    if (now.drillJam && !was.drillJam) say((this.state.drill?.heat ?? 0) > OVERDRIVE.safe ? 'Pushed too hard: the drill has jammed!' : 'The drill has jammed!', 'alert');
+    if (now.drillJam && !was.drillJam) say(strain(this.state.drill?.heat ?? 0, this.state.drill?.part) > 0 ? 'Pushed too hard: the drill has jammed!' : 'The drill has jammed!', 'alert');
     if (now.breakerOff && !was.breakerOff) say(now.guards ? 'The breaker is off. The nearest guard is going to look.' : 'The breaker is off, but there is no guard left to come.', now.guards ? 'success' : 'info');
     if (was.breakerOff && !now.breakerOff) say(breakerLocked(this.state.breaker) ? 'The guard put the power back on and locked the box.' : 'The guard put the power back on.', 'info');
     if (was.drilling && !now.drilling && !now.closed && (was.drilling === 'gate' ? !now.open : now.way === 'shut')) say('The police pulled the drill off. What it has cut stays cut.', 'alert');
