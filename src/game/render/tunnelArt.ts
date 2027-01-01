@@ -4,7 +4,7 @@ import {
   exitKey, CABINETS, DEN, EXIT_SIGNS, exits, FLOOR, GATE, HALL, HALLS, HARBOR_TUNNELS, MURALS, pieces, QUAY_Y, ROOF, TRUCK, TUNNELS_ID, WIDE, type TunnelPiece,
 } from '../data/tunnelNetwork';
 import { crackerMarks, MARK_LINES, type CrackerMark } from '../data/cracker';
-import { MARK, tunnelSigns, type Arrow, type TunnelSign } from '../data/tunnelSigns';
+import { tunnelSigns, type Arrow, type TunnelSign } from '../data/tunnelSigns';
 import type { CityConfig } from '../data/types';
 import { artMaterial, artParts, hasArt, type ArtPlacement } from './artModels';
 import { radialTexture } from './atmosphere';
@@ -54,8 +54,8 @@ interface Decal { w: number; h: number; matrix: THREE.Matrix4; draw: (g: Pen, w:
 const at = (x: number, y: number, z: number, yaw: number, flat = false) =>
   new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(flat ? -Math.PI / 2 : 0, yaw, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
 
-/** A mark is for whoever comes straight at it: seen from the side, driving past, its arrow would send you wrong, so it fades out */
-const FACING = 'diffuseColor.a *= smoothstep(0.6, 0.8, abs(dot(normalize(vViewPosition), normalize(vNormal))));';
+/** Seen almost edge-on, driving past, an arrow reads as pointing the other way, so there a mark fades out */
+const FACING = 'diffuseColor.a *= smoothstep(0.15, 0.35, abs(dot(normalize(vViewPosition), normalize(vNormal))));';
 /** All the paint on one sheet: a single mesh */
 function paint(parent: THREE.Object3D, decals: readonly Decal[], own = 0.012, H = 2048, facing = false): void {
   const W = 4096, GAP = 4;
@@ -152,9 +152,9 @@ function signDecal(s: TunnelSign): Decal {
   const yaw = yawOf(s.nx, s.nz), seed = Math.abs(Math.round(s.x * 7 + s.z)) % 97;
   // a line for every way out, those going the same way under one another; the two ways apart
   const rows = s.lines.flatMap((l) => l.exits.map((e) => ({ arrow: l.arrow, text: nameOf.get(e.id)!.text, color: pale(nameOf.get(e.id)!.color) })));
-  const ROW = 0.62, w = s.kind === 'turn' ? 3.2 : MARK, h = s.kind === 'turn' ? 1.5 : rows.length * ROW + 0.35;
+  const ROW = 0.62, w = s.w, h = s.kind === 'turn' ? 1.5 : rows.length * ROW + 0.35;
   return {
-    key: `${s.kind}${seed}${JSON.stringify(s.lines)}`, w, h, matrix: at(s.x + s.nx * 0.02, FLOOR + 1.85, s.z + s.nz * 0.02, yaw), px: SPRAY_PX,
+    key: `${s.kind}${seed}${w.toFixed(1)}${JSON.stringify(s.lines)}`, w, h, matrix: at(s.x + s.nx * 0.02, FLOOR + 1.85, s.z + s.nz * 0.02, yaw), px: SPRAY_PX,
     draw: (g, cw, ch) => {
       if (s.kind === 'turn') { arrow(g, s.lines[0].arrow, cw / 2, ch / 2, ch * 0.62, '#e2dccb'); return wear(g, cw, ch, seed, 0.4); }
       rows.forEach(({ arrow: way, text, color }, i) => {
