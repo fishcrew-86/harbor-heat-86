@@ -1,7 +1,7 @@
 import type { Vec3 } from '../data/types';
 import { heardFrom, type Listener } from './engineSound';
 
-/** A vehicle's noises besides its engine (#782): its horn, its tyres and its crashes */
+/** A vehicle's noises besides its engine (#782): its horn, its tyres, its crashes and its bodywork on a wall */
 export interface NoisyCar {
   id: string;
   kind: string;
@@ -9,6 +9,7 @@ export interface NoisyCar {
   vel: Vec3;
   /** 0..1 */
   skid: number;
+  scrape?: number;
   horn: boolean;
   /** Changes once for every crash; `power` is how hard, 0..1 */
   bump?: { n: number; power: number };

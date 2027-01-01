@@ -230,6 +230,7 @@ export class TrafficFleet {
       player.pos.z += nz*depth;
       const closing = (player.vel.x-car.vel.x)*nx + (player.vel.z-car.vel.z)*nz;
       contacts.push({ id: car.id, closing: Math.max(0, -closing) });
+      player.rub = Math.max(player.rub ?? 0, Math.abs((player.vel.x-car.vel.x)*nz - (player.vel.z-car.vel.z)*nx));
       if (closing < 0) {
         player.vel.x -= closing*nx;
         player.vel.z -= closing*nz;

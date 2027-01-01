@@ -70,6 +70,7 @@ import { driverAt } from './driverHit';
 import { TownCars } from './townCars';
 import { driverAfter, FriendCarDamage, type CarHurt } from './friendCarDamage';
 import { CarNoise } from './carNoise';
+import { NEAR_MISS_REACH, NearMiss, type PassedCar } from './nearMiss';
 import { FriendPoses } from './friendPoses';
 import { applyCopHit, FriendCruisers } from './friendCruisers';
 import { applyOfficerHit, FriendOfficers, SharedOfficers } from './friendOfficers';
@@ -260,6 +261,7 @@ import {
   isInOutskirts,
   type SolidBox,
   querySupportSurface,
+  solidsNear,
 } from './math';
 import { isBelowGround, sameLevel } from './belowGround';
 import { CHOP_ID } from '../data/chopShop';
@@ -759,6 +761,7 @@ export class GameSimulation {
   private readonly townCars: TownCars;
   /** The horn, tyres and crashes of the vehicle the player drives (#782) */
   readonly carNoise = new CarNoise();
+  readonly nearMiss = new NearMiss();
   private readonly friendPoses = new FriendPoses();
   /** The police chasing friends, solid here (#763) */
   readonly friendCruisers = new FriendCruisers();
@@ -4507,7 +4510,9 @@ export class GameSimulation {
     }
     const activeItem = getActiveItem(local, this.items);
     const lv = this.getLocalVehicle();
+    const knocks = this.carNoise.bumps;
     this.carNoise.step(lv, input ?? null, dt);
+    this.stepNearMiss(lv, this.carNoise.scrape > 0 || this.carNoise.bumps !== knocks, dt);
     // a gun stays under the coat until the mask is on, and a crate's prize is a secret until it has floated down to you
     const shown = activeItem && activeItem.label !== OPENING_LABEL && (local.masked || !isGun(activeItem.kind)) ? activeItem : null;
     this.sharedPlaced.keep(this.roomSync.peers.keys());
@@ -6657,6 +6662,20 @@ export class GameSimulation {
   /** Queues a one-shot sound for a job module, such as a taxi fare or a street order (#792) */
   public cue(id: string): void {
     this.pendingSfx.push(id);
+  }
+
+  /** The rush past traffic, parked cars, friends and posts, for the driver and for who rides along (#805) */
+  private stepNearMiss(own: VehicleState | null | undefined, touching: boolean, dt: number): void {
+    const { ride, car } = this.rideAlong, v = own ?? (ride ? car : null);
+    if (!v || Math.abs(v.speed) < 8) return this.nearMiss.step(null, [], [], touching, dt); // nothing comes past that fast
+    const cars: PassedCar[] = [];
+    const near = (c: PassedCar) => { if (Math.abs(c.pos.x - v.pos.x) < NEAR_MISS_REACH && Math.abs(c.pos.z - v.pos.z) < NEAR_MISS_REACH) cars.push(c); };
+    for (const c of this.traffic?.cars ?? []) near({ pos: c.pos, vel: c.vel, yaw: c.yaw, archetype: trafficKind(c.id) });
+    for (const c of this.vehicles) if (c !== v && !this.towing.joined(c, v)) near(c);
+    for (const p of this.roomSync.peers.values()) {
+      if (p.inVehicle && p.peerId !== ride?.driverId) near({ pos: p.pos, vel: { x: Math.sin(p.yaw) * p.speed, y: 0, z: Math.cos(p.yaw) * p.speed }, yaw: p.yaw, archetype: p.archetype });
+    }
+    this.nearMiss.step(v, cars, solidsNear(this.solidColliders, v.pos.x, v.pos.z, NEAR_MISS_REACH), touching, dt);
   }
 
   /** Drain one-shot SFX ids queued during simulation steps (played by the render loop). */
