@@ -157,6 +157,7 @@ const robbery: Record<string, SiteNode> = {
   safe: node(13.2, 9.5, -Math.PI / 2, UPPER),
   alarm_alley: node(-5.4, -11, Math.PI, 1.5),
   alarm_corridor: node(5.5, -10.64, 0, 1.5),
+  breaker: node(-6.5, -10.64, 0, 1.5),
   alarm_offices: node(-13.64, -7.6, Math.PI / 2, UPPER + 1.5),
   alarm_security: node(9.4, -6.65, Math.PI, UPPER + 1.5),
   alarm_manager: node(5.23, 0.5, Math.PI / 2, UPPER + 1.5),

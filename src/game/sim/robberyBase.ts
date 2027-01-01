@@ -10,6 +10,7 @@ import type { DoorState } from './doors';
 import type { SolidBox } from './math';
 import { friendCritical } from './critical';
 import { CALL_GAP, holdsLeft, inJam, jamBusy, jamOn, type JamSpot } from './jammer';
+import { drillGauge, DrillPush, type RunningDrill } from './drillPush';
 import { crewBody, type CrewHome, type StoreCrew } from './storeCrew';
 import type { StoreGrant, StorePlayer } from './storeHeist';
 import type { AlarmWires, Site, WirePanel } from './wirePanel';
@@ -54,7 +55,7 @@ export type CrewAct = { do: 'snip'; i: number } | { do: 'cover' | 'tie'; npc: st
 /** A robbery the host runs: its state is plain, and sent whole */
 export interface HostedHeist<S, A> extends CrewHome {
   readonly bounds: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
-  readonly state: S & CrewHome['state'] & { epoch: number; closed: number; visit: number; seed: number; alarm: AlarmWires };
+  readonly state: S & CrewHome['state'] & { drill: RunningDrill | null; epoch: number; closed: number; visit: number; seed: number; alarm: AlarmWires };
   readonly crew: StoreCrew;
   act(from: string, act: A): boolean;
   takeUpdate(crewMoving: boolean): S | null;
@@ -66,6 +67,8 @@ export interface HeistJob<A> {
   label: string;
   sec: number;
   act?: A;
+  /** A drill at work here, to lean on for as long as [E] is held */
+  push?: true;
   /** It opens this alarm box, to work on its wires by hand */
   wires?: { at: Vec3 & { yaw: number }; site: Site; byHand: boolean };
 }
@@ -176,6 +179,7 @@ export abstract class RobberyBase<S, A extends { do: string }, H extends HostedH
   /** [E]: true when the building had something to do with it */
   press(me: AgentState): boolean {
     const job = this.job(me);
+    if (job?.push) return this.pushing = true;
     if (!job?.act) return false;
     if (job.sec) this.hold = { key: job.key, sec: 0, need: job.sec, label: job.label.replace(/^Hold to /, '') };
     else {
@@ -200,8 +204,26 @@ export abstract class RobberyBase<S, A extends { do: string }, H extends HostedH
   prompt(me: AgentState): string | null {
     const job = this.job(me);
     if (!job) return null;
+    if (job.push) return `${job.label}. ${this.pushing ? 'Let go of [E] to cool it' : 'Hold [E] to push it'}`;
     if (this.hold) return `${job.label.replace(/^Hold to (\w)/, (_, c: string) => c.toUpperCase())}… keep holding [E]`;
     return job.act ? `[E] ${job.label}` : job.label;
+  }
+
+  /** Leaning on the drill (sim/drillPush.ts), and when that was last said */
+  pushing = false;
+  private pushSec = 0;
+  private stepPush(me: AgentState, held: boolean, dt: number): void {
+    if (!this.pushing) return;
+    this.pushing = held && Boolean(this.job(me)?.push);
+    if (this.pushing && (this.pushSec -= dt) > 0) return;
+    this.pushSec = this.pushing ? DrillPush.SAY_SEC : 0;
+    this.ask({ do: 'push', value: this.pushing ? 1 : 0 } as unknown as A);
+  }
+
+  /** How hot the drill in front of them is */
+  gauge(me: AgentState): ReturnType<typeof drillGauge> {
+    const { drill } = this.state;
+    return drill?.heat !== undefined && (this.pushing || this.job(me)?.push) ? drillGauge(drill) : null;
   }
 
   /** The job [E] is held on, for the ring */
@@ -217,6 +239,7 @@ export abstract class RobberyBase<S, A extends { do: string }, H extends HostedH
   }
 
   protected stepHold(me: AgentState, held: boolean, dt: number): void {
+    this.stepPush(me, held, dt);
     if (!this.hold) return;
     const job = this.job(me);
     if (!held || !job?.act || job.key !== this.hold.key) {

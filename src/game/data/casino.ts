@@ -197,6 +197,7 @@ const heistNodes: Record<string, SiteNode> = {
   // the alarm panel, on the wall of the security hub or just inside the service door
   alarm_security: node(-10.2, 0.83, Math.PI, UPPER + 1.5),
   alarm_back: node(-16.62, -9.7, Math.PI / 2, 1.5),
+  breaker: node(-10.2, -10.62, 0, 1.5),
   // the way in that is chained today
   chain_side: node(SIDE_DOOR_X, 11, 0),
   chain_back: node(SERVICE_DOOR_X, -11, Math.PI),
