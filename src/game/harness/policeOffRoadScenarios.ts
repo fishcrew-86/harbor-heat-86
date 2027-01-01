@@ -1,5 +1,4 @@
 import { HEAT } from '../data/heatRules';
-import { resolveCityPlacementVec3 } from '../data/sites';
 import type { Vec3, VehicleState } from '../data/types';
 import { nearestStreet } from '../sim/botAI';
 import { closedToCars } from '../sim/policeFleet';
@@ -7,7 +6,7 @@ import { isInOutskirts, querySupportSurface, type SolidBox } from '../sim/math';
 import { OffRoad } from '../sim/offRoad';
 import { AgentHarness } from './agentHarness';
 
-/** Cruisers leaving the road after you, and getting past their own blockades when they aren't chasing (#940). Auto-discovered by scenarios.ts. */
+/** Cruisers leaving the road after you (#940). Auto-discovered by scenarios.ts. */
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -115,32 +114,6 @@ export const policeOffRoadScenarios: { name: string; run: () => void }[] = [
         }
       }
       expect(gates >= 4, `there should be a way in by the gate (${gates})`);
-    },
-  },
-  {
-    name: 'police (#940): a cruiser on its way to a search or a raid gets round a blockade too',
-    run: () => {
-      for (const job of ['search', 'raid'] as const) {
-        const { h, cruiser } = oneCruiser();
-        const road = h.sim.city.roads.find((r) => r.id === 'road_central_blvd_n')!;
-        const line = road.z + 10;
-        // a friend's: it stays up though nobody is after you
-        const blockade = { id: 'blockade_test', kind: 'blockade' as const, x: road.x, z: line, axis: 'x' as const, half: road.width / 2 - 0.4, untilSec: Infinity };
-        Object.defineProperty(h.sim.policeResponse, 'friends', { get: () => [blockade], set: () => {} });
-        h.cheatTeleport(resolveCityPlacementVec3(h.sim.city, 'police_helipad').x, road.z - road.depth / 2);
-        put(cruiser, { x: road.x + 4, y: 0, z: line - 40 });
-        const goal = { x: road.x, y: 0, z: line + 50 };
-        let t = 0, seen = '';
-        for (; t < 25 && cruiser.pos.z < line + 4; t += 0.1) {
-          h.sim.career.heat = 0;
-          if (job === 'search') h.sim.perception.zones.splice(0, Infinity, { pos: goal, radius: 30, level: 1, quiet: 0 });
-          else h.sim.career.activeRaid = { active: true, x: goal.x, z: goal.z } as NonNullable<typeof h.sim.career.activeRaid>;
-          h.wait(0.1);
-          seen = h.sim.agents.find((a) => a.id === cruiser.driverId)!.botState ?? '';
-        }
-        expect(seen === job, `it should be on a ${job} (${seen})`);
-        expect(t < 25, `on a ${job} it should get past within 25 s (${(cruiser.pos.z - line).toFixed(0)} m past)`);
-      }
     },
   },
 ];

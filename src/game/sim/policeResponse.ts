@@ -1,3 +1,4 @@
+import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { HEAT, POLICE_TACTICS as T } from '../data/heatRules';
 import { ALL_FLAT, wheelSpot } from './flatTyres';
 import type { AgentState, CityConfig, RoadDef, VehicleState, Vec3 } from '../data/types';
@@ -70,19 +71,30 @@ const PASS_CUT_M = 12;
 
 type Point = Pick<Vec3, 'x' | 'z'>;
 
+/** Ground this far above or below the road (m) is a bank or a drop, not a way round */
+const PASS_STEP_M = 0.6;
+
 /** The lanes past a barrier, one round each end that has room for a car: how far they are from its middle, along it */
-export function lanesRound(r: Pick<Roadblock, 'x' | 'z' | 'axis' | 'half'>, walls: readonly SolidBox[]): number[] {
+export function lanesRound(r: Pick<Roadblock, 'x' | 'z' | 'axis' | 'half'>, walls: readonly SolidBox[], terrain?: Heightfield): number[] {
   const mid = r.axis === 'x' ? r.x : r.z, line = r.axis === 'x' ? r.z : r.x;
   const near = walls.flatMap((b) => {
     const [from, to, before, after] = r.axis === 'x' ? [b.minX, b.maxX, b.minZ, b.maxZ] : [b.minZ, b.maxZ, b.minX, b.maxX];
     return b.maxY > 0.4 && b.minY < 2 && after > line - PASS_ALONG_M && before < line + PASS_ALONG_M ? [{ from: from - mid, to: to - mid, gap: Math.max(before - line, line - after) }] : [];
   });
+  /** The road's own height all the way past, across the width of a car */
+  const level = (lane: number) => {
+    if (!terrain) return true;
+    const y = (across: number, along: number) => sampleHeightfield(terrain, r.axis === 'x' ? mid + across : line + along, r.axis === 'x' ? line + along : mid + across)?.y ?? 0;
+    const road = y(0, 0);
+    return [-PASS_ALONG_M, -PASS_ALONG_M / 2, 0, PASS_ALONG_M / 2, PASS_ALONG_M].every((along) =>
+      [lane - PASS_HALF_M, lane, lane + PASS_HALF_M].every((across) => Math.abs(y(across, along) - road) <= PASS_STEP_M));
+  };
   return [1, -1].flatMap((side) => {
     for (let d = r.half + PASS_CLEAR_M; d <= r.half + PASS_WIDE_M; d += 0.4) {
       const inner = side * (r.half - 1), lane = side * d;
       if (!near.some((b) => (b.to > lane - PASS_HALF_M && b.from < lane + PASS_HALF_M)
         // nor may anything stand where it crosses over from the road
-        || (b.gap > PASS_CROSS_M[0] && b.gap < PASS_CROSS_M[1] && b.to > Math.min(inner, lane) && b.from < Math.max(inner, lane)))) return [lane];
+        || (b.gap > PASS_CROSS_M[0] && b.gap < PASS_CROSS_M[1] && b.to > Math.min(inner, lane) && b.from < Math.max(inner, lane))) && level(lane)) return [lane];
     }
     return [];
   });
@@ -183,7 +195,7 @@ export class PoliceResponse {
         return Math.abs(across) < sp.half + 2 && Math.abs(along) < 6;
       });
       // ...or a blockade where their own cruisers couldn't get round it
-      if (kind && spot && clear(spot) && (kind === 'spikes' || lanesRound(spot, walls()).length) && !this.all.some((r) => flat(r, spot) < 20)) {
+      if (kind && spot && clear(spot) && (kind === 'spikes' || lanesRound(spot, walls(), city.terrain).length) && !this.all.some((r) => flat(r, spot) < 20)) {
         this.roadblocks.push({ id: `${kind}_${++this.seq}`, kind, ...spot, untilSec: nowSec + T.roadblockSec });
         this.nextDeploySec = nowSec + T.deployEverySec;
         events.push({ text: kind === 'spikes' ? 'SPIKE STRIP AHEAD!' : 'POLICE BLOCKADE AHEAD!', tone: 'alert' });
@@ -207,6 +219,11 @@ export class PoliceResponse {
     return events;
   }
 
+  /** This cruiser is on its way round a blockade, so it isn't held short of it */
+  public isPassing(carId: string): boolean {
+    return [...this.passing.keys()].some((k) => k.startsWith(`${carId} `));
+  }
+
   /** Blockade barriers, as walls for cars and people */
   public colliders(): SolidBox[] {
     return this.all.filter((r) => r.kind === 'blockade').map((r) => {
@@ -225,11 +242,6 @@ export class PoliceResponse {
       }
     }
     return out;
-  }
-
-  /** Is this cruiser on its way round the end of a blockade? */
-  public goingRound(v: VehicleState): boolean {
-    return [...this.passing.keys()].some((key) => key.startsWith(`${v.id} `));
   }
 
   /** A bot driver heading for a blockade brakes and stops a car's length short of it, instead of nosing into it */
@@ -255,7 +267,7 @@ export class PoliceResponse {
    * A cruiser whose way (the points it drives through) crosses a blockade goes round the end of it instead (#47): first
    * beside the end, then straight past. Null when nothing is in its way.
    */
-  public wayRound(v: VehicleState, way: readonly Point[], walls: () => readonly SolidBox[]): { aim: Point; speed: number; back?: boolean; wide?: boolean } | null {
+  public wayRound(v: VehicleState, way: readonly Point[], walls: () => readonly SolidBox[], terrain?: Heightfield): { aim: Point; speed: number; back?: boolean; wide?: boolean } | null {
     for (const r of this.all) {
       if (r.kind !== 'blockade') continue;
       // along: distance to the barrier line, positive ahead of it on the side the cruiser is on; across: from its middle
@@ -287,7 +299,7 @@ export class PoliceResponse {
       if (lane === undefined) {
         const taken = (l: number) => Number([...this.passing].some(([k, x]) => x === l && k.endsWith(` ${r.id}`)));
         // The nearer one, unless another cruiser is on its way through it and the other is free
-        [lane] = lanesRound(r, walls()).sort((a, b) => taken(a) - taken(b) || Math.abs(me.across - a) - Math.abs(me.across - b));
+        [lane] = lanesRound(r, walls(), terrain).sort((a, b) => taken(a) - taken(b) || Math.abs(me.across - a) - Math.abs(me.across - b));
         if (lane === undefined) continue; // walled in on both sides: it waits like any other car
         this.passing.set(key, lane);
       }

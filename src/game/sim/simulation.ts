@@ -4091,7 +4091,7 @@ export class GameSimulation {
             (hunt ? null : this.policeResponse.pursuitGoal(v, this.getLocalVehicle(), this.career.heat, this.elapsedSec)) ?? this.perception.tracked?.pos, // no PIT while they hunt you in the tunnels
             Math.abs(this.getLocalVehicle()?.speed ?? Math.hypot(local.vel.x, local.vel.z)),
             hunt,
-            (way) => this.policeResponse.wayRound(v, way, () => this.besideRoad()),
+            (way) => this.policeResponse.wayRound(v, way, () => this.besideRoad(), this.city.terrain),
             country
           );
           if (patrol && bot.botState === 'patrol') {
@@ -4108,7 +4108,7 @@ export class GameSimulation {
           if (cmd && this.apart(v.pos, local.pos) > 10) cmd = unwedge(v, cmd, dt);
             const extraWalls = bot.isFleetDriver ? [] : closedTo(v, noCars);
             const walls = extraWalls.length > 0 ? joinSolids(activeColliders, extraWalls) : activeColliders;
-            if (cmd) stepVehiclePhysics(v, bot.botState === 'police_pursuit' || this.policeResponse.goingRound(v) ? cmd : this.policeResponse.holdShort(v, cmd), this.city, walls, dt, false);
+            if (cmd) stepVehiclePhysics(v, bot.botState === 'police_pursuit' || (bot.isPolice && this.policeResponse.isPassing(v.id)) ? cmd : this.policeResponse.holdShort(v, cmd), this.city, walls, dt, false);
         }
       } else if (!sleeping) {
         stepVehiclePhysics(

@@ -31,6 +31,8 @@ export class OffRoad {
   private goal: Vec3 | null = null;
   private mid: Point = { x: 0, z: 0 };
   private atSec = -Infinity;
+  /** The goal is in a building, where no car goes */
+  public indoors = false;
   /** from each square: metres left to the goal, and the next square on the way */
   private left = new Float64Array(WIDE * WIDE);
   private next = new Int32Array(WIDE * WIDE);
@@ -41,13 +43,16 @@ export class OffRoad {
   public aimFor(city: CityConfig, goal: Vec3, walls: () => readonly SolidBox[], nowSec: number): void {
     const moved = this.goal ? Math.hypot(goal.x - this.goal.x, goal.z - this.goal.z) + Math.abs(goal.y - this.goal.y) : Infinity;
     const since = nowSec - this.atSec;
-    if (moved < MOVED_M || (since >= 0 && since < AGAIN_SEC)) return;
+    // out of a door counts at once: they come on again
+    if (moved < (this.indoors ? 1 : MOVED_M) || (since >= 0 && since < AGAIN_SEC)) return;
     this.goal = { ...goal };
     this.atSec = nowSec;
     this.exits.clear();
     // the squares lie still on the map, so a gap a car got in by is a gap it gets out by
     this.mid = { x: Math.round(goal.x / CELL) * CELL, z: Math.round(goal.z / CELL) * CELL };
-    this.search(city, goal.y, this.mid, walls());
+    const boxes = walls();
+    this.indoors = boxes.some((b) => b.id.startsWith('no_cars_') && goal.x > b.minX && goal.x < b.maxX && goal.z > b.minZ && goal.z < b.maxZ && goal.y > b.minY - 1 && goal.y < b.maxY);
+    this.search(city, goal.y, this.mid, boxes);
   }
 
   private cell(p: Point): number {

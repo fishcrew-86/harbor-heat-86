@@ -211,6 +211,8 @@ export interface CrossCountry { field: OffRoad; back: WayBack; walls: () => read
 /** Somebody nearer a street's middle than this is on it (m) */
 const ON_STREET_M = 9;
 const OPEN_GROUND_SPEED = 13;
+/** With you in a building they wait this many squares (2.5 m) back, so you can still get out of the door */
+const CLEAR_OF_DOOR = 4;
 
 /** The way for a cruiser after somebody who left the road: over open ground once it is near, by road until then. Null: they are on a street, or out of reach. */
 function crossCountry(city: CityConfig, vehicle: VehicleState, goal: Vec3, { field, walls, nowSec }: CrossCountry, avoidBridgeIds: string[]): { route: Point[]; open: boolean } | null {
@@ -222,6 +224,7 @@ function crossCountry(city: CityConfig, vehicle: VehicleState, goal: Vec3, { fie
     // close, with nothing to go round: straight at them, as on the road
     const gap = Math.hypot(goal.x - vehicle.pos.x, goal.z - vehicle.pos.z);
     const long = way.reduce((sum, p, i) => (i ? sum + Math.hypot(p.x - way[i - 1].x, p.z - way[i - 1].z) : 0), 0);
+    if (field.indoors) return { route: way.slice(0, -CLEAR_OF_DOOR), open: true };
     return gap < 24 && long < gap * 1.15 ? null : { route: way, open: true };
   }
   const exit = field.exit(vehicle.id, vehicle.pos, () => streetPoints(city, goal, 90));
@@ -243,6 +246,7 @@ function followRoadGraphToward(
   const across = country && crossCountry(city, vehicle, goalPos, country, avoidBridgeIds);
   const direct = !across && Math.hypot(dx, dz) < 24 && sameLevel(city, vehicle.pos, goalPos);
   const route = across ? across.route : direct ? [goalPos] : roadRoute(city, vehicle.pos, goalPos, avoidBridgeIds);
+  if (!route.length) return { ...IDLE_CMD, throttle: vehicle.speed > 1 ? -1 : 0, handbrake: true };
   const round = wayRound?.(route);
   if (round) {
     if (round.back) return { ...IDLE_CMD, throttle: vehicle.speed < -5 ? 0 : -1, handbrake: false };
