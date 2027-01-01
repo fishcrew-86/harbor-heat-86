@@ -10,11 +10,12 @@ import type {
   Vec3,
 } from '../data/types';
 import { isBelowGround, sameLevel } from './belowGround';
-import { clamp, distXZ, isInOutskirts, normalizeAngle } from './math';
+import { clamp, distXZ, isInOutskirts, normalizeAngle, type SolidBox } from './math';
 import { findRoadPath, roadNodesById } from './pathfinding';
 import type { HuntGoal } from './tunnelHunt';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { TrafficBody } from './pedestrians';
+import type { OffRoad, WayBack } from './offRoad';
 
 export interface BotDriveCommand {
   throttle: number;
@@ -94,6 +95,17 @@ export function nearestStreet(city: CityConfig, pos: Point & { y?: number }) {
   return best;
 }
 
+/** Points every few metres along the streets within `reach` m of `pos` */
+function streetPoints(city: CityConfig, pos: Point, reach: number): Point[] {
+  const out: Point[] = [];
+  for (const { a, b, tunnel } of streetsOf(city)) {
+    if (tunnel || a.id > b.id || Math.min(a.x, b.x) > pos.x + reach || Math.max(a.x, b.x) < pos.x - reach || Math.min(a.z, b.z) > pos.z + reach || Math.max(a.z, b.z) < pos.z - reach) continue;
+    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 6));
+    for (let k = 0; k <= n; k++) out.push({ x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n });
+  }
+  return out;
+}
+
 /** How far along a-b the nearest point to `pos` is, 0..1 */
 function along(a: Point, b: Point, pos: Point): number {
   const dx = b.x - a.x, dz = b.z - a.z;
@@ -171,8 +183,21 @@ function aimPast(vehicle: VehicleState, aim: Point, traffic: readonly TrafficBod
   return { x: aim.x + uz * best, z: aim.z - ux * best };
 }
 
+/** A cruiser left standing off the road goes back to the street the way a car can (#940); null when it is on one */
+function backToStreet(city: CityConfig, vehicle: VehicleState, { back, walls, nowSec }: CrossCountry): BotDriveCommand | null {
+  const street = nearestStreet(city, vehicle.pos);
+  if (!street || Math.hypot(street.point.x - vehicle.pos.x, street.point.z - vehicle.pos.z) < ON_STREET_M) {
+    back.done(vehicle.id);
+    return null;
+  }
+  const way = back.from(vehicle.id, vehicle.pos, city, walls, () => streetPoints(city, vehicle.pos, 90), nowSec);
+  return way && steerToward(vehicle, aimAlong(way, vehicle.pos, 7), 8);
+}
+
 /** Back to a traffic lane after a chase or a search: by road, so a car across the canal takes the bridge (#485) */
-export function driveToLane(city: CityConfig, vehicle: VehicleState, lane: Point): BotDriveCommand {
+export function driveToLane(city: CityConfig, vehicle: VehicleState, lane: Point, country?: CrossCountry): BotDriveCommand {
+  const back = country && backToStreet(city, vehicle, country);
+  if (back) return back;
   if (Math.hypot(lane.x - vehicle.pos.x, lane.z - vehicle.pos.z) < 10) return steerToward(vehicle, lane, 6);
   const route = roadRoute(city, vehicle.pos, { x: lane.x, y: 0, z: lane.z });
   return steerToward(vehicle, aimAlong(route, vehicle.pos), 10);
@@ -180,6 +205,30 @@ export function driveToLane(city: CityConfig, vehicle: VehicleState, lane: Point
 
 /** Where to drive, and how fast, to get round a police blockade on the way there; null when there is none (policeResponse.ts) */
 export type WayRound = (way: readonly Point[]) => { aim: Point; speed: number; back?: boolean; wide?: boolean } | null;
+
+/** Finds the way over open ground for a cruiser (offRoad.ts), there and back, and the walls it goes round */
+export interface CrossCountry { field: OffRoad; back: WayBack; walls: () => readonly SolidBox[]; nowSec: number }
+/** Somebody nearer a street's middle than this is on it (m) */
+const ON_STREET_M = 9;
+const OPEN_GROUND_SPEED = 13;
+
+/** The way for a cruiser after somebody who left the road: over open ground once it is near, by road until then. Null: they are on a street, or out of reach. */
+function crossCountry(city: CityConfig, vehicle: VehicleState, goal: Vec3, { field, walls, nowSec }: CrossCountry, avoidBridgeIds: string[]): { route: Point[]; open: boolean } | null {
+  const street = nearestStreet(city, goal);
+  if (!street || Math.hypot(street.point.x - goal.x, street.point.z - goal.z) < ON_STREET_M) return null;
+  field.aimFor(city, goal, walls, nowSec);
+  // in a building: they wait on the street, so the yard you have to come out by stays clear
+  if (field.indoors) return null;
+  const way = field.way(vehicle.pos);
+  if (way) {
+    // close, with nothing to go round: straight at them, as on the road
+    const gap = Math.hypot(goal.x - vehicle.pos.x, goal.z - vehicle.pos.z);
+    const long = way.reduce((sum, p, i) => (i ? sum + Math.hypot(p.x - way[i - 1].x, p.z - way[i - 1].z) : 0), 0);
+    return gap < 24 && long < gap * 1.15 ? null : { route: way, open: true };
+  }
+  const exit = field.exit(vehicle.id, vehicle.pos, () => streetPoints(city, goal, 90));
+  return exit && { route: roadRoute(city, vehicle.pos, { ...exit, y: goal.y }, avoidBridgeIds), open: false };
+}
 
 function followRoadGraphToward(
   city: CityConfig,
@@ -189,11 +238,13 @@ function followRoadGraphToward(
   aggressive: boolean,
   avoidBridgeIds: string[],
   traffic: readonly TrafficBody[],
-  wayRound?: WayRound
+  wayRound?: WayRound,
+  country?: CrossCountry
 ): BotDriveCommand {
   const dx = Math.abs(goalPos.x - vehicle.pos.x), dz = Math.abs(goalPos.z - vehicle.pos.z);
-  const direct = Math.hypot(dx, dz) < 24 && sameLevel(city, vehicle.pos, goalPos);
-  const route = direct ? [goalPos] : roadRoute(city, vehicle.pos, goalPos, avoidBridgeIds);
+  const across = country && crossCountry(city, vehicle, goalPos, country, avoidBridgeIds);
+  const direct = !across && Math.hypot(dx, dz) < 24 && sameLevel(city, vehicle.pos, goalPos);
+  const route = across ? across.route : direct ? [goalPos] : roadRoute(city, vehicle.pos, goalPos, avoidBridgeIds);
   const round = wayRound?.(route);
   if (round) {
     if (round.back) return { ...IDLE_CMD, throttle: vehicle.speed < -5 ? 0 : -1, handbrake: false };
@@ -203,6 +254,14 @@ function followRoadGraphToward(
   }
   if (direct) {
     return backOff(vehicle, steerToward(vehicle, aimPast(vehicle, goalPos, traffic), desiredSpeed, aggressive), traffic);
+  }
+  if (across?.open) {
+    // a shorter look ahead than on the road, and slower the sharper it turns, so it follows the way round corners
+    const bend = aimAlong(route, vehicle.pos, 17);
+    const turn = Math.abs(normalizeAngle(Math.atan2(bend.x - vehicle.pos.x, bend.z - vehicle.pos.z) - vehicle.yaw));
+    const speed = Math.min(desiredSpeed, OPEN_GROUND_SPEED - 7 * clamp((turn - 0.2) / 0.8, 0, 1));
+    const cmd = backOff(vehicle, steerToward(vehicle, aimPast(vehicle, aimAlong(route, vehicle.pos, 7), traffic), speed, aggressive), traffic);
+    return vehicle.speed > speed + 1 ? { ...cmd, throttle: -1 } : cmd;
   }
   return backOff(vehicle, steerToward(vehicle, aimPast(vehicle, aimAlong(route, vehicle.pos), traffic), desiredSpeed, aggressive), traffic);
 }
@@ -238,7 +297,9 @@ export function computeBotVehicleInput(
   suspectSpeed = Infinity,
   /** Where this car goes while the one they chase is in the tunnels (tunnelHunt.ts) */
   hunt?: HuntGoal,
-  wayRound?: WayRound
+  wayRound?: WayRound,
+  /** Lets a cruiser leave the road after you (#940) */
+  country?: CrossCountry
 ): BotDriveCommand {
   if (!bot.alive || vehicle.disabled) return IDLE_CMD;
 
@@ -263,7 +324,7 @@ export function computeBotVehicleInput(
       const chaseSpeed = 20 + heat * 2.8;
       if (hunt?.wait && distXZ(vehicle.pos, hunt.pos) < 7) return IDLE_CMD;
       const goal = hunt?.pos ?? onStreet(city, lastSeen ?? localAgent.pos);
-      const cmd = followRoadGraphToward(city, vehicle, goal, chaseSpeed, heat >= HEAT.aggressive, [], traffic, wayRound);
+      const cmd = followRoadGraphToward(city, vehicle, goal, chaseSpeed, heat >= HEAT.aggressive, [], traffic, wayRound, hunt ? undefined : country);
       return suspectSpeed < ARREST.suspectSpeed && Math.abs(localAgent.pos.y - vehicle.pos.y) < 2.5 && distXZ(goal, localAgent.pos) < 3
         ? pullUp(vehicle, cmd, distXZ(vehicle.pos, goal)) : cmd;
     }
@@ -280,7 +341,10 @@ export function computeBotVehicleInput(
       // Keep a stable destination on approach. Sweep only inside the search area.
       const inside = distXZ(vehicle.pos, zone.pos) <= zone.radius;
       const node = nodes.length ? nodes[(unit + (inside ? sweep : 0)) % nodes.length] : undefined;
-      const goal = node ? { x: node.x, y: node.baseY ?? 0, z: node.z } : onStreet(city, zone.pos);
+      // the place itself is one of the points to look at, also when it is off the road (#940)
+      const look = deep ? undefined : country;
+      const spot = look && inside && (unit + sweep) % 3 === 0;
+      const goal = node && !spot ? { x: node.x, y: node.baseY ?? 0, z: node.z } : onStreet(city, zone.pos);
       // The road can end just outside the circle. Cross the last few metres
       // at low speed and hold there rather than routing back onto the street.
       if (!node && distXZ(vehicle.pos, goal) <= zone.radius + 12) {
@@ -293,12 +357,14 @@ export function computeBotVehicleInput(
       // Slow down to inspect each search point instead of overshooting it at pursuit speed.
       const gap = distXZ(vehicle.pos, goal);
       if (gap < 7 || (gap < 24 && vehicle.speed > 7)) return IDLE_CMD;
-      const cmd = followRoadGraphToward(city, vehicle, goal, 14, false, blockedBridgeIds, traffic, wayRound);
+      const cmd = followRoadGraphToward(city, vehicle, goal, 14, false, blockedBridgeIds, traffic, wayRound, spot ? look : undefined);
       return vehicle.speed > (inside ? 7 : 12) ? { ...cmd, throttle: 0 } : cmd;
     }
     bot.botState = 'patrol';
     vehicle.sirenActive = false;
     if (lanePatrol) return IDLE_CMD;
+    const back = country && backToStreet(city, vehicle, country);
+    if (back) return back;
     const cityNodes = city.roadGraph.filter((n) => n.zone === 'city' && !n.offPatrol);
     const idx = (Math.floor(elapsedSec / 11) + bot.id.charCodeAt(bot.id.length - 1)) % cityNodes.length;
     const wp = cityNodes[idx];
