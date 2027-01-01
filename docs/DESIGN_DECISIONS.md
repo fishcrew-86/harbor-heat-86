@@ -557,3 +557,21 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - Weather changes sight, sound and looks. It doesn't change driving.
 - **Rationale:** Repeat runs stay fresh without hiding information. A night that only punishes would teach players to wait it out.
 - **Considered Options:** events only (rejected: a storm over one building looks wrong); one town-wide roll that every job reacts to (rejected: touches every loop at once); surprises after the job starts as the main variety (rejected: less to plan around).
+
+---
+
+## ADR-039: The Connections Board (Unlocking Gear)
+- **Status:** Locked (#950)
+- **Decision:**
+  - The **Connections Board** is one side of a bigger Corkboard in the **Hideout**; the player's records are the other side. Everyone gets the board for free. Photos are joined by red string: each branch is a specialty or hustle, such as Burglar or Angler, and each photo is an item or upgrade. An item can be on more than one branch, and opening it once opens it everywhere. A branch appears once it has enough to unlock. Visiting friends can see it.
+  - **Photos open along the string.** When a branch is finished, its string keeps going to gear from other branches, chosen by hand with what suits that hustle first. A player can keep playing their way and still reach the rest.
+  - **Pay to open.** One fee in **Clean Cash** unlocks the right to buy an item, at the laptop, a shop or a dealership. Each copy still has its own price. There are no tasks to complete. Shops show locked items with a padlock.
+  - **Nearly everything is locked.** Always on sale: one starter item per hustle, decor and furniture, ammo, healing, and property. The free Crew Sedan and box truck stay (ADR-028). Of the other vehicles, only the high-end and most useful in each class are locked.
+  - **Every hustle can be started and earns money with nothing unlocked,** and no branch needs another branch (ADR-002).
+  - **Unlocks are permanent and personal.** They are never raided, seized or wiped. Anything a player already owns counts as unlocked.
+  - **Locks are on buying, never on using.** A locked item can also come from a friend, from loot or theft, or from the **Dealer**.
+  - **The Dealer** comes to town on three days of each in-game week, in a new spot each time, and sells 3 or 4 locked items at three times the price. The mix changes each visit and is the same for everyone, with limited copies. They text players that they are in town; on the spread-out map the text names the district. Their vehicle can't be mistaken for the fence van (ADR-017).
+  - A specialty (ADR-009) opens one photo in its branch for free.
+  - Upgrades improve handling or convenience, not gun damage.
+- **Rationale:** Most gear is limited only by its price today, so there is little to work towards between purchases. An unlock is a goal that losing the item can't take away. The other ways in keep a solo player or a late joiner from being stuck. The ideas come from an analysis of ROB RUN's research tree, linked in #950.
+- **Considered Options:** a page on the laptop (rejected: one more menu); blueprints found in heists as the main way (rejected: depends on luck and pushes everyone towards heists); a choice of paying or doing a task (rejected: the crew wants paying only); locking only new items (rejected: too little to work towards); weekly wipes and locks based on where you live, as in ROB RUN (rejected: the town is persistent, and both are its players' main complaints).

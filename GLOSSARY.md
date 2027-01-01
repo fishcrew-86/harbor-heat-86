@@ -100,6 +100,10 @@ _Avoid_: Knocked down, downed, dying
 The hidden man in the tunnels who opens locked crates for a fee.
 _Avoid_: Decrypter, locksmith
 
+**Dealer**:
+The visitor who comes to town on some days and sells gear still locked on a player's **Connections Board**, at a high price.
+_Avoid_: Fence, dealership, shady dealer
+
 **Front Raid**:
 A police raid on one of a player's **Fronts**: officers walk in and work on the safe to seize the Dirty Cash not yet laundered. Taking the officers down, or emptying the safe and getting away, beats it.
 _Avoid_: Raid (on its own)
@@ -206,6 +210,10 @@ _Avoid_: Spawn garage, starter unit
 **For Sale Keypad**:
 The exterior sign and keypad on an unowned **Hideout** where a player visits in person to inspect its tier, **Power Limit**, and **Hidden Storage** before buying.
 _Avoid_: Real estate terminal, property menu
+
+**Connections Board**:
+The side of a **Hideout**'s Corkboard where a player pays **Clean Cash** to unlock the right to buy gear and upgrades, one branch per specialty or hustle.
+_Avoid_: Research tree, tech tree, skill tree
 
 **Hidden Safe**:
 The concealed compartment in a Tier 1 or Tier 2 **Hideout** that acts as **Hidden Storage**. Items stored inside are inactive and cannot run while hidden.
