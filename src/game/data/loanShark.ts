@@ -1,2 +1,2 @@
-/** Half the loan shark's office's width, and how far its side walls come out from the back wall (#317) */
-export const LOAN_OFFICE = { half: 2.6, deep: 3.4 };
+/** The loan shark's desk on the sixth floor of Metro Telephone, in the building's own metres (#317, #945) */
+export const LOAN_DESK = { x: 0, z: -7.9, y: 17.5 };

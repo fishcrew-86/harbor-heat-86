@@ -1,4 +1,4 @@
-import { FLATS_STAIR } from '../data/apexPawn';
+import { FLATS_DOOR } from '../data/apexPawn';
 import * as THREE from 'three';
 import type { BuildingDef, CityConfig } from '../data/types';
 import { DOOR_W } from '../data/walkIns';
@@ -113,12 +113,12 @@ function shopfront(b: BuildingDef): THREE.Group {
   return g;
 }
 
-/** The way up to the flats: a door for the residents, their bells and letterboxes, and the names on a lit board */
+/** The way up to the flats: a surround for the residents' door (sim/doors.ts hangs it), their bells and letterboxes, and the names on a lit board */
 function flatsDoor(b: BuildingDef): THREE.Group {
   const g = wallFrame(b, 0);
   const kit = createInteriorKit(g);
   const { std, glow, box, cyl } = kit;
-  const x = 4.4;
+  const x = -FLATS_DOOR.at;
   const [stone, teal, brass, dark, steel] = [std(0xd8cdb4, 0.9), std(0x24606a, 0.6), std(GOLD, 0.45, 0.3), std(0x24262a, 0.7), std(0x9aa2a4, 0.5, 0.4)];
   const pane = glow(0xffe0a0, 0xffc870, 0.25, 0.6);
   box(stone, 2.5, 0.12, 0.34, x, 0.06, 0.17);
@@ -127,15 +127,8 @@ function flatsDoor(b: BuildingDef): THREE.Group {
     box(stone, 0.44, 0.24, 0.26, x + s * 0.98, 0.12, 0.13);
   }
   box(stone, 2.5, 0.3, 0.28, x, 3, 0.14);
-  box(dark, 1.62, 2.78, 0.06, x, 1.45, 0.03);
-  box(teal, 1.36, 2.12, 0.08, x, 1.18, 0.07);
-  for (const s of [-1, 1]) {
-    box(pane, 0.44, 1.02, 0.02, x + s * 0.31, 1.62, 0.115);
-    box(dark, 0.5, 0.56, 0.02, x + s * 0.31, 0.6, 0.112);
-  }
-  box(teal, 0.08, 1.06, 0.03, x, 1.62, 0.12);
-  box(pane, 1.36, 0.36, 0.03, x, 2.52, 0.075);
-  cyl(brass, 0.03, 0.5, x + 0.1, 1.15, 0.16, 'y', 8);
+  box(dark, 1.62, 0.55, 0.06, x, FLATS_DOOR.height + 0.275, 0.03);
+  box(pane, 1.36, 0.36, 0.03, x, 2.58, 0.075);
   // the canopy and its lamp
   const canopy = box(teal, 2.7, 0.12, 0.95, x, 3.24, 0.48);
   canopy.castShadow = true;
@@ -194,18 +187,6 @@ export function dressApexPawn(city: CityConfig): THREE.Group {
     inside.add(wall);
   }
   root.add(inside);
-  // on the stairwell behind the flats' door, facing into the shop: its other door, shut, and where it goes
-  const wall = city.props.find((p) => p.id === `wi_${b.id}_wall_0_0`)!; // the stairwell's, along the front of the shop
-  const inner = new THREE.Group();
-  inner.position.set(b.x + 4.4, b.baseY, wall.z - wall.depth / 2 - 0.1); // proud of the wall's panelling and what hangs on it
-  inner.rotation.y = Math.PI;
-  const kit = createInteriorKit(inner);
-  const [teal, frame, brass] = [kit.std(0x24606a, 0.6), kit.std(0x4a3324, 0.8), kit.std(GOLD, 0.45, 0.3)];
-  kit.box(frame, 1.16, 2.36, 0.12, 0, 1.18, -0.02);
-  kit.box(teal, 1, 2.14, 0.04, 0, 1.07, 0.045);
-  kit.box(brass, 0.05, 0.16, 0.05, 0.36, 1.05, 0.08);
-  lettered(kit, inner, words('#12282c', [['TECH FLATS', '#8ff0e4', 0.4, 0.48], ['RESIDENTS ONLY', '#e8dcc0', 0.24, 0.84]], 'Arial'), 1.5, 0.5, 0, 2.6, 0.02, [0.5, 0.7]);
-  root.add(inner);
   return root;
 }
 

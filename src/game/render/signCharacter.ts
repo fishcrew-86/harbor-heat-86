@@ -347,6 +347,7 @@ export function buildExitBridgeGantry(
   const isWest = br.id.includes('west');
   const isEast = br.id.includes('east');
   const watchGeos: THREE.BufferGeometry[] = [];
+  const steel = watchMat.clone();
   const watchMatrix = new THREE.Matrix4();
   const addWatch = (geo: THREE.BufferGeometry, x: number, y: number, z: number, rz = 0) => {
     watchMatrix.makeRotationZ(rz).setPosition(x, y, z);
@@ -440,10 +441,17 @@ export function buildExitBridgeGantry(
   const mergedWatch = mergeGeometries(watchGeos, false);
   for (const geo of watchGeos) geo.dispose();
   if (mergedWatch) {
-    const watchMesh = new THREE.Mesh(mergedWatch, watchMat);
+    const watchMesh = new THREE.Mesh(mergedWatch, steel);
     watchMesh.castShadow = true;
     watchMesh.receiveShadow = true;
     group.add(watchMesh);
+  }
+
+  // police lamps on the towers show the curfew watch; the frame itself stays bare steel (#945)
+  for (const side of [-1, 1]) {
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.34, 0.5), watchMat);
+    lamp.position.set(br.x + side * hw, gantryH + 1.75, gz);
+    group.add(lamp);
   }
 
   // Bright Glowing Status Light Bar (Green = Open, Flashing Red = Blocked!)

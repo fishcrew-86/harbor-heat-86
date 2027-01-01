@@ -74,7 +74,7 @@ export function loanSharkPoint(city: CityConfig): Point {
   const { x, z } = resolveCityPlacementVec3(city, 'loan_shark');
   return { label: 'Loan Shark', x, z };
 }
-const loanSharkShop = (city: CityConfig) => city.frontBusinesses.find((f) => f.buildingId === city.placements.loan_shark.siteId)?.name ?? 'the Mezzanine';
+const loanSharkShop = (city: CityConfig) => city.frontBusinesses.find((f) => f.buildingId === city.placements.loan_shark.siteId)?.name ?? 'Metro Telephone, 6th floor';
 
 export function journal(s: SimSnapshot, city: CityConfig) {
   const entries: { title: string; detail: string; point?: Point; tip?: boolean; cancel?: string; cost?: number }[] = [];
@@ -434,7 +434,7 @@ export class BurnerPhone {
       body = [['Clean Cash', c.cleanCash], ['Bank', c.bankCash], ['Dirty Cash', c.dirtyCash],
         // the rest only while there is something in it
         ...[['Cash Stash', c.hideoutDirtyCash], ['Hidden Safe', c.safeDirtyCash], ['Being laundered', cashInFrontSafes(c)], ['Loan Shark Debt', c.loanSharkDebt]].filter(([, n]) => Number(n) > 0)].map(([label, n]) => `<div class="bp-row">${label}<b class="${n ? WALLET_COLOR[label as string] ?? '' : 'bp-none'}">${money(Number(n))}</b></div>`).join('')
-        + (c.loanSharkDebt ? `<p>Debt grows ${Math.round(DEBT_DAILY_GROWTH * 100)}% a day. Pay at the back of ${text(loanSharkShop(this.city))}.</p><button data-action="shark">Show on map</button>` : '');
+        + (c.loanSharkDebt ? `<p>Debt grows ${Math.round(DEBT_DAILY_GROWTH * 100)}% a day. Pay at ${text(loanSharkShop(this.city))}.</p><button data-action="shark">Show on map</button>` : '');
     } else if (app === 'Heat') {
       const raidPct = Math.round(hideoutRaidChance(c) * 100);
       const memRows = formatNotorietyLines(c).filter((l) => l.value !== '—' && l.value !== '0').map((l) => `<div class="bp-row">${text(l.label)}<b>${text(l.value)}</b></div>`).join('');

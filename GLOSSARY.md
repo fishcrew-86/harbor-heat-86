@@ -29,7 +29,7 @@ A business a player owns that is used for **Laundering**.
 _Avoid_: Front Shop, shell business
 
 **Loan Shark**:
-The lender in the back office of The Mezzanine, a lounge beside the Harbor Credit Bank, and the only person who takes payment of **Loan Shark Debt**.
+The lender at Harbor Loans, on the sixth floor of Metro Telephone, and the only person who takes payment of **Loan Shark Debt**.
 _Avoid_: Broker, lender
 
 **Loan Shark Debt**:

@@ -5,6 +5,7 @@ import { gpsPlaces } from '../render/gpsMinimap';
 import { OPEN_GUARD_SEC } from '../sim/itemScreens';
 import { AgentHarness } from './agentHarness';
 import { withSavedCareer } from './saveFixture';
+import { visitLoanShark } from './upperFloorScenarios';
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -17,7 +18,7 @@ const screen = (h: AgentHarness) => h.sim.getSnapshot().screen;
 
 export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
   {
-    name: 'loan shark (#317): pin it from the phone, walk there across town, go in off the street and pay part at the desk',
+    name: 'loan shark (#317): pin it from the phone, walk there across town, ride up and pay part at the desk',
     run: (h) => {
       const { city } = h.sim;
       owe(h, 4200, 1000, 700);
@@ -28,10 +29,11 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       expect(pin?.label === 'Loan Shark' && pin.x === desk.x && pin.z === desk.z, 'the phone should pin the desk');
 
       if (h.sim.getLocalVehicle()) h.press('enter_exit'); // on foot: driving through town risks a bust on the way
-      const trip = h.goto('loan_shark', { timeoutSec: 240 });
+      const trip = h.goto('loan_shark', { timeoutSec: 240 }); // as far as the lobby: the autopilot doesn't ride elevators
       const me = h.sim.getLocalAgent();
       expect(trip.status === 'arrived', `should walk there and in: ${JSON.stringify(trip)}`);
-      expect(me.insideBuildingId === city.placements.loan_shark.siteId, `should be inside the lounge, not ${me.insideBuildingId}`);
+      visitLoanShark(h);
+      expect(me.insideBuildingId === city.placements.loan_shark.siteId, `should be inside Metro Telephone, not ${me.insideBuildingId}`);
       expect(h.observe().prompt?.includes('you owe $4,200'), `prompt: ${h.observe().prompt}`);
 
       owe(h, 4200, 1000, 700);
@@ -98,13 +100,11 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       }
       h.sim.screens.close();
       const inReach = () => h.sim.screens.stations(h.sim.getLocalAgent()).some((s) => s.id === 'loan_shark');
-      // the lounge's door is south, and the office at its north end
-      h.cheatTeleport(shop.x, shop.z + shop.depth / 2 + 2);
+      // the door is north, and the desk six floors over it
+      h.cheatTeleport(shop.x, shop.z - shop.depth / 2 - 2);
       expect(!inReach(), 'not from the street');
-      h.cheatTeleport(desk.x, shop.z - shop.depth / 2 - 1);
-      expect(!inReach(), 'not through the back wall');
-      h.cheatTeleport(shop.x, shop.z + shop.depth / 2 - 2);
-      expect(h.sim.getLocalAgent().insideBuildingId === shop.id && !inReach(), 'not from the shop door');
+      h.cheatTeleport(desk.x, desk.z);
+      expect(h.sim.getLocalAgent().insideBuildingId === shop.id && !inReach(), 'not from the lobby underneath');
 
       h.cheatStation('loan_shark');
       const me = h.sim.getLocalAgent();

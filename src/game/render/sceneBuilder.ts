@@ -21,7 +21,8 @@ import { dressSynchemLab } from './synchemLabInterior';
 import { dressCreditTower, dressCreditTowerTop } from './creditTowerInterior';
 import { towerOf } from '../data/towers';
 import { ceilingOf, walkInOf } from '../data/walkIns';
-import { dressWalkIn } from './walkInInterior';
+import { dressUpperFloor, dressWalkIn } from './walkInInterior';
+import { upperFloorOf } from '../data/upperFloors';
 import { dressTower, dressTowerTop } from './towerInterior';
 import { holdStill } from './nearDetail';
 import { dressHideoutAreas, isDressedHideoutProp, type HideoutDressing } from './hideoutAreaDressing';
@@ -730,6 +731,8 @@ function createBuildingMesh(b: BuildingDef, city: CityConfig, interiorVolumes: I
   const from = walkIn ? ceilingOf(b) + 0.05 : 0;
   if (walkIn) {
     dressWalkIn(group, b, walkIn);
+    const upstairs = upperFloorOf(b.id);
+    if (upstairs) dressUpperFloor(group, b, upstairs);
     holdStill(group);
   }
   const bodyH = b.height - from;

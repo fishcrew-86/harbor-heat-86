@@ -16,7 +16,15 @@ import type { BuildingDef, CityConfig, DoorSide, PropDef } from './types';
 export type RoomKind = 'house' | 'shop' | 'pawn' | 'cafe' | 'office' | 'flats' | 'motel' | 'arcade' | 'cinema' | 'works' | 'store' | 'phone' | 'bath' | 'light' | 'club';
 export interface RoomLook { kind: RoomKind; wall: number; floor: [string, string]; boards?: boolean; wood: number; trim: number; seat: number; top: number; light: number }
 /** An inner wall along x or z, with gaps to walk through given as [from, to] */
-export interface InnerWall { along: 'x' | 'z'; at: number; from: number; to: number; gaps?: [number, number][] }
+export interface InnerWall {
+  along: 'x' | 'z'; at: number; from: number; to: number; gaps?: [number, number][];
+  /** How high the gaps are, where a doorway's usual height won't do: an elevator brings its own frame */
+  head?: number;
+  /** The side an elevator's cab is on, which the cab covers: nothing is hung there */
+  shaft?: 1 | -1;
+}
+/** An opening in an outside wall: from, to, sill and head */
+export type Opening = [from: number, to: number, sill: number, head: number];
 export interface WalkIn {
   id: string;
   door: DoorSide;
@@ -27,6 +35,11 @@ export interface WalkIn {
   lamps: [number, number][];
   /** A roll-up door for vehicles in the wall at local +x. Only for buildings with their street door to the north */
   bay?: { side: DoorSide; at: number; width: number; height: number };
+  /** A second street door, in the wall at local +x */
+  sideDoor?: { at: number; width: number; height: number };
+  /** A storey upstairs (upperFloors.ts): no street door, and windows only where it says */
+  indoors?: boolean;
+  windows?: { front?: Opening[]; rear?: Opening[]; left?: Opening[]; right?: Opening[] };
 }
 
 export const WALL_T = 0.3;
@@ -62,7 +75,7 @@ const walkIns = new Map<string, WalkIn>();
 export const walkInOf = (id: string): WalkIn | undefined => walkIns.get(id);
 export const allWalkIns = (): WalkIn[] => [...walkIns.values()];
 
-function furnish(spec: WalkIn, b: BuildingDef, city: CityConfig): { props: PropDef[]; stations: TowerStation[] } {
+export function furnish(spec: WalkIn, b: BuildingDef, city: CityConfig): { props: PropDef[]; stations: TowerStation[] } {
   const f = walkInFrame(spec.door, b);
   const props: PropDef[] = [];
   const stations: TowerStation[] = [];
@@ -103,12 +116,16 @@ export function addWalkIns(city: CityConfig): CityConfig {
     let spec: WalkIn = { id: b.id, door, ...(b.houseRoof ? housePlan(b.id, hw, hd) : { look: trade[1], ...trade[2](hw, hd, trade[3]) }) };
     spec.pieces = [...spec.pieces, ...fillOut(spec, hw, hd)];
     if (b.id === CHOP_ID) spec = withBay(spec, pieceSize);
-    const { bay } = spec;
+    const { bay, sideDoor } = spec;
     walkIns.set(b.id, spec);
     const made = furnish(spec, b, city);
     props.push(...made.props);
     for (const s of made.stations) if (!ALL_TOWER_STATIONS.some(({ id }) => id === s.id)) ALL_TOWER_STATIONS.push(s);
+    // the wall at local +x, and how far along it the door is in the map's own direction
+    const [sx, sz] = f.turned(1, 0), [ax, az] = f.turned(0, sideDoor?.at ?? 0);
+    const side: DoorSide = sx ? (sx > 0 ? 'east' : 'west') : sz > 0 ? 'south' : 'north';
     return { ...b, interior: { doorSide: spec.door, doorWidth: DOOR_W, doorHeight: DOOR_H, wallThickness: WALL_T, floorColor: 0x8b7355, role: 'front_shop', label: b.name.toUpperCase(), dressing: 'walk_in',
+      ...(sideDoor ? { additionalDoorSides: [side], doorOffsets: { [side]: sx ? az : ax }, doorSizes: { [side]: { width: sideDoor.width, height: sideDoor.height } } } : {}),
       ...(bay ? { additionalDoorSides: [bay.side], dockSide: bay.side, doorOffsets: { [bay.side]: bay.at }, doorSizes: { [bay.side]: { width: bay.width, height: bay.height } } } : {}) } };
   });
   return { ...city, buildings, props: [...city.props, ...props] };
