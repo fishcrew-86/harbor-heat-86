@@ -7,8 +7,8 @@ import type { Opening as WayOut, SealedBuilding } from './throughOpenings';
 
 /**
  * The Art Gallery's outside (#858): the shell modelled in art/baku/gallery.js, and the straight rooms' own walls inside it.
- * Everything is in the ground floor's local metres. The model's windows are one-sided, so from a room you look out
- * through them, and from the street you see glass with a plain lit room behind it.
+ * Everything is in the ground floor's local metres. The model's windows are one-sided: from a room nothing is drawn in
+ * them, and from the street a light tint.
  */
 type Key = keyof typeof GALLERY_VOLUMES;
 type Side = 'north' | 'south' | 'east' | 'west';
@@ -78,7 +78,7 @@ export function buildGalleryWalls(keys: Key[] = ['ground', 'first', 'second']): 
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Array((pos.length / 3) * 2).fill(0), 2));
   geometry.computeVertexNormals();
-  const mat = createInteriorKit(new THREE.Group()).glow(0xf0ede6, 0xfff0dc, 0.1, 0.2);
+  const mat = createInteriorKit(new THREE.Group()).glow(0xf0ede6, 0xffc680, 0.08, 0.48); // warm after dark: it is what the street sees through the glass
   mat.roughness = 0.9;
   mat.side = THREE.DoubleSide;
   const mesh = new THREE.Mesh(geometry, mat);
@@ -143,42 +143,9 @@ const LOOKS: Record<string, [color: number, light: number, day: number, night: n
   soffit_: [0xa97a50, 0xa97a50, 0.24, 0.7, 0.8],
   bronze: [0x5b4532, 0x000000, 0, 0, 0.45],
   sign_: [0x6b5138, 0xffdca8, 0, 0.9, 0.5],
-  room_: [0xb8a88e, 0xffd9a0, 0.25, 0.85, 0.9],
   lamp_: [0xffd9a0, 0xffd9a0, 0.4, 1.1, 0.8],
   glass_: [0x5f7c8a, 0x8fb4c8, 0.22, 0, 0.06],
 };
-
-/** The lit room behind the glass: bright under the ceiling, dimmer to the floor, with plain walls and openings further in */
-function roomLight(): THREE.DataTexture {
-  const w = 128, h = 32, data = new Uint8Array(w * h * 4);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const up = y / (h - 1), edge = (from: number, to: number) => Math.min(1, Math.max(0, Math.min(x - from, to - x) / 1.5));
-    const wall = 0.16 * edge(14, 58), opening = up < 0.72 ? 0.34 * edge(74, 92) : 0;
-    const light = (0.5 + 0.5 * up ** 1.4) * (1 - wall - opening);
-    data.set([light * 255, light * (0.9 + 0.1 * up) * 255, light * (0.8 + 0.2 * up) * 255, 255], (y * w + x) * 4);
-  }
-  const map = new THREE.DataTexture(data, w, h);
-  map.wrapS = THREE.RepeatWrapping;
-  map.magFilter = THREE.LinearFilter;
-  map.minFilter = THREE.LinearMipmapLinearFilter;
-  map.generateMipmaps = true;
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.needsUpdate = true;
-  return map;
-}
-
-/** Lays roomLight round the building: across by the angle from its middle, up by how high each pane's backing is */
-function roomUv(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
-  const g = geometry.index ? geometry.toNonIndexed() : geometry, p = g.getAttribute('position'), uv = new Float32Array(p.count * 2);
-  const REPEATS = 10;
-  for (let i = 0; i < p.count; i += 3) {
-    const ys = [0, 1, 2].map((k) => p.getY(i + k)), middle = (Math.min(...ys) + Math.max(...ys)) / 2;
-    const us = [0, 1, 2].map((k) => (Math.atan2(p.getX(i + k), p.getZ(i + k)) / (2 * Math.PI)) * REPEATS);
-    for (let k = 0; k < 3; k++) uv.set([us[k] < Math.max(...us) - REPEATS / 2 ? us[k] + REPEATS : us[k], ys[k] > middle ? 0.98 : 0.02], (i + k) * 2);
-  }
-  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  return g;
-}
 
 /** The model's meshes in the game's own materials; empty until it has loaded */
 export function buildGalleryShell(): THREE.Mesh[] {
@@ -188,16 +155,12 @@ export function buildGalleryShell(): THREE.Mesh[] {
     if (!(o instanceof THREE.Mesh)) return;
     const slot = (o.material as THREE.Material).name, look = LOOKS[slot];
     if (!look) throw new Error(`The gallery model has an unknown material, ${slot}`);
-    let geometry = (o.geometry as THREE.BufferGeometry).clone().applyMatrix4(o.matrixWorld);
+    const geometry = (o.geometry as THREE.BufferGeometry).clone().applyMatrix4(o.matrixWorld);
     geometry.deleteAttribute('tangent');
     const mat = kit.glow(look[0], look[1], look[2], look[3]);
     mat.roughness = look[4];
     if (slot === 'bronze' || slot === 'sign_') mat.metalness = 0.4;
-    if (slot === 'glass_') glowsAtNight(Object.assign(mat, { metalness: 0.25, transparent: true, depthWrite: false }), 'opacity', 0.8, 0.14);
-    if (slot === 'room_') {
-      geometry = roomUv(geometry);
-      mat.emissiveMap = roomLight();
-    }
+    if (slot === 'glass_') glowsAtNight(Object.assign(mat, { metalness: 0.25, transparent: true, depthWrite: false }), 'opacity', 0.28, 0.1);
     const mesh = new THREE.Mesh(geometry, mat);
     mesh.name = slot;
     mesh.castShadow = slot === 'lime' || slot === 'bronze' || slot === 'soffit_';

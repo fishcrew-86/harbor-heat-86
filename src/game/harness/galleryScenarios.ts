@@ -8,7 +8,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { isNavigableWater } from '../sim/boatPhysics';
 import { dressArtGallery, dressArtGalleryFirst, dressArtGallerySecond } from '../render/galleryInterior';
-import { buildGalleryShell, buildGalleryWalls, loadGalleryModel, useGalleryModel } from '../render/galleryShell';
+import { buildGalleryShell, buildGalleryWalls, gallerySightLines, loadGalleryModel, useGalleryModel } from '../render/galleryShell';
 import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
 import { perches, buildSolidColliders, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from '../sim/math';
 import { resolveRampSides, resolveStairRails } from '../sim/rampSides';
@@ -463,6 +463,51 @@ export const galleryScenarios: { name: string; run: (h: AgentHarness) => void | 
         if (hit) faults.push(`${hit.object.name} across the tower stair at ${hit.point.toArray().map((n) => n.toFixed(1))}`);
       }
       expect(!faults.length, `${faults.length} faults: ${faults.slice(0, 14).join('; ')}`);
+    },
+  },
+  {
+    name: 'gallery (#944): upstairs windows look out through clear glass, and only the great hall looks down at the canal',
+    run: async () => {
+      const data = readFileSync(new URL('../../assets/models/gallery.glb', import.meta.url));
+      const { scene } = await new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer, '');
+      useGalleryModel(scene);
+      const g = GALLERY_VOLUMES.ground, stone = new THREE.Group(), glass = new THREE.Group();
+      for (const m of buildGalleryShell()) {
+        if (m.name !== 'glass_') { stone.add(m); continue; }
+        (m.material as THREE.Material).side = THREE.DoubleSide; // the game draws no glass from inside
+        glass.add(m);
+      }
+      const ray = new THREE.Raycaster();
+      let windows = 0, down = 0;
+      for (const { corners, out } of gallerySightLines().openings) {
+        const [low, high] = [corners[0].y + 0.3, corners[2].y - 0.3], floor = low > GALLERY_Y.second ? GALLERY_Y.second : GALLERY_Y.first;
+        if (out.y || low < GALLERY_Y.first + 0.5 || low - floor < 0.5) continue; // the hatch, the ground floor and the doors
+        windows++;
+        if (floor === GALLERY_Y.second && out.z > 0.9) { // from across the canal, nothing but glass stands before the hall's windows
+          const middle = corners[0].clone().lerp(corners[2], 0.5).sub(new THREE.Vector3(g.x, 0, g.z));
+          ray.set(middle.clone().addScaledVector(out, 20), out.clone().negate());
+          ray.far = 19.5;
+          const wall = ray.intersectObject(stone, true)[0];
+          expect(!wall && ray.intersectObject(glass, true).length > 0, `the hall's big window is blocked by ${wall?.object.name ?? 'having no glass'}`);
+          ray.far = Infinity;
+        }
+        for (let i = 0; i <= 6; i++) for (const y of [low, (low + high) / 2, high]) {
+          const at = corners[0].clone().lerp(corners[1], 0.05 + (i / 6) * 0.9).setY(y);
+          for (const back of [0.5, 2]) for (const along of [-2, 2]) {
+            const eye = at.clone().addScaledVector(out, -back).setY(floor + 1.65);
+            eye.addScaledVector(corners[1].clone().sub(corners[0]).normalize(), along);
+            ray.set(eye.sub(new THREE.Vector3(g.x, 0, g.z)), at.clone().sub(new THREE.Vector3(g.x, 0, g.z)).sub(eye).normalize());
+            const hit = ray.intersectObject(stone, true)[0], pane = ray.intersectObject(glass, true)[0];
+            const closed = pane && (!hit || pane.distance < hit.distance) || hit && hit.point.y > floor && hit.point.y < floor + 5;
+            // the great hall's front hangs over the canal, with nothing under its big window
+            const pocket = floor === GALLERY_Y.second && out.z > 0.9 && y === low && (!hit || hit.point.y < floor && hit.object.name === 'lime');
+            if (pocket && !closed) { down++; continue; }
+            expect(closed, `out of the window at ${at.toArray().map((v) => v.toFixed(1))} from ${back} m back you see ${hit ? `${hit.object.name} at ${hit.point.y.toFixed(1)} m` : 'straight out'}`);
+          }
+        }
+      }
+      expect(windows === 8, `${windows} windows upstairs`);
+      expect(down > 20, `only ${down} looks down from the great hall reach the canal`);
     },
   },
   {

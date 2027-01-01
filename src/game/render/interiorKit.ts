@@ -2,6 +2,14 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { eraGrade, glowsAtNight } from './atmosphere';
 
+const LAMPLIGHT = new THREE.Color(0xffd09a);
+/** A copy of a room's material that looks lit by warm lamps after dark, and just as it was by day */
+export function warmAfterDark(material: THREE.MeshStandardMaterial, night = 0.3): THREE.MeshStandardMaterial {
+  const mat = material.clone();
+  mat.emissive.copy(mat.color).multiply(LAMPLIGHT);
+  return glowsAtNight(mat, 'emissiveIntensity', 0, night);
+}
+
 export type Draw = (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
 
 /** Joins a group's plain meshes that share a material, or just those of `only`: for what the city's static batches leave out (moving things, glass) */
