@@ -118,3 +118,8 @@ export const STYLES: Record<RoomKind, RoomStyle> = {
     framed: true, step: 2, overhead: ['fan', 'smoke'], windows: 'curtains', sign: 'neon',
   },
 };
+
+/** Which of a kind's finishes a building gets, from its id */
+export const finishPick = (id: string): number => id.length + Number(id.replace(/\D/g, ''));
+/** The floor drawn in a walk-in room */
+export const roomFloor = (id: string, kind: RoomKind) => STYLES[kind].floors[finishPick(id) % STYLES[kind].floors.length];
