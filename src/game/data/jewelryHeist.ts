@@ -14,6 +14,8 @@ export const GEM = {
   /** However the police get on, an abandoned store closes after this long */
   abandonedSec: 180,
   guardHealth: 100, holdUpRange: 5, surrenderSec: 4,
+  /** How far off a drill pushed to its limit is heard; left alone, nobody hears it behind the manager's door */
+  pushHeard: 20,
   pullSec: 4, shutSec: 3, seizeSec: 2,
 } as const;
 
@@ -32,6 +34,8 @@ export interface GemPlaces {
   cases: Vec3[];
   safe: Vec3 & { yaw: number };
   boxes: (Vec3 & { yaw: number })[];
+  /** The breaker box (#798), at eye height */
+  breaker: Vec3 & { yaw: number };
   walk: Walk;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
 }
@@ -54,6 +58,7 @@ export function gemPlaces(city: CityConfig): GemPlaces | null {
   return {
     cases: [0, 1, 2, 3, 4, 5].map((i) => at(`case_${i}`)),
     safe: at('safe'),
+    breaker: at('breaker'),
     boxes: BOX_SPOTS.map((spot) => at(`alarm_${spot}`)),
     walk,
     bounds: { minX: shell.x - shell.width / 2, maxX: shell.x + shell.width / 2, minZ: shell.z - shell.depth / 2, maxZ: shell.z + shell.depth / 2 },

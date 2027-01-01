@@ -1,5 +1,7 @@
 import { BOX_SPOTS, CASE_SIZE, GEM, GEM_ID, gemPlaces, type GemPlaces } from '../data/jewelryHeist';
 import { drillRates, partOf, type PartId } from '../data/benchParts';
+import { breakerLabel, BreakerWatch, type Breaker } from './breaker';
+import { DrillPush, drillSpeed, freeDrill, warmDrill } from './drillPush';
 import type { CityConfig, Vec3 } from '../data/types';
 import { compareStores } from '../../../server/storeRank';
 import { createBigScoreHeist, stepHeistEngine, triggerHeistDetection } from './heistEngine';
@@ -25,7 +27,7 @@ export interface StoreState {
   box: number;
   cases: { broken: boolean; small: boolean; tray: boolean }[];
   safe: { open: boolean; loot: boolean; /** Seconds drilled */ drilled: number; /** Where the drill still jams */ jams: number[] };
-  drill: { by: string; jammed: boolean; part?: PartId } | null;
+  drill: { by: string; jammed: boolean; part?: PartId; /** Pushed, and how hot it is (sim/drillPush.ts) */ push?: true; heat?: number } | null;
   alarm: AlarmWires & { /** Seconds the bell has rung */ rung: number };
   /** Loose loot inside or in the alley */
   bags: { id: number; value: number; pos: Vec3 }[];
@@ -37,6 +39,8 @@ export interface StoreState {
   empty: number;
   grants: StoreGrant[];
   nextGrant: number;
+  /** Left out until somebody has tripped it */
+  breaker?: Breaker;
   /** Friends have been in this one together for a while, so a newcomer's own robbery gives way to it */
   shared: boolean;
 }
@@ -56,7 +60,10 @@ export type StoreAct =
   | { do: 'bag'; i: number }
   | { do: 'cover' | 'tie'; npc: string }
   | { do: 'hurt'; npc: string; value: number }
-  | { do: 'noise'; pos: Vec3 };
+  | { do: 'noise'; pos: Vec3 }
+  /** Lean on the drill, or let go; trip the breaker */
+  | { do: 'push'; value: number }
+  | { do: 'flip' };
 
 /** A player as the store sees them */
 export interface StorePlayer {
@@ -111,6 +118,8 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
   readonly crew: StoreCrew;
   /** Set whenever something other than a running clock changed: time to tell the others */
   dirty = false;
+  private readonly push = new DrillPush();
+  private readonly breaker = new BreakerWatch();
 
   constructor(city: CityConfig, private readonly random: () => number) {
     this.places = gemPlaces(city);
@@ -293,8 +302,10 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
       }
       case 'fix':
         if (!s.drill?.jammed) return false;
-        s.drill.jammed = false;
+        freeDrill(s.drill);
         return true;
+      case 'push': return this.push.ask(s.drill, act.value > 0);
+      case 'flip': return !this.ringing && this.breaker.flip(s);
       case 'safe':
         if (!s.safe.open || !s.safe.loot) return false;
         s.safe.loot = false;
@@ -326,7 +337,8 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
   /** The clocks everyone runs, so the drill's screen and the countdown stay smooth between messages */
   private tick(dt: number): void {
     const s = this.state;
-    if (s.drill && !s.drill.jammed) s.safe.drilled = Math.min(s.safe.jams[0] ?? GEM.drillSec, s.safe.drilled + dt / drillRates(s.drill.part).time);
+    if (s.drill) warmDrill(s.drill, dt);
+    if (s.drill && !s.drill.jammed) s.safe.drilled = Math.min(s.safe.jams[0] ?? GEM.drillSec, s.safe.drilled + dt * drillSpeed(s.drill));
     stepJam(s.alarm, dt);
     if (this.ringing) s.alarm.rung += dt;
     if (s.closed > 0) s.closed = Math.max(0.01, s.closed - dt);
@@ -351,6 +363,9 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
       return false;
     }
     const { drill, safe } = s;
+    if (drill && this.push.step(drill, dt, world.random)) this.dirty = true;
+    this.heard(dt);
+    this.breaker.step(s, this.places.breaker, this.crew, dt);
     if (drill && !drill.jammed) {
       if (safe.jams.length && safe.drilled >= safe.jams[0]) {
         safe.jams.shift();
@@ -374,6 +389,15 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
   }
 
   private players: readonly StorePlayer[] = [];
+  private noiseSec = 0;
+
+  /** Behind the manager's door a drill left alone is heard by nobody; a pushed one is */
+  private heard(dt: number): void {
+    const { drill } = this.state;
+    if (!drill?.heat || drill.jammed || (this.noiseSec -= dt) > 0) return;
+    this.noiseSec = 4;
+    this.crew.hear(this.places!.safe, GEM.pushHeard * drill.heat * drillRates(drill.part).heard);
+  }
 
   private close(): void {
     const s = this.state;
@@ -438,9 +462,13 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
         return me.handsFull ? { key: 'full', label: 'Free your hands to take the diamonds', sec: 0 } : masked({ key: 'safe', label: 'Take the bag of diamonds', sec: 0, act: { do: 'safe' } });
       }
       if (s.drill?.jammed) return masked({ key: 'fix', label: 'Hold to restart the drill', sec: GEM.fixSec, act: { do: 'fix' } });
-      if (s.drill) return { key: 'drilling', label: `Drilling: ${this.drillLeft} s left`, sec: 0 };
+      if (s.drill) return { key: 'drilling', label: `Drilling: ${this.drillLeft} s left`, sec: 0, ...(me.masked ? { push: true as const } : {}) };
       if (!me.belt.drill) return { key: 'nodrill', label: 'Locked safe: bring a Thermal Vault Drill', sec: 0 };
       return masked({ key: 'fit', label: 'Hold to fix the drill to the safe', sec: GEM.fitSec, act: { do: 'fit' } });
+    });
+    offer({ ...places.breaker, y: places.breaker.y - 1.5 }, 1.8, () => {
+      const { label, flips } = breakerLabel(s.breaker);
+      return this.ringing ? null : { key: 'breaker', label, sec: 0, ...(flips ? { act: { do: 'flip' } } : {}) };
     });
     offer({ ...places.boxes[s.box], y: places.boxes[s.box].y - 1.5 }, 1.8, () => {
       if (s.alarm.cut) return null;

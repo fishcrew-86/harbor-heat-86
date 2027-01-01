@@ -131,6 +131,8 @@ export interface VaultPlaces {
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   walk: Walk;
   alarms: Spot[];
+  /** The breaker box (#798), at eye height */
+  breaker: Spot;
   chains: Record<WayIn, Spot>;
   shelves: Spot[];
   /** In front of each door's lock, facing whoever wants it open */
@@ -163,6 +165,7 @@ export function vaultPlaces(city: CityConfig, def: VaultDef): VaultPlaces | null
     bounds: { minX: shell.x - shell.width / 2, maxX: shell.x + shell.width / 2, minZ: shell.z - shell.depth / 2, maxZ: shell.z + shell.depth / 2 },
     walk,
     alarms: def.alarms.map(({ node }) => at(node)),
+    breaker: at('breaker'),
     chains: { side: at('chain_side'), back: at('chain_back'), roof: at('chain_roof') },
     shelves: Array.from({ length: def.shelves }, (_, i) => at(`shelf_${i}`)),
     locks: { outer: def.outer ? at('vault_lock') : null, gate: at('gate_lock') },

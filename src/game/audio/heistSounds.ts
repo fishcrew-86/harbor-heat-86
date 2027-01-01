@@ -1,4 +1,6 @@
 import type { SfxDef } from './sfxBank';
+import { drillTone } from './drillSound';
+import { DrillSounds } from './drillVoice';
 
 /** Gem Exchange robbery sounds (#558), made with earshot from public-domain recordings: art/sounds/heist.py builds them */
 const FILES = import.meta.glob<string>('../../assets/sounds/heist/*.ogg', { eager: true, query: '?url', import: 'default' });
@@ -19,7 +21,11 @@ const SOUNDS: Record<string, [description: string, durationSec: number]> = {
   gem_hit: ['A bullet striking you', 0.4],
 };
 
-export const HEIST_SFX: Record<string, SfxDef> = Object.fromEntries(Object.entries(SOUNDS).map(([id, [description, durationSec]]): [string, SfxDef] => {
+let drillTake: AudioBuffer | undefined;
+/** The drill's recording, once it has loaded */
+export const drillRecording = () => drillTake;
+
+const EFFECTS: Record<string, SfxDef> = Object.fromEntries(Object.entries(SOUNDS).map(([id, [description, durationSec]]): [string, SfxDef] => {
   const url = FILES[`../../assets/sounds/heist/${id}.ogg`];
   const steady = id === 'gem_drill' || id === 'gem_bell' || id === 'gem_beep';
   let buffer: AudioBuffer | undefined;
@@ -28,6 +34,7 @@ export const HEIST_SFX: Record<string, SfxDef> = Object.fromEntries(Object.entri
     durationSec,
     load: async (ctx) => {
       if (url) buffer = await ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
+      if (id === 'gem_drill') drillTake = buffer;
     },
     render: (ctx, out, t0) => {
       if (!buffer) return; // still loading: silent rather than late
@@ -39,3 +46,18 @@ export const HEIST_SFX: Record<string, SfxDef> = Object.fromEntries(Object.entri
     },
   }];
 }));
+
+/** A drill left alone for 2 s, pushed to its limit by 8 s and held there, then let go of at 10 s: only to listen to */
+const pushed: SfxDef = {
+  description: 'The drill: 2 s alone, pushed from there to its limit at 8 s, let go at 10 s and cool by 14 s',
+  durationSec: 15,
+  load: EFFECTS.gem_drill.load,
+  render: (ctx, out, t0) => {
+    const voice = new DrillSounds(ctx, out, drillRecording);
+    for (let t = 0; t < 15; t += 1 / 30) {
+      const heat = t < 2 ? 0 : t < 10 ? Math.min(1, (t - 2) / 6) : Math.max(0, 1 - (t - 10) / 4);
+      voice.step(t < 14.7 ? drillTone({ heat }) : null, 0.8, t0 + t);
+    }
+  },
+};
+export const HEIST_SFX: Record<string, SfxDef> = { ...EFFECTS, drill_pushed: pushed };

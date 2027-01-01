@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { drillSound } from '../audio/drillSound';
-import { drillRates } from '../data/benchParts';
+import { drillTone, type DrillVoice } from '../audio/drillSound';
+import { drillHeard } from '../sim/drillPush';
 import { jamOn } from '../sim/jammer';
 import { JammerRig } from './benchParts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -12,7 +12,7 @@ import type { DoorState } from '../sim/doors';
 import type { StoreHeist } from '../sim/storeHeist';
 import type { ItemRig } from './entityMeshes';
 import { AlarmRig } from './alarmRig';
-import { block, closedSigns, DrillRig, join, prop, stone, tinted } from './heistRigs';
+import { block, closedSigns, BreakerRig, DrillRig, join, prop, stone, tinted } from './heistRigs';
 import { holdStill } from './nearDetail';
 
 /** What a Gem Exchange robbery changes (#558), drawn and heard from its shared state: cases, safe, drill, alarm box, loose bags, CLOSED signs */
@@ -78,6 +78,7 @@ export class StoreHeistFx {
   private safeDoor?: THREE.Object3D;
   private readonly loot: THREE.Mesh;
   private readonly drill = new DrillRig();
+  private readonly breaker = new BreakerRig();
   private readonly jammer = new JammerRig();
   private held = false;
   private calls = 0;
@@ -89,10 +90,10 @@ export class StoreHeistFx {
   private readonly flying = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(1), new THREE.MeshBasicMaterial({ color: 0xcdf3ff }), 120);
   private readonly dummy = new THREE.Object3D();
   private heard?: ReturnType<StoreHeistFx['facts']>;
-  private readonly next = { drill: 0, bell: 0, beep: 0, jam: 0 };
+  private readonly next = { bell: 0, beep: 0, jam: 0 };
   private hurts?: number;
 
-  constructor(private readonly store: StoreHeist, doors: readonly DoorState[], private readonly playSfx: (id: string, volume?: number) => void = () => {}) {
+  constructor(private readonly store: StoreHeist, doors: readonly DoorState[], private readonly playSfx: (id: string, volume?: number) => void = () => {}, private readonly drillVoice: DrillVoice = () => {}) {
     const { places } = store;
     this.loot = new THREE.Mesh(join([
       ...Array.from({ length: 6 }, (_, i) => block(GOLD, 0.2, 0.07, 0.1, -0.2 + (i % 3) * 0.22, 0.19 + Math.floor(i / 3) * 0.075, 0.05)),
@@ -105,7 +106,7 @@ export class StoreHeistFx {
     this.safe.add(prop(safeUrl, (m) => { this.safeDoor = m.getObjectByName('door'); const dial = m.getObjectByName('dial'); if (dial) this.safeDoor?.attach(dial); }), this.loot, this.drill.root);
     this.flying.frustumCulled = false;
     this.flying.count = 0;
-    this.root.add(this.safe, this.alarm.root, this.flying, this.jammer.root);
+    this.root.add(this.safe, this.alarm.root, this.breaker.root, this.flying, this.jammer.root);
     this.signs = closedSigns(doors, GEM_ID);
     for (const { sign } of this.signs) this.root.add(sign);
     if (places) {
@@ -140,7 +141,7 @@ export class StoreHeistFx {
     const far = (p: Vec3) => Math.hypot(p.x - me.pos.x, (p.y - me.pos.y) * 1.5, p.z - me.pos.z);
     const play = (id: string, at: Vec3, reach = 30, loud = 1) => { const v = 1 - far(at) / reach; if (v > 0) this.playSfx(id, v * v * loud); };
     this.near = this.root.visible = far(places.cases[2]) < NEAR;
-    this.sounds(time, play);
+    this.sounds(time, play, far);
     if (this.hurts !== undefined && (me.hurts ?? 0) > this.hurts) this.playSfx('gem_hit');
     this.hurts = me.hurts ?? 0;
     if (!this.near) return;
@@ -174,6 +175,7 @@ export class StoreHeistFx {
     this.jammer.update(time, s.alarm.jam);
     this.drill.update(time, dt, s.drill, this.store.drillLeft);
 
+    this.breaker.update(time, dt, places.breaker, s.breaker, (id) => play(id, places.breaker, 26));
     this.alarm.update(time, dt, places.boxes[s.box], s.seed, 'gem', s.alarm, store.ringing || store.stage === 'alarm_delay', (id, loud) => play(id, places.boxes[s.box], 12, loud));
 
     for (const [id, g] of this.bags) if (!s.bags.some((b) => b.id === id)) { this.root.remove(g); this.bags.delete(id); }
@@ -189,7 +191,7 @@ export class StoreHeistFx {
     for (const { door, sign } of this.signs) sign.visible = Boolean(door.locked);
   }
 
-  private sounds(time: number, play: (id: string, at: Vec3, reach?: number, loud?: number) => void): void {
+  private sounds(time: number, play: (id: string, at: Vec3, reach?: number, loud?: number) => void, far: (p: Vec3) => number): void {
     const now = this.facts(), was = this.heard, places = this.store.places!, s = this.store.state;
     this.heard = now;
     if (!was || was.visit !== now.visit) return; // joined or restocked: nothing just happened
@@ -207,15 +209,13 @@ export class StoreHeistFx {
     if (now.open !== was.open) play(now.open ? 'gem_safe_open' : 'gem_safe_shut', places.safe, 28);
     if (now.tied > was.tied) play('gem_tie', this.store.state.crew.find((n) => n.pose === 'tied')!.pos, 10);
     // the running sounds are short takes that overlap, each as loud as it is from where you stand now
-    const every = (key: 'drill' | 'bell' | 'beep' | 'jam', sec: number, go: () => void) => {
+    const every = (key: 'bell' | 'beep' | 'jam', sec: number, go: () => void) => {
       if (time < this.next[key] && this.next[key] - time <= sec) return;
       this.next[key] = time + sec;
       go();
     };
-    if (now.drill && !now.jammed) {
-      const { id, every: sec } = drillSound(this.store.state.drill?.part);
-      every('drill', sec, () => play(id, places.safe, 40 * drillRates(this.store.state.drill?.part).heard, 0.8));
-    }
+    const { drill } = this.store.state, running = drill && !drill.jammed ? drill : null;
+    this.drillVoice(running && drillTone(running), running ? 0.8 * Math.max(0, 1 - far(places.safe) / (40 * drillHeard(running))) ** 2 : 0);
     const jam = this.store.state.alarm.jam, holding = jamOn(this.store.state.alarm);
     if (jam && (!this.held && holding || jam.warm > 0 && !this.warming)) play('jam_on', jam.pos, 20);
     if (jam && this.held && !holding) play('jam_off', jam.pos, 25);

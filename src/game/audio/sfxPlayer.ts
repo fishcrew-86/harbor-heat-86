@@ -1,5 +1,8 @@
 import { playSfx, SFX_BANK } from './sfxBank';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import type { DrillVoice } from './drillSound';
+import { DrillSounds } from './drillVoice';
+import { drillRecording } from './heistSounds';
 import { CarNoiseAudio } from './carNoiseAudio';
 import { EngineAudio } from './engineAudio';
 import { RadioPlayer } from './radioPlayer';
@@ -24,6 +27,15 @@ export function createRimAudio() {
 /** Horns, tyres and crashes of the players' vehicles (#782) */
 export function createCarNoiseAudio() {
   return ctx?.state === 'running' && master ? new CarNoiseAudio(ctx, master) : undefined;
+}
+
+/** One drill's running sound (#798); silent until the player's first key or click */
+export function createDrillVoice(): DrillVoice {
+  let voice: DrillSounds | undefined;
+  return (tone, loud) => {
+    if (!voice && tone && ctx?.state === 'running' && master) voice = new DrillSounds(ctx, master, drillRecording);
+    voice?.set(tone, loud);
+  };
 }
 
 export function createRadioPlayer() {
