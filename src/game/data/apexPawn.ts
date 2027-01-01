@@ -9,6 +9,12 @@ import type { WalkIn } from './walkIns';
 /** Half the loan shark's office's width, and how far its side walls come out from the back wall (#317) */
 export const LOAN_OFFICE = { half: 2.6, deep: 3.4 };
 
+/**
+ * The flats' stairwell, boxed off behind their street door on the side wall so it doesn't open into the showroom (#945):
+ * how far it comes into the shop, and where it runs from and to along that wall.
+ */
+export const FLATS_STAIR = { deep: 1.1, from: -5.7, to: -3.1 };
+
 export function pawnShop(hw: number, hd: number, words: string): Pick<WalkIn, 'pieces' | 'walls' | 'lamps'> {
   const deep = (kind: PieceKind, more: Partial<Piece>) => pieceSize({ kind, x: 0, z: 0, ...more }).depth / 2 + 0.06;
   const back = (kind: PieceKind, x: number, more: Partial<Piece> = {}): Piece => ({ kind, x, z: hd - deep(kind, more), turn: 2, ...more });
@@ -18,13 +24,17 @@ export function pawnShop(hw: number, hd: number, words: string): Pick<WalkIn, 'p
   const shown = (kind: PieceKind, x: number, more: Partial<Piece> = {}): Piece => ({ kind, x, z: -hd + deep(kind, more), turn: 2, ...more });
   const office = LOAN_OFFICE.half;
   return {
-    walls: [-office, office].map((at) => ({ along: 'z' as const, at, from: hd - LOAN_OFFICE.deep, to: hd })),
+    walls: [
+      ...[-office, office].map((at) => ({ along: 'z' as const, at, from: hd - LOAN_OFFICE.deep, to: hd })),
+      { along: 'z', at: hw - FLATS_STAIR.deep, from: FLATS_STAIR.from, to: FLATS_STAIR.to },
+      ...[FLATS_STAIR.from, FLATS_STAIR.to].map((at) => ({ along: 'x' as const, at, from: hw - FLATS_STAIR.deep, to: hw })),
+    ],
     lamps: [[-5.4, -4.6], [5.4, -4.6], [-5.4, 2.4], [5.4, 2.4], [0, hd - 3.4]],
     pieces: [
       // the till, with a case either side of it and the staff side behind
       { kind: 'pawn_till', x: 6.6, z: 0, turn: 3 },
       { kind: 'showcase', x: 6.6, z: -2.66, turn: 3, text: words, action: 'Read the sign' }, { kind: 'showcase', x: 6.6, z: 2.66, turn: 3 },
-      { kind: 'stool', x: 7.55, z: 0.9, turn: 3 }, right('electronics', 0, { len: 4.8 }), right('safe', 3.6), right('files', -3.8, { len: 1.6 }),
+      { kind: 'stool', x: 7.55, z: 0.9, turn: 3 }, right('electronics', 0, { len: 4.8 }), right('safe', 3.6), right('files', -6.9, { len: 1.6 }),
       // televisions down the left wall, computers and cases on the floor
       left('electronics', -3.4, { len: 4.8 }), left('electronics', 2, { len: 4.8 }),
       { kind: 'showcase', x: -4.02, z: -3, turn: 1 }, { kind: 'showcase', x: -4.78, z: -3, turn: 3 },

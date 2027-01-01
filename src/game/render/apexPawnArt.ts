@@ -1,3 +1,4 @@
+import { FLATS_STAIR } from '../data/apexPawn';
 import * as THREE from 'three';
 import type { BuildingDef, CityConfig } from '../data/types';
 import { DOOR_W } from '../data/walkIns';
@@ -193,6 +194,18 @@ export function dressApexPawn(city: CityConfig): THREE.Group {
     inside.add(wall);
   }
   root.add(inside);
+  // on the stairwell behind the flats' door, facing into the shop: its other door, shut, and where it goes
+  const wall = city.props.find((p) => p.id === `wi_${b.id}_wall_2_0`)!; // the stairwell's, along the front of the shop
+  const inner = new THREE.Group();
+  inner.position.set(b.x + 4.4, b.baseY, wall.z - wall.depth / 2 - 0.1); // proud of the wall's panelling and what hangs on it
+  inner.rotation.y = Math.PI;
+  const kit = createInteriorKit(inner);
+  const [teal, frame, brass] = [kit.std(0x24606a, 0.6), kit.std(0x4a3324, 0.8), kit.std(GOLD, 0.45, 0.3)];
+  kit.box(frame, 1.16, 2.26, 0.12, 0, 1.13, -0.02);
+  kit.box(teal, 1, 2.14, 0.04, 0, 1.07, 0.045);
+  kit.box(brass, 0.05, 0.16, 0.05, 0.36, 1.05, 0.08);
+  lettered(kit, inner, words('#12282c', [['TECH FLATS', '#8ff0e4', 0.4, 0.48], ['RESIDENTS ONLY', '#e8dcc0', 0.24, 0.84]], 'Arial'), 1.5, 0.5, 0, 2.6, 0.02, [0.5, 0.7]);
+  root.add(inner);
   return root;
 }
 
