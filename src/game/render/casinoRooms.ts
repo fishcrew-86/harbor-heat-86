@@ -5,6 +5,7 @@ import { hasArt, type Tint } from './artModels';
 import { createRoomArt, hangCeiling, hangPrint, lineWall, mapFurniture, shade, tileFloor, type RoomArt, type WallStyle } from './landmarkArt';
 import { stillPerson } from './stillPeople';
 import { SEATS } from '../sim/roulette';
+import { SEATS as BLACKJACK_SEATS } from '../sim/blackjack';
 
 /**
  * The Pierlight Casino's rooms (#660): panelled walls, carpets, ceilings, lamps, and the machines, tables and furniture
@@ -227,7 +228,7 @@ function bankSheet(): THREE.MeshBasicMaterial | null {
   return new THREE.MeshBasicMaterial({ map });
 }
 
-/** Back-to-back rows of machines on every slot bank in the map, a metre each, under a lit name board */
+/** Back-to-back rows of machines on every slot bank in the map, a metre each, under a lit name board. Their reels, arms, bulbs and coins are drawn by render/slotsRig.ts. */
 function slots(group: THREE.Group, room: RoomArt): void {
   const at = mapFurniture(room, ID);
   const sheet = bankSheet();
@@ -264,11 +265,11 @@ function tables(room: RoomArt, at: Props): void {
   const stool = (x: number, z: number) => room.art('stool_chrome', x, 0.06, z, 0, 1, { seat: 0x8a1a3a, seat_lo: 0x5f1228 });
   let hired = 0;
   const dealer = (x: number, z: number, yaw: number) => stillPerson(room, x, 0.06, z, yaw, HOUSE, WHITES[hired++ % WHITES.length]);
-  for (const id of ['blackjack_1_-3.5', 'blackjack_1_3.5', 'blackjack_6_-3.5']) {
+  // the dealer, the layout, the cards and the chips move, so render/blackjackRig.ts draws those
+  for (const [id, side] of [['blackjack_1_-3.5', -1], ['blackjack_1_3.5', 1], ['blackjack_6_-3.5', -1]] as const) {
     const t = at(id);
-    t.art('table_blackjack', { dy: 0.06, fit: [2.6, 0.96, 1.3], tint: felt });
-    for (let k = 0; k < 4; k++) stool(t.x - 0.9 + k * 0.6, t.z + 1.1);
-    dealer(t.x, t.z - 1.05, 0);
+    t.art('table_blackjack', { dy: 0.06, fit: [2.6, 0.9, 1.3], yaw: side > 0 ? 0 : N, tint: felt });
+    for (const { x, stoolZ } of BLACKJACK_SEATS) stool(t.x + side * x, t.z + side * stoolZ);
   }
   const craps = at('craps');
   craps.art('table_craps', { dy: 0.06, fit: [3.4, 1.01, 1.6], tint: felt });
@@ -285,12 +286,10 @@ function tables(room: RoomArt, at: Props): void {
     t.art('table_poker', { dy: 0.06, fit: [2.6, 0.96, 1.3], tint: { felt: 0x25567a } });
     dealer(t.x, t.z + s * 1.05, s > 0 ? N : 0);
   }
-  // the players
-  const [one, two, three] = [at('blackjack_1_-3.5'), at('blackjack_1_3.5'), at('blackjack_6_-3.5')];
-  stillPerson(room, two.x - 0.3, 0.06, two.z + 1.1, N, 0x2f6fb4, 0xf1ede2, true);
-  stillPerson(room, two.x + 0.9, 0.06, two.z + 1.1, N, 0xb8452e, 0xe8d9b0, true);
-  stillPerson(room, three.x + 0.3, 0.06, three.z + 1.1, N, 0x6b8a3a, 0xf1ede2, true);
-  stillPerson(room, one.x - 0.9, 0.06, one.z + 1.1, N, 0xc79a45, 0x3a2f4a, true);
+  // the other guests play craps, and leave the blackjack stools to you and your friends
+  for (const [dx, jacket, shirt] of [[-1.15, 0x2f6fb4, 0xf1ede2], [-0.45, 0xb8452e, 0xe8d9b0], [0.35, 0x6b8a3a, 0xf1ede2], [1.05, 0xc79a45, 0x3a2f4a]]) {
+    stillPerson(room, craps.x + dx, 0.06, craps.z + 1.1, N + dx * 0.12, jacket, shirt);
+  }
   // the change booths' windows look on to the aisle
   for (const [id, yaw] of [['change_booth_n', 0], ['change_booth_s', N]] as const) {
     const booth = at(id);

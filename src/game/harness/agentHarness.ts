@@ -6,6 +6,7 @@ import { panelLayout, ROWS } from '../sim/wirePanel';
 import { AGENT_STANDING } from '../sim/botBodies';
 import { CASINO_BETS } from '../modes/casinoGamble';
 import { LAND_SEC, spotAt } from '../sim/roulette';
+import { dealerHand, playHand, revealSec, total } from '../sim/blackjack';
 import { COMMUNITY_SERVICE } from '../data/cityHall';
 import type { FleetOrder } from '../sim/fleetApp';
 import { FISH, type FishId } from '../data/fishConfig';
@@ -348,6 +349,16 @@ export class AgentHarness {
     if (!seat) return null;
     const { spin } = tables[seat.table];
     return { over: spotAt(seat.x, seat.z)?.id ?? null, seat: seat.seat, hand: seat.hand.map((c) => CASINO_BETS[c]), bets: bets?.chips.map(([spot, c]) => `${spot} $${CASINO_BETS[c]}`) ?? [], ballSec: spin && round1(spin.sec), landed: spin && spin.sec >= LAND_SEC ? spin.pocket : null };
+  }
+
+  /** The blackjack table you sit at (#884): your bet, your total, the card the dealer shows, and whether it is your turn */
+  private describeBlackjack() {
+    const { seat, bets, tables } = this.sim.blackjack;
+    if (!seat) return null;
+    const { round } = tables[seat.table], mine = round && bets?.taken ? playHand(round.seed, bets.seat, bets.moves) : null;
+    const house = round && dealerHand(round.seed);
+    return { seat: seat.seat, bet: bets?.chips.map((c) => CASINO_BETS[c]) ?? [], total: mine && total(mine.cards).n, ending: mine?.ending ?? null, yourTurn: this.sim.blackjack.choosing() !== null,
+      dealer: house && total(round.sec < revealSec(round) ? house.slice(0, 1) : house.slice(0, 2 + round.draws)).n };
   }
 
   /** The lock being picked (#885), as it feels: which pin the pick is under, and whether that one is loose, stiff or level */
@@ -921,6 +932,7 @@ export class AgentHarness {
         fish: this.sim.career.catches.map((f) => ({ ...f })),
         fishing: this.describeFishing(),
         roulette: this.describeRoulette(),
+        blackjack: this.describeBlackjack(),
         alarmBox: this.describeAlarmBox(),
         cutting: this.describeCutting(),
         lock: this.describeLock(),

@@ -3,7 +3,7 @@ import { careerDay } from '../sim/secretStash';
 import { saveCareerToStorage } from './economy';
 
 /**
- * Casino money (#729, #868, ADR-015). Players bet Dirty Cash at the Pierlight Casino's tables and are paid their
+ * Casino money (#729, #868, ADR-015). Players bet Dirty Cash at the Pierlight Casino's tables and slot machines (sim/slots.ts) and are paid their
  * winnings in Clean Cash. Every game has the odds of the real one: the house wins over time, by a real casino's edge.
  * That is kinder than a Front, so the casino only takes so much Dirty Cash a day, and more on High Roller days.
  */
@@ -77,8 +77,8 @@ export function casinoReturn(game: CasinoGame): number {
 }
 
 /**
- * The house takes the bets, and what they will win is written down at once: closing the game while the ball is still
- * rolling neither saves a losing bet nor costs a winning one. False when the player can't cover them.
+ * The house takes the bets, and what they will win is written down at once: closing the game while the ball or
+ * the reels still turn neither saves a losing bet nor costs a winning one. False when the player can't cover them.
  */
 export function takeCasinoBets(state: CareerEconomyState, dirty: number, wins: number): boolean {
   if (dirty <= 0 || dirty > casinoRoomLeft(state) || dirty > state.dirtyCash) return false;
@@ -89,11 +89,17 @@ export function takeCasinoBets(state: CareerEconomyState, dirty: number, wins: n
   return true;
 }
 
-/** Pays out what the casino owes, in Clean Cash */
-export function payCasinoWins(state: CareerEconomyState): number {
-  const wins = state.casinoOwes ?? 0;
-  if (!wins) return 0;
-  state.casinoOwes = undefined;
+/** A bet already taken now wins something else: a blackjack hand was played on */
+export function reviseCasinoWins(state: CareerEconomyState, was: number, now: number): void {
+  state.casinoOwes = Math.max(0, (state.casinoOwes ?? 0) + now - was) || undefined;
+  saveCareerToStorage(state);
+}
+
+/** Pays out what the casino owes, in Clean Cash, apart from `inAir`: what a ball, reels or a hand still in play have won */
+export function payCasinoWins(state: CareerEconomyState, inAir = 0): number {
+  const wins = (state.casinoOwes ?? 0) - inAir;
+  if (wins <= 0) return 0;
+  state.casinoOwes = inAir || undefined;
   state.cleanCash += wins;
   saveCareerToStorage(state);
   return wins;
