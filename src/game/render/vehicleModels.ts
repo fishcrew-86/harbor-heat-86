@@ -95,7 +95,8 @@ function mergeStaticMaterial(model: THREE.Group, targetMat: THREE.Material, skip
 }
 
 /** The model as exported, shared by every vehicle of its kind: clone it before changing it */
-export const loadVehicleModel = (kind: VehicleModelKind): Promise<THREE.Group> => (models[kind] ??= new GLTFLoader().loadAsync(MODEL_URL[kind]).then(({ scene }) => scene));
+export const loadVehicleModel = (kind: VehicleModelKind): Promise<THREE.Group> => (models[kind] ??= new GLTFLoader().loadAsync(MODEL_URL[kind]).then(({ scene }) => (here[kind] = scene)));
+const here: Partial<Record<VehicleModelKind, THREE.Group>> = {};
 
 /**
  * Puts a vehicle's body in `body`, painted, and hands its parts to `ready`. A plain box of `size` stands in until the
@@ -109,23 +110,27 @@ export function mountVehicleModel(
   size: [number, number, number],
   ready: (part: (name: string) => THREE.Object3D) => void,
   movingPartNames: readonly string[] = [],
+  /** `keep`: more materials of its own. `atOnce`: no stand-in when the model is already here, so a car being repainted never blinks. */
+  { keep: kept = [], atOnce = false }: { keep?: THREE.Material[]; atOnce?: boolean } = {},
 ): void {
   const standIn = new THREE.Mesh(new THREE.BoxGeometry(...size), paint.skin);
   standIn.position.y = size[1] / 2;
   standIn.onBeforeRender = () => {}; // keeps the static batcher off it: a show car's box, once merged into the city, could never be taken away
   body.add(standIn);
-  loadVehicleModel(kind).then(
-    (scene) => {
+  const mount = (scene: THREE.Group) => {
       const model = scene.clone();
+      const unpainted: THREE.Mesh[] = []; // a stripe this car hasn't got
       model.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
         const { name } = mesh.material as THREE.Material;
+        if (name === 'pin' && !paint.pin) return void unpainted.push(mesh);
         mesh.material = paint[name] ?? shared()[name] ?? mesh.material;
         mesh.userData.paint = name;
         mesh.castShadow = name !== 'screen' && name !== 'glass';
         mesh.receiveShadow = true;
       });
+      for (const m of unpainted) m.removeFromParent();
       const skipSubtrees = movingPartNames
         .map((n) => model.getObjectByName(n))
         .filter((o): o is THREE.Object3D => Boolean(o));
@@ -134,7 +139,7 @@ export function mountVehicleModel(
       if (paint.skin) mergeStaticMaterial(model, paint.skin, skipSet);
       if (paint.glow) mergeStaticMaterial(model, paint.glow, skipSet);
       // the skin, glow, siren lights and roof beacons change at runtime, so they keep their own materials
-      const keep = [paint.skin, paint.glow, paint.sirenL, paint.sirenR, paint.beaconL, paint.beaconR];
+      const keep = [paint.skin, paint.glow, paint.sirenL, paint.sirenR, paint.beaconL, paint.beaconR, ...kept];
       batchStaticMeshes(model, keep, { skipSubtrees, singleCell: true });
       packCity(model, keep, { skip: skipSubtrees, singleCell: true, tag: 'car' });
       body.remove(standIn);
@@ -144,8 +149,10 @@ export function mountVehicleModel(
       ready((name) => model.getObjectByName(name) ?? new THREE.Object3D());
       rigRoot.updateWorldMatrix(true, true); // a show car's building has stopped placing its contents by now (holdStill)
       prewarmAsyncSubtree(model, true);
-    },
-  ).catch((err) => {
+  };
+  const scene = atOnce && here[kind];
+  if (scene) return mount(scene);
+  loadVehicleModel(kind).then(mount).catch((err) => {
     delete models[kind]; // try again for the next one
     console.warn(`Could not load the ${kind} model`, err);
   });

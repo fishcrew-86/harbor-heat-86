@@ -193,6 +193,8 @@ import { canSee, Perception } from './perception';
 import { TamperWatch, type Picking } from './tamperWatch';
 import { TunnelHunt } from './tunnelHunt';
 import { CarRadio, type RadioNow } from './carRadio';
+import { tellPaint } from '../data/carPaint';
+import { PaintShop } from './paintShop';
 import { HIDDEN_SPACE, toggleTuck, tuckedIn } from './hiddenSpace';
 import type { Destination } from './inventory';
 import { PoliceScanner, SCANNER, patrolsNear, type Patrol, type ScannerLine } from './policeScanner';
@@ -666,6 +668,7 @@ export class GameSimulation {
     car.scanner = saved?.scanner === true;
     car.hiddenSpace = saved?.hiddenSpace === true;
     car.flats = saved?.flats ?? 0;
+    if (saved?.paint) Object.assign(car, saved.paint);
     this.savedFleet.set(key, car);
   }
 
@@ -675,7 +678,7 @@ export class GameSimulation {
       const saved = this.career.vehicleCondition[id];
       if (saved?.health === health && saved.hasRamBumper === hasRamBumper && (saved.flats ?? 0) === flats
         && (saved.scanner ?? false) === scanner && (saved.hiddenSpace ?? false) === hiddenSpace) continue;
-      this.career.vehicleCondition[id] = { health, hasRamBumper, ...(flats && { flats }), ...(scanner && { scanner }), ...(hiddenSpace && { hiddenSpace }) };
+      this.career.vehicleCondition[id] = { ...(saved?.paint && { paint: saved.paint }), health, hasRamBumper, ...(flats && { flats }), ...(scanner && { scanner }), ...(hiddenSpace && { hiddenSpace }) };
       changed = true;
     }
     return changed;
@@ -3260,6 +3263,27 @@ export class GameSimulation {
     this.sandbox.pushEvent(`${what} fitted to ${car.label}.`, 'gold');
   }
 
+  /** What can be resprayed here (#949): your own cars and trucks. The City's garbage truck keeps its livery. */
+  public takesPaint(v: VehicleState): boolean {
+    return this.takesCarKit(v) && v.archetype !== 'garbage_truck' && v.archetype !== 'police' && v.ownerId === LOCAL_AGENT_ID && v.isPersonalOwned;
+  }
+
+  public readonly paintShop = new PaintShop();
+
+  /** Pays for the paint being tried on and keeps it */
+  public buyPaint(): void {
+    const car = this.vehicles.find((v) => v.id === this.paintShop.view()?.carId), price = this.paintShop.view()?.price;
+    if (!car || !price) return;
+    const key = [...this.savedFleet].find(([, v]) => v === car)?.[0];
+    const cost = this.paintShop.buy((c) => Boolean(payClean(this.career, c)));
+    if (cost === null) return this.sandbox.pushEvent(`Need $${price.toLocaleString()} Clean Cash for this paint.`, 'info');
+    this.syncVehicleCondition();
+    const { color, accentColor, finish = 0 } = car;
+    if (key) this.career.vehicleCondition[key].paint = { color, accentColor, finish };
+    saveCareerToStorage(this.career);
+    this.sandbox.pushEvent(`${car.label} resprayed for $${cost.toLocaleString()}.`, 'gold');
+  }
+
   /** Hides something in the open trunk, or takes it back out (#954) */
   public tuckTrunkItem(vehicleId: string, itemId: string): boolean {
     const car = this.nearTrunkVehicle(this.getLocalAgent(), vehicleId), item = this.items.find((i) => i.id === itemId && !i.consumed);
@@ -4623,7 +4647,7 @@ export class GameSimulation {
         ...this.sharedPolice.news(local, this.agents, this.vehicles, this.elapsedSec, (id) => this.crewOnFoot.leftCar(id) || id === this.frontRaid.carId),
         ...this.sharedOfficers.news(local, this.agents, this.elapsedSec, (id) => this.crewOnFoot.isOut(id) || isRaidCrew(id)),
         ...ladderNews(this.policeResponse.roadblocks, this.helicopter),
-        car: lv ? { color: lv.color, accent: lv.accentColor, ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, damaged: false, ...tellHealth(lv), ...(lv.flats ? { flats: lv.flats } : {}), ...(hasCrate ? { hasCrate: true } : {}), ...(lv.scanner && this.scanner.news ? { scanner: this.scanner.news } : {}), ...this.carNoise.news(lv) } : undefined,
+        car: lv ? { ...tellPaint(lv), ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, damaged: false, ...tellHealth(lv), ...(lv.flats ? { flats: lv.flats } : {}), ...(hasCrate ? { hasCrate: true } : {}), ...(lv.scanner && this.scanner.news ? { scanner: this.scanner.news } : {}), ...this.carNoise.news(lv) } : undefined,
         radio: lv ? this.carRadio.now() ?? undefined : undefined,
         town: this.townTime.news(this.townClock),
         fallen: this.knockdown.state && !this.knockdown.state.rise ? fallenPose(this.knockdown.state.ragdoll, local.pos) : undefined,

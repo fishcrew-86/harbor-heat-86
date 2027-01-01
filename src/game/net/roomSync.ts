@@ -120,6 +120,8 @@ export type HomeMessage =
 export interface PeerCar {
   color: number;
   accent: number;
+  /** Its paint's finish (#949); older games leave it out */
+  finish?: number;
   ram: boolean;
   /** burst tyres, one bit per wheel (#47) */
   flats?: number;

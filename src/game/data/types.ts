@@ -604,6 +604,10 @@ export interface VehicleState {
   cargoMassKg?: number;
   color: number;
   accentColor: number;
+  /** Matte, metallic or pearl paint (#949, data/carPaint.ts): left out for factory gloss */
+  finish?: number;
+  /** Paint being tried on at the Auto Bay, never saved */
+  tryOn?: { color: number; accentColor: number; finish: number };
   pos: Vec3;
   vel: Vec3;
   yaw: number;
@@ -959,7 +963,9 @@ export interface CareerEconomyState {
   utilityBelt: Record<UtilityToolId, boolean>;
   storedRoadCars: Record<string, ItemEntity[]>;
   roadKey: string | null;
-  vehicleCondition: Record<string, { health: number; hasRamBumper: boolean; flats?: number; scanner?: boolean; hiddenSpace?: boolean }>;
+  vehicleCondition: Record<string, { health: number; hasRamBumper: boolean; flats?: number; scanner?: boolean; hiddenSpace?: boolean;
+    /** Once resprayed (#949); a factory car keeps its own colours */
+    paint?: { color: number; accentColor: number; finish: number } }>;
   /** What your own vehicles' radios are tuned to, by vehicle id (#404) */
   radioSettings?: Record<string, RadioSetting>;
   ownedFrontIds: string[];

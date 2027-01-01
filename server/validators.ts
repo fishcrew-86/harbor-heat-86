@@ -155,13 +155,16 @@ function validateHelicopter(raw: unknown): HelicopterWire | null {
   return { pos: vec(h.pos), yaw: h.yaw, ...(isVec(h.light, 10_000) ? { light: vec(h.light) } : {}) };
 }
 
+/** The paint's finish (#949): body and stripe in one number */
+const carFinish = (raw: unknown): { finish?: number } => (Number.isInteger(raw) && (raw as number) > 0 && (raw as number) < 32 ? { finish: raw as number } : {});
+
 function validateParked(raw: unknown): PeerStateWire['parked'] | null {
   const v = raw as Record<string, unknown> | null | undefined;
   if (!v || !isValidId(v.archetype) || !isVec(v.pos, 10_000) || !isColor(v.color) || !isColor(v.accent)) return null;
   if (!isFiniteNum(v.yaw) || !isFiniteNum(v.pitch) || !isFiniteNum(v.roll)) return null;
   const { x, y, z } = v.pos;
   const radio = validateRadio(v.radio);
-  return { ...(isMapId(v.id) ? { id: v.id } : {}), archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ram: v.ram === true, ...(v.damaged === true ? { damaged: true } : {}), ...carHealth(v.health), ...tyres(v.flats), ...(radio && { radio }) };
+  return { ...(isMapId(v.id) ? { id: v.id } : {}), archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ...carFinish(v.finish), ram: v.ram === true, ...(v.damaged === true ? { damaged: true } : {}), ...carHealth(v.health), ...tyres(v.flats), ...(radio && { radio }) };
 }
 
 const WINCH_MODES = ['home', 'held', 'hooked', 'lifted'] as const;
@@ -186,7 +189,7 @@ function validateTow(raw: unknown): PeerStateWire['tow'] | null {
     load: {
       id: l.id as string, ...(isValidId(l.owner) ? { owner: l.owner } : {}), end: l.end === -1 ? -1 : 1, x, y, z, yaw: l.yaw as number, pitch: l.pitch as number, roll: l.roll as number,
       ...(q ? { q: { w: q.w, x: q.x, y: q.y, z: q.z } } : {}),
-      ...(c ? { car: { archetype: c.archetype as string, color: c.color as number, accent: c.accent as number, ram: c.ram === true, ...(c.damaged === true ? { damaged: true } : {}), ...carHealth(c.health), ...tyres(c.flats) } } : {}),
+      ...(c ? { car: { archetype: c.archetype as string, color: c.color as number, accent: c.accent as number, ...carFinish(c.finish), ram: c.ram === true, ...(c.damaged === true ? { damaged: true } : {}), ...carHealth(c.health), ...tyres(c.flats) } } : {}),
     },
   };
 }
@@ -251,7 +254,7 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (car && isColor(car.color) && isColor(car.accent) && isFiniteNum(car.steer) && Math.abs(car.steer) <= 2) {
     out.car = {
       color: car.color,
-      accent: car.accent,
+      accent: car.accent, ...carFinish(car.finish),
       ram: car.ram === true, ...tyres(car.flats),
       steer: car.steer,
       damaged: car.damaged === true,

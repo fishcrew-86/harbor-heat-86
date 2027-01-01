@@ -14,6 +14,8 @@ import { createTrialHud } from './render/trialHud';
 import { createCanvasHud, createCanvasPractice, createCanvasRig } from './render/canvasRig';
 import { LockPickView } from './render/lockPickView';
 import { createFishingHud, createFishingRig } from './render/fishingRig';
+import { lookOfCar } from './data/carPaint';
+import { PaintCamera } from './render/paintCamera';
 import { createRouletteRig } from './render/rouletteRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
@@ -337,6 +339,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   scene.environment = environment.texture;
   const syncDeadDrop = createDeadDrop(scene, sim.city);
   const streetOrderMeshes = new StreetOrderMeshes(scene, sim.city);
+  const paintCamera = new PaintCamera(sim.city.buildings, () => sim.props.bodies);
+  const paintedCar = () => { const paint = sim.paintShop.view(); return paint && { car: sim.vehicles.find((v) => v.id === paint.carId), part: paint.part }; };
   const fishingRig = createFishingRig(scene, sim.city.waterY);
   const fishingHud = createFishingHud(container);
   const rouletteRig = createRouletteRig(scene, sim.roulette);
@@ -1265,18 +1269,31 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
     for (const v of drawnVehicles) {
       let rig = vehicleRigs.get(v.id);
-      if (!rig) {
-        rig = createVehicleRig(v);
+      const paint = lookOfCar(v), inBooth = sim.paintShop.view()?.carId === v.id, coat = `${paint.color} ${paint.accentColor} ${paint.finish} ${inBooth}`;
+      if (!rig || rig.root.userData.coat !== coat) { // new here, or resprayed (#949)
+        if (rig) {
+          easeObjectFade(rig.root, 1, 1); // solid again first: the next one shares its tyres and chrome
+          removeRig(rig.root);
+        }
+        rig = createVehicleRig({ ...v, ...paint });
+        rig.root.userData.coat = coat;
         scene.add(rig.root);
         vehicleRigs.set(v.id, rig);
       }
       const pose = poses.vehicle(v);
       syncVehicleRig(rig, pose, sim.elapsedSec);
+      if (inBooth) { // light enough to choose by after dark
+        const glow = 0.17 * sampleHarborLighting(townHours(sim.townClock)).night;
+        for (const m of [rig.chassisMat, rig.stripeMat]) {
+          m?.emissive.copy(m.color);
+          if (m) m.emissiveIntensity = glow;
+        }
+      }
       if (sim.towing.role(v, snap.vehicles) === 'lifted' || sim.friendTows.lifts(v)) rig.smokeMesh.visible = false; // its engine is off, and it would hide the road from the truck
       rig.setInside?.(v.id === cameraRig.insideVehicleId);
       scannerRigs.update(rig, Boolean(v.scanner), v === sim.getLocalVehicle() && Boolean(snap.scannerLine), sim.elapsedSec, cameraRig.camera.position);
       rig.far?.(rig.root.position.distanceTo(cameraRig.camera.position) * Math.min(1, cameraRig.camera.fov / 60), !v.trunkOpen && Math.abs(rig.trunkPivot.rotation.x) < 0.02 && rig.rearDoors.every((d) => Math.abs(d.rotation.y) < 0.02) && v.impactFlash <= 0.1);
-      const ghost = cameraRig.occludingVehicleIds.has(v.id) && v.id !== cameraRig.trunkShotVehicleId;
+      const ghost = !inBooth && cameraRig.occludingVehicleIds.has(v.id) && v.id !== cameraRig.trunkShotVehicleId;
       easeObjectFade(rig.root, ghost ? OCCLUDER_ALPHA : 1);
     }
 
@@ -1641,7 +1658,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     cameraRig.showingCatch = fishingRig.showing;
     const table = rouletteRig.sync({ career: sim.career, peers: sim.roomSync.peers, me: sim.getLocalAgent(), simSec: sim.elapsedSec, camera: cameraRig.camera, dt });
     canvasPractice?.sync(sim.getLocalAgent(), dt);
-    cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt) ?? table ?? wireRig.sync(cameraRig.camera, dt, sim.getLocalAgent().utilityBelt.cutters) ?? benchRig.sync(cameraRig.camera, dt, sim.benchNear, sim.career);
+    cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt) ?? table ?? wireRig.sync(cameraRig.camera, dt, sim.getLocalAgent().utilityBelt.cutters) ?? benchRig.sync(cameraRig.camera, dt, sim.benchNear, sim.career)
+      ?? paintCamera.sync(paintedCar(), dt);
   };
   // Cull against the final camera for this frame, including debug camera jumps.
   const updateStreetLife = () => {

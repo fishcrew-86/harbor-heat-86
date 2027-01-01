@@ -36,9 +36,9 @@ function picture(key: string, build: () => Promise<{ model: THREE.Object3D; came
 }
 
 /** Nose to the right */
-export function vehiclePicture({ archetype, color, accentColor, hasRamBumper }: Pick<VehicleState, 'archetype' | 'color' | 'accentColor' | 'hasRamBumper'>, scale = 1): string {
-  return picture(`${archetype} ${color} ${accentColor} ${hasRamBumper} ${scale}`, async () => {
-    const rig = createVehicleRig({ archetype, color, accentColor, hasRamBumper });
+export function vehiclePicture({ archetype, color, accentColor, hasRamBumper, finish }: Pick<VehicleState, 'archetype' | 'color' | 'accentColor' | 'hasRamBumper' | 'finish'>, scale = 1): string {
+  return picture(`${archetype} ${color} ${accentColor} ${hasRamBumper} ${finish ?? 0} ${scale}`, async () => {
+    const rig = createVehicleRig({ archetype, color, accentColor, hasRamBumper, finish });
     rig.smokeMesh.visible = false;
     rig.ramBumperMesh.visible = hasRamBumper;
     await loadVehicleModel(archetype);

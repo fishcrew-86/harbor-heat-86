@@ -22,6 +22,7 @@ import { RAM_BUMPER_COST, type SimSnapshot } from '../sim/simulation';
 import { parcelName, parcelStep, type ParcelAt } from '../sim/storeParcel';
 import { offers, type Offer } from '../sim/storefront';
 import { baitShopScreen } from './baitShopScreen';
+import { paintScreen } from './carPaintScreen';
 import { resprayShop } from './resprayScreen';
 import { fuseBoxScreen } from './fuseBoxScreen';
 import { BOOK_PAGES, guidebookScreen, turnLeaf } from './guidebookScreen';
@@ -266,6 +267,7 @@ export class ItemScreenUI {
       case 'fuse_box': return fuseBoxScreen(s.career, v);
       case 'security_manual': return guidebookScreen(v, this.bookPage);
       case 'front': return this.register(s, v);
+      case 'car_paint': return paintScreen(v) + cashChips(s);
       case 'auto_bay': return resprayShop(v, `<div class="is-pair">${mainBtn(v)}${v.main?.action === 'exit' ? '' : btn('exit', 'Get out')}</div>`) + cashChips(s);
       case 'bank': return this.teller(s, v);
       case 'fence': return this.fence(s, v);

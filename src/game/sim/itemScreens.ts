@@ -17,6 +17,7 @@ import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, launderSecLeft } from '../mod
 import { baitCounter, baitShopMain, baitShopNote, baitShopView, buyRod, sellCatch, type BaitShopView } from './baitShop';
 import { fleetDesk } from './fleetApp';
 import { HIDDEN_SPACE, tuckedIn } from './hiddenSpace';
+import type { PaintView } from './paintShop';
 import { roomFor } from './inventory';
 import { emptyRaidedSafe } from '../modes/frontRaid';
 import { cashInCarriedItems } from './itemSystem';
@@ -29,7 +30,7 @@ import { repairCost, type GameSimulation, type PrinterCard } from './simulation'
  */
 export type StationId =
   | 'laptop' | 'tool_locker' | 'key_rack' | 'corkboard' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer' | 'rat_pen' | 'fuse_box' | 'security_manual'
-  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk' | 'bait_shop' | 'cracker' | 'cyber_bench';
+  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk' | 'bait_shop' | 'cracker' | 'cyber_bench' | 'car_paint';
 
 export interface Station {
   id: StationId;
@@ -69,9 +70,12 @@ export interface ScreenView {
     seized?: number;
   };
   vehicle?: { label: string; archetype: string; health: number; disabled: boolean; flats: number; cost: number; bumper: 'fitted' | 'fits' | 'none'; driving: boolean;
-    look: Pick<VehicleState, 'archetype' | 'color' | 'accentColor' | 'hasRamBumper'>;
+    look: Pick<VehicleState, 'archetype' | 'color' | 'accentColor' | 'hasRamBumper' | 'finish'>;
     /** The car kit (#954): null where it doesn't go */
-    kit: { scanner: boolean; hiddenSpace: boolean } | null } | null;
+    kit: { scanner: boolean; hiddenSpace: boolean } | null;
+    /** Why it can't be painted now (#949); null when it can */
+    noPaint: string | null } | null;
+  paint?: PaintView;
   goods?: { label: string; value: number }[];
   impounded?: { id: string; label: string; archetype: string }[];
   printer?: PrinterCard & { kind: PrinterKind };
@@ -100,7 +104,7 @@ const NAMES: Record<StationId, string> = {
   laptop: 'Laptop', tool_locker: 'Tool Locker', key_rack: 'Key Rack', corkboard: 'Corkboard', cash_stash: 'Cash Stash', hidden_safe: 'Hidden Safe', bed: 'Bed',
   fleet_screen: 'Fleet Screen', printer: 'Money Printer', rat_pen: 'Rat Pen', fuse_box: 'Fuse Box', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Harbor Credit Bank',
   fence: 'Fence', precinct: 'Impound window', keypad: 'For Sale Keypad', loan_shark: 'Loan Shark', trunk: 'Vehicle Trunk',
-  bait_shop: 'Bait Shop', cracker: 'The Cracker', cyber_bench: 'Workbench', security_manual: 'Security Panel Guidebook',
+  bait_shop: 'Bait Shop', cracker: 'The Cracker', cyber_bench: 'Workbench', car_paint: 'Paint', security_manual: 'Security Panel Guidebook',
 };
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
@@ -233,6 +237,7 @@ export class ItemScreens {
   }
 
   public close(): void {
+    this.sim.paintShop.end();
     this.open = null;
   }
 
@@ -244,7 +249,31 @@ export class ItemScreens {
       if (!me.alive || me.vehicleId || this.sim.placementPreview?.active || !this.sim.nearTrunkVehicle(me, open.ref)) this.close();
       return;
     }
+    if (open.id === 'car_paint') {
+      const car = this.sim.shopCar();
+      if (!me.alive || !car || car.id !== open.carId || !this.sim.paintShop.view()) this.close();
+      return;
+    }
     if (!this.stations(me).some((s) => s.id === open.id && s.ref === open.ref)) this.close();
+  }
+
+  /** The paint screen (#949), for the car the shop is showing. Whoever builds another way in calls this too. */
+  public openPaint(): void {
+    const { sim } = this, car = sim.shopCar(), no = this.paintBlocked();
+    if (!car) return;
+    if (no) return sim.sandbox.pushEvent(no, 'info');
+    sim.paintShop.begin(car);
+    this.open = { id: 'car_paint', ref: car.id, atSec: sim.elapsedSec, carId: car.id };
+    this.put = false;
+    this.turned = null;
+  }
+
+  /** Why the car here can't be painted right now */
+  private paintBlocked(): string | null {
+    const { sim } = this, car = sim.shopCar();
+    if (!car || !sim.takesPaint(car)) return 'Only your own cars and trucks';
+    if (needsRepair(car)) return 'Repair it first';
+    return sim.career.heat >= FRONT_REFUSES_AT_HEAT ? 'Lose the cops first' : null;
   }
 
   /** [E] while a screen is open */
@@ -388,6 +417,11 @@ export class ItemScreens {
         const v = view.vehicle = this.vehicleView();
         if (v && (v.health < 1 || v.disabled)) main('repair', `Repair · ${usd(v.cost)} Clean`, this.shortClean(v.cost));
         else main('exit', 'Get out');
+        break;
+      }
+      case 'car_paint': {
+        const paint = view.paint = sim.paintShop.view()!;
+        if (paint?.price) main('pay', `Paint it · ${usd(paint.price)} Clean`, this.shortClean(paint.price));
         break;
       }
       case 'bank':
@@ -578,6 +612,12 @@ export class ItemScreens {
       case 'auto_bay:scanner': return sim.fitCarKit('scanner');
       case 'front:hidden':
       case 'auto_bay:hidden': return sim.fitCarKit('hiddenSpace');
+      case 'front:paint':
+      case 'auto_bay:paint': return this.openPaint();
+      case 'car_paint:pay': return sim.buyPaint();
+      case 'car_paint:part':
+      case 'car_paint:color':
+      case 'car_paint:finish': return sim.paintShop.pick(action, key);
       case 'auto_bay:exit': this.close(); return sim.toggleLocalEnterExit(me);
 
       case 'bank:deposit': this.put = true; return say(depositWallet(c, key ? Number(key) : undefined));
@@ -674,9 +714,10 @@ export class ItemScreens {
     if (!v) return null;
     return {
       label: v.label, archetype: v.archetype, health: Math.max(0, v.health / v.maxHealth), disabled: v.disabled, flats: flatCount(v), cost: repairCost(v),
-      look: { archetype: v.archetype, color: v.color, accentColor: v.accentColor, hasRamBumper: v.hasRamBumper },
+      look: { archetype: v.archetype, color: v.color, accentColor: v.accentColor, hasRamBumper: v.hasRamBumper, finish: v.finish },
       bumper: v.hasRamBumper ? 'fitted' : sim.takesBumper(v) ? 'fits' : 'none', driving: sim.getLocalVehicle() === v,
       kit: sim.takesCarKit(v) ? { scanner: Boolean(v.scanner), hiddenSpace: Boolean(v.hiddenSpace) } : null,
+      noPaint: this.paintBlocked(),
     };
   }
 }

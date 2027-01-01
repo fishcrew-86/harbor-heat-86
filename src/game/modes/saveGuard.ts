@@ -1,4 +1,5 @@
 import { isPart } from '../data/benchParts';
+import { MAX_FINISH } from '../data/carPaint';
 import { FISH } from '../data/fishConfig';
 import { FREIGHT_JOBS, WEEK_DAYS } from '../data/economyConfig';
 import { FLEET_ROUTES } from '../data/fleetConfig';
@@ -123,7 +124,8 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     launderedTodayByFront: table(amount),
     frontSafes: table(shape({ dirty: amount, loadSec: amount, paid: amount })),
     storedRoadCars: table((v, car) => owned(cargo, isKnown, `cargo:${car}`)(v, car)),
-    vehicleCondition: table(shape({ health: between(0, 1e5), hasRamBumper: flag, flats: maybe(whole(1, 15)), scanner: maybe(flag), hiddenSpace: maybe(flag) })),
+    vehicleCondition: table(shape({ health: between(0, 1e5), hasRamBumper: flag, flats: maybe(whole(1, 15)), scanner: maybe(flag), hiddenSpace: maybe(flag),
+      paint: maybe(shape({ color: whole(0, 0xffffff), accentColor: whole(0, 0xffffff), finish: whole(0, MAX_FINISH) })) })),
     fleetContracts: list(shape({ assignment: oneOf({ ...FLEET_ROUTES, park: 1 }), slot: (v) => (v === undefined ? null : whole(1, 5)(v, '') ?? null), deliveries: amount, earnings: amount, expenses: amount })),
     labVisit: shape({ day: amount, taken: list(text), badge: flag }),
     taxiStanding: whole(0, 5),

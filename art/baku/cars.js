@@ -98,7 +98,7 @@ const SPEC = {
 };
 const S = SPEC[params.car], K = params.car, C = S.cab, half = S.front, work = K === 'pickup' || K === 'tow_truck'; // the two with a pickup's cab
 const { box: rawBox, prism, turned, rod: rawRod, loft, sheet, pivot, finish } = kit({
-  skin: 0xb04030, accent: 0x00a8c0, trim: 0x24272e, chrome: 0xe2e7ec, rim: 0xc9ced4, tyre: 0x191a1e, well: 0x101114, grille: 0x15171c,
+  skin: 0xb04030, accent: 0x00a8c0, pin: 0x00a8c0, trim: 0x24272e, chrome: 0xe2e7ec, rim: 0xc9ced4, tyre: 0x191a1e, well: 0x101114, grille: 0x15171c,
   glass: 0x1d3142, head: 0xfff2d0, tail: 0xd02020, turnL: 0xff9a20, turnR: 0xff9a20, plate: 0xf0ede2, white: 0xf0f0ec,
   sirenL: 0xef4444, sirenR: 0x3b82f6, wood: 0x7a5233, carpet: 0x1e1d20, head_liner: 0xb9b2a4, dial: 0x0c0d10, gauge: 0xf3efe4, needle: 0xff4a20,
   lcd: 0x46ff9a, mirror: 0x9fb4c4, liner: 0x4a4f5c, floorboard: 0x2c2a2e, lamp: 0xfff1d0, slot: 0x9a7f22, hazRed: 0xd93829, hazWhite: 0xf3efe4, steel: 0x8b9199, dark: 0x3a3f46, chain: 0xb9a35a, beaconL: 0xf59e0b, beaconR: 0xf59e0b, rust: 0x8f5a2a, rustFade1: 0x9e4c2e, rustFade2: 0xa54030, mud: 0x8f7f66, worn: 0xb4b0a6, dice: 0xf6f2ea, mark: 0xe0481c, grip: K === 'sedan' ? 0xc9975e : 0xcfc6b0, ...S.colors,
@@ -344,6 +344,9 @@ if (K === 'truck') { face(S.back, -1); quad('body', 'skin', [-0.97, 1.32, 1.2], 
 const onSide = (s, z, y, o = 0.004) => [s * (sideX(z, y) + o), y, z];
 /** A stripe w wide that follows the flank from z0 to z1 */
 const stripe = (m, s, z0, z1, y, w) => { const p = between(z0, z1).map((z) => onSide(s, z, y, 0.006)); p.slice(1).forEach((q, i) => rod('body', m, p[i], q, w, 0.01, [0, 1, 0])); };
+// these two leave the factory with no stripe: `pin` shows once its owner pays for one (#949, render/roadVehicles.ts)
+if (K === 'sedan') both((s) => { stripe('pin', s, -2.02, 2.02, 0.765, 0.05); stripe('pin', s, -2.02, 2.02, 0.705, 0.014); });
+if (K === 'exotic') both((s) => { stripe('pin', s, -1.95, 0.5, 0.7, 0.075); const p = between(0.5, 1.72).map((z) => onSide(s, z, 0.7 - Math.max(0, z - 1.1) * 0.24, 0.008)); p.slice(1).forEach((q, i) => rod('body', 'pin', p[i], q, 0.075, 0.01, [0, 1, 0])); });
 both((s) => {
   for (const z of S.doors) { // door shut lines
     const y0 = arches.reduce((y, a) => Math.abs(z - a) < R ? Math.max(y, S.r + Math.sqrt(R * R - (z - a) ** 2) + 0.03) : y, S.sill + 0.04), ys = sh(z)[0];

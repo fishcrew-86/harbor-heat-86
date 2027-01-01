@@ -38,7 +38,8 @@ function bay(car: NonNullable<ScreenView['vehicle']>): string {
   const lines = `<svg viewBox="0 0 100 100" preserveAspectRatio="none">${goes.map(({ state, at: [x, y, cx, cy] }) => `<path class="rs-is-${state}" d="M${cx} ${cy}L${x} ${y}"/>`).join('')}</svg>`;
   const dots = goes.map(({ state, at: [x, y] }) => `<i class="rs-dot rs-is-${state}" style="left:${x}%;top:${y}%"></i>`).join('');
   return `<div class="rs-bay"><div class="rs-stage"><div class="rs-car">${src ? `<img alt="" src="${src}">` : ''}${lines}${dots}</div>
-      <div class="rs-plate"><b>${esc(car.label)}</b><span class="${car.disabled || car.health < 0.5 ? 'rs-bad' : ''}">${state}</span><u><s style="width:${health}%"></s></u></div></div>
+      <div class="rs-plate"><b>${esc(car.label)}</b><span class="${car.disabled || car.health < 0.5 ? 'rs-bad' : ''}">${state}</span><u><s style="width:${health}%"></s></u></div>
+      ${btn('paint', `<i></i><span>Choose a colour${car.noPaint ? `<small>${esc(car.noPaint)}</small>` : ''}</span>`, { cls: 'rs-colour', off: !!car.noPaint })}</div>
     ${parts.map(card).join('')}</div>`;
 }
 

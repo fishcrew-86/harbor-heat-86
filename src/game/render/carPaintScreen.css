@@ -1,0 +1,23 @@
+/* --- choosing paint (#949): colour chips at the side, so the car itself is the picture */
+.sr-modal.is-screen.is-car_paint { --accent: #ff7989; width: 390px; padding: 16px; border-radius: 14px; left: auto; right: 28px; margin: 0; transform: translateY(-50%); background: #14131df2; box-shadow: 0 10px 40px #000a; filter: none; }
+.cp-head { margin-bottom: 10px; font-size: 20px; }
+.cp-parts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.cp-finishes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px; }
+.is-screen .cp-parts button, .is-screen .cp-finishes button { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 6px; border: 2px solid #0000; background: #2a2d3d; }
+.is-screen .cp-finishes button { flex-direction: column; gap: 5px; font-size: 13px; }
+.is-screen .cp-parts button.is-on, .is-screen .cp-finishes button.is-on { border-color: #74f3de; background: #37405a; }
+.cp-chip { display: block; width: 30px; height: 30px; border-radius: 50%; border: 2px solid #0008; background: radial-gradient(circle at 32% 26%, #fff 0 7%, #fff0 20%), var(--c); }
+.cp-chip.cp-f1 { background: var(--c); }
+.cp-chip.cp-f2 { background: linear-gradient(125deg, #fff9 0, #fff0 34%, #0007 62%, #fff5 82%, #0005), var(--c); }
+.cp-chip.cp-f3 { background: radial-gradient(circle at 34% 28%, #fffc 0 6%, #fff0 30%), linear-gradient(135deg, #fff0 40%, #c9a6ffcc 75%, #8ff5ffcc), var(--c); }
+.cp-colors { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; }
+.is-screen .cp-colors button { display: grid; place-items: center; padding: 3px; border: 2px solid #0000; border-radius: 50%; background: none; box-shadow: none; }
+.is-screen .cp-colors button:hover, .is-screen .cp-colors button:focus-visible { border-color: #fff8; }
+.is-screen .cp-colors button.is-on { border-color: #74f3de; }
+.cp-name { margin: 10px 0; text-align: center; font: bold 15px var(--hh-mono); color: #ffd164; }
+.cp-none { padding: 13px; border-radius: 8px; text-align: center; color: #c3c6d6; background: #23252f; }
+/* the way in, on the shop's own screen */
+.is-screen button.rs-colour { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 10px 6px 0; padding: 9px 12px; border: 2px solid #0c0d14; background: #2b3043; }
+.rs-colour i { width: 92px; height: 20px; border-radius: 10px; background: linear-gradient(90deg, #c81e24 0 20%, #f2c21a 0 40%, #1f8a4c 0 60%, #1f56c9 0 80%, #f0398b 0); }
+.rs-colour small { display: block; font-size: 13px; color: #ffb3b8; }
+.is-screen .cp-parts button.is-on { background: var(--accent); color: #11131c; }
