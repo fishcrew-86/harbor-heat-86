@@ -151,6 +151,12 @@ export function poseTorso(torso: THREE.Object3D, { torsoYaw, shoulders, breath }
   torso.position.y += breath;
 }
 
+/** Leans the upper body forward from the belt and turns it by `yaw`; 0 sits it up straight */
+export function leanAtBelt(torso: THREE.Object3D, lean: number, yaw = 0): void {
+  torso.rotation.set(lean, yaw, 0);
+  torso.position.copy(BELT).sub(turned.copy(BELT).applyEuler(torso.rotation));
+}
+
 /** Where a light item rides by the holder's right hip (m), as in stepWorldItems */
 export const LIGHT_ITEM = { right: 0.42, up: 0.92, forward: 0.28 };
 

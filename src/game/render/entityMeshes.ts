@@ -906,7 +906,8 @@ export function poseOnStool(rig: AgentRig, floor: number): void {
 }
 
 /** The arm from shoulder to elbow, and from there to the palm */
-const UPPER_ARM = 0.335, TO_PALM = 0.345;
+const UPPER_ARM = 0.335;
+export const TO_PALM = 0.345;
 const REACH = new THREE.Vector3(), PALM = new THREE.Vector3(), ARM_TURN = new THREE.Quaternion(), ARM_TWIST = new THREE.Quaternion();
 /**
  * Puts a hand on a point in the world, or as near to it as the arm gets, the elbow a little out. `part`: how far from the pose the arm

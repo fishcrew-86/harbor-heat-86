@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { leanAtBelt } from './crewPose';
 import type { AgentState, CareerEconomyState } from '../data/types';
 import { playGameSfx } from '../audio/sfxPlayer';
 
 import { CARD_SEC, chipsWorth, dealerHand, dealtAt, drawnAt, openSec, paysBack, paySec, playHand, resultOf, revealSec, SEATS, stackAt, total, type Blackjack, type BlackjackTable, type Card, type Friend, type Result } from '../sim/blackjack';
 import { CHIP_H, CHIP_W, createChips, createTag, dollars, ease, FONT, jitter, marked, picture, printed, stackFor, YOURS } from './casinoChips';
-import { createAgentRig, poseOnStool, reachFor, type AgentRig } from './entityMeshes';
+import { createAgentRig, poseOnStool, reachFor, type AgentRig, TO_PALM } from './entityMeshes';
 import { dressNpc } from './npcMeshes';
 import { CARD, createCards } from './playingCards';
 
@@ -113,7 +114,7 @@ export function createBlackjackRig(scene: THREE.Scene, blackjack: Blackjack) {
   };
 
   const gestures = new Map<string, Gesture>();
-  const pos = new THREE.Vector3(), look = new THREE.Vector3(), from = new THREE.Vector3(), aim = new THREE.Vector3(), goalAt = new THREE.Vector3();
+  const pos = new THREE.Vector3(), look = new THREE.Vector3(), from = new THREE.Vector3(), aim = new THREE.Vector3(), goalAt = new THREE.Vector3(), rest = new THREE.Vector3();
   /** What the dealer's hands go for: the left one deals out of the shoe, the right one turns cards, pays and clears */
   const goal = new THREE.Vector3(), deals = new THREE.Vector3();
   let dealing = false;
@@ -346,13 +347,20 @@ export function createBlackjackRig(scene: THREE.Scene, blackjack: Blackjack) {
       rig.root.position.x = tuck * Math.sin(yaw);
       rig.root.position.z = -tuck * Math.cos(yaw);
       const sec = did ? simSec - did.at : 9;
-      if (sec > 0.9) return;
-      const { circle, x, stoolZ } = SEATS[seat], on = Math.sin(Math.min(1, sec / 0.9) * Math.PI) ** 0.5;
-      const tap = did!.move === 's' ? 0.05 : 0.015 + 0.05 * Math.abs(Math.cos(sec * 11)), wave = did!.move === 's' ? Math.sin(sec * 13) * 0.11 : 0;
-      goalAt.set(circle.x + (x - circle.x) * 0.25 + wave, FELT + tap, circle.z + (stoolZ - circle.z) * 0.3);
+      leanAtBelt(rig.torso, 0);
+      if (sec > 1.35) return;
+      // two knocks on the felt, sitting up, for a card; leaning in with a raised hand swept wide from side to side to stand
+      const { circle } = SEATS[seat], on = ease(Math.min(1, sec / 0.25)) * ease(Math.min(1, (1.35 - sec) / 0.35)), part = Math.max(0, Math.min(1, (sec - 0.2) / 0.85));
+      const stands = did!.move === 's', sweep = stands ? Math.sin(part * Math.PI * 3) : 0;
+      goalAt.set(circle.x + (stands ? 0.06 + sweep * 0.3 : 0.15), FELT + (stands ? 0.2 : 0.02 + 0.24 * Math.cos(part * Math.PI * 2) ** 2), circle.z + (stands ? 0.02 : 0.12));
+      // the other hand stays where it rests, on the table's edge
+      rig.root.updateMatrixWorld(true);
+      (rig.leftArm.userData.elbow as THREE.Group).localToWorld(rest.set(0, -TO_PALM, 0));
+      leanAtBelt(rig.torso, (stands ? 0.34 : 0.14) * on, -sweep * 0.3 * on);
       goalAt.applyMatrix4(shown?.[table].root.matrixWorld ?? new THREE.Matrix4());
       rig.root.updateMatrixWorld(true);
       reachFor(rig, 'right', goalAt, on);
+      reachFor(rig, 'left', rest);
     },
     dispose: () => {
       for (const s of shown ?? []) scene.remove(s.root);
