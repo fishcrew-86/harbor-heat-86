@@ -15,6 +15,8 @@ interface PauseMenuHost {
   alone: () => boolean;
   /** Which controls to show first */
   using: () => ControlGroupId;
+  /** The crew server has a newer game than this page (#932) */
+  outdated?: () => boolean;
   /** The menu closed: back to the game */
   onResume: () => void;
 }
@@ -34,6 +36,7 @@ export class PauseMenu {
   private direct = false;
   private openedAt = 0;
   private wasAlone: boolean | null = null;
+  private wasOutdated = false;
 
   constructor(container: HTMLElement, private readonly host: PauseMenuHost) {
     this.root.className = 'fs-pause';
@@ -82,9 +85,9 @@ export class PauseMenu {
     this.host.onResume();
   }
 
-  /** Friends can come and go while the menu is up */
+  /** Friends can come and go while the menu is up, and the server can be updated */
   update(): void {
-    if (this.isOpen && this.host.alone() !== this.wasAlone) this.draw();
+    if (this.isOpen && (this.host.alone() !== this.wasAlone || this.outdated !== this.wasOutdated)) this.draw();
   }
 
   /** Something outside the menu changed a setting (full screen) */
@@ -121,6 +124,10 @@ export class PauseMenu {
     this.root.remove();
   }
 
+  private get outdated(): boolean {
+    return this.host.outdated?.() ?? false;
+  }
+
   private focusable(): HTMLElement[] {
     return Array.from(this.root.querySelectorAll<HTMLElement>('button, input'));
   }
@@ -137,6 +144,7 @@ export class PauseMenu {
   private press(button: HTMLButtonElement): void {
     const { go, group, row, value } = button.dataset;
     if (go === 'resume') return this.close();
+    if (go === 'reload') return window.location.reload();
     if (go) return this.go(go as Page);
     if (group) this.group = group as ControlGroupId;
     const setting = row === undefined ? undefined : this.host.settings[Number(row)];
@@ -148,6 +156,7 @@ export class PauseMenu {
     const focus = this.focusable().findIndex((el) => el === document.activeElement);
     const alone = this.host.alone();
     this.wasAlone = alone;
+    this.wasOutdated = this.outdated;
     const home = this.page === 'home', out = home || this.direct;
     this.root.innerHTML = `<div class="fs-panel ${this.page === 'controls' ? 'fs-wide' : ''}">
       <div class="bp-brand">HARBOR <b>86</b><i></i> VHF</div>
@@ -162,6 +171,7 @@ export class PauseMenu {
 
   private homePage(alone: boolean): string {
     return `<button class="fs-big" data-go="resume">Resume</button>
+      ${this.wasOutdated ? '<button class="fs-big fs-update" data-go="reload">Update the game<small>Reloads the page. You keep your garage, money and progress.</small></button>' : ''}
       <button class="fs-big" data-go="settings">Settings</button>
       <button class="fs-big" data-go="controls">Controls</button>
       <p>${alone ? 'The town waits for you.' : 'Friends are in town, so the game keeps going. Watch your back.'}</p>`;

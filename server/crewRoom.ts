@@ -64,7 +64,7 @@ export class CrewRoom {
   /** Street props lying about (#141), and when each is due to stand back up. Not saved: they all stand again after a restart. */
   private readonly knocked = new Map<string, { prop: PropWire; until: number }>();
 
-  constructor(crewCode: string, store: SaveStore, now: () => number = () => Date.now()) {
+  constructor(crewCode: string, store: SaveStore, now: () => number = () => Date.now(), private readonly build: () => string | undefined = () => undefined) {
     const normalized = normalizeCrewCode(crewCode);
     if (!normalized) throw new Error(`Invalid crewCode: ${crewCode}`);
     this.crewCode = normalized;
@@ -129,6 +129,7 @@ export class CrewRoom {
 
     client.send({
       type: 'welcome',
+      build: this.build(),
       crewCode: this.crewCode,
       playerId,
       bayIndex,

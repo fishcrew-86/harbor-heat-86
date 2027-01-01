@@ -515,6 +515,8 @@ export type ClientMessage =
 export type ServerMessage =
   | {
       type: 'welcome';
+      /** The build this server hands out (#932). Left out by an older server, or when it has no built page. */
+      build?: string;
       crewCode: string;
       playerId: string;
       bayIndex: number;

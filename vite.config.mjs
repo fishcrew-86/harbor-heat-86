@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +18,19 @@ export default defineConfig({
       config(_, { isPreview }) {
         if (isPreview) return;
         execFileSync(process.execPath, [at('node_modules/tsx/dist/cli.mjs'), at('src/game/harness/runNavBake.ts'), '--if-stale'], { stdio: ['ignore', 'ignore', 'inherit'] });
+      },
+    },
+    {
+      // Says in index.html which build it is, so an open tab can tell that the crew server has a newer one (#932). Built files
+      // have their contents' hash in their name, so the same game gets the same id.
+      name: 'build-id',
+      transformIndexHtml: {
+        order: 'post',
+        handler(html, { bundle }) {
+          if (!bundle) return; // npm run dev
+          const content = createHash('sha256').update(Object.keys(bundle).sort().join()).update(html).digest('hex').slice(0, 12);
+          return [{ tag: 'meta', attrs: { name: 'build', content }, injectTo: 'head' }];
+        },
       },
     },
     {

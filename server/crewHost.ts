@@ -40,8 +40,10 @@ export class CrewHost {
     now?: () => number,
     private readonly later: (run: () => void, ms: number) => void = (run, ms) => void setTimeout(run, ms).unref(),
     private readonly idFor = playerIdFor,
+    /** The build of the page it hands out right now */
+    build?: () => string | undefined,
   ) {
-    this.room = new CrewRoom(code, store, now);
+    this.room = new CrewRoom(code, store, now, build);
     this.room.onCreate();
   }
 

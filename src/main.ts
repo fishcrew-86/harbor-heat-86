@@ -1,3 +1,4 @@
+import { buildIn } from '../server/buildId';
 import { crewKey, findCrewServer, knownCode, saveCode, spareCode, wantsJoinScreen } from './game/modes/joining';
 import { BayTab, reloadedToTake } from './game/net/bayTabs';
 import { CrewLink, JoinError } from './game/net/crewLink';
@@ -23,7 +24,7 @@ function joinCrew(join: JoinScreen, params: URLSearchParams): Promise<CrewLink> 
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   return join.joinCrew(knownCode(window.location.hash), async (code, name) => {
     const enter = async (tried: string) => {
-      const link = await CrewLink.join({ url: url.href, code: tried, name, key: crewKey(params.get('bay') ?? '') });
+      const link = await CrewLink.join({ url: url.href, code: tried, name, key: crewKey(params.get('bay') ?? ''), build: buildIn(document.head.innerHTML) });
       saveCode(tried);
       return link;
     };
