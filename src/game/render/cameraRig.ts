@@ -243,6 +243,8 @@ export class CameraRig {
   /** Where a fishing line meets the water, or null */
   public waterPoint: THREE.Vector3 | null = null;
   public showingCatch = false;
+  /** On foot you look through your own eyes (#938). The view from behind is for fishing, where your body holds the rod and the catch. */
+  public behindOnFoot = false;
   /** Leaning over a table (#868) or close on a canvas being cut (#859), or null */
   public closeUp: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
   private catchK = 0;
@@ -630,7 +632,7 @@ export class CameraRig {
   }
 
   /**
-   * Outdoor on-foot camera: one over-the-shoulder preset (4.4 m back, 2.25 m up) adjusted in four ways.
+   * The on-foot camera from behind (`behindOnFoot`): one over-the-shoulder preset (4.4 m back, 2.25 m up) adjusted in four ways.
    *  1. At a car's rear bumper (trunk loading) it glides to a side-on three-quarter loading shot.
    *  2. Beside a parked car it gradually rises and slides off the car's flank.
    *  3. Beside a wall it rides over the open-side shoulder, so the player stays in the centre third and the
@@ -1157,7 +1159,7 @@ export class CameraRig {
           if (this.towed) this.occludingVehicleIds.delete(this.towed.id); // always behind you: seen, not see-through
         }
       }
-    } else if (localAgent.insideBuildingId !== null || this.viewPose || (this.playMode === 'driver' && !this.waterPoint && !this.showingCatch)) {
+    } else if (localAgent.insideBuildingId !== null || this.viewPose || !this.behindOnFoot) {
       // Crisp First-Person Interior / Aim Camera (zero wall/roof clipping!)
       this.frameKind = 'fps';
       this.isFirstPersonInterior = true;

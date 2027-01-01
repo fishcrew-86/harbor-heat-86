@@ -903,7 +903,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     if (!keys.has(code)) {
       edgePress.add(code);
       const inMenu = hud.isAnyModalBlockingPointer(); // these two act on the game behind it
-      if (code === 'KeyC' && !inMenu) cameraRig.togglePlayMode();
+      if (code === 'KeyC' && !inMenu && (sim.getLocalVehicle() || sim.rideAlong.ride)) cameraRig.togglePlayMode();
       if (code === 'KeyH') {
         hud.togglePhone(false);
         sim.screens.close();
@@ -1622,6 +1622,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     cameraRig.focusPoint = wp ? camFocus.set(wp.x, 0, wp.z) : null;
     cameraRig.waterPoint = fishingRig.watch;
     cameraRig.showingCatch = fishingRig.showing;
+    cameraRig.behindOnFoot = fishingRig.watch !== null || fishingRig.showing;
     const table = rouletteRig.sync({ career: sim.career, peers: sim.roomSync.peers, me: sim.getLocalAgent(), simSec: sim.elapsedSec, camera: cameraRig.camera, dt });
     canvasPractice?.sync(sim.getLocalAgent(), dt);
     cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt) ?? table ?? wireRig.sync(cameraRig.camera, dt, sim.getLocalAgent().utilityBelt.cutters) ?? benchRig.sync(cameraRig.camera, dt, sim.benchNear, sim.career);
