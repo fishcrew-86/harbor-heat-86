@@ -126,6 +126,7 @@ export const policeOffRoadScenarios: { name: string; run: () => void }[] = [
         const line = road.z + 10;
         // a friend's: it stays up though nobody is after you
         const blockade = { id: 'blockade_test', kind: 'blockade' as const, x: road.x, z: line, axis: 'x' as const, half: road.width / 2 - 0.4, untilSec: Infinity };
+        Object.defineProperty(h.sim.policeResponse, 'friends', { get: () => [blockade], set: () => {} });
         h.cheatTeleport(resolveCityPlacementVec3(h.sim.city, 'police_helipad').x, road.z - road.depth / 2);
         put(cruiser, { x: road.x + 4, y: 0, z: line - 40 });
         const goal = { x: road.x, y: 0, z: line + 50 };
@@ -134,7 +135,6 @@ export const policeOffRoadScenarios: { name: string; run: () => void }[] = [
           h.sim.career.heat = 0;
           if (job === 'search') h.sim.perception.zones.splice(0, Infinity, { pos: goal, radius: 30, level: 1, quiet: 0 });
           else h.sim.career.activeRaid = { active: true, x: goal.x, z: goal.z } as NonNullable<typeof h.sim.career.activeRaid>;
-          h.sim.policeResponse.friends = [blockade];
           h.wait(0.1);
           seen = h.sim.agents.find((a) => a.id === cruiser.driverId)!.botState ?? '';
         }
