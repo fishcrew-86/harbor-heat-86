@@ -63,7 +63,7 @@ import { GameHUD } from './render/hud';
 import { PlacementPreviewRenderer } from './render/placementPreviewMesh';
 import { FeedbackFx } from './render/feedbackFx';
 import { GunFx } from './render/gunFx';
-import { isGun } from './data/gunConfig';
+import { GUNS, isGun } from './data/gunConfig';
 import { FpsGun } from './render/fpsGun';
 import { dropGuidebook, FpsGuidebook, holdGuidebook } from './render/guidebookHold';
 import { showsFpsGun } from './render/fpsGunView';
@@ -72,6 +72,7 @@ import { CriticalHud } from './render/criticalHud';
 import { cuffingOfficers, kneelBeside, wristsBehind } from './sim/critical';
 import { maskHoldView, MaskUpFx } from './render/maskUpFx';
 import { handsBusy } from './sim/maskUp';
+import { RecoilClimb, VIEW_KICK } from './render/recoilClimb';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
 import { revsAtSpeed, type RunningEngine } from './audio/engineSound';
 import type { NoisyCar } from './audio/carNoiseSound';
@@ -600,7 +601,11 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   postFx.addEffect(feedbackFx.speedPass);
   const rimSparks = new RimSparks();
   scene.add(rimSparks.mesh);
-  const gunFx = new GunFx(scene, container, (radians) => cameraRig.kick(radians), (pos) => throughEarth(pos));
+  const recoil = new RecoilClimb();
+  const gunFx = new GunFx(scene, container, (radians, shot) => {
+    cameraRig.kick(radians * VIEW_KICK);
+    recoil.shot(radians, GUNS[shot.gun].interval, Boolean(sim.getLocalAgent().aiming), shot.seq);
+  }, (pos) => throughEarth(pos));
   // the gun and hands you see in first person, where your own body is hidden (#650)
   const fpsGun = new FpsGun();
   const fpsBook = new FpsGuidebook();
@@ -734,6 +739,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const drivingKeys = new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
   let mouseLookX = 0;
   let mouseLookY = 0;
+  /** The mouse's own share of that since the last frame: recoil moves your aim the same way */
+  let pulledDown = 0;
   /** Wheel notches since the last sim step: a reel's drag (#556) */
   let wheel = 0;
   /** a plane's virtual control stick, driven by the mouse (#255) */
@@ -958,7 +965,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     if (pointerLocked() || (e.buttons & 2) !== 0) {
       const k = sim.tower.pose?.kind === 'scope' ? 0.22 : 1; // a telescope turns slowly
       mouseLookX += e.movementX * k * settings.mouseSpeed;
-      mouseLookY += e.movementY * k * settings.mouseSpeed * (settings.invertY ? -1 : 1);
+      const down = e.movementY * k * settings.mouseSpeed * (settings.invertY ? -1 : 1);
+      mouseLookY += down;
+      pulledDown += down;
     }
   };
   const onMouseDown = (e: MouseEvent) => {
@@ -1889,6 +1898,16 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   let accumulator = 0;
   const FIXED_DT = 1 / 60;
 
+  /** Recoil turns your aim the way the mouse does (#982), so the view, the crosshair and the shots all go together */
+  const climbWithRecoil = (dt: number) => {
+    const me = sim.getLocalAgent(), pulled = pulledDown * LOOK_SENS_Y;
+    pulledDown = 0;
+    if (me.vehicleId || !me.alive || menuOpen()) return recoil.reset();
+    const turn = recoil.step(dt, pulled, PITCH_LIMIT - me.pitch);
+    mouseLookX += turn.side / LOOK_SENS_X;
+    mouseLookY -= turn.up / LOOK_SENS_Y;
+  };
+
   const frame = (now: number) => {
     rafId = requestAnimationFrame(frame);
     const rawDtMs = lastTime ? now - lastTime : 16.67;
@@ -1921,6 +1940,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     updateCameraFocus(frameDt);
     // Mouse movement since the last 60 Hz sim step is previewed on the camera right away, so looking around
     // stays smooth on high-refresh screens (the sim applies the same delta on its next step).
+    climbWithRecoil(frameDt);
     const me = poses.agent(sim.getLocalAgent(), true);
     const simVeh = sim.getLocalVehicle();
     const localVeh = simVeh ? poses.vehicle(simVeh) : rideView();
