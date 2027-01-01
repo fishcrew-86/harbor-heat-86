@@ -27,6 +27,14 @@ export const PARTS: Record<PartId, PartSpec> = {
   jam_repeat_2: { tool: 'jammer', tier: 2, label: 'Capacitor Bank', about: 'Jammer: holds 25 s, twice', scrap: 4, rates: { holdSec: 25, warmSec: 0, holds: 2 } },
 };
 
+/** What the town's dumpsters hold each week: the odds of scrap and how many pieces, and of a whole Tier 1 part */
+export const FINDS = {
+  any: { scrap: 0.55, pieces: [1, 2], part: 0.1 },
+  electronics: { scrap: 0.85, pieces: [2, 3], part: 0.1 },
+} as const;
+/** Buildings whose trash is mostly electronics */
+export const ELECTRONICS_SHOPS: readonly string[] = ['link_metro_telephone', 'exchange_arcade', 'exchange_telegraph'];
+
 /** Parts the laptop sells, one of each a week */
 export const SHOP_PARTS = PART_IDS.filter((id) => PARTS[id].price !== undefined);
 export const isPart = (id: unknown): id is PartId => PART_IDS.includes(id as PartId);

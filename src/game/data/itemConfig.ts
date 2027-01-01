@@ -317,6 +317,10 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     kind: 'vent_filter', category: 'bulk', label: 'Vent Filter', shortLabel: 'Vent Filter',
     value: 1800, colorHex: 0x8d979c, weightKg: 40,
   },
+  cyber_bench: {
+    kind: 'cyber_bench', category: 'bulk', label: 'Cyber Bench', shortLabel: 'Cyber Bench',
+    value: 2500, colorHex: 0x2a8a84, illicit: false, weightKg: 85,
+  },
   rat_pen: {
     kind: 'rat_pen', category: 'bulk', label: 'Rat Pen', shortLabel: 'Rat Pen',
     value: RAT_PEN.costClean, colorHex: 0xa8753f, illicit: false,

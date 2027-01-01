@@ -1,4 +1,5 @@
 import type { BenchSave } from '../modes/bench';
+import type { PartId } from './benchParts';
 import type { CaughtFish, FishId } from './fishConfig';
 import type { RadioSetting } from './radioStations';
 import type { RatPenState } from './ratPen';
@@ -45,6 +46,7 @@ export type ItemKind =
   | 'power_cooler'
   | 'battery_bank'
   | 'vent_filter'
+  | 'cyber_bench'
   | 'rat_pen'
   | 'smuggle_crate'
   | 'lab_sample'
@@ -817,7 +819,7 @@ export interface PlacementPreviewState {
   rangeRadiusM: number | null;
 }
 
-export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'battery_bank' | 'vent_filter' | 'tool_locker' | 'rat_pen' | 'corkboard' | 'security_manual'
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'battery_bank' | 'vent_filter' | 'cyber_bench' | 'tool_locker' | 'rat_pen' | 'corkboard' | 'security_manual' | PartId
   | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
 
 export interface StoreOrder {

@@ -22,6 +22,8 @@ export type ParkedCar = Omit<ParkedWire, 'radio'> & { archetype: VehicleArchetyp
 export interface PeerStatePacket extends HeistNews {
   /** What was done to security cameras, and the town time until which it holds (sim/securityCameras.ts) */
   cctv?: Record<string, number>;
+  /** Dumpsters they have been through this town week (#24) */
+  searched?: { week: number; ids: string[] };
   peerId: string;
   name: string;
   archetype: VehicleArchetypeId;

@@ -58,6 +58,12 @@ export function stockLeft(c: Career, id: PartId, week: number): number {
   return SHOP_PARTS.includes(id) && !(stock.week === week && stock.sold.includes(id)) ? 1 : 0;
 }
 
+/** One sold: it is back next week */
+export function sellPart(c: Career, id: PartId, week: number): void {
+  const b = bench(c);
+  b.stock = { week, sold: [...(b.stock.week === week ? b.stock.sold : []), id] };
+}
+
 /** Mends a saved bench. A part this version doesn't know is left out on its own. */
 export function mendBench(raw: unknown): BenchSave {
   const v = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<Record<keyof BenchSave, unknown>>, out = newBench();

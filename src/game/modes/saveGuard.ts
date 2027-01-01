@@ -1,3 +1,4 @@
+import { isPart } from '../data/benchParts';
 import { FISH } from '../data/fishConfig';
 import { FREIGHT_JOBS, WEEK_DAYS } from '../data/economyConfig';
 import { FLEET_ROUTES } from '../data/fleetConfig';
@@ -85,7 +86,7 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
   const isKnown = (x: Plain) => typeof x.kind !== 'string' || has(ITEM_TEMPLATES, x.kind);
   const isKnownGear = (x: Plain) => (isPlain(x.gun) ? typeof x.gun.kind !== 'string' || has(GUNS, x.gun.kind) : typeof x.tool !== 'string' || has(UTILITY_TOOL_SHOP, x.tool));
   const gear = owned((v, key) => (isPlain(v) && v.gun !== undefined ? shape({ gun }) : shape({ tool: oneOf(UTILITY_TOOL_SHOP) }))(v, key), isKnownGear, 'storedGear');
-  const orderKnown = (o: Plain) => typeof o.product !== 'string' || has(UTILITY_TOOL_SHOP, o.product) || has(ITEM_TEMPLATES, o.product.replace(/^suppressor:/, ''));
+  const orderKnown = (o: Plain) => typeof o.product !== 'string' || has(UTILITY_TOOL_SHOP, o.product) || isPart(o.product) || has(ITEM_TEMPLATES, o.product.replace(/^suppressor:/, ''));
   const orders = owned(shape({ product: text, label: text, price: maybe(amount), remaining: amount, carrier: maybe(text), drop: (v) => (DEAD_DROPS.includes(v as never) ? v : DEAD_DROPS[0]) }), orderKnown);
 
   const fields: Record<string, Check> = {
