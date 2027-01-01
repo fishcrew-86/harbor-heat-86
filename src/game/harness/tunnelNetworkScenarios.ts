@@ -86,6 +86,18 @@ const VEHICLE_EXITS: ExitKey[] = ['exchange', 'port', 'drain'];
 
 export const tunnelNetworkScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
+    name: 'tunnels: nobody walks through the Cracker\'s crates or round behind his bench (#948)',
+    run: (h) => {
+      h.cheatStation('cracker');
+      const me = h.sim.getLocalAgent(), counter = { ...me.pos };
+      for (const side of [-2, -1.2, 0, 1.2, 2]) {
+        Object.assign(me, { pos: { x: counter.x + side, y: counter.y, z: counter.z }, yaw: 0, vel: { x: 0, y: 0, z: 0 } });
+        h.hold({ throttle: 1 }, 1.5);
+        expect(me.pos.z < counter.z + 1.2, `${side} m along, you walked behind the bench (z ${me.pos.z.toFixed(2)} from ${counter.z.toFixed(2)})`);
+      }
+    },
+  },
+  {
     name: 'tunnels: a car takes every bend at a good pace, and nothing on the outside line stops it',
     run: () => {
       const h = town(), nodes = new Map(h.sim.city.roadGraph.map((n) => [n.id.replace(`${HARBOR_TUNNELS.id}_`, ''), n]));
