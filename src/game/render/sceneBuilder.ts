@@ -53,6 +53,7 @@ import { addConstructionSiteArt, drawsWorks } from './constructionSiteArt';
 import { addWreckerYardArt, drawsWreckerYard } from './wreckerYardArt';
 import { buildGarbageBinGroups } from './garbageBins';
 import { buildAsciiBillboards } from './asciiBillboard';
+import { hangOwnSign } from './buildingSigns';
 import { clearOfNeighbours } from './facadeSigns';
 import { extractInteriorDetails, inHiddenInterior, shadedIndoors, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
 import { STAIR_RAIL_HEIGHT, STAIR_RAIL_INSET } from '../sim/rampSides';
@@ -667,7 +668,7 @@ function addNeonDressing(group: THREE.Group, b: BuildingDef, city: CityConfig): 
     return [h * 4, Math.max(clear + h / 2, Math.min(y, foot - h / 2))];
   };
   const signW = Math.min(b.width - 2, 14);
-  if (signW >= 5 && b.height >= 6 && !b.noNeonSign) {
+  if (!hangOwnSign(group, b) && signW >= 5 && b.height >= 6 && !b.noNeonSign) {
     const [w, y] = over('south', signW, Math.min(b.height - 2.5, 5.2 + (seed % 3) * 2.4));
     const signY = clearOfNeighbours(b, city.buildings, 'south', w, y);
     if (signY !== null) {
