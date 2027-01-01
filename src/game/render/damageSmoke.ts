@@ -207,7 +207,7 @@ export function createSmokeCloud(): { mesh: THREE.InstancedMesh; update: (radius
   own.color.setHex(0xe4e6e8);
   const mesh = new THREE.InstancedMesh(shape, own, CLOUD_PUFFS);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  mesh.renderOrder = 2;
+  mesh.renderOrder = 3.5; // after the street lamps' beams, or those behind it would shine through
   mesh.raycast = () => {};
   mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 2, 0), 12);
   const cells = mesh.instanceMatrix.array;

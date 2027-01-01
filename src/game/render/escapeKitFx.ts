@@ -17,14 +17,20 @@ function buildVest(kind: VestKind): THREE.Group {
     vest.add(mesh);
   };
   const thick = heavy ? 0.1 : 0.06;
-  add(0.5, 0.5, thick, cloth, 0, 1.3, 0.15);
+  if (heavy) add(0.5, 0.5, thick, cloth, 0, 1.3, 0.15);
+  else {
+    // cut out at the neck, and narrower at the chest than at the ribs
+    add(0.48, 0.28, thick, cloth, 0, 1.18, 0.15);
+    add(0.42, 0.12, thick, cloth, 0, 1.38, 0.15);
+    for (const side of [-1, 1]) add(0.11, 0.13, thick, cloth, side * 0.155, 1.5, 0.15);
+  }
   add(0.5, 0.54, thick, cloth, 0, 1.29, -0.15);
   for (const side of [-1, 1]) {
     add(0.07, 0.34, 0.3, dark, side * 0.235, 1.2, 0);
-    add(0.1, 0.05, 0.36, dark, side * 0.15, 1.58, 0);
-    add(0.06, 0.035, 0.02, steel, side * 0.15, 1.51, 0.155 + thick / 2);
+    add(0.11, 0.05, 0.3 + thick, cloth, side * 0.155, 1.575, 0); // over the shoulder, from plate to plate
+    add(0.06, 0.035, 0.02, steel, side * 0.155, 1.5, 0.155 + thick / 2);
   }
-  for (const y of heavy ? [1.14, 1.25, 1.36] : [1.16, 1.3]) add(0.44, 0.025, 0.014, dark, 0, y, 0.152 + thick / 2);
+  for (const y of heavy ? [1.14, 1.25, 1.36] : [1.12, 1.24]) add(0.44, 0.025, 0.014, dark, 0, y, 0.152 + thick / 2);
   for (const y of [1.16, 1.3, 1.44]) add(0.44, 0.025, 0.014, dark, 0, y, -0.152 - thick / 2);
   add(0.16, 0.035, 0.03, steel, 0, 1.53, -0.155 - thick / 2); // the drag handle
   if (heavy) {
@@ -43,18 +49,42 @@ export function wearVest(rig: AgentRig, kind: VestKind | undefined): void {
 }
 
 const at = new THREE.Vector3(), pole = new THREE.Vector3();
-/** One hand holds the other forearm and winds round it */
+const LINEN = new THREE.MeshStandardMaterial({ color: 0xf3efe4, roughness: 0.95 });
+/** The roll in one hand and what is already wound round the other forearm; both there only while they patch up */
+export function holdBandage(rig: AgentRig, on: boolean): void {
+  let linen = rig.torso.userData.linen as THREE.Mesh[] | undefined;
+  if (!linen && on) {
+    const wound = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.066, 0.17, 10), LINEN);
+    wound.position.y = -0.13;
+    const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.08, 12), LINEN);
+    roll.position.set(0, -0.09, 0.02);
+    roll.rotation.z = Math.PI / 2;
+    (rig.leftArm.userData.elbow as THREE.Group).add(wound);
+    (rig.rightArm.userData.wrist as THREE.Group).add(roll);
+    // where it bled through, and the loose end running to the roll
+    const stain = new THREE.Mesh(new THREE.CylinderGeometry(0.0725, 0.0705, 0.055, 10), new THREE.MeshStandardMaterial({ color: 0xa3201c, roughness: 0.9 }));
+    wound.add(stain);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.16, 0.006), LINEN);
+    tail.position.set(0, -0.09, 0.08);
+    tail.rotation.x = 0.5;
+    roll.add(tail);
+    linen = rig.torso.userData.linen = [wound, roll];
+  }
+  for (const piece of linen ?? []) piece.visible = on;
+}
+
+/** One forearm held up across the chest while the other hand winds round it */
 export function posePatching(rig: AgentRig, time: number): void {
   rig.head.rotation.x = 0.35;
-  reachWithArm(rig.leftArm, at.set(0.05, 1.18, 0.36), pole.set(1, -0.7, 0));
-  reachWithArm(rig.rightArm, at.set(-0.02 + Math.cos(time * 5) * 0.06, 1.2 + Math.sin(time * 5) * 0.07, 0.4), pole.set(-1, -0.6, 0));
+  reachWithArm(rig.leftArm, at.set(0.13, 1.22, 0.52), pole.set(1, -0.9, 0));
+  reachWithArm(rig.rightArm, at.set(0.06 + Math.cos(time * 5) * 0.09, 1.24 + Math.sin(time * 5) * 0.11, 0.4), pole.set(-1, -0.6, 0));
 }
 
 /** Forearm over the eyes, swaying */
 export function poseBlinded(rig: AgentRig, time: number): void {
   rig.head.rotation.x = 0.3;
   rig.body.rotation.z = Math.sin(time * 3) * 0.06;
-  reachWithArm(rig.leftArm, at.set(0.02, 1.68, 0.26), pole.set(1, 0.1, 0.3));
+  reachWithArm(rig.leftArm, at.set(-0.06, 1.8, 0.27), pole.set(1, 0.25, 0.3));
   reachWithArm(rig.rightArm, at.set(-0.3, 1.25 + Math.sin(time * 4) * 0.05, 0.42), pole.set(-1, -0.5, 0));
 }
 
@@ -64,7 +94,25 @@ const PIN = new THREE.CylinderGeometry(0.014, 0.02, 0.035, 8);
 const paints = { smoke: new THREE.MeshStandardMaterial({ color: 0x59634a, roughness: 0.6 }), flash: new THREE.MeshStandardMaterial({ color: 0xb9bec4, roughness: 0.35, metalness: 0.4 }),
   band: new THREE.MeshStandardMaterial({ color: 0xf2e25a, roughness: 0.6 }), pin: new THREE.MeshStandardMaterial({ color: 0x26282b, roughness: 0.6 }) };
 
-interface Shown { can: THREE.Group; cloud?: ReturnType<typeof createSmokeCloud>; burst?: THREE.Mesh; landed: boolean; off: boolean }
+let glareMap: THREE.DataTexture | undefined;
+/** White in the middle, falling away softly, with faint rays */
+function glare(): THREE.DataTexture {
+  if (glareMap) return glareMap;
+  const N = 128, px = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const dx = (x + 0.5) / N * 2 - 1, dy = (y + 0.5) / N * 2 - 1, r = Math.hypot(dx, dy), turn = Math.atan2(dy, dx);
+    const rays = 0.75 + 0.25 * Math.cos(turn * 7 + 1) * Math.cos(turn * 4);
+    const v = Math.max(0, 1 - r) ** 2 * (r < 0.25 ? 2.4 : 2.4 * rays ** Math.min(1, (r - 0.25) * 4));
+    const byte = Math.min(255, Math.round(v * 255));
+    px.set([byte, byte, Math.min(255, Math.round(v * 240)), 255], (y * N + x) * 4);
+  }
+  glareMap = new THREE.DataTexture(px, N, N);
+  glareMap.magFilter = glareMap.minFilter = THREE.LinearFilter;
+  glareMap.needsUpdate = true;
+  return glareMap;
+}
+
+interface Shown { can: THREE.Group; cloud?: ReturnType<typeof createSmokeCloud>; burst?: THREE.Sprite; landed: boolean; off: boolean }
 
 /** Everything thrown, drawn and heard: in the air, on the ground and going off */
 export class EscapeKitFx {
@@ -116,13 +164,15 @@ export class EscapeKitFx {
       return;
     }
     if (!s.burst) {
-      s.burst = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 3), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      s.burst = new THREE.Sprite(new THREE.SpriteMaterial({ map: glare(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+      s.burst.renderOrder = 7;
       this.scene.add(s.burst);
     }
     const k = Math.min(1, t.off / 0.45);
-    s.burst.position.set(t.pos.x, t.pos.y + 0.4, t.pos.z);
-    s.burst.scale.setScalar(0.5 + 3.2 * Math.sqrt(k));
-    (s.burst.material as THREE.MeshBasicMaterial).opacity = 0.95 * (1 - k) ** 2;
+    s.burst.position.set(t.pos.x, t.pos.y + 1.4, t.pos.z);
+    s.burst.position.lerp(ear, Math.min(0.4, 2.5 / s.burst.position.distanceTo(ear))); // off the road, which would cut it in half
+    s.burst.scale.setScalar(2.6 + 4.4 * Math.sqrt(k));
+    s.burst.material.opacity = 0.95 * (1 - k) ** 2;
     s.burst.visible = k < 1;
   }
 
@@ -135,8 +185,7 @@ export class EscapeKitFx {
     }
     if (s.burst) {
       this.scene.remove(s.burst);
-      s.burst.geometry.dispose();
-      (s.burst.material as THREE.Material).dispose();
+      s.burst.material.dispose();
     }
     this.shown.delete(t);
   }

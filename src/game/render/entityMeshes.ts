@@ -15,7 +15,7 @@ import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
 import * as THREE from 'three';
 import { wearServiceVest } from './serviceVest';
-import { poseBlinded, posePatching, wearVest } from './escapeKitFx';
+import { holdBandage, poseBlinded, posePatching, wearVest } from './escapeKitFx';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { batchStaticMeshes } from './staticBatcher';
 import { isGun } from '../data/gunConfig';
@@ -627,6 +627,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   if (rig.stance) standEasy(rig, rig.stance, hands, speed < 0.2 && !a.maskUp, a.yaw, time, pose.breath);
   if (a.pickingLock && !bulkCarry) poseLockPick(rig, time);
   if (a.atWires && !bulkCarry) poseAtWires(rig, time);
+  holdBandage(rig, Boolean(a.patching) && !bulkCarry);
   if (a.patching && !bulkCarry) posePatching(rig, time);
   if (a.blindSec) poseBlinded(rig, time);
   if (a.maskUp && !bulkCarry) poseMaskUp(rig, a.maskUp);
