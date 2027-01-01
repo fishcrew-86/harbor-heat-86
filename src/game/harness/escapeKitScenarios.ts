@@ -1,5 +1,5 @@
 import { validateClientMessage } from '../../../server/validators';
-import { blindedBy, cleanKit, HEAL, KIT, smokeBetween, smokeRadius, THROW, VESTS, type KitKind } from '../sim/escapeKit';
+import { blindedBy, cleanKit, HEAL, KIT, smokeBetween, smokeRadius, THROW, Throws, VESTS, type KitKind } from '../sim/escapeKit';
 import { HEAT } from '../data/heatRules';
 import { canSee } from '../sim/perception';
 import { offers } from '../sim/storefront';
@@ -249,6 +249,24 @@ export const escapeKitScenarios: { name: string; run: () => void }[] = [
       expect(JSON.stringify(through({ thrown: good }).thrown) === JSON.stringify(good), 'a good throw passes');
       for (const bad of [{ ...good, n: 0 }, { ...good, kind: 'frag' }, { ...good, vel: { x: 900, y: 0, z: 0 } }, { ...good, from: null }, 'x', null]) expect(!through({ thrown: bad }).thrown, `let through ${JSON.stringify(bad)}`); // synthetic fixture
       expect(!through({ vest: 'tank' }).vest && !through({ patching: 3 }).patching, 'nor made-up vests');
+    }),
+  },
+  {
+    name: 'escape kit (#952): a friend who reloads is the same player, and you still see what they throw',
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      a.press('enter_exit');
+      for (let i = 0; i < 2; i++) {
+        a.sim.kit.flash = 1;
+        room.tick(0.05, [[a, { throwKit: 'flash' }]]);
+        room.tick(6);
+      }
+      expect(!b.sim.throws.list.length, 'both are over');
+      Object.assign(a.sim, { throws: new Throws() }); // as a reload leaves it
+      a.sim.kit.smoke = 1;
+      room.tick(0.05, [[a, { throwKit: 'smoke' }]]);
+      room.tick(THROW.growSec + 3);
+      expect(a.sim.throws.smoke.length === 1 && b.sim.throws.smoke.length === 1 && b.sim.throws.list.length === 1, `b has ${b.sim.throws.list.length} thrown, ${b.sim.throws.smoke.length} clouds`);
     }),
   },
 ];

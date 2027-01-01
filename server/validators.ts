@@ -286,7 +286,7 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
     if (ids.length) out.searched = { week: searched.week, ids };
   }
   const t = p.thrown as Record<string, unknown> | null | undefined;
-  if (t && Number.isInteger(t.n) && within(t.n, 1, 1e6) && (t.kind === 'smoke' || t.kind === 'flash') && isVec(t.from, 10_000) && isVec(t.vel, 25)) {
+  if (t && typeof t.n === 'number' && Number.isSafeInteger(t.n) && t.n > 0 && (t.kind === 'smoke' || t.kind === 'flash') && isVec(t.from, 10_000) && isVec(t.vel, 25)) {
     out.thrown = { n: t.n, kind: t.kind, from: { ...t.from }, vel: { ...t.vel } };
   }
   if (p.vest === 'light_vest' || p.vest === 'heavy_vest') out.vest = p.vest;

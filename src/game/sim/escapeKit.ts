@@ -164,7 +164,8 @@ export interface ThrowWire { n: number; kind: ThrowKind; from: Vec3; vel: Vec3 }
 /** Everything thrown that is still about: yours and your friends' */
 export class Throws {
   readonly list: Thrown[] = [];
-  private n = 0;
+  /** Counts on from the clock: after a reload you are the same player to your friends, so it must not start over */
+  private n = Date.now();
   private last?: ThrowWire;
   private readonly heard = new Map<string, number>();
 
@@ -188,7 +189,7 @@ export class Throws {
 
   /** A friend's packet: each throw counts once. What was thrown before you first heard from them is old news unless it is smoke. */
   hear(peerId: string, wire: ThrowWire | undefined): void {
-    if (!wire || (this.heard.get(peerId) ?? 0) >= wire.n) return;
+    if (!wire || this.heard.get(peerId) === wire.n) return;
     this.heard.set(peerId, wire.n);
     this.add(wire, peerId);
   }
