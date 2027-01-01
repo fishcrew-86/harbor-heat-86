@@ -1640,8 +1640,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const camSteps = Math.max(1, Math.min(180, Math.round((sim.elapsedSec - lastRenderSimSec) * 60)));
     lastRenderSimSec = sim.elapsedSec;
     updateCameraFocus(camSteps / 60);
-    for (let i = 1; i < camSteps; i++) cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle() ?? rideView(), sim.vehicles[0], 1 / 60);
-    cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle() ?? rideView(), sim.vehicles[0], 1 / 60);
+    for (let i = 1; i < camSteps; i++) cameraRig.update(sim.tower.seated(sim.getLocalAgent()), sim.getLocalVehicle() ?? rideView(), sim.vehicles[0], 1 / 60);
+    cameraRig.update(sim.tower.seated(sim.getLocalAgent()), sim.getLocalVehicle() ?? rideView(), sim.vehicles[0], 1 / 60);
     leanToLock(sim.getLocalAgent(), 1 / 60);
     updateStreetLife();
     skyDome.position.copy(cameraRig.camera.position);
@@ -1929,7 +1929,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         : me;
     cameraRig.knockedDown = sim.knockdown.down;
     cameraRig.towed = simVeh ? sim.towing.trailing(simVeh, sim.vehicles) : null;
-    cameraRig.update(viewAgent, localVeh, sim.vehicles[0] && poses.vehicle(sim.vehicles[0]), frameDt);
+    cameraRig.update(sim.tower.seated(viewAgent), localVeh, sim.vehicles[0] && poses.vehicle(sim.vehicles[0]), frameDt);
     leanToLock(viewAgent, frameDt);
     updateStreetLife();
     const tCam = prof ? performance.now() : 0;
