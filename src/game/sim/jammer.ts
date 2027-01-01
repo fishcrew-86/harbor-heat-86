@@ -86,7 +86,12 @@ export const alarmWaits = (a: JammedAlarm & { run: HeistRunState }): boolean => 
 export const nearJammer = (place: JamHost, at: Vec3): boolean => Boolean(place.state.alarm.jam && !place.ringing && inJam(place.state.alarm.jam, at));
 /** How far out a robbery has anything for you to do: the jammer may stand at the edge of its reach */
 export const JOB_RANGE = JAMMER_RADIUS + 3;
-export const PICK_UP_JAMMER = { key: 'jammer', label: 'Hold to pick up the Alarm Jammer', sec: 0.5, act: { do: 'jam' as const, i: 1 } };
+const PICK_UP = { key: 'jammer', label: 'Hold to pick up the Alarm Jammer', sec: 0.5, act: { do: 'jam' as const, i: 1 } };
+export function jammerAt({ jam }: JammedAlarm, me: { pos: Vec3; yaw: number }): typeof PICK_UP | null {
+  if (!jam || Math.abs(jam.pos.y - me.pos.y) > 1.8) return null;
+  const dx = jam.pos.x - me.pos.x, dz = jam.pos.z - me.pos.z, d = Math.hypot(dx, dz);
+  return d <= 1.8 && (d <= 0.35 || (dx * Math.sin(me.yaw) + dz * Math.cos(me.yaw)) / d >= 0.5) ? PICK_UP : null;
+}
 
 /** A place the jammer can be used at, as the player's hand sees it */
 export interface JamSpot {

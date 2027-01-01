@@ -95,6 +95,22 @@ export const jammerScenarios: { name: string; run: (h: AgentHarness) => void }[]
     },
   },
   {
+    name: 'alarm jammer (#24): one standing at the alarm box or the door does not keep you from the wires or the lock',
+    run: (h) => {
+      const g = jamming(h, undefined, ['jammer', 'drill', 'cutters']);
+      g.atAlarm();
+      g.press();
+      const alone = () => g.store.jobAt({ pos: g.me.pos, yaw: g.me.yaw, masked: true, belt: { drill: true, cutters: true }, handsFull: false })?.key;
+      expect(alone() && alone() !== 'jammer', `the wires come first: ${alone()}`);
+      g.atGate();
+      g.s.alarm.jam!.pos = { ...g.me.pos };
+      expect(alone() && alone() !== 'jammer', `and the lock: ${alone()}`);
+      g.me.pos = { ...g.places.walk.nodes.yard_s };
+      g.s.alarm.jam!.pos = { ...g.me.pos };
+      expect(alone() === 'jammer', `with nothing else there it is picked up: ${alone()}`);
+    },
+  },
+  {
     name: 'alarm jammer (#24): a call from inside its circle fails, one from outside or after it has stopped gets through',
     run: (h) => {
       const g = jamming(h), { sim } = h, calls: number[] = [];

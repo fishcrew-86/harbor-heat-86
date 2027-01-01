@@ -3,7 +3,7 @@ import { DRILL, VAULT, VAULTS, WAYS_IN, vaultPlaces, type DoorId, type LootDef, 
 import { drillRates, partOf, type PartId } from '../data/benchParts';
 import type { CityConfig, Vec3 } from '../data/types';
 import { createBigScoreHeist, stepHeistEngine, triggerHeistDetection } from './heistEngine';
-import { alarmWaits, applyJam, JOB_RANGE, jamOn, loseJammer, nearJammer, PICK_UP_JAMMER, stepJam, type JamAct } from './jammer';
+import { alarmWaits, applyJam, JOB_RANGE, jamOn, loseJammer, nearJammer, jammerAt, stepJam, type JamAct } from './jammer';
 import type { HeistJob, HostedHeist } from './robberyBase';
 import { member, StoreCrew, type CrewMember, type CrewWorld } from './storeCrew';
 import { roll, type StoreGrant } from './storeHeist';
@@ -532,8 +532,14 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
     return this.state;
   }
 
-  /** What [E] does for someone standing here: the nearest thing they are looking at */
-  jobAt(me: { pos: Vec3; yaw: number; masked: boolean; belt: { drill: boolean; cutters: boolean }; handsFull: boolean }): VaultJob | null {
+  /** What [E] does for someone standing here. A jammer at their feet waits until there is nothing else to do */
+  jobAt(me: Parameters<VaultHeist['jobBeside']>[0]): VaultJob | null {
+    const job = this.jobBeside(me);
+    return job?.act ? job : jammerAt(this.state.alarm, me) ?? job;
+  }
+
+  /** The nearest thing they are looking at */
+  jobBeside(me: { pos: Vec3; yaw: number; masked: boolean; belt: { drill: boolean; cutters: boolean }; handsFull: boolean }): VaultJob | null {
     const places = this.places, s = this.state, { plan, outer, gate } = s;
     if (!places || !this.nearby(me.pos, JOB_RANGE)) return null;
     let best: VaultJob | null = null, bestD = Infinity;
@@ -555,7 +561,6 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
       offer(n.pos, 1.9, false, () => n.pose || (behind && !n.alert)
         ? { key: 'lift', label: n.pose ? 'Hold to take the bar door key off their belt' : 'Hold to lift the bar door key off their belt', sec: VAULT.liftSec, act: { do: 'lift' } } : null);
     }
-    if (s.alarm.jam) offer(s.alarm.jam.pos, 1.8, false, () => PICK_UP_JAMMER);
     for (const b of s.bags) offer(b.pos, 1.8, false, () => {
       const { name } = this.loot(b.loot);
       return { key: `bag:${b.id}`, label: me.handsFull ? 'Your hands are full' : `Hold to pick up: ${name}`, sec: me.handsFull ? 0 : VAULT.looseSec, act: me.handsFull ? undefined : { do: 'bag', i: b.id } };

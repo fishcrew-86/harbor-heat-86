@@ -3,7 +3,7 @@ import { drillRates, partOf, type PartId } from '../data/benchParts';
 import type { CityConfig, Vec3 } from '../data/types';
 import { compareStores } from '../../../server/storeRank';
 import { createBigScoreHeist, stepHeistEngine, triggerHeistDetection } from './heistEngine';
-import { alarmWaits, applyJam, JOB_RANGE, jamOn, loseJammer, nearJammer, PICK_UP_JAMMER, stepJam, type JamAct } from './jammer';
+import { alarmWaits, applyJam, JOB_RANGE, jamOn, loseJammer, nearJammer, jammerAt, stepJam, type JamAct } from './jammer';
 import type { HeistJob, HostedHeist } from './robberyBase';
 import { member, StoreCrew, type CrewMember, type CrewWorld } from './storeCrew';
 import { boxLabel, openLid, snipWire, type AlarmWires } from './wirePanel';
@@ -394,8 +394,14 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
       && p.y > c.y + 0.55 && p.y < c.y + CASE_SIZE.height + 0.08) ?? -1;
   }
 
-  /** What [E] does for someone standing here: the nearest thing they are looking at */
-  jobAt(me: { pos: Vec3; yaw: number; masked: boolean; belt: { drill: boolean; cutters: boolean }; handsFull: boolean }): StoreJob | null {
+  /** What [E] does for someone standing here. A jammer at their feet waits until there is nothing else to do */
+  jobAt(me: Parameters<StoreHeist['jobBeside']>[0]): StoreJob | null {
+    const job = this.jobBeside(me);
+    return job?.act ? job : jammerAt(this.state.alarm, me) ?? job;
+  }
+
+  /** The nearest thing they are looking at */
+  jobBeside(me: { pos: Vec3; yaw: number; masked: boolean; belt: { drill: boolean; cutters: boolean }; handsFull: boolean }): StoreJob | null {
     const places = this.places, s = this.state;
     if (!places || !this.nearby(me.pos, JOB_RANGE)) return null;
     let best: StoreJob | null = null, bestD = Infinity;
@@ -409,7 +415,6 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
       if (found) [best, bestD] = [found, d];
     };
     for (const n of s.crew) if (n.pose === 'handsUp') offer(n.pos, 1.9, () => ({ key: `tie:${n.id}`, label: 'Hold to tie them up', sec: GEM.tieSec, act: { do: 'tie', npc: n.id } }));
-    if (s.alarm.jam) offer(s.alarm.jam.pos, 1.8, () => PICK_UP_JAMMER);
     for (const b of s.bags) offer(b.pos, 1.8, () => ({ key: `bag:${b.id}`, label: me.handsFull ? 'Your hands are full' : 'Pick up the Jewelry Bag', sec: 0, act: me.handsFull ? undefined : { do: 'bag', i: b.id } }));
     if (s.closed > 0) return best;
     const masked = (job: StoreJob): StoreJob => me.masked ? job : { key: 'mask', label: 'Put on your mask [X] to rob this place', sec: 0 };

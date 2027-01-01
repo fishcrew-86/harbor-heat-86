@@ -362,6 +362,7 @@ export const vaultHeistScenarios: { name: string; run: (h: AgentHarness) => void
       expect(!g.store.rang && g.s.alarm.jams === 1, 'a jammer buys time');
       h.wait(jammerRates().holdSec);
       expect(g.store.rang, 'but not for ever');
+      g.s.alarm.jam = null;
       g.atAlarm();
       expect(g.prompt().includes('Too late'), g.prompt());
     },
