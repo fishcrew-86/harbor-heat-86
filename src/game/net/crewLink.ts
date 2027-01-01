@@ -22,6 +22,8 @@ export interface JoinRequest {
   code: string;
   key: string;
   name: string;
+  /** The build this page is from, if it says */
+  build?: string;
 }
 
 /** Refused at the door, with a sentence for the player */
@@ -40,6 +42,8 @@ export class CrewLink implements RoomTransport {
   onMessage: ((msg: RoomSyncMessage) => void) | null = null;
   /** The same browser joined in another tab, or the server won't have us back. It never reconnects after this. */
   onEnd: ((message: string) => void) | null = null;
+  /** The server has another build of the game than this page (#932). Stays true: only a reload helps. */
+  outdated = false;
   private retryAt = 0;
   private heardAt = Date.now();
   private polledAt = Date.now();
@@ -162,6 +166,7 @@ export class CrewLink implements RoomTransport {
     const tell = this.onMessage;
     switch (msg.type) {
       case 'welcome':
+        if (msg.build && this.request.build && msg.build !== this.request.build) this.outdated = true;
         tell({ type: 'town_time', days: townDays(msg) });
         for (const peer of msg.onlinePeers) tell({ type: 'state', payload: asPacket(peer) });
         tell({ type: 'glass', peerId: 'server', forPeer: this.peerId, ids: msg.brokenGlassIds });

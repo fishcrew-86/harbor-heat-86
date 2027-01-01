@@ -41,6 +41,7 @@ You need Docker on a 64-bit system and a Cloudflare Tunnel with a fixed address.
 
 - **First release only:** GitHub may keep the new image private. An organization owner can make it public in the package's settings. Until then the Pi can't download it without signing in.
 - **An update restarts the server.** The town is kept and games rejoin by themselves, but update when nobody is in the middle of a heist.
+- **Open tabs are told.** A tab from before the update shows a message, and its Esc menu gets an "Update the game" button. It never reloads by itself.
 - **Optional: update by itself.** Leave `GAME_VERSION` out of `.env` and add the line below with `crontab -e`. Your approval of a release then also restarts your Pi's server.
 
   ```cron

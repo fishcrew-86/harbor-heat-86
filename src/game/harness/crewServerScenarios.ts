@@ -1,3 +1,4 @@
+import { buildIn } from '../../../server/buildId';
 import { MAX_CONNECTIONS, playerIdFor, WRONG_CODE_MS } from '../../../server/crewHost';
 import { takesBrotli } from '../../../server/compressed';
 import { validateClientMessage } from '../../../server/validators';
@@ -191,6 +192,39 @@ export const crewServerScenarios: { name: string; run: () => void }[] = [
     const { bayOwners } = room.server!.room.getSnapshot();
     expect(bayOwners[1] === 'a' && bayOwners[2] === 'b', `bays ${JSON.stringify(bayOwners)}`);
   }),
+  scenario('an updated server tells an old page once, and only when both say which build they are (#932)', (room) => {
+    const restart = (build?: string) => {
+      room.stopServer();
+      room.build = build;
+      room.startServer();
+      room.tick(6);
+    };
+    room.build = room.pageBuild = 'one';
+    const a = room.join('a'), old = room.linkOf(a);
+    room.pageBuild = undefined; // npm run dev
+    const b = room.join('b'), dev = room.linkOf(b);
+    room.tick(0.3);
+    expect(!old.outdated && !dev.outdated, 'the same build is nothing to tell');
+    restart('one');
+    expect(!old.outdated && old.connected, 'the same build again');
+    restart(undefined);
+    expect(!old.outdated && old.connected, 'a server that does not say');
+    restart('two');
+    expect(old.outdated && old.connected && seenBy(a) === 'b', 'a new build is told, and everyone plays on');
+    expect(!dev.outdated && dev.connected, 'a page that does not say is left alone');
+    restart(undefined);
+    expect(old.outdated, 'it stays true until the page is reloaded, so nobody is told twice');
+    room.build = room.pageBuild = 'two';
+    const fresh = room.join('a', { storage: room.leave(a) });
+    expect(!room.linkOf(fresh).outdated && bayOf(fresh) === 1, 'after the reload: the same garage, and nothing to tell');
+  }),
+  {
+    name: 'crew server (#932): the build is read from the page, wherever it stands',
+    run: () => {
+      expect(buildIn('<head><meta charset="UTF-8"><meta name="build" content="3fa9c01b22de"></head>') === '3fa9c01b22de', 'as the build writes it');
+      expect(buildIn('<head><meta name="viewport" content="width=device-width"></head>') === undefined, 'an older page has none');
+    },
+  },
   scenario("a save the disk refuses doesn't end the town, and is made up for once it can be", (room) => {
     const a = room.join('a'), b = room.join('b');
     room.tick(0.3);

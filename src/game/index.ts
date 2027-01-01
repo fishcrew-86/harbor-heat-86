@@ -129,6 +129,7 @@ import { PauseMenu, type SettingRow } from './render/pauseMenu';
 import { applyInterfaceScale, INTERFACE_SIZES } from './render/interfaceScale';
 import { setMenuFeel } from './render/menuFeel';
 import { TextToast } from './render/textToast';
+import { UpdateNotice } from './render/updateNotice';
 import { GameSimulation } from './sim/simulation';
 import { createCameraCollisionWorld } from './render/cameraCollision';
 import { buildThinOccluders } from './render/cameraThinProps';
@@ -646,6 +647,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const placementPreviewMesh = new PlacementPreviewRenderer(scene);
   let overlaysVisible = true;
   bindAudioUnlock();
+  const updateNotice = new UpdateNotice(hud.root, () => crew?.outdated ?? false);
   const textToast = new TextToast(hud.root, sim.city, () => playGameSfx('elevator_chime', 0.6));
 
   // The Esc menu (#563). Alone in town it stops the game; with friends around the shared town keeps going.
@@ -692,6 +694,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       const kind = v && VEHICLE_ARCHETYPES[v.archetype];
       return !kind ? 'foot' : kind.air ? 'plane' : kind.water ? 'boat' : 'car';
     },
+    outdated: () => crew?.outdated ?? false,
     onResume: () => grabMouse(),
   });
   /** The game itself stands still: before Start, and in the menu when nobody else is in town */
@@ -1585,6 +1588,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     crackerBoard.update(sim.lockedCrates.showing(), sim.elapsedSec, snap.localAgent.pos, sim.lockedCrates.ready(snap.localAgent));
     crewHud.update(dt, sim.crewChat.lines, sim.crewChat.pings, cameraRig.camera, snap.localVehicle?.pos ?? snap.localAgent.pos, overlaysVisible && !gps.open);
     textToast.update(snap, sim.elapsedSec, hud.phoneOpen);
+    if (started) updateNotice.update(dt, pauseMenu.isOpen);
     pauseMenu.update();
     // An item screen needs the cursor; closing it gives the mouse back to the game
     // (so do the phone and the controls)
