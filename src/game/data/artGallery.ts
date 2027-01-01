@@ -136,8 +136,8 @@ const shaft = (id: string, y: number, h: number): PropDef[] => {
 
 /** Crates in store under the tower stair: x, z, width, depth, height. render/galleryInterior.ts battens and stencils them. */
 export const GALLERY_UNDERSTAIR: readonly [number, number, number, number, number][] = [
-  [-15.85, -1.4, 1.6, 1.15, 1.5], [-15.85, -0.2, 1.4, 1.05, 1.05],
-  [-17.75, -1.25, 1.6, 1.4, 1.75], [-17.8, 0.3, 1.45, 1.55, 1.25], [-17.7, 2, 1.55, 1.65, 1.6],
+  [-15.85, -1.35, 1.6, 1.25, 1.5], [-15.85, -0.2, 1.4, 1.05, 1.05],
+  [-17.75, -1.2, 1.6, 1.5, 1.75], [-17.8, 0.3, 1.45, 1.55, 1.25], [-17.7, 1.97, 1.55, 1.81, 1.6],
 ];
 
 const ground: PropDef[] = [

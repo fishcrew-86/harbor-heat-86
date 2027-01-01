@@ -135,6 +135,8 @@ export const worldSolidsScenarios: { name: string; run: (h: AgentHarness) => voi
           const up = rise * run - r.length / 2;
           const goal = spot(r, up, 0);
           for (const from of [spot(r, up, -r.width / 2 - 1.2), spot(r, up, r.width / 2 + 1.2), spot(r, up + 3, 0)]) {
+            // nobody can be standing inside what is stored there (the crates under the gallery's tower stair, #944)
+            if (h.sim.city.props.some((p) => p.solid && p.baseY === r.baseY && Math.abs(from.x - p.x) < p.width / 2 && Math.abs(from.z - p.z) < p.depth / 2)) continue;
             h.cheatTeleport(from.x, from.z, r.baseY);
             for (let i = 0; i < 60; i++) {
               me.yaw = Math.atan2(goal.x - me.pos.x, goal.z - me.pos.z);
