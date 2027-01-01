@@ -9,6 +9,9 @@ import { FILL } from './shopInteriorKit';
 export const FRONT_SAFE_CASH = 'frontSafeCash';
 
 /** Spin-Cycle Laundromat (#267) dressing, in the building's local metres (solid props: data/laundromat.ts). */
+/** The two front windows, cut through the front wall: along the front (either way from the door) and up (#945) */
+export const LAUNDROMAT_WINDOWS: [number, number, number, number][] = [[-7, -3, 1, 2.9], [3, 7, 1, 2.9]];
+
 export function dressLaundromat(group: THREE.Group): void {
   const kit = createShopArt(group, FILL, false);
   const { std, glow, box, cyl, light, paint, face, sign, put } = kit;
@@ -25,24 +28,6 @@ export function dressLaundromat(group: THREE.Group): void {
   const cash = std(0x6d9a5a, 0.8);
   const canvasBag = std(0xb9a67e, 0.95);
   const glass = new THREE.MeshStandardMaterial({ color: 0x2c4550, roughness: 0.08, metalness: 0.5 });
-  const pane = glow(0x6f9db0, 0xd8f0ff, 0.05, 0.5);
-  pane.emissiveMap = paint((ctx, w, h) => {
-    ctx.fillStyle = '#8fa9a6';
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#f4f8ff';
-    for (const x of [30, 150]) ctx.fillRect(x, 14, 84, 7);
-    ctx.fillStyle = '#2f6468';
-    ctx.fillRect(0, h * 0.62, w, h * 0.38);
-    for (let i = 0; i < 5; i++) {
-      ctx.fillStyle = '#c9cfca';
-      ctx.fillRect(8 + i * 50, h * 0.46, 44, h * 0.54);
-      ctx.fillStyle = '#22343c';
-      ctx.beginPath();
-      ctx.arc(30 + i * 50, h * 0.74, 15, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }, 256, 128);
-  const daylight = glow(0x35505e, 0xbfdcec, 0.45, 0.02); // the same windows from inside: bright by day, dark at night
   const tube = glow(0xf6faff, 0xe8f2ff, 0.7, 0.75);
   const neon = glow(0x7fd4ff, 0x38bdf8, 0.8, 2.4);
   const amber = glow(0xffc45a, 0xffa020, 0.7, 1.5);
@@ -92,7 +77,16 @@ export function dressLaundromat(group: THREE.Group): void {
   lining(16.4, 0.06, 0, -7.17);
   lining(16.4, 0.06, 0, 7.17);
   lining(0.06, 14.4, -8.17, 0);
-  for (const s of [-1, 1]) lining(0.06, 4.8, 8.17, s * 4.8);
+  // either side of the door, round the window: under it, over it, and the strips beside it
+  for (const s of [-1, 1]) {
+    cover(tiled, 0.06, 1, 4.8, 8.17, 0.5, s * 4.8);
+    cover(papered, 0.06, CEIL - 2.9, 4.8, 8.17, (CEIL + 2.9) / 2, s * 4.8);
+    for (const [z0, z1] of [[2.4, 3], [7, 7.2]]) {
+      cover(tiled, 0.06, 0.3, z1 - z0, 8.17, 1.15, s * (z0 + z1) / 2);
+      cover(papered, 0.06, 1.6, z1 - z0, 8.17, 2.1, s * (z0 + z1) / 2);
+    }
+    if (!kit.ready) for (const [z0, z1] of [[2.4, 3], [7, 7.2]]) box(wallRail, 0.09, 0.06, z1 - z0 + 0.03, 8.17, 1.3, s * (z0 + z1) / 2);
+  }
   for (const x of [-3.98, -4.22]) {
     lining(0.04, 10.7, x, -1.85); // both faces of the office partition
     lining(0.04, 1.7, x, 6.35);
@@ -361,9 +355,12 @@ export function dressLaundromat(group: THREE.Group): void {
   }
 
   /* ---------------- outside: the shopfront ---------------- */
+  // clear enough to see the machines from the pavement
+  const showGlass = new THREE.MeshStandardMaterial({ color: 0x9fc4d0, roughness: 0.06, metalness: 0.2, transparent: true, opacity: 0.18, depthWrite: false });
   for (const s of [-1, 1]) {
+    box(showGlass, 0.04, 1.9, 4, 8.8, 1.95, s * 5);
+    // a frame on the street side of the wall and one on the room side
     for (const x of [9.03, 8.12]) {
-      box(x > 9 ? pane : daylight, 0.06, 1.9, 4, x, 1.95, s * 5);
       for (const z of [-2, -0.67, 0.67, 2]) box(dark, 0.12, 2, 0.08, x, 1.95, s * 5 + z);
       for (const y of [0.97, 2.93]) box(dark, 0.14, 0.09, 4.1, x, y, s * 5);
     }

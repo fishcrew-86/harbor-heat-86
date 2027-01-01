@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { hasArt } from './artModels';
+import { createAgentRig } from './entityMeshes';
+import { dressPolice } from './policeUniform';
 import { createWindowMaterial, eraGrade, glowsAtNight } from './atmosphere';
 import { pickWindow } from './exteriorArt';
 import { createRoomArt, hangCeiling, hangPrint, lineWall, mapFurniture, tileFloor, type RoomArt, type WallStyle } from './landmarkArt';
@@ -204,10 +206,29 @@ export function dressPoliceStation(group: THREE.Group): void {
   );
   // Concrete walk pad connecting the impound window to the lot apron (sits cleanly above existing sidewalk at y=0.06)
   box(concrete, 7.6, 0.05, 5.4, 17.8, 0.045, 8.2);
-  // Framed illuminated teller window + stainless steel transaction ledge + blue awning
-  box(darkSteel, 0.14, 1.85, 3.1, 14.12, 1.9, 8.2);
-  box(warmGlow, 0.06, 1.48, 2.68, 14.17, 1.92, 8.2);
-  box(steel, 0.56, 0.1, 3.3, 14.34, 1.05, 8.2);
+  // A teller's booth: a lit room with an officer behind the glass, a ledge to pay over and a blue awning (#945)
+  const booth = 8.2;
+  box(warmGlow, 0.04, 1.75, 2.9, 14.32, 1.95, booth); // the back of the booth, lit
+  box(navy, 0.66, 1.05, 3.2, 14.35, 0.525, booth); // the counter front, down to the pavement
+  for (const s of [-1, 1]) box(navy, 0.66, 1.85, 0.16, 14.35, 1.97, booth + s * 1.52);
+  box(darkSteel, 0.06, 0.55, 0.7, 14.36, 2.35, booth - 0.9); // the board the keys hang on
+  for (const [y, z] of [[2.46, -1.1], [2.46, -0.9], [2.46, -0.7], [2.24, -1.0], [2.24, -0.8]]) box(gold, 0.04, 0.14, 0.06, 14.4, y, booth + z);
+  box(darkSteel, 0.18, 0.3, 0.38, 14.44, 1.27, booth + 0.95); // their terminal, turned their way
+  box(crtGlow, 0.02, 0.2, 0.28, 14.345, 1.29, booth + 0.95);
+  const clerk = createAgentRig(0x1f355c, 0x101820);
+  dressPolice(clerk);
+  clerk.root.position.set(14.46, 0.4, booth); // on the booth's raised floor
+  clerk.root.rotation.y = Math.PI / 2;
+  group.add(clerk.root);
+  // glass across the front in a steel frame, with a speaking grille, over the ledge and its paying slot
+  const paneClear = bulletGlass.clone();
+  paneClear.opacity = 0.14;
+  box(paneClear, 0.03, 1.64, 2.88, 14.68, 1.92, booth);
+  for (const z of [-1.46, -0.48, 0.48, 1.46]) box(darkSteel, 0.07, 1.7, 0.07, 14.68, 1.92, booth + z);
+  for (const y of [1.1, 2.76]) box(darkSteel, 0.09, 0.09, 3.0, 14.68, y, booth);
+  for (const y of [1.22, 1.28, 1.34]) box(steel, 0.02, 0.025, 0.26, 14.71, y, booth);
+  box(steel, 0.32, 0.08, 3.2, 14.8, 1.04, booth);
+  box(darkSteel, 0.14, 0.012, 0.5, 14.82, 1.085, booth);
   box(navy, 1.15, 0.16, 3.6, 14.62, 2.95, 8.2);
   box(blueBeacon, 0.08, 0.08, 3.65, 15.2, 2.95, 8.2);
   signFace('IMPOUND WINDOW', 'PAY $500 CLEAN  ·  VEHICLE RELEASE', 3.4, 0.72, 14.22, 3.45, 8.2, Math.PI / 2, true);

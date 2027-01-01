@@ -1,3 +1,5 @@
+import { gantryLines } from '../data/gantrySigns';
+import { drawGantryBoard } from './gantryBoard';
 import { getContainingInteriorBuilding, rampProfile } from '../sim/math';
 import { frontWindowHoles, wallWithOpenings } from './shopInteriorKit';
 import { SHOP_INTERIORS } from './shopInteriors';
@@ -13,13 +15,14 @@ import { dressHideoutInterior } from './hideoutInterior';
 import { dressPoliceStation } from './policeStationInterior';
 import { dressCityHall } from './cityHallInterior';
 import { dressPrison } from './prisonInterior';
-import { dressLaundromat } from './laundromatInterior';
+import { dressLaundromat, LAUNDROMAT_WINDOWS } from './laundromatInterior';
 import { dressFenceShop } from './fenceInterior';
 import { dressSynchemLab } from './synchemLabInterior';
 import { dressCreditTower, dressCreditTowerTop } from './creditTowerInterior';
 import { towerOf } from '../data/towers';
 import { ceilingOf, walkInOf } from '../data/walkIns';
-import { dressWalkIn } from './walkInInterior';
+import { dressUpperFloor, dressWalkIn } from './walkInInterior';
+import { upperFloorOf } from '../data/upperFloors';
 import { dressTower, dressTowerTop } from './towerInterior';
 import { holdStill } from './nearDetail';
 import { dressHideoutAreas, isDressedHideoutProp, type HideoutDressing } from './hideoutAreaDressing';
@@ -372,7 +375,8 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
     // a hand-dressed shop shows itself through its front windows: leave the openings out of the wall
     const [u, v] = toShop(cx, cz);
     const [run, thick] = turnC ? [sx, sz] : [sz, sx];
-    const front = dressShop && v > 0 && thick === t ? wallWithOpenings([-run / 2, run / 2, -sy / 2, sy / 2], frontWindowHoles(b).map(([x0, x1, y0, y1]) => [x0 - u, x1 - u, y0 - cy, y1 - cy]), thick) : null;
+    const holes = dressShop ? frontWindowHoles(b) : intr.dressing === 'laundromat' ? LAUNDROMAT_WINDOWS : null;
+    const front = holes && v > 0 && thick === t ? wallWithOpenings([-run / 2, run / 2, -sy / 2, sy / 2], holes.map(([x0, x1, y0, y1]) => [x0 - u, x1 - u, y0 - cy, y1 - cy]), thick) : null;
     front?.rotateY(shopYaw);
     const geo = front ?? new THREE.BoxGeometry(sx, sy, sz);
     if (cy - sy * 0.5 <= 0.1) {
@@ -727,6 +731,8 @@ function createBuildingMesh(b: BuildingDef, city: CityConfig, interiorVolumes: I
   const from = walkIn ? ceilingOf(b) + 0.05 : 0;
   if (walkIn) {
     dressWalkIn(group, b, walkIn);
+    const upstairs = upperFloorOf(b.id);
+    if (upstairs) dressUpperFloor(group, b, upstairs);
     holdStill(group);
   }
   const bodyH = b.height - from;
@@ -892,14 +898,19 @@ function createStreetGantryMesh(g: StreetGantryDef): THREE.Group {
   beam.position.set(0, topY, 0);
   if (!hasExteriorArt()) group.add(beam);
 
-  const hexStr = `#${g.color.toString(16).padStart(6, '0')}`;
-  const tex = createSignTexture(g.label, g.sublabel, hexStr);
-  const boardMat = tex
-    ? new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, metalness: 0.1, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.6 })
-    : flatMat(g.color, 0.5, 0.15);
   const boardW = Math.min(14, g.spanWidth - 2.5);
   const boardY = g.height - 0.1;
-  const board = new THREE.Mesh(new THREE.BoxGeometry(boardW, 2.3, 0.28), boardMat);
+  const edge = flatMat(0x475569, 0.55, 0.5);
+  // each face is its own board: left and right swap between them
+  const face = (side: 1 | -1) => {
+    const canvas = drawGantryBoard(g.label, gantryLines(g, side), boardW, 2.3);
+    if (!canvas) return edge;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, metalness: 0.1, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.45 });
+  };
+  const board = new THREE.Mesh(new THREE.BoxGeometry(boardW, 2.3, 0.28), [edge, edge, edge, edge, face(1), face(-1)]);
   board.position.set(0, boardY, 0);
   board.castShadow = true;
   group.add(board);

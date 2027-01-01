@@ -180,7 +180,7 @@ export class ItemScreens {
     }
     if (shark && me.insideBuildingId === shark.siteId) {
       const at = resolveCityPlacementVec3(sim.city, 'loan_shark');
-      if (flat(me.pos, at) < 2.5) add('loan_shark', 'loan_shark', at, false);
+      if (flat(me.pos, at) < 2.5 && Math.abs(me.pos.y - at.y) < 2) add('loan_shark', 'loan_shark', at, false);
     }
     const bait = baitCounter(sim, me);
     if (bait) add('bait_shop', bait.id, bait, false, bait.name);

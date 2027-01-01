@@ -151,6 +151,8 @@ export const tunnelNetworkScenarios: { name: string; run: (h: AgentHarness) => v
         expect(!over, `two marks run into each other at (${s.x.toFixed(0)}, ${s.z.toFixed(0)})`);
         expect(HARBOR_TUNNELS.walls.some((w) => Math.abs(s.x - s.nx * 0.3 - w.x) < w.width / 2 && Math.abs(s.z - s.nz * 0.3 - w.z) < w.depth / 2), `the ${s.kind} mark at (${s.x.toFixed(0)}, ${s.z.toFixed(0)}) is not on a wall`);
         expect(!HARBOR_TUNNELS.walls.some((w) => Math.abs(s.x + s.nx * 0.1 - w.x) < w.width / 2 && Math.abs(s.z + s.nz * 0.1 - w.z) < w.depth / 2), `the ${s.kind} mark at (${s.x.toFixed(0)}, ${s.z.toFixed(0)}) is behind a wall`);
+        for (const u of [-0.49, 0.49]) expect(HARBOR_TUNNELS.walls.some((w) => Math.abs(s.x + s.nz * s.w * u - s.nx * 0.1 - w.x) < w.width / 2 && Math.abs(s.z - s.nx * s.w * u - s.nz * 0.1 - w.z) < w.depth / 2), `the ${s.kind} mark at (${s.x.toFixed(0)}, ${s.z.toFixed(0)}) hangs off the end of its wall`);
+        expect(s.w > 2.5, `the ${s.kind} mark at (${s.x.toFixed(0)}, ${s.z.toFixed(0)}) is squeezed to ${s.w.toFixed(1)} m`);
         for (const { arrow, exits } of s.lines) for (const { id, metres } of exits) {
           const what = `the ${s.kind} mark at (${s.x.toFixed(0)}, ${s.z.toFixed(0)})`;
           const exit = HARBOR_TUNNELS.exits.find((e) => e.id === id)!, top = roadGraph.find((n) => n.id === exit.roadNodeId)!;

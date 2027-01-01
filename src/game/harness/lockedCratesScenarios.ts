@@ -21,7 +21,7 @@ import { AgentHarness } from './agentHarness';
 import { coop } from './coopRoom';
 import { withSavedCareer } from './saveFixture';
 import { CABINETS, HALL, HALLS, HARBOR_TUNNELS, MURALS, WIDE } from '../data/tunnelNetwork';
-import { MARK, tunnelSigns } from '../data/tunnelSigns';
+import { tunnelSigns } from '../data/tunnelSigns';
 import { gpsPlaces, gpsRoute } from '../render/gpsMinimap';
 import { offers } from '../sim/storefront';
 import { shouldShowPlace } from '../render/mapLayers';
@@ -305,7 +305,7 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
         expect(passed >= 2, `only ${passed} marks on the way in from ${exit.name}`);
         expect(marks.some((m) => flat(m, exit) < 45), `${exit.name}: no mark near the way in`);
       }
-      const paint = [...tunnelSigns(city.roadGraph, t, HALLS, HALL, WIDE).map((s) => ({ ...s, w: MARK })), ...MURALS.map((m) => ({ w: 4.4, ...m })), ...CABINETS.map((c) => ({ ...c, w: 1.2 }))];
+      const paint = [...tunnelSigns(city.roadGraph, t, HALLS, HALL, WIDE), ...MURALS.map((m) => ({ w: 4.4, ...m })), ...CABINETS.map((c) => ({ ...c, w: 1.2 }))];
       for (const m of marks) for (const p of paint) {
         if (p.nx !== m.nx || p.nz !== m.nz || Math.abs((p.x - m.x) * m.nx + (p.z - m.z) * m.nz) > 0.6) continue;
         expect(flat(p, m) > p.w / 2 + 1.25, `${m.id} is painted over something at ${p.x}, ${p.z}`);

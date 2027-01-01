@@ -2651,9 +2651,10 @@ const scenarios: Scenario[] = [
       let turn = 0;
       [...doors].sort((a, b) => late(a) - late(b)).forEach((door) => {
         const { def } = door;
-        const from = turn % 2 ? -1 : 1; // in from the street at one door, out at the next
+        const flats = def.id === 'bldg_front_pawn_door_south'; // a small lobby behind it: in from the street only, and out of turn (#945)
+        const from = !flats && turn % 2 ? -1 : 1; // in from the street at one door, out at the next
         // the gallery's west door is a keycard door now (#944): count its turn, so the doors after it keep their side
-        turn += def.id === 'bldg_art_gallery_door_south' ? 2 : 1;
+        turn += flats ? 0 : def.id === 'bldg_art_gallery_door_south' ? 2 : 1;
         // the gallery's upper doors open onto a balcony, a roof and an office: less room than a street
         const gallery = def.buildingId.startsWith('bldg_art_gallery'), away = gallery ? 2 : 3;
         const depth = () => ((me.pos.x - def.x) * def.nx + (me.pos.z - def.z) * def.nz) * from;

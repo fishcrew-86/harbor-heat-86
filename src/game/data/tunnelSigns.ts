@@ -16,6 +16,8 @@ export interface TunnelSign {
   x: number; z: number;
   /** The way it faces */
   nx: number; nz: number;
+  /** How wide it is sprayed: never wider than the wall behind it (#945) */
+  w: number;
   lines: SignLine[];
 }
 
@@ -52,7 +54,7 @@ export function tunnelSigns(graph: readonly RoadGraphNode[], tunnel: TunnelDef, 
   };
   const heading = (a: string, b: string) => { const p = nodes.get(a)!, q = nodes.get(b)!, d = gap(a, b); return { x: (q.x - p.x) / d, z: (q.z - p.z) / d }; };
 
-  const signs: TunnelSign[] = [];
+  const signs: Omit<TunnelSign, 'w'>[] = [];
   const onFoot = new Set(tunnel.exits.filter((e) => nodes.get(e.roadNodeId!)?.footOnly).map((e) => e.id));
   const below = graph.filter((n) => n.zone === 'tunnel' && ours(n.id));
   for (const n of below) {
@@ -94,5 +96,14 @@ export function tunnelSigns(graph: readonly RoadGraphNode[], tunnel: TunnelDef, 
       }
     }
   }
-  return signs;
+  return signs.map((s) => onItsWall(s, tunnel.walls));
+}
+
+/** A pillar can be narrower than a mark: pull its ends in to the wall that is there, and centre it on what is left */
+function onItsWall(s: Omit<TunnelSign, 'w'>, walls: TunnelDef['walls']): TunnelSign {
+  const full = s.kind === 'turn' ? 3.2 : MARK, tx = s.nz, tz = -s.nx;
+  const backed = (u: number) => walls.some((w) => Math.abs(s.x + tx * u - s.nx * 0.1 - w.x) < w.width / 2 && Math.abs(s.z + tz * u - s.nz * 0.1 - w.z) < w.depth / 2);
+  const end = (side: number) => { let u = 0; while (u < full / 2 && backed(side * Math.min(full / 2, u + 0.05))) u = Math.min(full / 2, u + 0.05); return side * u; };
+  const lo = end(-1), hi = end(1), mid = (lo + hi) / 2;
+  return { ...s, x: s.x + tx * mid, z: s.z + tz * mid, w: hi - lo };
 }

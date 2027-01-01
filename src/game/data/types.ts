@@ -222,8 +222,10 @@ export interface BridgeDef {
 
 export interface StreetGantryDef {
   id: string;
+  /** The street or district, along the top of the board */
   label: string;
-  sublabel?: string;
+  /** Places it directs you to: data/gantrySigns.ts works out each arrow */
+  to: { name: string; x: number; z: number }[];
   x: number;
   baseY: number;
   z: number;

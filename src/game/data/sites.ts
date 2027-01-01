@@ -238,12 +238,19 @@ export const SITES: Site[] = [
     },
   },
   {
+    id: 'link_metro_telephone',
+    district: 'Harbor Credit Row',
+    tierHint: 'quick_stop',
+    nodes: {
+      // the customer's side of the desk on the sixth floor, up the elevator (#317, #945)
+      loan_shark: { x: -37, baseY: 17.5, z: -210.4, yaw: Math.PI },
+    },
+  },
+  {
     id: 'bldg_front_pawn',
     district: 'Chrome Alley',
     tierHint: 'quick_stop',
     nodes: {
-      // indoors, on the customer's side of the desk in the pawn shop's back office (#317)
-      loan_shark: { x: -92.8, baseY: 0, z: 14, yaw: -Math.PI / 2 },
       // the pavement outside the big window: kept clear of street furniture, so the display shows
       shop_window: { x: -76, baseY: 0, z: 22, yaw: 0 },
       // the customer's side of the till: buying the shop and laundering both happen here (#661)
@@ -255,7 +262,7 @@ export const SITES: Site[] = [
       raid_curb: { x: -73, baseY: 0, z: 27, yaw: Math.PI, approach: { roadNodeId: 'n_ww', via: [{ x: -73, y: 0, z: 46 }] } },
       raid_safe: {
         x: -91.6, baseY: 0, z: 21.9, yaw: 0,
-        approach: { roadNodeId: 'n_ww', via: [{ x: -73, y: 0, z: 46 }, { x: -73, y: 0, z: 27 }, { x: -76.5, y: 0, z: 14 }, { x: -81.2, y: 0, z: 14 }, { x: -81.2, y: 0, z: 20.5 }, { x: -82.6, y: 0, z: 22.2 }, { x: -90.4, y: 0, z: 22.2 }] },
+        approach: { roadNodeId: 'n_ww', via: [{ x: -73, y: 0, z: 46 }, { x: -73, y: 0, z: 27 }, { x: -76.5, y: 0, z: 14 }, { x: -81.2, y: 0, z: 14 }, { x: -84.4, y: 0, z: 16.4 }, { x: -88.5, y: 0, z: 17.6 }, { x: -92.6, y: 0, z: 18.7 }, { x: -92.6, y: 0, z: 21.9 }] },
       },
     },
   },

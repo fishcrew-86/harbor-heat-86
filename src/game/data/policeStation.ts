@@ -1,3 +1,4 @@
+import { ROOM_SOLID_ID } from './roomSolids';
 import type { Site } from './sites';
 import type { BuildingDef, CityConfig, DeckSlabDef, PropDef } from './types';
 
@@ -65,6 +66,9 @@ const props: PropDef[] = [
   solid('detective_desk_s', 'counter', -3.5, -2.2, 2.8, 1.3, 1.0, DESK),
   solid('mugshot_wall', 'partition', -13.1, 2.2, 0.35, 2.8, 2.8, WALL),
   solid('locker_bank', 'partition', -7.2, -11.2, 5.2, 0.65, 2.1, 0x495b70),
+
+  // the impound window's booth, out on the street side of the east wall (#945); drawn by render/policeStationInterior.ts
+  { ...solid('impound_booth', 'partition', 14.36, 8.2, 0.72, 3.3, 2.9, WALL), id: `${ROOM_SOLID_ID}hq_impound_booth` },
 
   // Roof parapets
   solid('parapet_n', 'partition', 0, -11.85, W, 0.3, 0.8, 0x9aa6b4, H),

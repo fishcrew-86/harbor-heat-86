@@ -1,10 +1,11 @@
+import { EXCHANGE_LIFT, liftWalls } from './liftShaft';
 import { pawnShop } from './apexPawn';
 import { pieceSize, type Piece, type PieceKind } from './furniture';
 import type { DoorSide } from './types';
 import type { RoomKind, RoomLook, WalkIn } from './walkIns';
 
 /** Every other walk-in building (#241): shops, offices, flats, motels, workshops and the odd ones out, sized to fit. */
-type Room = Pick<WalkIn, 'pieces' | 'walls' | 'lamps'>;
+type Room = Pick<WalkIn, 'pieces' | 'walls' | 'lamps' | 'sideDoor'>;
 type Plan = (hw: number, hd: number, words: string) => Room;
 
 const size = (kind: PieceKind, more: Partial<Piece>) => pieceSize({ kind, x: 0, z: 0, ...more });
@@ -187,13 +188,15 @@ const press: Plan = (hw, hd, words) => {
   };
 };
 
+/** Racks of switching gear, and the elevator up to the loan shark between them */
 const exchange: Plan = (hw, hd, words) => {
   const w = against(hw, hd);
   return {
-    walls: [], lamps: grid(hw, -hd, hd),
+    walls: liftWalls(EXCHANGE_LIFT), lamps: grid(hw, -hd, hd),
     pieces: [
       ...[-1, 1].flatMap((s) => spread(-hd + 3, hd - 3.8, 2.6).flatMap((z): Piece[] => [{ kind: 'mainframe', x: s * (hw - 1.3), z, turn: s > 0 ? 3 : 1 }, { kind: 'mainframe', x: s * (hw * 0.46), z, turn: s > 0 ? 3 : 1 }])),
-      w.back('terminal', -2.2, read(words, 'Read the switchboard log')), { kind: 'chair', x: -2.2, z: hd - 1.7 }, w.back('terminal', 1.6), { kind: 'chair', x: 1.6, z: hd - 1.7 }, w.back('coffee', 4.2), w.front('plant', hw - 0.7),
+      w.back('terminal', -3, read(words, 'Read the switchboard log')), { kind: 'chair', x: -3, z: hd - 1.7 }, w.back('terminal', 3), { kind: 'chair', x: 3, z: hd - 1.7 }, w.back('coffee', 4.9), w.front('plant', hw - 0.7),
+      { kind: 'directory', x: -3.3, z: 5.4, turn: 2, ...read('DIRECTORY: 1 Exchange · 2-5 Metro Telephone, staff only · 6 Harbor Loans', 'Read the directory') },
     ],
   };
 };
@@ -246,7 +249,7 @@ const lounge: Plan = (hw, hd, words) => {
 };
 
 const look = (kind: RoomKind, wall: number, floor: [string, string], wood: number, trim: number, seat: number, light = 0xffe4bc, boards = false): RoomLook => ({ kind, wall, floor, wood, trim, seat, top: 0xe4dccb, light, boards });
-const L = {
+export const ROOM_LOOKS = {
   shop: look('shop', 0xe3d3b0, ['#a97d50', '#9a7046'], 0x7a4f34, 0xc9a45c, 0x9a4a3a, 0xffe0b0, true),
   pawn: look('pawn', 0x7d9a8a, ['#9a6d42', '#8a5f38'], 0x6a4028, 0xd0a448, 0x7a2f3a, 0xffe0b0, true),
   cafe: look('cafe', 0xd6c3a0, ['#e8dfcc', '#a84a3e'], 0x6b3f2c, 0xc8ccd0, 0xa83c38),
@@ -262,6 +265,8 @@ const L = {
   light: look('light', 0xe6e2d4, ['#8a5d39', '#7d5333'], 0x6b4630, 0xc9a45c, 0x2f4f6a, 0xffe4bc, true),
   club: look('club', 0x5c4a3e, ['#7d5b40', '#6f4f37'], 0x4f3426, 0xd0a868, 0x7a2f3a, 0xffd2a0, true),
 };
+
+const L = ROOM_LOOKS;
 
 export const TRADES: Record<string, [door: DoorSide, look: RoomLook, plan: Plan, words: string]> = {
   link_needle_and_thread: ['south', L.shop, shop('rack'), 'SIGN: "Alterations while you wait. Questions while you leave."'],

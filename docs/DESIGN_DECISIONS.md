@@ -475,7 +475,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ## ADR-033: The Loan Shark
 - **Status:** Locked
 - **Decision:**
-  - **Place:** one loan shark for the whole town, at a desk at the back of the pawn shop in Chrome Alley. Always there: day, night and at any Heat. The GPS map marks the spot, and the phone's Wallet shows the debt and pins the way there.
+  - **Place:** one loan shark for the whole town, at Harbor Loans on the sixth floor of Metro Telephone, up the elevator. Nobody can buy it. Always there, day and night. At Heat 3+ the elevator is locked down like every other (ADR-023), so you have to cool off before you can go up. The GPS map marks the spot, and the phone's Wallet shows the debt and pins the way there.
   - **Payment:** only in person, in Clean Cash (Bank first, then Wallet), part or all. You can't pay more than you owe, and Dirty Cash is refused.
   - **No borrowing:** debt only comes from fines you couldn't cover.
   - **Growth:** 15% a day, with no limit and no collectors for now.

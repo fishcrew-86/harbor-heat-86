@@ -2,16 +2,15 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import url from '../../assets/models/loanShark.glb?url';
 import { resolveCityPlacementVec3 } from '../data/sites';
-import { LOAN_OFFICE } from '../data/apexPawn';
 import type { CityConfig } from '../data/types';
 import { DOOR_W } from '../data/walkIns';
 import { createNeonSign, eraGrade } from './atmosphere';
 import { nearOnly } from './nearDetail';
 
 /**
- * The loan shark (#317): the Blender-built desk and character (art/baku/loanShark.js) in the pawn shop's back office,
- * a neon sign over them, and two more on the street. The walls and safe round them are ordinary walk-in furniture
- * (data/apexPawn.ts), and the desk stands where its collision box does.
+ * The loan shark (#317): the Blender-built desk and character (art/baku/loanShark.js) on the sixth floor of Metro
+ * Telephone, a neon sign over them, and two more on the street. The walls and safe round them are ordinary walk-in furniture
+ * (data/upperFloors.ts), and the desk stands where its collision box does.
  */
 const RED = 0xff3b4e;
 const FLOOR = 0.08;
@@ -19,15 +18,15 @@ const FLOOR = 0.08;
 export function dressLoanShark(city: CityConfig): THREE.Group {
   const root = new THREE.Group();
   const shop = city.buildings.find((b) => b.id === city.placements.loan_shark?.siteId);
-  const desk = shop && city.props.find((p) => p.id.startsWith(`wi_${shop.id}_loan_desk_`));
+  const desk = shop && city.props.find((p) => p.id.startsWith(`wi_up_${shop.id}_loan_desk_`));
   if (!shop || !desk) return root;
   const customer = resolveCityPlacementVec3(city, 'loan_shark');
 
   // in the office's own frame: the desk in the middle, the customer at +z, the back wall behind
   const office = new THREE.Group();
-  office.position.set(desk.x, shop.baseY, desk.z);
+  office.position.set(desk.x, desk.baseY, desk.z);
   office.rotation.y = Math.atan2(customer.x - desk.x, customer.z - desk.z);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(LOAN_OFFICE.half * 2 - 0.2, 2.3, 0.05),
+  const back = new THREE.Mesh(new THREE.BoxGeometry(5, 2.3, 0.05),
     new THREE.MeshStandardMaterial({ color: eraGrade(0x1f5a58), roughness: 0.85 }));
   back.position.set(0, 2.15, -2.2);
   back.receiveShadow = true;
