@@ -8,7 +8,7 @@ import crew3Url from '../../assets/models/crew_3.glb?url';
 import crew4Url from '../../assets/models/crew_4.glb?url';
 import crew5Url from '../../assets/models/crew_5.glb?url';
 import crew6Url from '../../assets/models/crew_6.glb?url';
-import { glowsAtNight } from './atmosphere';
+import { copyNightGlow, glowsAtNight } from './atmosphere';
 import { CREW_JOINTS, CREW_LOOKS, CREW_STANCE, crewColor, crewLookIndex, nightLight, type CrewLook, type CrewModel, type CrewPaint } from './crewLooks';
 import { addOccludedSilhouette, setMasked, type AgentRig } from './entityMeshes';
 import { prewarmAsyncSubtree } from './shaderWarmup';
@@ -95,6 +95,17 @@ function loadLook(index: number): Promise<Parts> {
 
 /** The material every crew body shares (colours are painted onto the corners) */
 export const crewClothMaterial = (): THREE.MeshStandardMaterial => crewMaterial();
+
+let skin: THREE.MeshStandardMaterial | null = null;
+/** The same, rounded instead of faceted: for hands close to the eye (#938) */
+export function crewSkinMaterial(): THREE.MeshStandardMaterial {
+  if (skin) return skin;
+  const from = crewMaterial(), smooth = copyNightGlow(from, from.clone());
+  smooth.flatShading = false;
+  smooth.onBeforeCompile = (shader, renderer) => from.onBeforeCompile(shader, renderer);
+  smooth.customProgramCacheKey = () => `${from.customProgramCacheKey()}|skin`;
+  return (skin = smooth);
+}
 
 const ARM_PARTS = ['upper_arm_l', 'forearm_l', 'hand_l', 'upper_arm_r', 'forearm_r', 'hand_r'] as const;
 
