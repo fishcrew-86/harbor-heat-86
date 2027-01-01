@@ -92,6 +92,7 @@ import { createTillCard } from './render/apexPawnArt';
 import { createChopLift } from './render/chopLiftMesh';
 import { TowCables } from './render/towCables';
 import { createDoorMeshes } from './render/doorMeshes';
+import { createTownClock } from './render/buildingSigns';
 import { lampLitWalls } from './render/exteriorArt';
 import { createLabStationFx } from './render/labStationFx';
 import { createElevatorMeshes } from './render/elevatorMeshes';
@@ -397,11 +398,14 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       setHeadlights(sim.vehicles, cameraRig.camera.position);
       cullTunnels(cityScene.tunnels, sim.city.tunnels, cameraRig.camera.position);
     }
+    townClock.update(townHours(sim.townClock));
     lighting.update(townHours(sim.townClock), new THREE.Vector3(focus.x, 0, focus.z), sim.city.tunnels && tunnelCover(sim.city.tunnels, cameraRig.camera.position));
     environment.follow();
   };
 
   // 3. Build Two-Zone Bay Map from declarative CityConfig
+  const townClock = createTownClock(sim.city);
+  scene.add(townClock.group);
   const cityScene = buildCityScene(sim.city);
   const heatLadder = createHeatLadderVisuals();
   scene.add(heatLadder.group);

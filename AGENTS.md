@@ -115,6 +115,7 @@ src/
     render/
       sceneBuilder.ts         # Procedural low-poly Three.js world & skyline gantries
       entityMeshes.ts         # Procedural vehicle, character, crate, and beacon meshes
+      buildingSigns.ts        # Every building's own sign and the Telegraph clock (#938); parts in signKit.ts, models in art/baku/signs.js
       fishingRig.ts           # Rod bend, line, float, splashes, held-up catch and the drag/catch panels
       cctvFx.ts               # Security cameras: heads, light patches, sparks and the relay box (#801)
       cameraRig.ts            # Chase / Driver / FPS Interior camera + 4-angle verification hooks
