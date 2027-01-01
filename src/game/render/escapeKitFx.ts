@@ -65,8 +65,8 @@ export function holdBandage(rig: AgentRig, on: boolean): void {
     const stain = new THREE.Mesh(new THREE.CylinderGeometry(0.0725, 0.0705, 0.055, 10), new THREE.MeshStandardMaterial({ color: 0xa3201c, roughness: 0.9 }));
     wound.add(stain);
     const tail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.16, 0.006), LINEN);
-    tail.position.set(0, -0.09, 0.08);
-    tail.rotation.x = 0.5;
+    tail.position.set(0, -0.07, 0.056);
+    tail.rotation.x = 0.12;
     roll.add(tail);
     linen = rig.torso.userData.linen = [wound, roll];
   }
@@ -104,13 +104,20 @@ function glare(): THREE.DataTexture {
     const rays = 0.75 + 0.25 * Math.cos(turn * 7 + 1) * Math.cos(turn * 4);
     const v = Math.max(0, 1 - r) ** 2 * (r < 0.25 ? 2.4 : 2.4 * rays ** Math.min(1, (r - 0.25) * 4));
     const byte = Math.min(255, Math.round(v * 255));
-    px.set([byte, byte, Math.min(255, Math.round(v * 240)), 255], (y * N + x) * 4);
+    px.set([255, 255, 250, byte], (y * N + x) * 4);
   }
   glareMap = new THREE.DataTexture(px, N, N);
   glareMap.magFilter = glareMap.minFilter = THREE.LinearFilter;
   glareMap.needsUpdate = true;
   return glareMap;
 }
+
+/** Light has depth: it is hidden only by what stands well in front of it, so the road doesn't cut it off in a line */
+const standsClear: THREE.Material['onBeforeCompile'] = (shader) => {
+  shader.vertexShader = shader.vertexShader.replace('#include <logdepthbuf_vertex>', `#include <logdepthbuf_vertex>
+	vec4 front = projectionMatrix * vec4(mvPosition.xy, min(mvPosition.z + 4.5, -0.2), 1.0);
+	gl_Position.z = front.z / front.w * gl_Position.w;`);
+};
 
 interface Shown { can: THREE.Group; cloud?: ReturnType<typeof createSmokeCloud>; burst?: THREE.Sprite; landed: boolean; off: boolean }
 
@@ -164,15 +171,15 @@ export class EscapeKitFx {
       return;
     }
     if (!s.burst) {
-      s.burst = new THREE.Sprite(new THREE.SpriteMaterial({ map: glare(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+      s.burst = new THREE.Sprite(new THREE.SpriteMaterial({ map: glare(), transparent: true, depthWrite: false }));
+      s.burst.material.onBeforeCompile = standsClear;
       s.burst.renderOrder = 7;
       this.scene.add(s.burst);
     }
     const k = Math.min(1, t.off / 0.45);
     s.burst.position.set(t.pos.x, t.pos.y + 1.4, t.pos.z);
-    s.burst.position.lerp(ear, Math.min(0.4, 2.5 / s.burst.position.distanceTo(ear))); // off the road, which would cut it in half
     s.burst.scale.setScalar(2.6 + 4.4 * Math.sqrt(k));
-    s.burst.material.opacity = 0.95 * (1 - k) ** 2;
+    s.burst.material.opacity = 1 - k * k;
     s.burst.visible = k < 1;
   }
 
