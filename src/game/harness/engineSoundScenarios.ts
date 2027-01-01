@@ -1,5 +1,7 @@
 import { audibleEngines, engineLoop, engineOf, ENGINES, layerRpms, revsAtSpeed, type RunningEngine } from '../audio/engineSound';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { gearAt, TOP_GEAR } from '../sim/gearbox';
+import { stepVehiclePhysics } from '../sim/vehiclePhysics';
 import { AgentHarness } from './agentHarness';
 
 function expect(cond: unknown, msg: string): asserts cond {
@@ -62,7 +64,7 @@ export const engineSoundScenarios: { name: string; run: () => void }[] = [
         if (revs < before - 0.05) drops++;
         before = revs;
       }
-      expect(drops === 4, `changed gear ${drops} times`);
+      expect(drops === TOP_GEAR - 1, `changed gear ${drops} times`);
       expect(revsAtSpeed('sedan', 0) === 0.15 && Math.abs(car.speed) < 0.1, 'standing still is idling');
       expect(revsAtSpeed('sedan', -5) === revsAtSpeed('sedan', 5), 'reversing revs too');
       for (const kind of ['plane', 'boat'] as const) {
@@ -84,6 +86,41 @@ export const engineSoundScenarios: { name: string; run: () => void }[] = [
       expect(!audibleEngines([engine('gone', 90)], ears).length, 'nothing from out of earshot');
       expect(audibleEngines([engine('to', 30, false, -20)], ears)[0].doppler > 1.03, 'coming closer should sound higher');
       expect(audibleEngines(Array.from({ length: 9 }, (_, i) => engine(`p${i}`, 5 + i)), ears).length === 4, 'too many at once');
+    },
+  },
+  {
+    name: 'engine revs (#942): flat out a car shifts before the redline, never drops to idle between gears, and settles well below the limit',
+    run: () => {
+      const h = new AgentHarness();
+      const car = h.sim.vehicles.find((v) => v.archetype === 'sedan')!;
+      const { maxSpeed } = VEHICLE_ARCHETYPES.sedan;
+      const from = { ...car.pos };
+      let shifts = 0;
+      for (let i = 0; i < 6 * 60; i++) {
+        const gear = car.gear;
+        stepVehiclePhysics(car, { throttle: 1, steer: 0, handbrake: false, shiftUp: false, shiftDown: false, recover: false, flightPitch: 0 }, h.sim.city, [], 1 / 60);
+        Object.assign(car.pos, from); // on a rolling road
+        expect(car.rpm < 0.9, `${car.rpm.toFixed(2)} revs in gear ${car.gear} at ${car.speed.toFixed(1)} m/s`);
+        if (car.gear === gear) continue;
+        shifts++;
+        expect(car.gear === gear + 1 && car.rpm > 0.4, `gear ${gear} to ${car.gear}: fell to ${car.rpm.toFixed(2)}`);
+      }
+      expect(shifts === TOP_GEAR - 1, `${shifts} shifts`);
+      expect(car.speed > maxSpeed * 0.98 && car.rpm > 0.5 && car.rpm < 0.75, `${car.rpm.toFixed(2)} revs at ${car.speed.toFixed(1)} m/s`);
+    },
+  },
+  {
+    name: 'engine revs (#942): a speed that wavers around a shift does not hunt between two gears',
+    run: () => {
+      for (let share = 0.05; share < 1; share += 0.01) {
+        let gear = gearAt(share), changes = 0;
+        for (let i = 0; i < 40; i++) {
+          const next = gearAt(share + (i % 2 ? 0.02 : -0.02), gear);
+          if (next !== gear) changes++;
+          gear = next;
+        }
+        expect(changes <= 1, `${changes} changes around ${share.toFixed(2)} of top speed`);
+      }
     },
   },
 ];

@@ -1,3 +1,4 @@
+import { gearAt, IDLE_REVS, revsIn } from './gearbox';
 import { stepTowedHull } from './towedHull';
 import type { CityConfig, PlayerInput, RampDef, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -56,7 +57,7 @@ const EDGE_SLIDE = 2.5;
 const TURN_IN = 22;
 const TURN_IN_HEAVY = 15;
 /** Share of the engine's pull that is gone by top speed: quick off the line, then it has to work for it */
-const PULL_FADE = 0.65;
+export const PULL_FADE = 0.65;
 
 /** No drop or water within 3 m: somewhere a car can be put back without rolling straight off again */
 function solidAround(city: CityConfig, x: number, z: number, y: number): boolean {
@@ -122,20 +123,8 @@ export function stepVehiclePhysics(
   const effThrottle = v.disabled ? 0 : input.throttle;
   const effHandbrake = v.disabled ? !input.towed : input.handbrake;
 
-  if (input.shiftUp && v.gear < 5) v.gear = v.gear === -1 ? 1 : v.gear + 1;
-  else if (input.shiftDown && v.gear > -1) v.gear = v.gear === 1 ? -1 : v.gear - 1;
-
-  const gearCaps = [0, spec.maxSpeed * 0.3, spec.maxSpeed * 0.5, spec.maxSpeed * 0.72, spec.maxSpeed * 0.9, spec.maxSpeed];
-  if (fwdSpeed < -0.8 || (effThrottle < -0.2 && fwdSpeed < 0.8)) {
-    v.gear = -1;
-  } else {
-    const absFwd = Math.max(0, fwdSpeed);
-    let desired = 1;
-    for (let g = 1; g <= 5; g++) {
-      if (absFwd > gearCaps[g] - 2.0 && g < 5) desired = g + 1;
-    }
-    v.gear = Math.max(1, Math.min(5, desired));
-  }
+  if (fwdSpeed < -0.8 || (effThrottle < -0.2 && fwdSpeed < 0.8)) v.gear = -1;
+  else v.gear = gearAt(Math.max(0, fwdSpeed) / spec.maxSpeed, v.gear);
 
   // Physical cargo weight scales accel, top speed, braking and turn radius (#7, ADR-008)
   const cargo = computeGroundCargoFactors(computeCargoLoadRatio(v));
@@ -353,9 +342,8 @@ export function stepVehiclePhysics(
   v.speed = signedFwd;
   v.wheelSpin += (signedFwd / 0.38) * dt;
 
-  const gearCap = v.gear === -1 ? reverseMax : gearCaps[clamp(v.gear, 1, 5)];
-  const prevGearCap = v.gear <= 1 ? 0 : gearCaps[v.gear - 1] * 0.6;
-  v.rpm = clamp((horizSpeed - prevGearCap) / Math.max(3, gearCap - prevGearCap), 0.15, 1.0);
+  // flat out in reverse is a high whine, but not the limit
+  v.rpm = v.gear === -1 ? clamp((horizSpeed / reverseMax) * 0.8, IDLE_REVS, 1) : revsIn(v.gear, horizSpeed / spec.maxSpeed);
 
   if (v.pos.y < -6 && !isBelowGround(city, v.pos)) recoverVehicle(v);
 }
