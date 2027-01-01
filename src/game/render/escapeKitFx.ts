@@ -119,7 +119,9 @@ const standsClear: THREE.Material['onBeforeCompile'] = (shader) => {
 	gl_Position.z = front.z / front.w * gl_Position.w;`);
 };
 
-interface Shown { can: THREE.Group; cloud?: ReturnType<typeof createSmokeCloud>; burst?: THREE.Sprite; landed: boolean; off: boolean }
+const POOL = new THREE.PlaneGeometry(22, 22).rotateX(-Math.PI / 2);
+
+interface Shown { can: THREE.Group; cloud?: ReturnType<typeof createSmokeCloud>; burst?: THREE.Sprite; pool?: THREE.Mesh; landed: boolean; off: boolean }
 
 /** Everything thrown, drawn and heard: in the air, on the ground and going off */
 export class EscapeKitFx {
@@ -171,16 +173,21 @@ export class EscapeKitFx {
       return;
     }
     if (!s.burst) {
-      s.burst = new THREE.Sprite(new THREE.SpriteMaterial({ map: glare(), transparent: true, depthWrite: false }));
+      s.burst = new THREE.Sprite(new THREE.SpriteMaterial({ map: glare(), transparent: true, depthWrite: false, toneMapped: false, fog: false }));
       s.burst.material.onBeforeCompile = standsClear;
-      s.burst.renderOrder = 7;
-      this.scene.add(s.burst);
+      s.burst.renderOrder = 60; // over the far skyline too
+      // what it lights up on the ground round it
+      s.pool = new THREE.Mesh(POOL, new THREE.MeshBasicMaterial({ map: glare(), color: 0xfff4d8, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
+      s.pool.renderOrder = 2;
+      this.scene.add(s.burst, s.pool);
     }
     const k = Math.min(1, t.off / 0.45);
     s.burst.position.set(t.pos.x, t.pos.y + 1.4, t.pos.z);
     s.burst.scale.setScalar(2.6 + 4.4 * Math.sqrt(k));
     s.burst.material.opacity = 1 - k * k;
-    s.burst.visible = k < 1;
+    s.pool!.position.set(t.pos.x, t.pos.y + 0.04, t.pos.z);
+    (s.pool!.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k);
+    s.burst.visible = s.pool!.visible = k < 1;
   }
 
   private remove(t: Thrown, s: Shown): void {
@@ -191,8 +198,9 @@ export class EscapeKitFx {
       s.cloud.mesh.dispose();
     }
     if (s.burst) {
-      this.scene.remove(s.burst);
+      this.scene.remove(s.burst, s.pool!);
       s.burst.material.dispose();
+      (s.pool!.material as THREE.Material).dispose();
     }
     this.shown.delete(t);
   }
