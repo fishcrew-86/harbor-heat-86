@@ -212,7 +212,7 @@ The exterior sign and keypad on an unowned **Hideout** where a player visits in 
 _Avoid_: Real estate terminal, property menu
 
 **Connections Board**:
-The side of a **Hideout**'s Corkboard where a player pays **Clean Cash** to unlock the right to buy gear and upgrades, one branch per hustle.
+The side of a **Hideout**'s Corkboard where a player pays **Clean Cash** to unlock the right to buy gear and upgrades, one branch per specialty or hustle.
 _Avoid_: Research tree, tech tree, skill tree
 
 **Hidden Safe**:
