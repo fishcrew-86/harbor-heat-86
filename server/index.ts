@@ -5,6 +5,7 @@ import type { Duplex } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildIn } from './buildId';
 import { takesBrotli } from './compressed';
 import { CrewHost, type Caller } from './crewHost';
 import { DiskSaveStore } from './diskStore';
@@ -163,7 +164,15 @@ if (!fs.existsSync(path.join(DIST, 'index.html'))) {
   process.exit(1);
 }
 const code = crewCode();
-const host = new CrewHost(code, store);
+// read for each player who joins: a new build may be put in place while the server runs
+const build = () => {
+  try {
+    return buildIn(fs.readFileSync(path.join(DIST, 'index.html'), 'utf8'));
+  } catch {
+    return undefined;
+  }
+};
+const host = new CrewHost(code, store, undefined, undefined, undefined, build);
 const server = http.createServer(serve);
 server.on('upgrade', (req, socket, early) => {
   (socket as import('node:net').Socket).setNoDelay?.(true);

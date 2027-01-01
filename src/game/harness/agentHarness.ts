@@ -181,9 +181,24 @@ function onLeg(p: { x: number; z: number }, a: { x: number; z: number }, b: { x:
   return along > 0.1 && along <= len && aside < 0.6;
 }
 
+/** Where an autopilot trip had got to when a `goto` call ran out of time */
+interface AutopilotTrip {
+  key: string;
+  pos: Vec3;
+  waypoints: { x: number; z: number; final?: boolean; must?: boolean }[];
+  wpIdx: number;
+  stuckChecks: number;
+  bestWpDist: number;
+  lastWpIdx: number;
+  unstickTicks: number;
+  age: number;
+}
+
 export class AgentHarness {
   public sim: GameSimulation;
   private seenEventIds = new Set<number>();
+  /** The trip a `goto` that timed out was on, for the next call to carry on with (#474) */
+  private trip: AutopilotTrip | null = null;
   private readonly roomId: string;
   private readonly attached: boolean;
 
@@ -608,12 +623,17 @@ export class AgentHarness {
     for (let i = 0; i + 1 < waypoints.length && waypoints[i].must; i++) if (onLeg(local.pos, waypoints[i], waypoints[i + 1])) joined = i + 1;
     waypoints.splice(0, joined);
 
+    // Same target, and nobody moved us since the last call ran out of time: carry on with that route. Starting over
+    // would turn a car back to the first waypoint, and no short call lasts long enough to notice it is stuck.
+    const key = `${poi.id}|${inVehicle()?.id ?? 'on foot'}`;
+    const trip = this.trip?.key === key && distXZ(this.trip.pos, local.pos) < 0.5
+      ? this.trip
+      : { key, pos: local.pos, waypoints, wpIdx: 0, stuckChecks: 0, bestWpDist: Infinity, lastWpIdx: -1, unstickTicks: 0, age: 0 };
+    this.trip = null;
+
     const startEvents = new Set(this.sim.sandbox.eventLog.map((e) => e.id));
-    let wpIdx = 0;
-    let stuckChecks = 0;
-    let bestWpDist = Infinity;
-    let lastWpIdx = -1;
-    let unstickTicks = 0;
+    const route = trip.waypoints;
+    let { wpIdx, stuckChecks, bestWpDist, lastWpIdx, unstickTicks } = trip;
     let ticks = 0;
 
     for (; ticks < timeoutTicks; ticks++) {
@@ -626,9 +646,9 @@ export class AgentHarness {
       }
 
       // Skip waypoints we've effectively passed
-      while (wpIdx < waypoints.length - 1) {
-        const cur = waypoints[wpIdx];
-        const next = waypoints[wpIdx + 1];
+      while (wpIdx < route.length - 1) {
+        const cur = route[wpIdx];
+        const next = route[wpIdx + 1];
         const reach = v ? 9 : 1.6;
         const dCur = Math.hypot(cur.x - pos.x, cur.z - pos.z);
         const passed = !cur.must && Math.hypot(next.x - pos.x, next.z - pos.z) < Math.hypot(next.x - cur.x, next.z - cur.z);
@@ -636,7 +656,8 @@ export class AgentHarness {
         else break;
       }
 
-      const wp = waypoints[wpIdx];
+      const wp = route[wpIdx];
+      const age = trip.age + ticks; // ticks spent on this trip, over every call
       const dFinal = distXZ(pos, finalPt);
       const speed = v ? Math.abs(v.speed) : 0;
       if (dFinal <= radius && (!v || speed < 1.5)) {
@@ -660,7 +681,7 @@ export class AgentHarness {
         bestWpDist = dWpNow;
         stuckChecks = 0;
       }
-      if (ticks > 0 && ticks % 180 === 0) {
+      if (age > 0 && age % 180 === 0) {
         if (dWpNow > bestWpDist - 1.0) {
           stuckChecks++;
           if (speed < 3) unstickTicks = 70; // already pulling away again: let it
@@ -704,17 +725,19 @@ export class AgentHarness {
         inp.lookDeltaX = -diff / 0.0026; // face the waypoint (mouse look)
         if (unstickTicks > 0) {
           unstickTicks--;
-          inp.strafe = Math.floor(ticks / 240) % 2 === 0 ? 1 : -1;
+          inp.strafe = Math.floor(age / 240) % 2 === 0 ? 1 : -1;
           inp.throttle = -0.5;
         } else {
           inp.throttle = 1;
           inp.sprint = Boolean(opts.fast);
+          inp.strafe = this.stepAside(me.pos, me.yaw);
         }
       }
       this.sim.step(inp, TICK_DT);
     }
 
     const me = this.sim.getLocalAgent();
+    this.trip = { key, pos: { ...me.pos }, waypoints: route, wpIdx, stuckChecks, bestWpDist, lastWpIdx, unstickTicks, age: trip.age + ticks };
     return { status: 'timeout', target: poi.id, simSeconds: round1(ticks * TICK_DT), distanceRemaining: round1(distXZ(me.pos, finalPt)) };
   }
 
@@ -722,6 +745,21 @@ export class AgentHarness {
    * When a car body sits between an on-foot agent and its waypoint, returns the car corner to walk to first
    * (the shorter way round); otherwise the waypoint itself.
    */
+  /** Walking down the road with a car coming: which way to strafe out of its path (-1, 1), or 0 */
+  private stepAside(pos: Vec3, yaw: number): number {
+    for (const car of this.sim.vehicles) {
+      const speed = Math.hypot(car.vel.x, car.vel.z);
+      if (!car.driverId || speed < 4 || Math.abs(car.pos.y - pos.y) > 2) continue;
+      const ux = car.vel.x / speed, uz = car.vel.z / speed, dx = pos.x - car.pos.x, dz = pos.z - car.pos.z;
+      const ahead = dx * ux + dz * uz, across = dx * uz - dz * ux;
+      if (ahead < 0 || ahead > speed * 2 || Math.abs(across) > 3) continue;
+      // away from the line it drives; the walker's right is (-cos yaw, sin yaw)
+      const away = across >= 0 ? 1 : -1, right = -Math.cos(yaw) * uz - Math.sin(yaw) * ux;
+      if (Math.abs(right) > 0.3) return Math.sign(right * away);
+    }
+    return 0;
+  }
+
   /** Steer around obstacles in the way: parked cars and solid props on foot; with `pad` (driving), only rigid props, padded by it */
   private footDetour(pos: Vec3, wp: { x: number; z: number }, pad = 0): { x: number; z: number } {
     const segHits = (ax: number, az: number, bx: number, bz: number, ex: number, ez: number): boolean => {
@@ -788,12 +826,15 @@ export class AgentHarness {
       for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
         const kx = sx * cx;
         const kz = sz * cz;
-        if (Math.hypot(kx - px, kz - pz) < 0.6 || segHits(px, pz, kx, kz, ex, ez)) continue;
+        if (Math.hypot(kx - px, kz - pz) < 0.3 || segHits(px, pz, kx, kz, ex, ez)) continue;
         // never detour via a corner that is inside a wall (a car parked against a building)
         const cwx = ob.x + rx * kx + fx * kz;
         const cwz = ob.z + rz * kx + fz * kz;
         if (this.sim.staticColliders.some((w) => w.maxY - w.minY > 0.5 && w.minY < pos.y + 1.5 && w.maxY > pos.y + 0.3 && cwx > w.minX - 0.4 && cwx < w.maxX + 0.4 && cwz > w.minZ - 0.4 && cwz < w.maxZ + 0.4)) continue;
-        const len = Math.hypot(kx - px, kz - pz) + Math.hypot(wx - kx, wz - kz) + (segHits(kx, kz, wx, wz, ex, ez) ? 4 : 0);
+        // from this corner straight on, or by the next one: the real length, or it keeps turning back between two corners
+        const on = !segHits(kx, kz, wx, wz, ex, ez) ? Math.hypot(wx - kx, wz - kz)
+          : Math.min(...[[-kx, kz], [kx, -kz]].map(([jx, jz]) => Math.hypot(jx - kx, jz - kz) + Math.hypot(wx - jx, wz - jz) + (segHits(jx, jz, wx, wz, ex, ez) ? 20 : 0)));
+        const len = Math.hypot(kx - px, kz - pz) + on;
         if (len < pickLen) {
           pickLen = len;
           pick = [kx, kz];

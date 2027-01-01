@@ -14,6 +14,7 @@ import {
   rollCrate,
 } from '../sim/lockedCrates';
 import { CRATE_SPOTS, OPENING_LABEL } from '../sim/lockedCratesModule';
+import { moveItem } from '../sim/inventory';
 import { lootEntries } from '../sim/lootAdvice';
 import { SavedSession } from '../sim/savedSession';
 import { AgentHarness } from './agentHarness';
@@ -460,6 +461,31 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
       expect(at(h, dock).length === 1, 'and a fresh one comes when it is over');
       h.dispose();
     }),
+  },
+  {
+    name: 'locked crates (#948): he opens a crate out of your pocket, and the prize lands in your hand, your pockets or at your feet',
+    run: (h) => {
+      const me = h.sim.getLocalAgent(), at = crackerSpot(h.sim.city)!;
+      if (me.vehicleId) h.press('enter_exit');
+      h.cheatTeleport(at.x, at.z, at.y);
+      for (const full of [false, true]) {
+        h.sim.career.cleanCash = CRACKER_FEE;
+        const slot = me.slots.indexOf(null);
+        h.cheatGiveItem('crate_dockside');
+        const crate = h.sim.items.find((it) => it.kind === 'crate_dockside' && !it.consumed && it.holderId === me.id)!;
+        expect(moveItem(me, h.sim.items, crate.id, { space: 'pockets', cell: 0, rotated: false }), 'the crate goes in a pocket');
+        if (full) for (let i = me.slots.indexOf(null); i >= 0; i = me.slots.indexOf(null)) h.cheatGiveItem('lab_sample');
+        h.wait(0.1);
+        expect(h.observe().prompt?.includes('Open the'), `he should offer to open it, got ${h.observe().prompt} (slot ${slot})`);
+        h.press('interact');
+        const loot = h.sim.items.find((it) => it.id === h.sim.lockedCrates.reveal?.lootItemId);
+        expect(loot && crate.consumed && !me.packed?.some((p) => p.id === crate.id), 'the crate is opened and gone from the pocket');
+        const carried = me.slots.includes(loot!.id) || !!me.packed?.some((p) => p.id === loot!.id);
+        expect(carried ? loot!.holderId === me.id : loot!.holderId === null, 'the prize is on you, or lies at your feet');
+        expect(me.slots.length === 3, 'no extra Quick Bar slot');
+        h.wait(REEL_SHOWN_SEC + 1);
+      }
+    },
   },
   ...(['relay', 'tabs', 'server'] as const).map((link) => ({
     name: `locked crates (#15), co-op over ${link}: friends watch the same reel over his bench, once, and get nothing from it`,

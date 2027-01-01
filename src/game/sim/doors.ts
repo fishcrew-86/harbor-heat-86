@@ -124,7 +124,12 @@ export function buildSwingDoors(city: CityConfig): DoorDef[] {
     const sides = [intr.doorSide, intr.secondaryDoorSide, ...(intr.additionalDoorSides ?? [])].filter((s): s is DoorSide => s !== undefined && s !== intr.dockSide);
     const hatches = (intr.roofDoors ?? []).map((d): DoorDef => ({ ...d, buildingId: b.id, kind: 'swing', label: 'roof door', accent: 0x4b5153, solid: true }))
       .concat((intr.innerDoors ?? []).map((d) => ({ ...d, buildingId: b.id, kind: 'swing', label: 'door', solid: true })));
-    return hatches.concat(sides.map((side): DoorDef => {
+    // an entrance the map gives a keycard door of its own gets no swing door as well (#944)
+    const carded = (side: DoorSide) => {
+      const [nx, nz] = NORMAL[side], off = intr.doorOffsets?.[side] ?? 0, out = (nx ? b.width : b.depth) / 2;
+      return city.securityDoors?.some((d) => d.buildingId === b.id && Math.hypot(d.x - (b.x + nx * out + (nz ? off : 0)), d.z - (b.z + nz * out + (nx ? off : 0))) < 0.6);
+    };
+    return hatches.concat(sides.filter((side) => !carded(side)).map((side): DoorDef => {
       const [nx, nz] = NORMAL[side];
       const off = intr.doorOffsets?.[side] ?? 0;
       const size = intr.doorSizes?.[side] ?? { width: intr.doorWidth, height: intr.doorHeight };

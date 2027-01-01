@@ -27,6 +27,7 @@ export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRo
       { keys: ['Tab'], does: 'Open your inventory', codes: ['Tab'] },
       { keys: ['1', '2', '3'], does: 'Switch hand slot', codes: ['Digit1', 'Digit2', 'Digit3'] },
       { keys: ['Hold X'], does: 'Mask on, or off inside your hideout', codes: ['KeyX'] },
+      { keys: ['Hold J'], does: 'Set down the Alarm Jammer in a robbery', codes: ['KeyJ'] },
       { keys: ['Left click'], does: 'Fire (mask on)' },
       { keys: ['Right click'], does: 'Hold to aim' },
       { keys: ['R'], does: 'Reload', codes: ['KeyR'] },

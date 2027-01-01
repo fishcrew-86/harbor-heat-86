@@ -93,6 +93,9 @@ export class CoopRoom {
   /** The crew server, when they play through one */
   server: CrewHost | null = null;
   private code = CODE;
+  /** The build the server hands out, and the one the pages of players who knock from now on are from */
+  build: string | undefined;
+  pageBuild: string | undefined;
   readonly store = new MemorySaveStore();
   private readonly links = new Map<Player, CrewLink>();
 
@@ -196,7 +199,7 @@ export class CoopRoom {
   /** Players who knock from now on use its code */
   startServer(code = CODE): void {
     this.code = code;
-    this.server = new CrewHost(code, this.store, () => Math.floor(this.nowMs), (run, ms) => this.later(ms, run), nameOf);
+    this.server = new CrewHost(code, this.store, () => Math.floor(this.nowMs), (run, ms) => this.later(ms, run), nameOf, () => this.build);
   }
 
   linkOf(h: AgentHarness): CrewLink {
@@ -213,7 +216,7 @@ export class CoopRoom {
   /** What a browser gets for this code and name. `onTime` runs while it waits. */
   knock(p: Player, code = this.code): CrewLink | JoinError {
     let answer: CrewLink | JoinError | null = null;
-    this.as(p, () => CrewLink.knock({ url: RELAY, code, key: keyOf(p.name), name: p.name }, (a) => { answer = a; }));
+    this.as(p, () => CrewLink.knock({ url: RELAY, code, key: keyOf(p.name), name: p.name, build: this.pageBuild }, (a) => { answer = a; }));
     for (let i = 0; i < 600 && !answer; i++) this.step(new Map(), TICK_DT);
     if (!answer) throw new Error('the server never answered');
     return answer;

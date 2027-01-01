@@ -1,3 +1,6 @@
+// The Cyber Bench (#24): a clear worktop with a mat for two tools and a tray with a place for each of eight parts.
+// Rebuild: ba --session bench script --params '{"out":"<abs path>/src/assets/models/cyberBench.glb"}' art/baku/cyberBench.js
+// The worktop is at y = 0.905. render/cyberBenchRig.ts lays the tools and parts out on it by SPOTS in sim/cyberBench.ts.
 import { kit } from './kit.js';
 await ba.session.reset({});
 const { box, turned, rod, path, letters, pivot, finish } = kit({
@@ -29,36 +32,38 @@ b('teal',1.8,.022,.82,0,.894,0);
 b('dark',1.72,.58,.044,0,1.2,-.39);
 b('metal',1.8,.05,.23,0,1.5,-.29,.008);
 b('cream',1.54,.02,.045,0,1.464,-.21);
-// Green phosphor scope, tuning knobs and trace.
-b('cream',.69,.51,.41,-.44,1.165,-.127,.041);
-b('dark',.51,.415,.038,-.503,1.17,.08,.018);
-b('screen',.455,.355,.022,-.503,1.17,.105,.011);
-for (let i=0;i<16;i++) {
-  const y = j => 1.17+.087*Math.sin(j*.79);
-  rod('frame','mint',[-.71+i*.026,y(i),.122],[-.71+(i+1)*.026,y(i+1),.122],.009,.012);
+// Shallow green phosphor scope on the back panel, out of the way of the work.
+b('cream',.52,.34,.15,-.5,1.215,-.3,.02);
+b('dark',.33,.27,.02,-.56,1.22,-.222,.01);
+b('screen',.29,.23,.014,-.56,1.22,-.211,.006);
+for (let i=0;i<14;i++) {
+  const y = j => 1.22+.06*Math.sin(j*.9);
+  rod('frame','mint',[-.69+i*.0186,y(i),-.201],[-.69+(i+1)*.0186,y(i+1),-.201],.007,.007);
 }
-for (let i=0;i<3;i++) disc('black','z',-.179,1.32-i*.126,.091,.041,.043);
-b('mint',.05,.014,.016,-.18,.976,.085);
-b('grey',.6,.042,.174,-.47,.932,.27,.008);
-for (let i=0;i<12;i++) for (let j=0;j<3;j++)
-  b(i===11?'orange':'cream',.038,.018,.034,-.723+i*.046,.96,.22+j*.047);
-// Twin card transports and colour-coded cards.
-b('metal',.6,.25,.33,.264,1.033,-.15,.013);
-for (const x of [.124,.405]) {
-  b('black',.25,.093,.035,x,1.073,.024,.006);
-  b(x<.2?'orange':'mint',.18,.012,.119,x,1.064,.085);
-  b('dark',.026,.006,.09,x-.04,1.074,.091);
-  disc('gold','z',x,.973,.024,.018,.018);
+for (let i=0;i<3;i++) disc('black','z',-.315,1.3-i*.08,-.218,.025,.03);
+// Hand tools hung on the back panel.
+letters('frame','cream','86',.1,(u,v)=>[-.05+u,1.17+v,-.362],[0,0,1]);
+for (const [i,mat] of ['orange','red','blue'].entries()) {
+  const x=.24+i*.11;
+  rod('frame',mat,[x,1.36,-.35],[x,1.25,-.35],.03,.026);
+  rod('frame','metal',[x,1.25,-.35],[x,1.09,-.35],.012,.01);
 }
-letters('frame','cream','86',.079,(u,v)=>[.206+u,1.273+v,-.36],[0,0,1]);
-// Repair mat, populated board and iron in a cradle.
-b('screen',.41,.016,.19,.235,.915,.274);
-for (let i=0;i<4;i++) {
-  b('black',.048,.02,.09,.112+i*.08,.933,.267);
-  b('gold',.042,.014,.032,.112+i*.08,.929,.348);
-}
-b('dark',.21,.085,.21,.721,.952,.11,.011);
-rod('frame','orange',[.682,1.03,.109],[.792,1.23,.11],.047,.05);
-rod('frame','metal',[.682,1.03,.109],[.631,.946,.11],.016,.016);
-path('frame','black',[[.792,1.23,.11],[.85,1.28,-.03],[.86,.97,-.24],[.56,.94,-.21]],.018,.018,[0,1,0]);
+for (const x of [.6,.68]) rod('frame','metal',[x,1.08,-.35],[.64,1.24,-.35],.022,.014);
+for (const x of [.6,.68]) rod('frame','red',[1.28-x,1.38,-.35],[.64,1.24,-.35],.028,.022);
+// Mat for the tools, and the parts tray along the front edge.
+b('screen',1.4,.012,.38,0,.911,-.035);
+b('mint',1.4,.004,.008,0,.919,.148);
+b('dark',1.4,.012,.19,0,.911,.285);
+for (const z of [.19,.38]) b('metal',1.4,.035,.012,0,.922,z);
+for (let i=0;i<9;i++) b('metal',.01,.035,.19,-.68+i*.17,.922,.285);
+// Soldering iron in its stand.
+b('dark',.14,.05,.15,.8,.93,-.16,.011);
+rod('frame','orange',[.78,1.0,-.16],[.85,1.17,-.16],.035,.035);
+rod('frame','metal',[.78,1.0,-.16],[.74,.935,-.16],.014,.014);
+// Scrap bin, and a jar of screws at the other end.
+b('teal',.15,.012,.2,.805,.912,.27);
+for (const x of [.733,.877]) b('teal',.01,.09,.2,x,.95,.27);
+for (const z of [.175,.365]) b('teal',.15,.09,.01,.805,.95,z);
+disc('gold','y',-.8,.94,.25,.05,.07);
+disc('black','y',-.8,.985,.25,.054,.02);
 await ba.asset.export(await finish(params.out));

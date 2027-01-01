@@ -3,7 +3,7 @@ import { HELM_SEAT } from '../data/roadLayout';
 import { movingRig } from './movingMesh';
 import { createLockedCrateRig, isLockedCrateMesh } from './lockedCrateMesh';
 import { createCooler } from './coolerMesh';
-import { createBatteryBank, createVentFilter } from './powerGearMesh';
+import { createBatteryBank, createCyberBench, createVentFilter } from './powerGearMesh';
 import { createJewelryBag } from './storeHeistFx';
 import type { PrizeId } from '../sim/lockedCrates';
 import { createPrizeRig, prizeShown } from './prizeModels';
@@ -994,6 +994,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
   if (item.kind === 'power_cooler') return createCooler();
   if (item.kind === 'battery_bank') return createBatteryBank();
   if (item.kind === 'vent_filter') return createVentFilter();
+  if (item.kind === 'cyber_bench') return createCyberBench();
   if (item.kind === 'jewelry_bag') return createJewelryBag();
   if (item.kind === 'seized_duffel') return createSeizedDuffel();
   if (item.kind === 'tool_locker') return createLocker();

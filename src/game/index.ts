@@ -6,6 +6,7 @@ import { coolerPowered, powerLimit, ventBusy } from './modes/coolerPower';
 import { createDockDressing } from './render/dockDressing';
 import { createDeadDrop } from './render/deadDrop';
 import { StreetOrderMeshes } from './render/streetOrders';
+import { createCyberBenchRig } from './render/cyberBenchRig';
 import { createWirePanelRig } from './render/wirePanelRig';
 import { createTrialGates } from './render/trialGates';
 import { skipHidden } from './render/hiddenWalk';
@@ -131,6 +132,7 @@ import { PauseMenu, type SettingRow } from './render/pauseMenu';
 import { applyInterfaceScale, INTERFACE_SIZES } from './render/interfaceScale';
 import { setMenuFeel } from './render/menuFeel';
 import { TextToast } from './render/textToast';
+import { UpdateNotice } from './render/updateNotice';
 import { GameSimulation } from './sim/simulation';
 import { createCameraCollisionWorld } from './render/cameraCollision';
 import { buildThinOccluders } from './render/cameraThinProps';
@@ -345,6 +347,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const canvasRig = createCanvasRig(scene, sim.canvases);
   const lockView = new LockPickView(scene, sim.locks);
   const wireRig = createWirePanelRig(scene, sim.wires);
+  const benchRig = createCyberBenchRig(scene, sim.benchHands, (id, volume) => playGameSfx(id, volume));
   const canvasHud = createCanvasHud(container, sim.canvases);
   const canvasPractice = params.has('canvas') ? createCanvasPractice(canvasRig, sim.canvases, scene) : null;
   let traffic: TrafficMeshes | undefined;
@@ -650,6 +653,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const placementPreviewMesh = new PlacementPreviewRenderer(scene);
   let overlaysVisible = true;
   bindAudioUnlock();
+  const updateNotice = new UpdateNotice(hud.root, () => crew?.outdated ?? false);
   const textToast = new TextToast(hud.root, sim.city, () => playGameSfx('elevator_chime', 0.6));
 
   // The Esc menu (#563). Alone in town it stops the game; with friends around the shared town keeps going.
@@ -696,6 +700,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       const kind = v && VEHICLE_ARCHETYPES[v.archetype];
       return !kind ? 'foot' : kind.air ? 'plane' : kind.water ? 'boat' : 'car';
     },
+    outdated: () => crew?.outdated ?? false,
     onResume: () => grabMouse(),
   });
   /** The game itself stands still: before Start, and in the menu when nobody else is in town */
@@ -1063,6 +1068,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       inp.enterExitVehicle = false;
       inp.interact = edgePress.has('KeyE');
       inp.interactHeld = keys.has('KeyE');
+      inp.jam = !sim.getLocalAgent().vehicleId && keys.has('KeyJ');
       inp.drop = edgePress.has('KeyG');
       inp.give = !sim.getLocalAgent().vehicleId && edgePress.has('KeyF');
       inp.toggleMask = edgePress.has('KeyX');
@@ -1570,6 +1576,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     gps.canvas.hidden = !showCornerMap;
     if (showCornerMap || gps.open) {
       gps.crewPings = sim.crewChat.pings;
+      gps.jam = sim.jamZone;
       gps.draw(snap.localVehicle?.pos ?? snap.localAgent.pos, snap.localVehicle?.yaw ?? snap.localAgent.yaw,
         snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, sim.perception.zones,
         snap.screen?.id === 'fleet_screen' ? snap.dispatch.vans : null, crewMarkers(snap.peers, snap.career.pinnedWaypoint),
@@ -1591,6 +1598,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     crackerBoard.update(sim.lockedCrates.showing(), sim.elapsedSec, snap.localAgent.pos, sim.lockedCrates.ready(snap.localAgent));
     crewHud.update(dt, sim.crewChat.lines, sim.crewChat.pings, cameraRig.camera, snap.localVehicle?.pos ?? snap.localAgent.pos, overlaysVisible && !gps.open);
     textToast.update(snap, sim.elapsedSec, hud.phoneOpen);
+    if (started) updateNotice.update(dt, pauseMenu.isOpen);
     pauseMenu.update();
     // An item screen needs the cursor; closing it gives the mouse back to the game
     // (so do the phone and the controls)
@@ -1623,7 +1631,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const blackjackView = blackjackRig.sync(atTables);
     const table = rouletteRig.sync(atTables) ?? blackjackView ?? slotsView;
     canvasPractice?.sync(sim.getLocalAgent(), dt);
-    cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt) ?? table ?? wireRig.sync(cameraRig.camera, dt, sim.getLocalAgent().utilityBelt.cutters);
+    cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt) ?? table ?? wireRig.sync(cameraRig.camera, dt, sim.getLocalAgent().utilityBelt.cutters) ?? benchRig.sync(cameraRig.camera, dt, sim.benchNear, sim.career);
   };
   // Cull against the final camera for this frame, including debug camera jumps.
   const updateStreetLife = () => {
@@ -1924,7 +1932,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const simVeh = sim.getLocalVehicle();
     const localVeh = simVeh ? poses.vehicle(simVeh) : rideView();
     const viewAgent =
-      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && !sim.gambling && !sim.canvases.active && (!sim.locks.active || aimHeld) && !sim.wires.box && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
+      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && !sim.gambling && !sim.canvases.active && (!sim.locks.active || aimHeld) && !sim.wires.box && !sim.benchHands.bench && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
         ? { ...me, yaw: me.yaw - mouseLookX * LOOK_SENS_X, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, me.pitch - mouseLookY * LOOK_SENS_Y)) }
         : me;
     cameraRig.knockedDown = sim.knockdown.down;
@@ -2066,6 +2074,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     canvasRig.dispose();
     lockView.dispose();
     wireRig.dispose();
+    benchRig.dispose();
     canvasHud.dispose();
     taxiMeshes.dispose();
     crowd.dispose();

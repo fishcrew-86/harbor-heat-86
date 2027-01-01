@@ -506,7 +506,7 @@ export class GameHUD {
       <div class="sr-cmp-row">
         <span class="sr-cardinal"><b>${cardinal}</b>${String(Math.round(deg) % 360).padStart(3, '0')}°</span>
         <span class="sr-district" title="${esc(snap.currentDistrict)}">${esc(shortDistrict(snap.currentDistrict))}</span>
-        ${heat > 0 ? `<span class="sr-heat-wrap ${heat >= 3 ? 'sr-heat-hot' : ''} ${heatFlash ? 'sr-heat-flash' : ''}" title="${cooling ? `Police heat ${heat}/5: cooling in the Safe Zone` : `Police heat ${heat}/5`}"><span class="sr-heat-lbl">${heatLabel}</span>${heatPips}</span>` : ''}
+        ${heat > 0 ? `<span class="sr-heat-wrap ${heat >= 3 ? 'sr-heat-hot' : ''} ${cooling ? 'sr-heat-cooling' : ''} ${heatFlash ? 'sr-heat-flash' : ''}" title="${cooling ? `Police heat ${heat}/5: cooling in the Safe Zone` : `Police heat ${heat}/5`}"><span class="sr-heat-lbl">${heatLabel}</span>${heatPips}</span>` : ''}
         ${snap.inOutskirts ? '<span class="sr-zone sr-zone-safe">SAFE</span>' : ''}
       </div>
       ${this.renderTape(deg, relBearing, crewPins)}
@@ -1056,19 +1056,21 @@ export class GameHUD {
       }
       .sr-panel, .sr-brief { padding: 6px 9px; overflow: hidden; }
 
-      .sr-compass { top: 10px; left: 50%; transform: translateX(-50%); width: min(360px, calc(100vw - 440px)); padding: 0; overflow: hidden; }
+      .sr-compass { top: 10px; left: 50%; transform: translateX(-50%); width: min(420px, calc(100vw - 440px)); padding: 0; overflow: hidden; }
       .sr-cmp-row { display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 8px; white-space: nowrap; font-size: 11px; }
       .sr-cardinal { flex: 0 0 auto; display: flex; align-items: baseline; gap: 3px; color: var(--hh-gold); font-weight: 700; letter-spacing: 0.02em; }
       .sr-cardinal b { font-size: 11.5px; }
       .sr-district { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--hh-ink); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; font-size: 10.5px; }
-      .sr-heat-wrap { flex: 0 0 auto; display: flex; align-items: center; gap: 2px; }
-      .sr-heat-lbl { font: 700 10px/1 var(--hh-ui); letter-spacing: 0.08em; color: var(--hh-gold); margin-right: 2px; padding: 1px 3px; border-radius: 2px; }
+      .sr-heat-wrap { flex: 0 0 auto; display: flex; align-items: center; gap: 3px; margin: -3px 0; padding: 3px 5px; border-radius: 3px; background: rgba(255,74,74,0.2); box-shadow: inset 0 0 0 1px rgba(255,90,90,0.75); }
+      .sr-heat-lbl { font: 800 13px/1 var(--hh-ui); letter-spacing: 0.06em; color: var(--hh-gold); margin-right: 2px; padding: 1px 3px; border-radius: 2px; }
       .sr-heat-hot .sr-heat-lbl { color: var(--hh-red); }
-      .sr-heat-pip { width: 6px; height: 8px; border-radius: 1px; border: 1px solid var(--pip); opacity: 0.35; }
+      .sr-heat-pip { width: 10px; height: 15px; border-radius: 2px; border: 1px solid var(--pip); opacity: 0.35; }
       .sr-heat-on { background: var(--pip); opacity: 1; }
       .sr-zone { flex: 0 0 auto; font: 700 10px/1 var(--hh-ui); letter-spacing: 0.08em; padding: 2px 5px; border-radius: 2px; }
       .sr-zone-safe { background: rgba(82, 240, 176, 0.2); color: var(--hh-mint); border: 1px solid rgba(82, 240, 176, 0.45); }
       .sr-heat-flash .sr-heat-lbl { background: var(--hh-red); color: #fff; }
+      .sr-heat-cooling { background: rgba(94,234,212,0.12); box-shadow: inset 0 0 0 1px rgba(94,234,212,0.55); }
+      .sr-heat-cooling .sr-heat-lbl { font-size: 11px; color: var(--hh-gold); }
       .sr-tape { position: relative; height: 12px; border-top: 1px solid rgba(255,255,255,0.08); overflow: hidden; }
       .sr-tape-tick { position: absolute; bottom: 0; width: 1px; height: 3px; background: rgba(243,245,250,0.32); }
       .sr-tape-lbl { position: absolute; top: 1px; transform: translateX(-50%); font: 600 10px/1 var(--hh-ui); color: rgba(243,245,250,0.68); letter-spacing: 0.04em; }
@@ -1215,7 +1217,7 @@ export class GameHUD {
 
       /* Compact scaling for 720p / short viewports so perimeter boxes stay airy */
       @media (max-height: 820px), (max-width: 1366px) {
-        .sr-compass { width: min(336px, calc(100vw - 410px)); }
+        .sr-compass { width: min(392px, calc(100vw - 410px)); }
         .sr-top-left { width: min(256px, 22vw); }
         .sr-top-right { width: 158px; }
         .sr-bottom-left { width: min(318px, 27vw); }

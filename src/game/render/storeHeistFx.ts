@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { drillSound } from '../audio/drillSound';
+import { drillRates } from '../data/benchParts';
+import { jamOn } from '../sim/jammer';
+import { JammerRig } from './benchParts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import bagUrl from '../../assets/models/jewelryBag.glb?url';
 import safeUrl from '../../assets/models/safe.glb?url';
@@ -74,6 +78,10 @@ export class StoreHeistFx {
   private safeDoor?: THREE.Object3D;
   private readonly loot: THREE.Mesh;
   private readonly drill = new DrillRig();
+  private readonly jammer = new JammerRig();
+  private held = false;
+  private calls = 0;
+  private warming = false;
   private readonly alarm: AlarmRig;
   private readonly bags = new Map<number, THREE.Group>();
   private readonly signs: { door: DoorState; sign: THREE.Group }[];
@@ -81,7 +89,7 @@ export class StoreHeistFx {
   private readonly flying = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(1), new THREE.MeshBasicMaterial({ color: 0xcdf3ff }), 120);
   private readonly dummy = new THREE.Object3D();
   private heard?: ReturnType<StoreHeistFx['facts']>;
-  private readonly next = { drill: 0, bell: 0, beep: 0 };
+  private readonly next = { drill: 0, bell: 0, beep: 0, jam: 0 };
   private hurts?: number;
 
   constructor(private readonly store: StoreHeist, doors: readonly DoorState[], private readonly playSfx: (id: string, volume?: number) => void = () => {}) {
@@ -97,7 +105,7 @@ export class StoreHeistFx {
     this.safe.add(prop(safeUrl, (m) => { this.safeDoor = m.getObjectByName('door'); const dial = m.getObjectByName('dial'); if (dial) this.safeDoor?.attach(dial); }), this.loot, this.drill.root);
     this.flying.frustumCulled = false;
     this.flying.count = 0;
-    this.root.add(this.safe, this.alarm.root, this.flying);
+    this.root.add(this.safe, this.alarm.root, this.flying, this.jammer.root);
     this.signs = closedSigns(doors, GEM_ID);
     for (const { sign } of this.signs) this.root.add(sign);
     if (places) {
@@ -163,7 +171,8 @@ export class StoreHeistFx {
     const ease = 1 - Math.exp(-dt * 4);
     if (this.safeDoor) this.safeDoor.rotation.y += ((s.safe.open ? -1.9 : 0) - this.safeDoor.rotation.y) * ease;
     this.loot.visible = s.safe.loot;
-    this.drill.update(time, dt, s.drill, Math.max(0, Math.ceil(GEM.drillSec - s.safe.drilled)));
+    this.jammer.update(time, s.alarm.jam);
+    this.drill.update(time, dt, s.drill, this.store.drillLeft);
 
     this.alarm.update(time, dt, places.boxes[s.box], s.seed, 'gem', s.alarm, store.ringing || store.stage === 'alarm_delay', (id, loud) => play(id, places.boxes[s.box], 12, loud));
 
@@ -198,12 +207,24 @@ export class StoreHeistFx {
     if (now.open !== was.open) play(now.open ? 'gem_safe_open' : 'gem_safe_shut', places.safe, 28);
     if (now.tied > was.tied) play('gem_tie', this.store.state.crew.find((n) => n.pose === 'tied')!.pos, 10);
     // the running sounds are short takes that overlap, each as loud as it is from where you stand now
-    const every = (key: 'drill' | 'bell' | 'beep', sec: number, go: () => void) => {
+    const every = (key: 'drill' | 'bell' | 'beep' | 'jam', sec: number, go: () => void) => {
       if (time < this.next[key] && this.next[key] - time <= sec) return;
       this.next[key] = time + sec;
       go();
     };
-    if (now.drill && !now.jammed) every('drill', 2, () => play('gem_drill', places.safe, 40, 0.8));
+    if (now.drill && !now.jammed) {
+      const { id, every: sec } = drillSound(this.store.state.drill?.part);
+      every('drill', sec, () => play(id, places.safe, 40 * drillRates(this.store.state.drill?.part).heard, 0.8));
+    }
+    const jam = this.store.state.alarm.jam, holding = jamOn(this.store.state.alarm);
+    if (jam && (!this.held && holding || jam.warm > 0 && !this.warming)) play('jam_on', jam.pos, 20);
+    if (jam && this.held && !holding) play('jam_off', jam.pos, 25);
+    this.held = holding;
+    this.warming = Boolean(jam && jam.warm > 0);
+    // a call it blocked is heard all over its circle
+    if (jam && (jam.calls ?? 0) > this.calls) play('jam_dead', jam.pos, 130);
+    this.calls = jam?.calls ?? 0;
+    if (jam && holding) every('jam', 2, () => play(Math.floor(time / 2) % 2 ? 'jam_hum' : 'jam_hum_2', jam.pos, 14, 0.5));
     if (this.store.ringing) every('bell', 2, () => play('gem_bell', places.cases[3], 110, 0.8));
     else if (this.store.stage === 'alarm_delay') every('beep', 1, () => play('gem_beep', places.cases[3], 30));
   }
