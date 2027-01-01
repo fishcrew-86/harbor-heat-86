@@ -90,6 +90,8 @@
 .fs-toast[hidden] { display: none; }
 .fs-toast header { display: flex; justify-content: space-between; align-items: center; color: #66efd0; }
 .fs-toast p { margin: 5px 0 0; }
+.fs-toast-update { width: max-content; border-left-color: #ffd164; }
+.fs-toast-update header { color: #ffd164; }
 .fs-toast-short { display: flex; width: max-content; align-items: center; gap: 9px; padding: 6px 10px; color: #66efd0; }
 @keyframes fs-in { from { transform: translateX(-24px); opacity: 0; } }
 @media (max-width: 1100px) { .fs-first { font-size: 14px; column-gap: 13px; } .fs-first kbd { min-width: 20px; padding: 2px 5px 3px; margin-right: 2px; font-size: 12px; } }
