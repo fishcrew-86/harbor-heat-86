@@ -13,7 +13,7 @@ import { dressHideoutInterior } from './hideoutInterior';
 import { dressPoliceStation } from './policeStationInterior';
 import { dressCityHall } from './cityHallInterior';
 import { dressPrison } from './prisonInterior';
-import { dressLaundromat } from './laundromatInterior';
+import { dressLaundromat, LAUNDROMAT_WINDOWS } from './laundromatInterior';
 import { dressFenceShop } from './fenceInterior';
 import { dressSynchemLab } from './synchemLabInterior';
 import { dressCreditTower, dressCreditTowerTop } from './creditTowerInterior';
@@ -372,7 +372,8 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
     // a hand-dressed shop shows itself through its front windows: leave the openings out of the wall
     const [u, v] = toShop(cx, cz);
     const [run, thick] = turnC ? [sx, sz] : [sz, sx];
-    const front = dressShop && v > 0 && thick === t ? wallWithOpenings([-run / 2, run / 2, -sy / 2, sy / 2], frontWindowHoles(b).map(([x0, x1, y0, y1]) => [x0 - u, x1 - u, y0 - cy, y1 - cy]), thick) : null;
+    const holes = dressShop ? frontWindowHoles(b) : intr.dressing === 'laundromat' ? LAUNDROMAT_WINDOWS : null;
+    const front = holes && v > 0 && thick === t ? wallWithOpenings([-run / 2, run / 2, -sy / 2, sy / 2], holes.map(([x0, x1, y0, y1]) => [x0 - u, x1 - u, y0 - cy, y1 - cy]), thick) : null;
     front?.rotateY(shopYaw);
     const geo = front ?? new THREE.BoxGeometry(sx, sy, sz);
     if (cy - sy * 0.5 <= 0.1) {
