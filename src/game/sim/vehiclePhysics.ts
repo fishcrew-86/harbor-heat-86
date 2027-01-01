@@ -415,6 +415,14 @@ export function damageRammer(attacker: VehicleState, dmg: number): void {
   attacker.impactFlash = 0.6;
 }
 
+const reaches = new Map<VehicleState['archetype'], number>();
+/** From the middle of the car to the tip of its bumper's corner (m) */
+function cornerReach(kind: VehicleState['archetype']): number {
+  let reach = reaches.get(kind);
+  if (reach === undefined) reaches.set(kind, reach = Math.hypot(VEHICLE_ARCHETYPES[kind].length / 2 + 0.43, VEHICLE_ARCHETYPES[kind].width / 2 + 0.12));
+  return reach;
+}
+
 export function vehicleContact(a: VehicleState, b: VehicleState) {
   const sa = VEHICLE_ARCHETYPES[a.archetype];
   const sb = VEHICLE_ARCHETYPES[b.archetype];
@@ -427,8 +435,7 @@ export function vehicleContact(a: VehicleState, b: VehicleState) {
   }
 
   // Reject distant pairs before doing trigonometry. Include bumper and corner reach.
-  const reach = Math.hypot(sa.length / 2 + 0.43, sa.width / 2 + 0.12)
-    + Math.hypot(sb.length / 2 + 0.43, sb.width / 2 + 0.12);
+  const reach = cornerReach(a.archetype) + cornerReach(b.archetype);
   if (dx * dx + dz * dz > reach * reach) return null;
 
   const u = roadBody(a);

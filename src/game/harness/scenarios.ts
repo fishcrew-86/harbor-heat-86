@@ -2691,7 +2691,7 @@ const scenarios: Scenario[] = [
         if (from < 0 && !me.insideBuildingId) expect(Math.abs(door.open) > 0.9, `${def.id} should not close across the camera, open ${door.open}`);
         stand(9); // out in the street: 9 m inside can be the far doorway
         if (gallery) me.pos = { ...street };
-        h.wait(3.2);
+        for (let t = 0; t < 3.2 && (door.open !== 0 || door.moving !== 0); t += 0.1) h.wait(0.1);
         expect(door.open === 0 && door.moving === 0, `${def.id} should settle shut, open ${door.open}`);
       });
     },
