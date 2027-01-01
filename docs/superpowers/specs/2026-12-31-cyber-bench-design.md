@@ -56,9 +56,9 @@ Stock today: outer door 50 s, heard from 14 m; bar door 75 s, heard from 9 m. It
 
 | Tier | Quiet path | Fast path |
 |---|---|---|
-| 1 | A bit quieter, noticeably slower | A bit faster, noticeably louder |
-| 2 | Much quieter, slightly slower | Much faster, slightly louder |
-| 3 | Near silent at normal speed. **A jam makes no noise** | Very fast at normal noise. **Never jams twice** |
+| 1 | A bit quieter, noticeably slower | A bit faster, noticeably louder, takes a harder push |
+| 2 | Much quieter, slightly slower | Much faster, slightly louder, takes a much harder push |
+| 3 | Near silent at normal speed. **A jam makes no noise** | Very fast at normal noise. **Keeps its pushed speed when you let go** |
 
 A jam screeches: on any other drill it brings the guards nearby to look (Noah, 2027-01-01).
 
