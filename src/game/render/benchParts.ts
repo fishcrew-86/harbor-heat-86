@@ -23,7 +23,7 @@ export function piece(name: Piece, ghost = false): THREE.Group {
 
 /** Where each part sits on its tool, in the tool's own space */
 export const MOUNTS: Record<PartId, readonly [number, number, number]> = {
-  drill_quiet_1: [0, 0.205, -0.085], drill_quiet_2: [0, 0.18, -0.06], drill_fast_1: [0.275, 0.26, 0.01], drill_fast_2: [0, 0.22, 0.025],
+  drill_quiet_1: [0, 0.205, -0.085], drill_quiet_2: [0, 0.18, -0.06], drill_fast_1: [0.28, 0.37, 0.01], drill_fast_2: [0, 0.22, 0.025],
   jam_long_1: [0.255, 0, 0], jam_long_2: [0.33, 0, 0], jam_repeat_1: [-0.245, 0, 0], jam_repeat_2: [-0.29, 0, 0],
 };
 

@@ -38,7 +38,7 @@ const can = (t, mat, x, z, r, h, y = 0) => {
 { // Felt Sleeve: a thick blanket belted round the motor, open at the front
   const { b } = at('drill_quiet_1');
   b('felt', 0.37, 0.31, 0.29, 0, 0.155, 0, 0.05);
-  for (const y of [0.07, 0.24]) b('red', 0.374, 0.022, 0.294, 0, y, 0, 0.05); // an army blanket's stripes
+  for (const y of [0.07, 0.24]) b('red', 0.386, 0.03, 0.306, 0, y, 0, 0.05); // an army blanket's stripes
   for (const z of [-0.07, 0.07]) {
     b('strap', 0.385, 0.325, 0.03, 0, 0.155, z, 0.05);
     b('brass', 0.05, 0.012, 0.045, 0.06, 0.322, z, 0.003);

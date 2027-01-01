@@ -23,6 +23,9 @@ export function createCyberBenchRig(scene: THREE.Scene, hands: BenchHands, play:
   const drill = new THREE.Group(), drillPart = new FittedPart(), jammer = new JammerRig();
   const loose = new Map<PartId, { solid: THREE.Group; ghost: THREE.Group }>();
   const scrap = Array.from({ length: 4 }, () => piece('scrap'));
+  /** One piece of scrap on its way from the bin to what is being built */
+  const spare = piece('scrap');
+  const shade = new THREE.MeshBasicMaterial({ color: 0x0a1d1c, transparent: true, opacity: 0.55, depthWrite: false });
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd35a, transparent: true, opacity: 0.9, depthWrite: false }));
   let built = false;
   const build = () => {
@@ -32,6 +35,11 @@ export function createCyberBenchRig(scene: THREE.Scene, hands: BenchHands, play:
       g.position.set(SPOTS[tool].x, TOP, SPOTS[tool].z);
       g.rotation.y = TOOLS[tool].yaw;
       g.scale.setScalar(TOOLS[tool].scale);
+      // what it stands on is dark under it, or it seems to hover over the mat
+      const under = new THREE.Mesh(new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2), shade);
+      under.scale.set(tool === 'drill' ? 0.3 : 0.24, 1, tool === 'drill' ? 0.42 : 0.19);
+      under.position.set(0, 0.006, tool === 'drill' ? 0.1 : 0);
+      g.add(under);
     }
     for (const id of PART_IDS) {
       const both = { solid: piece(id), ghost: piece(id, true) };
@@ -41,7 +49,7 @@ export function createCyberBenchRig(scene: THREE.Scene, hands: BenchHands, play:
       root.add(both.solid, both.ghost);
     }
     scrap.forEach((g, i) => { g.position.set(0.805 + (i % 2 ? 0.015 : -0.015), 0.92 + i * 0.022, 0.27); g.rotation.y = i * 2.1; g.scale.setScalar(0.8); });
-    root.add(drill, jammer.root, ...scrap, ring);
+    root.add(drill, jammer.root, ...scrap, spare, ring);
   };
 
   const view = { pos: new THREE.Vector3(), look: new THREE.Vector3() }, from = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
@@ -78,6 +86,7 @@ export function createCyberBenchRig(scene: THREE.Scene, hands: BenchHands, play:
       drill.visible = Boolean(on?.has('drill'));
       jammer.root.visible = Boolean(on?.has('jammer'));
       ring.visible = on !== null;
+      spare.visible = false;
       if (!on) {
         id = '';
         for (const part of PART_IDS) {
@@ -106,14 +115,24 @@ export function createCyberBenchRig(scene: THREE.Scene, hands: BenchHands, play:
         play('bench_work', 0.6);
       }
       const taking = job?.kind === 'take' && work !== null && (pick === 'drill' || pick === 'jammer') ? fitted[pick] : undefined;
-      drillPart.set(taking === fitted.drill ? undefined : fitted.drill);
-      jammer.show(time, taking === fitted.jammer ? undefined : fitted.jammer, 'off');
+      // a swap: the old part comes off first, then the new one goes on
+      const old = job?.kind === 'fit' && work !== null && pick !== 'drill' && pick !== 'jammer' ? fitted[PARTS[pick].tool] : undefined, off = taking ?? old;
+      const offAt = taking ? 1 - t : 1 - Math.min(1, t * 2), onAt = old ? Math.max(0, t * 2 - 1) : t;
+      drillPart.set(off === fitted.drill ? undefined : fitted.drill);
+      jammer.show(time, off === fitted.jammer ? undefined : fitted.jammer, 'off');
       for (const part of PART_IDS) {
         const { solid, ghost } = loose.get(part)!, here = parts.includes(part), building = pick === part && job?.kind === 'build' && work !== null;
-        solid.visible = here || building || taking === part;
+        solid.visible = here || building || off === part;
         ghost.visible = !here && !building && fitted[PARTS[part].tool] !== part;
-        carry(part, taking === part ? 1 - t : pick === part && job?.kind === 'fit' ? t : 0);
-        if (building) solid.scale.multiplyScalar(0.15 + 0.85 * t);
+        carry(part, off === part ? offAt : pick === part && job?.kind === 'fit' ? onAt : 0);
+        if (!building) continue;
+        // four pieces of scrap go over one by one, and it grows with each
+        const trip = (t * 4) % 1;
+        spare.visible = true;
+        spare.position.set(0.805 + (SPOTS[part].x - 0.805) * trip, TOP + 0.03 + Math.sin(Math.PI * trip) * 0.16, 0.27 + (SPOTS[part].z - 0.27) * trip);
+        spare.rotation.y = t * 9;
+        solid.visible = t >= 0.25;
+        solid.scale.multiplyScalar(0.25 + 0.75 * Math.min(1, Math.floor(t * 4) / 3));
       }
       const big = pick === 'drill' || pick === 'jammer';
       ring.position.set(SPOTS[pick].x, TOP + 0.006, SPOTS[pick].z);
