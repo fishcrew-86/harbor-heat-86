@@ -26,6 +26,7 @@ import { fleetBay, fleetDriver, freeSlot } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
 import { dropOverSide, floatingInReach } from './afloat';
 import { CanvasCutting } from './canvasCut';
+import { JammerHand } from './jammer';
 import { WirePanel } from './wirePanel';
 import { Fishing } from './fishing';
 import { Roulette } from './roulette';
@@ -503,6 +504,7 @@ export class GameSimulation {
   public readonly canvases = new CanvasCutting();
   /** The local player's hand in an alarm box (#888) */
   public readonly wires = new WirePanel();
+  private readonly jammerHand = new JammerHand((text) => this.sandbox.pushEvent(text, 'info'));
   public readonly city: CityConfig;
   public elevators: Elevators;
   public readonly tower = new TowerStations(() => this.solidColliders);
@@ -964,11 +966,14 @@ export class GameSimulation {
     const vaultDice = createSimRng(seed);
     this.vaults = new VaultRobberies({ ...world, random: () => vaultDice.next(), seen: () => this.addHeat(1, 'You were seen robbing the place') });
     this.perception.onReport = (at) => this.vaults.policeCalled(at);
+    this.perception.jammed = (at) => this.callsJammed(at);
+    this.perception.onDeadLine = () => this.sandbox.pushEvent('Somebody tried to call the police. The line was dead.', 'success');
     this.cameras = new SecurityCameras({
       city: this.city, walls: this.shotColliders, solids: this.staticColliders, doors: () => this.doorColliders, clock: () => this.townClock,
       friends: () => this.roomSync.peers.values(), armed: (a) => this.armedOnFoot(a),
       busy: (a) => Boolean(doorInReach(this.doors, this.localDoorUser(a)) || this.nearestLoose(a)),
       evidence: (at, radius) => this.heistEvidence(at, radius), alarm: (at) => this.perception.alarm(at),
+      jammed: (at) => this.callsJammed(at),
       noise: (at) => { if (this.roomSync.isHost) this.perception.notice('glass', at); }, say: (text, tone) => this.sandbox.pushEvent(text, tone),
     });
     this.stickUps = new StickUps(this.city, {
@@ -978,6 +983,7 @@ export class GameSimulation {
       share: (tills) => this.roomSync.sendTills(tills),
       pay: (cash) => this.takeTillCash(cash),
       heat: (amount, reason) => this.addCrimeHeat(amount, reason),
+      jammed: (at) => this.callsJammed(at),
       say: (text, tone) => this.sandbox.pushEvent(text, tone),
     });
     this.rideAlong = new RideAlong(this.roomSync, this.city, (text, tone) => this.sandbox.pushEvent(text, tone));
@@ -1719,7 +1725,7 @@ export class GameSimulation {
   /** The [E] hold under way, for the ring: a wallet, a till, a camera, a store or vault heist's job, litter or a friend you are helping up */
   public holdView(): { part: number; left: number; label: string } | null {
     const rob = this.robHold && { sec: this.robHold.sec, need: HOLD_UP.takeSec, label: 'Taking the wallet' };
-    const hold = rob || this.robbery.holding || this.vaults.holding || this.cameras.holding || this.stickUps.holding;
+    const hold = rob || this.jammerHand.holding || this.robbery.holding || this.vaults.holding || this.cameras.holding || this.stickUps.holding;
     return hold ? { part: Math.min(1, hold.sec / hold.need), left: hold.need - hold.sec, label: hold.label.toUpperCase() } : this.helpUp.view() ?? this.custody.holdView();
   }
 
@@ -3927,6 +3933,7 @@ export class GameSimulation {
           else this.handleLocalInteract(local);
         }
       }
+      this.jammerHand.step(local, Boolean(input.jam) && !onScreen, dt, [this.robbery, ...this.vaults.all]);
       this.stepHoldUp(local, input.interactHeld, dt);
       const helped = this.helpUp.step(this.downedFriend(local), input.interactHeld, dt);
       if (helped) {
@@ -6134,6 +6141,11 @@ export class GameSimulation {
     } else {
       this.career.bustedTimer = Math.max(0, this.career.bustedTimer - dt * 1.5);
     }
+  }
+
+  /** A jammer keeps calls from here off the air (#24) */
+  public callsJammed(at: Vec3): boolean {
+    return this.robbery.jams(at) || this.vaults.all.some((v) => v.jams(at));
   }
 
   /** What blocks a look across town: buildings, ramps, floors and shut doors */

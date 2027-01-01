@@ -3,6 +3,7 @@ import type { AgentState, Vec3 } from '../data/types';
 import { saveCareerToStorage } from '../modes/economy';
 import type { DoorState } from './doors';
 import { createItem, giveItemToAgent } from './itemSystem';
+import { JOB_RANGE, jamOn } from './jammer';
 import { RobberyBase, type RobberyWorld } from './robberyBase';
 import { wrongSnips } from './wirePanel';
 import { newStore, StoreHeist, type StoreAct, type StoreJob, type StoreState } from './storeHeist';
@@ -11,7 +12,7 @@ import { recordCleanTake } from './worldMemory';
 /** Joins the Gem Exchange's robbery (storeHeist.ts) to the local player, their items and the other players (#558) */
 export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> {
   private lastGrant = 0;
-  private told: { epoch: number; visit: number; stage: string; cut: boolean; wrong: number; jam: boolean; drillJam: boolean; safe: boolean; closed: boolean; officers: boolean; haul: number };
+  private told: { epoch: number; visit: number; stage: string; cut: boolean; wrong: number; jam: number; jamming: boolean; drillJam: boolean; safe: boolean; closed: boolean; officers: boolean; haul: number };
   /** You took something in this robbery */
   private took = false;
   private askSec = 0;
@@ -38,7 +39,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
     if (this.w.net().peers.size) return; // friends are still in it
     const saved = this.w.career().gemExchange;
     this.took = saved?.took === true;
-    if (saved && Array.isArray(saved.state?.cases)) this.store.restore(saved.state, this.w.net().peerId, saved.drill);
+    if (saved && Array.isArray(saved.state?.cases)) this.store.restore(saved.state, this.w.net().peerId, saved.drill, saved.jammer);
     else {
       this.store.state = newStore(this.store.state.seed, this.store.state.epoch, this.store.state.visit, -1, this.store.state.rev);
       this.store.restock();
@@ -51,7 +52,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
   /** What a reload must not undo: loot taken, doors shut, bags about */
   private stamp(): string {
     const s = this.state;
-    return JSON.stringify([s.epoch, s.visit, s.cases, s.safe.open, s.safe.loot, s.drill, s.alarm.cut, s.alarm.lid, s.alarm.snips, s.alarm.wrong, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
+    return JSON.stringify([s.epoch, s.visit, s.cases, s.safe.open, s.safe.loot, s.drill, s.alarm.jam?.by, s.alarm.jams, s.alarm.cut, s.alarm.lid, s.alarm.snips, s.alarm.wrong, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
   }
 
   /** Saves the robbery with the career on every such change, and now and then for its clocks */
@@ -63,7 +64,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
     this.saveSec = 0;
     this.savedAs = stamp;
     const c = this.w.career();
-    c.gemExchange = { state: { ...structuredClone(this.state), grants: [] }, drill: this.drillOut, ...(this.took && { took: true }) };
+    c.gemExchange = { state: { ...structuredClone(this.state), grants: [] }, drill: this.drillOut, jammer: this.jammerOut, ...(this.took && { took: true }) };
     saveCareerToStorage(c);
   }
 
@@ -85,10 +86,12 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
   }
 
   job(me: AgentState): StoreJob | null {
-    if (!me.alive || me.vehicleId || !this.store.nearby(me.pos, 30)) return null;
+    if (!me.alive || me.vehicleId || !this.store.nearby(me.pos, JOB_RANGE)) return null;
     const { drill, cutters } = me.utilityBelt;
     // the drill is on the safe, not on your belt, until it comes off
-    return this.store.jobAt({ pos: me.pos, yaw: me.yaw, masked: me.masked, belt: { drill: drill && !this.drillOut && !this.w.drillInUse?.(), cutters }, handsFull: this.handsFull(me) });
+    const job = this.store.jobAt({ pos: me.pos, yaw: me.yaw, masked: me.masked, belt: { drill: drill && !this.drillOut && !this.w.drillInUse?.(), cutters }, handsFull: this.handsFull(me) });
+    if (job?.act?.do === 'fit') job.act.value = this.partIn('drill');
+    return job;
   }
 
   /** Your drill is on the safe */
@@ -124,7 +127,6 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
     this.askSec -= dt;
     if (this.askSec <= 0 && this.store.nearby(me.pos, 60)) {
       this.askSec = 0.1;
-      if (this.store.stage === 'alarm_delay' && !this.state.alarm.jammed && me.utilityBelt.jammer) this.ask({ do: 'jam' });
       this.cover(me);
     }
     this.shareLooseBags();
@@ -133,6 +135,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
       if (this.store.step(dt, this.crewWorld(me))) this.w.bell({ ...this.store.places.safe, y: 0 });
       this.send(dt);
     } else this.store.follow(dt);
+    this.stepJammer(me);
     this.takeGrants(me);
     this.recover(me, dt);
     this.syncAgents(dt, net.isHost);
@@ -165,7 +168,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
     for (const g of [...this.state.grants]) {
       if (g.seq <= this.lastGrant) continue;
       this.lastGrant = g.seq;
-      if (g.to !== id) continue;
+      if (g.to !== id || this.takeJammer(me, g)) continue;
       if (g.kind === 'cash' || g.kind === 'bag') this.took = true;
       if (g.kind === 'cash') {
         c.dirtyCash += g.value;
@@ -190,7 +193,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
   private facts() {
     const s = this.state;
     return {
-      epoch: s.epoch, visit: s.visit, stage: this.store.stage as string, cut: s.alarm.cut, wrong: wrongSnips(s.alarm), jam: s.alarm.jammed, drillJam: Boolean(s.drill?.jammed), safe: s.safe.open, closed: s.closed > 0,
+      epoch: s.epoch, visit: s.visit, stage: this.store.stage as string, cut: s.alarm.cut, wrong: wrongSnips(s.alarm), jam: s.alarm.jams ?? 0, jamming: jamOn(s.alarm), drillJam: Boolean(s.drill?.jammed), safe: s.safe.open, closed: s.closed > 0,
       officers: s.crew.some((n) => n.role === 'officer'), haul: this.store.haul,
     };
   }
@@ -217,7 +220,8 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
     else if (now.stage !== was.stage && now.stage === 'alarm_delay') this.w.say(`ALARM WARNING · ${Math.ceil(this.state.alarm.run.alarmGraceSec)} s until the police are called`, 'alert');
     if (now.stage !== was.stage && now.stage === 'loud') this.w.say('ALARM! The police are on their way.', 'alert');
     if (now.cut && !was.cut) this.w.say('Alarm wires cut. No call will go out.', 'success');
-    if (now.jam && !was.jam) this.w.say(`Alarm Jammer: ${GEM.jammerSec} s more before the call goes out`, 'gold');
+    if (now.jam > was.jam) this.w.say(`Alarm Jammer: ${this.state.alarm.jam?.warm ? `starts in ${Math.ceil(this.state.alarm.jam.warm)} s, then ` : ''}no call gets out for ${Math.ceil(this.state.alarm.jam?.on ?? 0)} s`, 'gold');
+    if (was.jamming && !now.jamming) this.w.say('The Alarm Jammer has stopped. Pick it up before you go.', 'alert');
     if (now.drillJam && !was.drillJam) this.w.say('The drill has jammed!', 'alert');
     if (now.safe && !was.safe) this.w.say('The safe is open.', 'success');
     if (now.officers && !was.officers) this.w.say('Two officers are coming in.', 'alert');

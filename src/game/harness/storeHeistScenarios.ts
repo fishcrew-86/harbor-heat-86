@@ -184,7 +184,7 @@ storeHeistScenarios.push(
     },
   },
   {
-    name: 'jewelry robbery (#558): the alarm warns for 12 s, a jammer adds 30 s once, then the bell opens a Search Zone',
+    name: 'jewelry robbery (#558): the alarm warns for 12 s, a jammer holds it for 30 s once, then the bell opens a Search Zone',
     run: (h: AgentHarness) => {
       const g = robber(h);
       g.atCase(0);
@@ -200,8 +200,9 @@ storeHeistScenarios.push(
       g.me.utilityBelt.jammer = true;
       g.atCase(0);
       h.press('interact');
-      h.wait(38);
-      expect(!g.store.ringing && g.s.alarm.jammed, 'the jammer buys 30 s');
+      h.wait(1.1, { jam: true });
+      h.wait(37);
+      expect(!g.store.ringing && g.s.alarm.jams === 1, 'the jammer buys 30 s');
       h.wait(5);
       expect(g.store.ringing, 'but only once');
     },

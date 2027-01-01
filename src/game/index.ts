@@ -1062,6 +1062,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       inp.enterExitVehicle = false;
       inp.interact = edgePress.has('KeyE');
       inp.interactHeld = keys.has('KeyE');
+      inp.jam = !sim.getLocalAgent().vehicleId && keys.has('KeyJ');
       inp.drop = edgePress.has('KeyG');
       inp.give = !sim.getLocalAgent().vehicleId && edgePress.has('KeyF');
       inp.toggleMask = edgePress.has('KeyX');

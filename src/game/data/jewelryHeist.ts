@@ -5,7 +5,7 @@ export const GEM_ID = 'bldg_jewelry_exchange';
 export const GEM = {
   smallPay: 900, trayPay: 4000, safePay: 9000, trays: 2,
   fitSec: 1.5, drillSec: 60, fixSec: 3, traySec: 1.5, tieSec: 2,
-  warningSec: 12, jammerSec: 30,
+  warningSec: 12,
   /** Officers set off this long after the bell, and need a few seconds to walk in */
   officersSec: 18, nextOfficersSec: 40,
   emptySec: 60, reopenSec: 600,

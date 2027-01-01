@@ -1,6 +1,7 @@
 import { cutWires, disarmBox } from './alarmBox';
 import { VAULT_BAGS } from '../../../server/vaultRank';
 import { DRILL, VAULT, VAULTS, VAULT_IDS, WAYS_IN, type Spot, type VaultId } from '../data/vaultHeist';
+import { jammerRates } from '../data/benchParts';
 import type { UtilityToolId, Vec3 } from '../data/types';
 import { bodyFits, AGENT_RADIUS } from '../sim/agentPhysics';
 import { createEmptyPlayerInput } from '../sim/botAI';
@@ -21,7 +22,7 @@ function expect(cond: unknown, msg: string): asserts cond {
 const DT = 1 / 60;
 const gap = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z);
 
-function robber(h: AgentHarness, id: VaultId, { guards = false, tools = [] as UtilityToolId[], masked = true, seed = 1, /** Hour of the day */ hour = 12, /** Shots do not bring you down: these tests are about the robbery, not about aim */ tough = false } = {}) {
+export function robber(h: AgentHarness, id: VaultId, { guards = false, tools = [] as UtilityToolId[], masked = true, seed = 1, /** Hour of the day */ hour = 12, /** Shots do not bring you down: these tests are about the robbery, not about aim */ tough = false } = {}) {
   const { sim } = h, me = sim.getLocalAgent(), job = sim.vaults.all.find((v) => v.id === id)!, { store } = job, places = store.places!, { def } = store;
   const at = (hour: number) => { sim.townClock.timeSec = ((hour + 18) % 24) / 24 * sim.townClock.dayLengthSec; };
   at(hour);
@@ -356,9 +357,10 @@ export const vaultHeistScenarios: { name: string; run: (h: AgentHarness) => void
       g.night(3);
       g.me.utilityBelt.jammer = true;
       g.store.warn();
+      h.wait(1.1, { jam: true });
       h.wait(VAULT.warningSec + 5);
-      expect(!g.store.rang && g.s.alarm.jammed, 'a jammer buys time');
-      h.wait(VAULT.jammerSec);
+      expect(!g.store.rang && g.s.alarm.jams === 1, 'a jammer buys time');
+      h.wait(jammerRates().holdSec);
       expect(g.store.rang, 'but not for ever');
       g.atAlarm();
       expect(g.prompt().includes('Too late'), g.prompt());
@@ -480,7 +482,7 @@ export const vaultHeistScenarios: { name: string; run: (h: AgentHarness) => void
 ]);
 
 /** Several games in one room, over a test line */
-function room(play: (add: (peer: string) => GameSimulation, run: (sec: number) => void, all: GameSimulation[]) => void): void {
+export function room(play: (add: (peer: string) => GameSimulation, run: (sec: number) => void, all: GameSimulation[]) => void): void {
   const original = globalThis.BroadcastChannel;
   const open = new Set<{ onmessage: ((e: { data: unknown }) => void) | null }>();
   class TestChannel {

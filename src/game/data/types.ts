@@ -1,3 +1,4 @@
+import type { BenchSave } from '../modes/bench';
 import type { CaughtFish, FishId } from './fishConfig';
 import type { RadioSetting } from './radioStations';
 import type { RatPenState } from './ratPen';
@@ -867,7 +868,7 @@ export interface CashGiftOut {
 
 export interface CareerEconomyState {
   /** The Gem Exchange robbery as it stood (#558), so a reload can't restock it, whether the drill on the safe is yours, and whether you took any of it (#793) */
-  gemExchange?: { state: import('../sim/storeHeist').StoreState; drill: boolean; took?: boolean };
+  gemExchange?: { state: import('../sim/storeHeist').StoreState; drill: boolean; /** The jammer standing there is yours */ jammer?: boolean; took?: boolean };
   /** The casino and precinct robberies, and the bags from them already cashed in */
   vaultHeists?: import('../sim/vaultHeist').VaultSave;
   schemaVersion?: number;
@@ -945,6 +946,8 @@ export interface CareerEconomyState {
   /** Heaviest of each species, in pounds */
   fishRecords: Partial<Record<FishId, number>>;
   storedGear: StoredGear[];
+  /** The Cyber Bench (#24): parts in your tools, and what lies in its drawer */
+  bench?: BenchSave;
   utilityBelt: Record<UtilityToolId, boolean>;
   storedRoadCars: Record<string, ItemEntity[]>;
   roadKey: string | null;
@@ -1035,6 +1038,8 @@ export interface PlayerInput {
   interact: boolean;
   /** [E] is down: a printer is collected from on release and picked up after a hold (#287) */
   interactHeld: boolean;
+  /** [J] is down: a hold sets the Alarm Jammer down (#24) */
+  jam?: boolean;
   drop: boolean;
   /** [F] on foot: gives what you hold to someone close, or opens the give-cash prompt beside a friend with an empty hand (#778) */
   give: boolean;

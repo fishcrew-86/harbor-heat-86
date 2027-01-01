@@ -1,7 +1,9 @@
 import { compareVaults } from '../../../server/vaultRank';
 import { DRILL, VAULT, VAULTS, WAYS_IN, vaultPlaces, type DoorId, type LootDef, type Spot, type VaultDef, type VaultId, type VaultPlaces, type WayIn } from '../data/vaultHeist';
+import { drillRates, partOf, type PartId } from '../data/benchParts';
 import type { CityConfig, Vec3 } from '../data/types';
 import { createBigScoreHeist, stepHeistEngine, triggerHeistDetection } from './heistEngine';
+import { alarmWaits, applyJam, JOB_RANGE, jamOn, loseJammer, nearJammer, PICK_UP_JAMMER, stepJam, type JamAct } from './jammer';
 import type { HeistJob, HostedHeist } from './robberyBase';
 import { member, StoreCrew, type CrewMember, type CrewWorld } from './storeCrew';
 import { roll, type StoreGrant } from './storeHeist';
@@ -48,8 +50,8 @@ export interface VaultState {
   chainOff: boolean;
   outer: OuterDoor | null;
   gate: Bore & { open: boolean };
-  drill: { by: string; on: DoorId; jammed: boolean } | null;
-  alarm: AlarmWires & { jammed: boolean; /** Seconds the bell has rung */ rung: number; /** What gave you away */ why: VaultClue };
+  drill: { by: string; on: DoorId; jammed: boolean; part?: PartId } | null;
+  alarm: AlarmWires & { /** Seconds the bell has rung */ rung: number; /** What gave you away */ why: VaultClue };
   /** For each bag, whether it is off its shelf */
   taken: boolean[];
   /** Bags set down in the building or its yard */
@@ -85,7 +87,10 @@ export type VaultClue = 'seen' | 'door' | 'drill' | 'noise' | 'called' | 'wire' 
 export type VaultGrant = StoreGrant | { seq: number; to: string; value: number; kind: 'loot' | 'told' | 'out' | 'flash' };
 
 export type VaultAct =
-  | { do: 'lift' | 'open' | 'fitOuter' | 'fitGate' | 'fix' | 'lid' | 'jam' | 'chain' | 'release' | 'called' }
+  | { do: 'lift' | 'open' | 'fix' | 'lid' | 'chain' | 'release' | 'called' }
+  /** `value`: the part in the drill (data/benchParts.ts) */
+  | { do: 'fitOuter' | 'fitGate'; value?: number }
+  | JamAct
   | { do: 'take' | 'snip'; i: number }
   | { do: 'drop'; i: number; pos: Vec3 }
   | { do: 'bag'; i: number }
@@ -99,7 +104,7 @@ export type VaultJob = HeistJob<VaultAct>;
 export interface HeistLoot { heist: VaultId; epoch: number; visit: number; loot: number; rang?: boolean }
 
 /** In the career: every robbery as it stood, whose drill is on it, and the bags already turned into money */
-export interface VaultSave { states: Partial<Record<VaultId, { state: VaultState; drill: boolean }>>; paid: string[] }
+export interface VaultSave { states: Partial<Record<VaultId, { state: VaultState; drill: boolean; jammer?: boolean }>>; paid: string[] }
 
 const KEEP_GRANTS = 24;
 /** How often the guard with the key is on duty */
@@ -125,7 +130,7 @@ export function newVault(def: VaultDef, places: VaultPlaces | null, seed: number
     outer: def.outer ? shutDoor(seed) : null,
     gate: { open: false, drilled: 0, jams: newJams(DRILL.gate.sec, roll(seed, 6), roll(seed, 7)) },
     drill: null,
-    alarm: { run: createBigScoreHeist({ siteId: def.buildingId, seed, minBags: 1, totalBags: def.loot.length }), cut: false, jammed: false, rung: 0, why: 'seen' },
+    alarm: { run: createBigScoreHeist({ siteId: def.buildingId, seed, minBags: 1, totalBags: def.loot.length }), cut: false, rung: 0, why: 'seen' },
     taken: def.loot.map(() => false), bags: [], nextBag: 1,
     crew: places ? def.rounds[plan.round].map((round, i) => ({
       ...member(guardId(def, i + 1), 'guard', places.walk.nodes[round[pick(seed, 8 + i, round.length)]]),
@@ -219,9 +224,12 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
   }
 
   /** Picks a saved robbery up again after a reload. `mine` when the drill on the door is the player's own. */
-  restore(saved: VaultState, me: string, mine: boolean): void {
+  restore(saved: VaultState, me: string, mine: boolean, myJammer = false): void {
     this.replace({ ...structuredClone(saved), grants: [], shared: false });
     if (this.state.drill && mine) this.state.drill.by = me;
+    const { alarm } = this.state;
+    // a friend's jammer went home with them
+    if (alarm.jam) alarm.jam = myJammer ? { ...alarm.jam, by: me } : null;
   }
 
   get stage() { return this.state.alarm.run.escalation; }
@@ -233,11 +241,11 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
   /** Anything a robber did, so the place has to close and restock. Having the key is not one yet. */
   get robbed(): boolean {
     const s = this.state;
-    return s.gate.open || s.gate.drilled > 0 || (s.outer?.drilled ?? 0) > 0 || s.drill !== null || s.alarm.cut || this.rang || this.stage !== 'quiet' || s.chainOff || s.taken.includes(true)
+    return s.gate.open || s.gate.drilled > 0 || (s.outer?.drilled ?? 0) > 0 || s.drill !== null || s.alarm.cut || Boolean(s.alarm.jam) || this.rang || this.stage !== 'quiet' || s.chainOff || s.taken.includes(true)
       || s.crew.some((n) => n.pose === 'tied' || n.pose === 'down');
   }
   /** Seconds still to drill */
-  get drillLeft(): number { const { drill } = this.state; return drill ? Math.ceil(DRILL[drill.on].sec - this.state[drill.on]!.drilled) : 0; }
+  get drillLeft(): number { const { drill } = this.state; return drill ? Math.ceil((DRILL[drill.on].sec - this.state[drill.on]!.drilled) * drillRates(drill.part).time) : 0; }
   /** Seconds until the emergency release has opened the door */
   get releaseLeft(): number { return Math.ceil(VAULT.releaseSec - (this.state.outer?.release ?? 0)); }
   /** Bags still on their shelves */
@@ -275,7 +283,7 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
 
   tellOff(id: string, out: boolean): void { this.grant(id, { kind: out ? 'out' : 'told', value: 0 }); }
 
-  grant(to: string, g: { kind: 'seen' | 'loot' | 'told' | 'out' | 'flash'; value: number } | { kind: 'hit'; value: number; from: Vec3 }): void {
+  grant(to: string, g: { kind: 'seen' | 'loot' | 'told' | 'out' | 'flash' | 'jammer' | 'jammer_lost'; value: number } | { kind: 'hit'; value: number; from: Vec3 }): void {
     const s = this.state;
     s.grants.push({ ...g, seq: s.nextGrant++, to } as VaultGrant);
     if (s.grants.length > KEEP_GRANTS) s.grants.shift();
@@ -350,7 +358,8 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
       case 'fitGate': {
         const on = act.do === 'fitGate' ? 'gate' : 'outer';
         if (s.drill || (on === 'gate' ? s.gate.open : !this.outerShut)) return false;
-        s.drill = { by: from, on, jammed: false };
+        const part = partOf(act.value, 'drill');
+        s.drill = { by: from, on, jammed: false, ...(part ? { part } : {}) };
         this.noiseSec = 0;
         return true;
       }
@@ -372,11 +381,7 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
         return true;
       case 'lid': return openLid(s.alarm, () => this.warn('box'));
       case 'snip': return snipWire(s.alarm, s.seed, this.def.id, act.i, () => this.warn('wire')) !== null;
-      case 'jam':
-        if (s.alarm.jammed || this.stage !== 'alarm_delay') return false;
-        s.alarm.jammed = true;
-        s.alarm.run.alarmGraceSec += VAULT.jammerSec;
-        return true;
+      case 'jam': return applyJam(this, from, act, this.players);
       case 'chain':
         if (s.chainOff) return false;
         return s.chainOff = true;
@@ -407,8 +412,9 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
     const { outer, drill, alarm } = this.state;
     if (drill && !drill.jammed) {
       const bore = this.state[drill.on]!;
-      bore.drilled = Math.min(bore.jams[0] ?? DRILL[drill.on].sec, bore.drilled + dt);
+      bore.drilled = Math.min(bore.jams[0] ?? DRILL[drill.on].sec, bore.drilled + dt / drillRates(drill.part).time);
     }
+    stepJam(alarm, dt);
     if (this.ringing) alarm.rung += dt;
     if (outer && outer.slam !== null) outer.slam += dt;
     if (outer && outer.release !== null) outer.release = Math.min(VAULT.releaseSec, outer.release + dt);
@@ -419,7 +425,7 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
   follow(dt: number): void {
     this.tick(dt);
     const { run } = this.state.alarm;
-    if (run.escalation === 'alarm_delay') run.alarmGraceSec = Math.max(0, run.alarmGraceSec - dt);
+    if (run.escalation === 'alarm_delay' && !jamOn(this.state.alarm)) run.alarmGraceSec = Math.max(0, run.alarmGraceSec - dt);
   }
 
   /** Host only. Returns true on the tick the bell starts. */
@@ -451,13 +457,13 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
     }
     this.noticed(dt);
     if (s.outer) this.stepOuter(s.outer, world);
-    const bell = stepHeistEngine(s.alarm.run, dt).openedSearchZone;
+    const bell = !alarmWaits(s.alarm) && stepHeistEngine(s.alarm.run, dt).openedSearchZone;
     if (bell) {
       s.chainOff = true; // every way out is thrown open
       this.dirty = true;
     }
     this.crew.step(dt, world);
-    s.empty = world.players.some((p) => this.inside(p.pos) || this.holdsBag(p.pos)) ? 0 : s.empty + dt;
+    s.empty = world.players.some((p) => this.inside(p.pos) || this.holdsBag(p.pos) || nearJammer(this, p.pos)) ? 0 : s.empty + dt;
     const swept = this.ringing && this.crew.cleared || s.empty >= VAULT.emptySec && !this.crew.policed || s.empty >= VAULT.abandonedSec;
     if (s.empty > 0 && this.robbed && swept) this.close();
     return bell;
@@ -499,7 +505,7 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
     if (on === 'gate' && this.outerShut) return; // a foot of steel between
     if (running && (this.noiseSec -= dt) <= 0) {
       this.noiseSec = 4;
-      this.crew.hear(lock, DRILL[on].heard);
+      this.crew.hear(lock, DRILL[on].heard * (running ? drillRates(drill.part).heard : 1));
     }
     if (this.stage !== 'quiet' || this.state.alarm.cut) return;
     const range = running ? VAULT.drillSeen : VAULT.openSeen;
@@ -508,6 +514,7 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
 
   private close(): void {
     const s = this.state;
+    loseJammer(this);
     s.closed = VAULT.reopenSec;
     s.bags = s.bags.filter((b) => !this.inside(b.pos)); // what you got out to the yard is still yours to fetch
     s.drill = null;
@@ -528,7 +535,7 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
   /** What [E] does for someone standing here: the nearest thing they are looking at */
   jobAt(me: { pos: Vec3; yaw: number; masked: boolean; belt: { drill: boolean; cutters: boolean }; handsFull: boolean }): VaultJob | null {
     const places = this.places, s = this.state, { plan, outer, gate } = s;
-    if (!places || !this.nearby(me.pos, 40)) return null;
+    if (!places || !this.nearby(me.pos, JOB_RANGE)) return null;
     let best: VaultJob | null = null, bestD = Infinity;
     /** `front`: only from the side it faces, so nothing is reached through its wall */
     const offer = (at: Vec3 & { yaw?: number }, reach: number, front: boolean, job: () => VaultJob | null) => {
@@ -548,6 +555,7 @@ export class VaultHeist implements HostedHeist<VaultState, VaultAct> {
       offer(n.pos, 1.9, false, () => n.pose || (behind && !n.alert)
         ? { key: 'lift', label: n.pose ? 'Hold to take the bar door key off their belt' : 'Hold to lift the bar door key off their belt', sec: VAULT.liftSec, act: { do: 'lift' } } : null);
     }
+    if (s.alarm.jam) offer(s.alarm.jam.pos, 1.8, false, () => PICK_UP_JAMMER);
     for (const b of s.bags) offer(b.pos, 1.8, false, () => {
       const { name } = this.loot(b.loot);
       return { key: `bag:${b.id}`, label: me.handsFull ? 'Your hands are full' : `Hold to pick up: ${name}`, sec: me.handsFull ? 0 : VAULT.looseSec, act: me.handsFull ? undefined : { do: 'bag', i: b.id } };

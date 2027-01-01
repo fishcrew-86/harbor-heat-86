@@ -3,6 +3,7 @@ import type { AgentState, ItemEntity, Vec3, VehicleState } from '../data/types';
 import { saveCareerToStorage } from '../modes/economy';
 import { pressDoor, type DoorState } from './doors';
 import { createItem, giveItemToAgent } from './itemSystem';
+import { JOB_RANGE, jamOn } from './jammer';
 import type { SolidBox } from './math';
 import { RobberyBase, type RobberyWorld } from './robberyBase';
 import { clock12, newVault, VaultHeist, type HeistLoot, type VaultAct, type VaultClue, type VaultJob, type VaultState } from './vaultHeist';
@@ -56,7 +57,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
     this.sinceHurt = Infinity;
     if (this.w.net().peers.size) return; // friends are still in it
     const saved = this.w.career().vaultHeists?.states?.[this.id], { store } = this;
-    if (saved && saved.state?.taken?.length === store.def.loot.length && saved.state.plan && saved.state.gate) store.restore(saved.state, this.w.net().peerId, saved.drill);
+    if (saved && saved.state?.taken?.length === store.def.loot.length && saved.state.plan && saved.state.gate) store.restore(saved.state, this.w.net().peerId, saved.drill, saved.jammer);
     else {
       const { seed, epoch, visit, rev, plan } = this.state;
       store.state = newVault(store.def, store.places, seed, epoch, visit, plan, rev);
@@ -73,7 +74,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
   /** What a reload must not undo */
   private stamp(): string {
     const s = this.state;
-    return JSON.stringify([s.epoch, s.visit, s.key, s.chainOff, s.gate.open, s.outer && [s.outer.way, s.outer.called, s.outer.slam !== null, s.outer.release !== null], s.taken, s.drill, s.alarm.cut, s.alarm.lid, s.alarm.snips, s.alarm.wrong, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
+    return JSON.stringify([s.epoch, s.visit, s.key, s.chainOff, s.gate.open, s.outer && [s.outer.way, s.outer.called, s.outer.slam !== null, s.outer.release !== null], s.taken, s.drill, s.alarm.jam?.by, s.alarm.jams, s.alarm.cut, s.alarm.lid, s.alarm.snips, s.alarm.wrong, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
   }
 
   private save(dt: number): void {
@@ -94,7 +95,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
   }
 
   private record(): void {
-    (this.w.career().vaultHeists ??= { states: {}, paid: [] }).states[this.id] = { state: { ...structuredClone(this.state), grants: [] }, drill: this.drillOut };
+    (this.w.career().vaultHeists ??= { states: {}, paid: [] }).states[this.id] = { state: { ...structuredClone(this.state), grants: [] }, drill: this.drillOut, jammer: this.jammerOut };
   }
 
   onAct(from: string, act: VaultAct): void {
@@ -116,9 +117,11 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
   protected sendState(state: VaultState): void { this.w.net().sendVault(state); }
 
   job(me: AgentState): VaultJob | null {
-    if (!me.alive || me.vehicleId || !this.store.nearby(me.pos, 40)) return null;
+    if (!me.alive || me.vehicleId || !this.store.nearby(me.pos, JOB_RANGE)) return null;
     const { drill, cutters } = me.utilityBelt;
-    return this.store.jobAt({ pos: me.pos, yaw: me.yaw, masked: me.masked, belt: { drill: drill && !this.w.drillInUse?.(), cutters }, handsFull: this.handsFull(me) });
+    const job = this.store.jobAt({ pos: me.pos, yaw: me.yaw, masked: me.masked, belt: { drill: drill && !this.w.drillInUse?.(), cutters }, handsFull: this.handsFull(me) });
+    if (job?.act?.do === 'fitOuter' || job?.act?.do === 'fitGate') job.act.value = this.partIn('drill');
+    return job;
   }
 
   /** Your drill is on this door */
@@ -127,6 +130,8 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
   /** The clock that matters most to anyone close by */
   timer(me: AgentState): { label: string; sec: number } | null {
     if (!this.store.nearby(me.pos, 60)) return null;
+    const jam = this.state.alarm.jam;
+    if (jam && jam.on > 0) return jam.warm > 0 ? { label: 'JAMMER STARTS IN', sec: jam.warm } : { label: 'JAMMER HOLDS', sec: jam.on };
     if (this.store.stage === 'alarm_delay') return { label: 'ALARM IN', sec: this.state.alarm.run.alarmGraceSec };
     const { outer } = this.state;
     if (!outer || !this.caught(me)) return null;
@@ -160,7 +165,6 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
     this.askSec -= dt;
     if (this.askSec <= 0 && store.nearby(me.pos, 60)) {
       this.askSec = 0.1;
-      if (store.stage === 'alarm_delay' && !this.state.alarm.jammed && me.utilityBelt.jammer) this.ask({ do: 'jam' });
       this.cover(me);
       // pushed open from inside: the chain gives, so nobody is ever shut in
       if (store.chainOn && this.outer.some((d) => d.def.id === this.chainedDoor && d.open > 0.2)) this.ask({ do: 'chain' });
@@ -170,6 +174,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
       if (store.step(dt, { ...this.crewWorld(me), ...this.clock() })) this.w.bell({ ...store.places.lock, y: 0 });
       this.send(dt);
     } else store.follow(dt);
+    this.stepJammer(me);
     this.takeGrants(me);
     this.recover(me, dt);
     this.syncAgents(dt, net.isHost);
@@ -264,7 +269,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
     for (const g of [...s.grants]) {
       if (g.seq <= this.lastGrant) continue;
       this.lastGrant = g.seq;
-      if (g.to !== id) continue;
+      if (g.to !== id || this.takeJammer(me, g)) continue;
       if (g.kind === 'loot') {
         const def = store.loot(g.value);
         const bag = createItem(def.heavy ? 'vault_duffel' : 'jewelry_bag', { x: me.pos.x, y: me.pos.y + 0.5, z: me.pos.z });
@@ -294,7 +299,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
   private facts() {
     const s = this.state;
     return {
-      visit: s.visit, stage: this.store.stage as string, key: s.key, cut: s.alarm.cut, wrong: wrongSnips(s.alarm), jam: s.alarm.jammed, drillJam: Boolean(s.drill?.jammed), open: s.gate.open,
+      visit: s.visit, stage: this.store.stage as string, key: s.key, cut: s.alarm.cut, wrong: wrongSnips(s.alarm), jam: s.alarm.jams ?? 0, jamming: jamOn(s.alarm), drillJam: Boolean(s.drill?.jammed), open: s.gate.open,
       way: s.outer?.way, slammed: s.outer ? s.outer.slam !== null : false, broken: Boolean(s.outer?.broken), pulling: s.outer ? s.outer.release !== null : false, raided: Boolean(s.outer?.raided), closed: s.closed > 0, officers: s.crew.filter((n) => n.role === 'officer').map((n) => n.id).length, chain: s.chainOff, drilling: s.drill?.on,
     };
   }
@@ -309,7 +314,8 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
     else if (now.stage !== was.stage && now.stage === 'alarm_delay') say(`${CLUES[this.state.alarm.why]}! ${Math.ceil(this.state.alarm.run.alarmGraceSec)} s until the police are called`, 'alert');
     if (now.stage !== was.stage && now.stage === 'loud') say(this.state.alarm.why === 'called' ? `${CLUES.called}! They are on their way. You can still finish the job.` : 'ALARM! The police are on their way. You can still finish the job.', 'alert');
     if (now.cut && !was.cut) say('Alarm wires cut. No call will go out.', 'success');
-    if (now.jam && !was.jam) say(`Alarm Jammer: ${VAULT.jammerSec} s more before the call goes out`, 'gold');
+    if (now.jam > was.jam) say(`Alarm Jammer: ${this.state.alarm.jam?.warm ? `starts in ${Math.ceil(this.state.alarm.jam.warm)} s, then ` : ''}no call gets out for ${Math.ceil(this.state.alarm.jam?.on ?? 0)} s`, 'gold');
+    if (was.jamming && !now.jamming) say('The Alarm Jammer has stopped. Pick it up before you go.', 'alert');
     if (now.chain && !was.chain && now.stage !== 'loud') say('The chain is off.', 'success');
     if (now.drillJam && !was.drillJam) say('The drill has jammed!', 'alert');
     if (was.drilling && !now.drilling && !now.closed && (was.drilling === 'gate' ? !now.open : now.way === 'shut')) say('The police pulled the drill off. What it has cut stays cut.', 'alert');

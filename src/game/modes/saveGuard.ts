@@ -6,6 +6,7 @@ import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { MAX_CASH_GIFT } from '../../../server/types';
 import { DEAD_DROP_NAMES, DEAD_DROPS } from '../data/placements';
 import type { CareerEconomyState, ItemEntity } from '../data/types';
+import { mendBench } from './bench';
 import { readStreetOrderInbox } from '../sim/streetOrders';
 
 /**
@@ -108,6 +109,7 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     hiddenItems: owned(shape(thing), isKnown),
     loosePrinters: owned(shape(thing), isKnown),
     storedGear: gear,
+    bench: (v) => (v === undefined ? undefined : mendBench(v)),
     guns: (v, key) => {
       const guns = owned(gun, (x) => typeof x.kind !== 'string' || has(GUNS, x.kind))(v, key) as unknown[];
       return v === null && !guns.length ? null : guns; // null: a new career, which still gets its 9mm

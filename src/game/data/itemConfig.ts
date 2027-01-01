@@ -62,7 +62,7 @@ export const UTILITY_TOOL_SHOP: Record<
     label: 'Alarm Jammer',
     costDirty: 3800,
     costClean: 4500,
-    description: 'Holds back police alarms at the bank, the lab, the casino and the precinct.',
+    description: 'Hold [J] to set it down. For 30 s no call to the police gets out within 60 m, and a tripped alarm waits. Pick it up before you leave.',
   },
   drill: {
     label: 'Thermal Vault Drill',

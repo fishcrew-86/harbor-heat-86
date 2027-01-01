@@ -140,7 +140,7 @@ export class Perception {
     for (const call of [...this.calls]) {
       if ((call.remaining -= dt) > 0) continue;
       this.calls.splice(this.calls.indexOf(call), 1);
-      this.report(call.source, call.identifies);
+      this.phone(call.source, call);
     }
     for (const a of agents) {
       if (a.isPolice) this.observe(a, a.alive, dt, hour, world);
@@ -151,7 +151,7 @@ export class Perception {
       if (p.call) {
         if (p.call.run > 0) p.call.run = p.call.run <= dt + 1e-9 ? 0 : p.call.run-dt;
         else if ((p.call.remaining -= dt) <= 1e-9) {
-          this.report(p.call.source, p.call.identifies);
+          this.phone(p.pos, p.call);
           p.call = undefined;
         }
       }
@@ -227,6 +227,16 @@ export class Perception {
 
   /** Told where every crime was that somebody reported */
   onReport?: (source: Vec3) => void;
+
+  /** Whether a call from here is jammed, and what to do when one failed for it (#24) */
+  jammed?: (at: Vec3) => boolean;
+  onDeadLine?: () => void;
+
+  /** A call is done: it gets through, unless a jammer covers whoever is making it */
+  private phone(from: Vec3, call: { source: Vec3; identifies: boolean }) {
+    if (this.jammed?.(from)) this.onDeadLine?.();
+    else this.report(call.source, call.identifies);
+  }
 
   private report(source: Vec3, identifies: boolean) {
     this.onReport?.(source);

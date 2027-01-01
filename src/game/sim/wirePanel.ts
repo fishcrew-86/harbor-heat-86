@@ -1,5 +1,6 @@
 import type { AgentState, PlayerInput, Vec3 } from '../data/types';
 import type { HeistRunState } from './heistEngine';
+import type { JammedAlarm } from './jammer';
 import { distXZ } from './math';
 
 /**
@@ -40,7 +41,7 @@ export interface PanelLayout {
 }
 
 /** What a robbery's alarm keeps of its box, sent to everyone with the rest */
-export interface AlarmWires {
+export interface AlarmWires extends JammedAlarm {
   run: HeistRunState;
   cut: boolean;
   lid?: boolean;

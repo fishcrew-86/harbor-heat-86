@@ -163,7 +163,7 @@ export class StoreHeistFx {
     const ease = 1 - Math.exp(-dt * 4);
     if (this.safeDoor) this.safeDoor.rotation.y += ((s.safe.open ? -1.9 : 0) - this.safeDoor.rotation.y) * ease;
     this.loot.visible = s.safe.loot;
-    this.drill.update(time, dt, s.drill, Math.max(0, Math.ceil(GEM.drillSec - s.safe.drilled)));
+    this.drill.update(time, dt, s.drill, this.store.drillLeft);
 
     this.alarm.update(time, dt, places.boxes[s.box], s.seed, 'gem', s.alarm, store.ringing || store.stage === 'alarm_delay', (id, loud) => play(id, places.boxes[s.box], 12, loud));
 
