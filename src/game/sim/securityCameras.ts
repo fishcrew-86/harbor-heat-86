@@ -67,6 +67,8 @@ export interface CameraHooks {
   alarm: (at: Vec3) => void;
   /** Sparks and breaking glass, for whoever is near enough to hear */
   noise: (at: Vec3) => void;
+  /** A jammer covers this spot: no phone or radio reaches the police from it */
+  jammed?: (at: Vec3) => boolean;
   say: (text: string, tone: 'info' | 'gold' | 'alert' | 'success') => void;
 }
 
@@ -393,7 +395,12 @@ export class SecurityCameras {
       this.w.say(role === 'operator' ? 'The camera operator is reaching for the phone! Aim at them to stop it.'
         : `A guard has seen ${near ? 'your mask' : 'the broken camera'} and is reaching for the radio! Aim at them to stop it.`, 'alert');
     }
-    if (s.panic < (role === 'guard' ? CCTV.radioSec : CCTV.phoneSec)) return;
+    const need = role === 'guard' ? CCTV.radioSec : CCTV.phoneSec;
+    if (s.panic < need) return;
+    if (this.w.jammed?.(a.pos)) { // a dead line: they keep trying
+      s.panic = need;
+      return;
+    }
     s.panic = 0;
     s.sure = false;
     a.pose = undefined;

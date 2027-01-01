@@ -3,6 +3,8 @@ import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { GUNS, gunAmmoText, isGun } from '../data/gunConfig';
 import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP, isPrinter } from '../data/itemConfig';
 import { RAT_FEEDS, RAT_PEN, RATS, type RatFeed, type RatKind, type RatPenStatus } from '../data/ratPen';
+import { townWeek } from '../modes/bench';
+import { isPart, PARTS } from '../data/benchParts';
 import { isPowerGear } from '../data/powerGear';
 import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import type { ItemKind, PrinterStatus, UtilityToolId } from '../data/types';
@@ -69,7 +71,7 @@ const TOOL_ROLE: Record<string, string> = {
   rod: 'Dockside fishing',
   lockpick: 'Cars · shop tills',
   keycard: 'Lab airlock',
-  jammer: 'Silence heist alarm',
+  jammer: 'Blocks alarms and calls',
   drill: 'Bank vault · bring a van',
   cutters: 'Disable store alarm',
   crowbar: 'Pry open a shop till',
@@ -258,6 +260,7 @@ export class ItemScreenUI {
       case 'bank': return this.teller(s, v);
       case 'fence': return this.fence(s, v);
       case 'cracker': return ''; // his reel floats in the world (crackerBoard.ts)
+      case 'cyber_bench': return ''; // worked on up close (cyberBenchRig.ts)
       case 'bait_shop': return baitShopScreen(s, v);
       case 'precinct': return this.impound(s, v);
       case 'loan_shark': return this.loanShark(s, v);
@@ -297,8 +300,8 @@ export class ItemScreenUI {
     const tabs = (Object.keys(TAB_COLOR) as ShopTab[]).map((t) =>
       btn('tab', t, { key: t, cls: t === this.tab ? 'is-on' : '' })).join('');
     if (this.tab === 'Sell') return `<div class="is-tabs">${tabs}</div>${this.sell(s)}`;
-    const cards = offers(c, held, !!s.locker.placed).filter((o) => o.tab === this.tab).map((o) => {
-      const picture = o.product.startsWith('suppressor:') ? 'suppressor' : o.product;
+    const cards = offers(c, held, !!s.locker.placed, townWeek(s.townClock.day)).filter((o) => o.tab === this.tab).map((o) => {
+      const picture = o.product.startsWith('suppressor:') ? 'suppressor' : isPart(o.product) ? PARTS[o.product].tool : o.product;
       const short = !o.blocked && shortBy(o.dirty ? c.dirtyCash : cleanFunds(c), o.price, '');
       let label = o.label;
       let specLine = '';

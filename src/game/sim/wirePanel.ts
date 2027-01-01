@@ -1,6 +1,7 @@
 import type { AgentState, PlayerInput, Vec3 } from '../data/types';
 import type { HeistRunState } from './heistEngine';
-import { distXZ } from './math';
+import type { JammedAlarm } from './jammer';
+import { Footing, handsBusyInput } from './closeUp';
 
 /**
  * The wires behind an alarm box's lid (#888), for every robbery that has one. Eight sockets along the top, each marked with
@@ -40,7 +41,7 @@ export interface PanelLayout {
 }
 
 /** What a robbery's alarm keeps of its box, sent to everyone with the rest */
-export interface AlarmWires {
+export interface AlarmWires extends JammedAlarm {
   run: HeistRunState;
   cut: boolean;
   lid?: boolean;
@@ -193,7 +194,6 @@ export const PULL_SEC = 1.5;
 const JOLT_SEC = 1.1;
 /** You see it go dead before you step back */
 const DONE_SEC = 0.9;
-const REACH_M = 1.2;
 const MIDDLE = Math.floor((WIRES - 1) / 2);
 
 /** One player's hand in the box */
@@ -207,10 +207,7 @@ export class WirePanel {
   private done = 0;
   private asked = -1;
   private wrongAtAsk = 0;
-  private spot: Vec3 | null = null;
-  private hurts = 0;
-  /** They have let go of the movement keys since they opened it */
-  private still = false;
+  private footing: Footing | null = null;
 
   get place(): number { return Math.round(this.hand); }
   get cutSec(): number { return this.box?.byHand ? PULL_SEC : SNIP_SEC; }
@@ -221,12 +218,10 @@ export class WirePanel {
     this.cutting = null;
     this.jolt = this.done = 0;
     this.asked = -1;
-    this.spot = { ...me.pos };
-    this.hurts = me.hurts ?? 0;
-    this.still = false;
+    this.footing = new Footing(me);
   }
 
-  stop(): void { this.box = this.spot = this.cutting = null; }
+  stop(): void { this.box = this.footing = this.cutting = null; }
 
   prompt(): string | null {
     if (!this.box) return null;
@@ -238,21 +233,14 @@ export class WirePanel {
 
   /** What the rest of the game may still do with the player's input */
   steer(input: PlayerInput): PlayerInput {
-    return {
-      ...input, throttle: 0, steer: 0, strafe: 0, sprint: false, jump: false, interact: false, interactHeld: false, drop: false, give: false,
-      fireSidearm: false, fireHeld: false, aim: false, lookDeltaX: 0, lookDeltaY: 0, wheel: 0,
-    };
+    return handsBusyInput(input);
   }
 
   /** Call only while a box is open */
   step(me: AgentState, input: PlayerInput, dt: number): void {
     const box = this.box!, alarm = box.alarm();
-    const walking = Boolean(input.throttle || input.strafe || input.jump);
-    if (!walking) this.still = true;
-    if (input.interact || (walking && this.still) || !me.alive || (me.hurts ?? 0) > this.hurts || distXZ(me.pos, this.spot!) > REACH_M) return this.stop();
-    const turn = Math.atan2(box.at.x - me.pos.x, box.at.z - me.pos.z) - me.yaw;
-    me.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 8);
-    me.pitch *= Math.max(0, 1 - dt * 8);
+    if (this.footing!.left(me, input)) return this.stop();
+    this.footing!.face(me, box.at, dt);
     if (alarm.cut) {
       this.cutting = null;
       if ((this.done += dt) > DONE_SEC) this.stop();
