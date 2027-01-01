@@ -46,10 +46,12 @@ interface Hold {
   /** Aimed, where the shoulders go instead: wide apart, so the forearms come in from both bottom corners (#653) */
   adsShoulders?: { right: [number, number, number]; left: [number, number, number]; elbowsOut?: boolean };
 }
+/** How much higher the hand holds the pistol's magazine than it was modelled, so the palm meets its base */
+const MAG_LIFT = 0.0088;
 // down the sights like Call of Duty: nearly head-on, close, both hands clasped high under the slide
 const PISTOL: Hold = { hip: [0.18, -0.21, -0.6], ads: [0, -0.102, -0.5], adsPitch: 0, grip: [-0.005, -0.045, -0.1], support: [0.032, -0.07, -0.08], leftShoulder: [-0.19, -0.38, -0.08],
   hipShoulders: { right: [0.36, -0.72, 0.02], left: [-0.16, -0.78, -0.06] }, reloadShoulders: { right: [-0.02, -0.6, 0.08], left: [-0.33, -0.6, 0] },
-  magHold: [MAG_WRIST[0], MAG_WRIST[1] + 0.157, MAG_WRIST[2] + 0.1026], // from the magazine's origin in gun_pistol.glb
+  magHold: [MAG_WRIST[0], MAG_WRIST[1] + 0.1482 + MAG_LIFT, MAG_WRIST[2] + 0.1026], // from the magazine's origin in gun_pistol.glb
   adsShoulders: { right: [0.29, -0.66, 0.05], left: [-0.38, -0.65, 0.02], elbowsOut: true }, reload: { lift: 0.22, roll: -1.15 } };
 const LONG: Record<Exclude<GunKind, 'pistol'>, Hold> = {
   smg: { hip: [0.12, -0.165, -0.45], ads: [0, -0.127, -0.42], adsPitch: 0, support: [0.03, -0.01, 0.16], leftShoulder: [-0.1, -0.33, -0.2], reload: { lift: 0.17, roll: -0.95 } },
@@ -465,6 +467,9 @@ export class FpsGun {
     reachWithArm(this.arms.left, support, LEFT_POLE.clone().lerp(ADS_POLE.left, out), drop);
     if (!fists) return;
     fists.mag.group.position.copy(m.root.worldToLocal(this.view.localToWorld(support))).sub(this.tmp.set(...MAG_WRIST));
+    // the magazine goes where the hand goes, all the way to the pouch and back
+    const mag = m.part('mag');
+    if (mag && reload > 0.2 && reload < 0.78) mag.position.copy(mag.userData.rest as THREE.Vector3).add(fists.mag.group.position).y -= MAG_LIFT;
     for (const [arm, hand] of [['right', fists.right], ['left', reload > 0 ? fists.mag : fists.left]] as const) {
       const end = this.arms[arm].userData.wrist as THREE.Group;
       end.updateWorldMatrix(true, false);
