@@ -149,6 +149,7 @@ import { BustHud } from './render/bustHud';
 import { QuickCabMesh } from './render/bustMeshes';
 import { GpsMinimap } from './render/gpsMinimap';
 import { ScannerHud } from './render/scannerHud';
+import { ScannerRigs } from './render/scannerRig';
 import { CashGiftPromptUI } from './render/cashGiftPrompt';
 import { createCrackerBoard } from './render/crackerBoard';
 import { shouldShowCornerMinimap } from './render/hudMinimal';
@@ -722,6 +723,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   };
 
   const vehicleRigs = new Map<string, VehicleRig>();
+  const scannerRigs = new ScannerRigs();
   const friendItemRigs = new Map<string, { rig: ItemRig; item: Parameters<typeof createItemRig>[0] }>();
   const botBodyMeshes = new BotBodyMeshes(scene);
   const limpRigs = new LimpRigs();
@@ -1167,6 +1169,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         // a friend's vehicle runs its own animation too, which is also what keeps the sea out of a boat's cockpit
         moveVehicleParts(vis.vehicleRig, { ...standIn(p, vis.motion), winch: sim.friendTows.of(p.peerId, sim.props)?.winch }, sim.elapsedSec);
         vis.vehicleRig.setInside?.(cameraRig.insideVehicleId === `ride_${p.peerId}`);
+        scannerRigs.update(vis.vehicleRig, Boolean(p.car?.scanner), sim.rideAlong.ride?.driverId === p.peerId && Boolean(sim.scanner.line(sim.city)), sim.elapsedSec, cameraRig.camera.position);
         if (p.archetype === 'boat') poseAtHelm(vis.agentRig, vis.vehicleRig, who, 0);
         else if (cabinShows(vis.vehicleRig)) sitInCar(vis.agentRig, vis.vehicleRig, p.archetype, 'driver', who.masked);
       } else if (p.riding) seat(vis.agentRig, who, p.riding);
@@ -1264,6 +1267,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       syncVehicleRig(rig, pose, sim.elapsedSec);
       if (sim.towing.role(v, snap.vehicles) === 'lifted' || sim.friendTows.lifts(v)) rig.smokeMesh.visible = false; // its engine is off, and it would hide the road from the truck
       rig.setInside?.(v.id === cameraRig.insideVehicleId);
+      scannerRigs.update(rig, Boolean(v.scanner), v === sim.getLocalVehicle() && Boolean(snap.scannerLine), sim.elapsedSec, cameraRig.camera.position);
       rig.far?.(rig.root.position.distanceTo(cameraRig.camera.position) * Math.min(1, cameraRig.camera.fov / 60), !v.trunkOpen && Math.abs(rig.trunkPivot.rotation.x) < 0.02 && rig.rearDoors.every((d) => Math.abs(d.rotation.y) < 0.02) && v.impactFlash <= 0.1);
       const ghost = cameraRig.occludingVehicleIds.has(v.id) && v.id !== cameraRig.trunkShotVehicleId;
       easeObjectFade(rig.root, ghost ? OCCLUDER_ALPHA : 1);
@@ -1573,7 +1577,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     gps.canvas.hidden = !showCornerMap;
     const call = snap.scannerLine;
     scannerHud.update(snap.scannerOn && showCornerMap, call);
-    if (call && call.n !== scannerHeard && !held()) playGameSfx(call.urgent ? 'scanner_urgent' : 'scanner_call', 0.5);
+    if (call && call.n !== scannerHeard && !held()) playGameSfx(call.urgent ? 'scanner_urgent' : 'scanner_call', 0.8);
     scannerHeard = call?.n ?? scannerHeard;
     if (showCornerMap || gps.open) {
       gps.crewPings = sim.crewChat.pings;

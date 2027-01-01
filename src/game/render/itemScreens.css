@@ -167,9 +167,8 @@
 .is-trunk-grid.is-cols-3 { grid-template-columns: repeat(3, 1fr); }
 .is-screen .is-trunk-item { display: flex; align-items: center; gap: 8px; min-height: 58px; padding: 7px 9px; border-radius: 7px; text-align: left; background: #1a242c; border: 1px solid #3f5563; }
 .is-trunk-item .is-tile { width: 34px; border-radius: 9px; }
-.is-trunk-cell { display: flex; gap: 4px; min-width: 0; }
-.is-trunk-cell .is-trunk-item { flex: 1; min-width: 0; }
-.is-screen .is-tuck { flex: none; width: 58px; padding: 0; border-radius: 7px; background: #2a2140; border: 1px solid #8f78d8; color: #d9ccff; font: bold 11px var(--hh-mono); }
+.is-trunk-cell { display: grid; align-content: start; gap: 4px; min-width: 0; }
+.is-screen .is-tuck { padding: 6px 0; border-radius: 7px; background: #2a2140; border: 1px solid #8f78d8; color: #d9ccff; font: bold 11px var(--hh-mono); }
 .is-screen .is-tuck:disabled { background: #1a1c26; border-color: #2b2e3d; color: #777a8e; }
 .is-screen .is-tucked { background: #221a36; border: 1px dashed #8f78d8; }
 .is-trunk-empty { background: #0f151b !important; border: 1px dashed #344452 !important; color: #5f7180 !important; font: 600 12px var(--hh-mono); justify-content: center; }
