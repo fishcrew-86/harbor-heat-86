@@ -30,7 +30,7 @@ function expect(cond: unknown, msg: string): asserts cond {
 }
 
 /** One player's browser: a page that is open, and what happens to it */
-class Page {
+export class Page {
   clock = Date.UTC(1986, 5, 1);
   h!: AgentHarness;
   session!: SavedSession;

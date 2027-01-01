@@ -286,7 +286,7 @@ import {
   stepVehiclePhysics,
 } from './vehiclePhysics';
 import { computeCargoMassKg } from './cargoWeight';
-import { canVehicleSleep, isVehicleMoving } from './vehicleSleep';
+import { canVehicleSleep, isVehicleMoving, putDown } from './vehicleSleep';
 
 export interface PrinterCard {
   name: string;
@@ -1266,8 +1266,8 @@ export class GameSimulation {
       car.lastSafePos = { ...car.pos };
       car.yaw = car.lastSafeYaw = node.yaw;
       car.vel = { x: 0, y: 0, z: 0 };
-      car.speed = car.pitch = car.roll = car.steerAngle = car.airTime = 0;
-      car.grounded = true;
+      car.speed = car.steerAngle = car.airTime = 0;
+      Object.assign(car, putDown(car));
       car.locked = false;
       car.trunkSlots = [];
       for (const item of c.storedRoadCars[id]) {
@@ -6496,7 +6496,7 @@ export class GameSimulation {
     const start = this.city.spawns.find((s) => s.id === car.id);
     if (isTrafficTheft(car)) this.vehicles = this.vehicles.filter((v) => v !== car);
     else if (start && !this.vehicles.some((v) => v !== car && Math.hypot(v.pos.x - start.x, v.pos.z - start.z) < 5)) {
-      Object.assign(car, { pos: { x: start.x, y: start.baseY, z: start.z }, yaw: start.yaw });
+      Object.assign(car, { pos: { x: start.x, y: start.baseY, z: start.z }, yaw: start.yaw, ...putDown(car) });
     }
   }
 

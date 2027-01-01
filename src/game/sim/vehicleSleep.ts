@@ -4,6 +4,19 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 const SLEEP_LIN_EPS = 0.02;
 const SLEEP_ANG_EPS = 0.01;
 
+const sleeps = ({ archetype }: Pick<VehicleState, 'archetype'>): boolean => {
+  const spec = VEHICLE_ARCHETYPES[archetype];
+  return !spec.water && !spec.air;
+};
+
+/**
+ * For a vehicle just put down somewhere: level, and awake until it has settled onto the slope there (#933).
+ * Planes and boats never sleep, and a plane off the ground is flying, so those start grounded.
+ */
+export function putDown(v: Pick<VehicleState, 'archetype'>): Pick<VehicleState, 'pitch' | 'roll' | 'grounded'> {
+  return { pitch: 0, roll: 0, grounded: !sleeps(v) };
+}
+
 /**
  * Pure sleep check for stationary, unpiloted, grounded land vehicles.
  * Sleeping vehicles skip full `stepVehiclePhysics` collider sweeps and `glass.ram` checks
@@ -12,8 +25,7 @@ const SLEEP_ANG_EPS = 0.01;
  */
 export function canVehicleSleep(v: VehicleState): boolean {
   if (v.driverId !== null || !v.grounded || v.impounded) return false;
-  const spec = VEHICLE_ARCHETYPES[v.archetype];
-  if (spec.water || spec.air) return false;
+  if (!sleeps(v)) return false;
   if (v.impactFlash > 0) return false;
   if (Math.abs(v.speed) >= SLEEP_LIN_EPS) return false;
   if (
