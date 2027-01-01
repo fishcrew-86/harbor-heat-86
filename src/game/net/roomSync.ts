@@ -132,6 +132,7 @@ export interface PeerCar {
   revs?: number;
   throttle?: number;
   skid?: number;
+  scrape?: number;
   horn?: boolean;
   bump?: { n: number; power: number };
 }

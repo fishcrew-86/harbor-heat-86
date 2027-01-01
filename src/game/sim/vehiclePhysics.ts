@@ -325,6 +325,7 @@ export function stepVehiclePhysics(
   const wall = resolveHorizontalCollisions(v.pos, spec.radius, spec.height, colliders);
   const side = resolveRampSides(v.pos, spec.radius, spec.height, city.ramps);
   const col = side.hit && !wall.hit ? { ...wall, ...side } : wall;
+  v.rub = col.hit ? Math.abs(v.vel.x * col.normalZ - v.vel.z * col.normalX) : 0;
   if (col.hit) {
     const vn = v.vel.x * col.normalX + v.vel.z * col.normalZ;
     // Armored Ram Bumper on Van/Truck can punch straight through a Bridge Roadblock Barricade at speed!
@@ -477,6 +478,9 @@ export function resolveVehicleToVehicleCollisions(vehicles: VehicleState[], join
         const rvx = b.vel.x - a.vel.x;
         const rvz = b.vel.z - a.vel.z;
         const relNormal = rvx * nx + rvz * nz;
+        const along = Math.abs(rvx * nz - rvz * nx);
+        a.rub = Math.max(a.rub ?? 0, along);
+        b.rub = Math.max(b.rub ?? 0, along);
 
         if (relNormal < 0) {
           // who rammed whom: the one driving into the other faster, going in (the hit itself passes that speed on)

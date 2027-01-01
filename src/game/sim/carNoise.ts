@@ -11,6 +11,8 @@ export interface CarNoiseNews {
   throttle: number;
   /** How hard the tyres slide, 0..1 */
   skid: number;
+  /** How hard its bodywork scrapes along a wall or another car, 0..1 (#805) */
+  scrape: number;
   horn: boolean;
   /** Every crash adds one to `n`; `power` is how hard the last one was, 0..1. A crash between two packets is never lost. */
   bump: { n: number; power: number };
@@ -31,6 +33,7 @@ const round2 = (v: number) => Math.round(v * 100) / 100;
 export class CarNoise {
   horn = false;
   skid = 0;
+  scrape = 0;
   throttle = 0;
   bumps = 0;
   bumpPower = 0;
@@ -41,6 +44,7 @@ export class CarNoise {
     if (!v || v.disabled || dt <= 0) {
       this.horn = false;
       this.skid = 0;
+      this.scrape = 0;
       this.throttle = 0;
       this.last = v && dt > 0 ? { id: v.id, x: v.pos.x, z: v.pos.z, vx: v.vel.x, vz: v.vel.z } : null;
       return;
@@ -73,6 +77,9 @@ export class CarNoise {
     }
     // a slide takes a moment to die away, and starts at once
     this.skid = round2(slide > this.skid ? slide : Math.max(slide, this.skid - dt * 4));
+    // a car bounces along a wall, touching it every few steps: the scrape holds over the gaps
+    const rub = air || water ? 0 : clamp01(((v.rub ?? 0) - 2) / 16);
+    this.scrape = round2(rub > this.scrape ? rub : Math.max(rub, this.scrape - dt * 2.5));
   }
 
   /** What goes out with the car (#782) */
@@ -81,6 +88,7 @@ export class CarNoise {
       revs: round2(clamp01(v.rpm)),
       throttle: this.throttle,
       skid: this.skid,
+      scrape: this.scrape,
       horn: this.horn,
       bump: { n: this.bumps, power: this.bumpPower },
     };

@@ -101,6 +101,7 @@ function carNoise(car: Record<string, unknown>): Partial<NonNullable<PeerStateWi
   if (within(car.revs, 0, 1)) out.revs = car.revs;
   if (within(car.throttle, -1, 1)) out.throttle = car.throttle;
   if (within(car.skid, 0, 1)) out.skid = car.skid;
+  if (within(car.scrape, 0, 1)) out.scrape = car.scrape;
   if (typeof car.horn === 'boolean') out.horn = car.horn;
   const bump = car.bump as Record<string, unknown> | null | undefined;
   if (bump && Number.isInteger(bump.n) && within(bump.n, 0, MAX_BUMPS - 1) && within(bump.power, 0, 1)) out.bump = { n: bump.n, power: bump.power };

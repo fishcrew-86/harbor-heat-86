@@ -648,7 +648,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   let overlaysVisible = true;
   bindAudioUnlock();
   const updateNotice = new UpdateNotice(hud.root, () => crew?.outdated ?? false);
-  const textToast = new TextToast(hud.root, sim.city, () => playGameSfx('elevator_chime', 0.6));
+  const textToast = new TextToast(hud.root, sim.city, () => playGameSfx('elevator_chime', 0.6, 0, true)); // a callout
 
   // The Esc menu (#563). Alone in town it stops the game; with friends around the shared town keeps going.
   let started = !join;
@@ -1132,7 +1132,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const crewCarNoises = (engines: RunningEngine[]): NoisyCar[] => engines.map(({ id, kind, pos, vel, own }) => {
     const mine = sim.getLocalVehicle();
     const noise = mine?.id === id ? sim.carNoise.news(mine) : sim.roomSync.peers.get(id)?.car;
-    return { id, kind, pos, vel, own, skid: noise?.skid ?? 0, horn: noise?.horn ?? false, bump: noise?.bump };
+    return { id, kind, pos, vel, own, skid: noise?.skid ?? 0, scrape: noise?.scrape ?? 0, horn: noise?.horn ?? false, bump: noise?.bump };
   });
 
   /** Everyone aboard shows in their seat (#238): drivers at the wheel or helm, and passengers wherever they ride */
@@ -1230,6 +1230,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     docks.update(snap.vehicles);
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position, throughEarth)) playGameSfx(sound.id, sound.volume);
     for (const id of sim.drainSfx()) playGameSfx(id, 0.75);
+    for (const { power, side } of sim.nearMiss.drain()) playGameSfx('near_miss', power, side * 0.6);
     witnesses.visible = overlaysVisible;
     if (witnesses.visible) witnesses.update(sim.perception, snap.pedestrians, snap.agents, cameraRig.camera.position, sim.cameras.alerts);
     if (traffic && sim.traffic) traffic.root.visible = trafficReady;

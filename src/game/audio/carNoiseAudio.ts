@@ -1,5 +1,6 @@
 import { revsAtSpeed, type Listener } from './engineSound';
 import { EngineAudio } from './engineAudio';
+import { scrapeBuffer } from './drivingSounds';
 import { audibleCarNoises, BumpEar, unit, type HeardCar, type NoisyCar } from './carNoiseSound';
 
 
@@ -54,6 +55,13 @@ function voice(ctx: BaseAudioContext, out: AudioNode, kind: string, t: number) {
   tyreTone.frequency.value = 9000;
   tyreTone.connect(tyres).connect(volume);
   let skid: AudioBufferSourceNode | null = null;
+  // bodywork along a wall (#805): the same way
+  const metal = ctx.createGain(), metalTone = ctx.createBiquadFilter();
+  metal.gain.value = 0;
+  metalTone.type = 'lowpass';
+  metalTone.frequency.value = 6000;
+  metalTone.connect(metal).connect(volume);
+  let scrape: AudioBufferSourceNode | null = null;
   const bumps = new BumpEar();
   return {
     update({ car, level, pan: side, doppler }: HeardCar, time: number) {
@@ -86,12 +94,25 @@ function voice(ctx: BaseAudioContext, out: AudioNode, kind: string, t: number) {
       // a harder slide is higher and brighter
       skid?.playbackRate.setTargetAtTime((0.94 + 0.1 * slide) * doppler, time, 0.08);
       tyreTone.frequency.setTargetAtTime(4000 + 9000 * slide, time, 0.08);
+      const rub = unit(car.scrape);
+      if (rub > 0.02 && !scrape) {
+        scrape = ctx.createBufferSource();
+        scrape.buffer = scrapeBuffer(ctx);
+        scrape.loop = true;
+        scrape.connect(metalTone);
+        scrape.start(time, (time * 0.37) % scrape.buffer.duration);
+      }
+      metal.gain.setTargetAtTime(rub > 0.02 ? 0.12 + 0.24 * rub : 0, time, rub > 0.02 ? 0.02 : 0.06);
+      // faster along it is higher and harsher
+      scrape?.playbackRate.setTargetAtTime((0.72 + 0.5 * rub) * doppler, time, 0.08);
+      metalTone.frequency.setTargetAtTime(2600 + 7000 * rub, time, 0.08);
       if (bumps.heard(car.bump?.n)) crash(ctx, volume, time, car.bump?.power ?? 0, car.bump?.n);
     },
     stop(time: number) {
       volume.gain.setTargetAtTime(0, time, 0.03);
       honk?.stop(time + 0.3);
       skid?.stop(time + 0.3);
+      scrape?.stop(time + 0.3);
     },
   };
 }
@@ -124,6 +145,16 @@ export class CarNoiseAudio {
 const ORIGIN = { x: 0, y: 0, z: 0 };
 const STILL = { x: 0, y: 0, z: 0 };
 const EAR = { position: { x: 0, y: 1, z: 0 }, rightX: 1, rightZ: 0 };
+
+/** You drift into a wall and grind along it, faster and then slower, before you steer off it */
+export function previewScrape(ctx: BaseAudioContext, out: AudioNode, t: number) {
+  const audio = new CarNoiseAudio(ctx, out);
+  for (let i = 0; i <= 150; i++) {
+    const s = i / 60, scrape = s < 0.2 || s > 2 ? 0 : s < 0.9 ? 0.45 + 0.6 * (s - 0.2) : 0.87 - 0.5 * (s - 0.9);
+    audio.update([{ id: 'me', kind: 'sedan', pos: ORIGIN, vel: STILL, skid: 0, scrape, horn: false, bump: { n: s >= 0.18 ? 1 : 0, power: 0.15 }, own: true }], EAR, t + s);
+  }
+  audio.stop(t + 2.5);
+}
 
 /** For `npm run look -- sound`: your own horn, tyres or a crash, as you hear them in your seat */
 export function previewOwn(what: 'horn' | 'skid' | 'crash') {
