@@ -196,7 +196,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
     - Fuel generators replace the tier Power Limit.
     - Crafting: Circuit Boards plus Metal Scrap (from dumpsters, E-Waste and a Hardware & Tools shop), built by a shady crafter in a defensible alley behind the tech store. While he works, rival gangs attack in waves the player defends against, scaled to the item's tier.
     - Stealing printers from gangs through phone jobs.
-    - The Cyber Bench returns as keycard cloning (#24). Stash crates become rare loot from high-end raids and hard heists.
+    - The Cyber Bench returns as a bench for fitting parts into tools (#24). Keycard cloning is a separate hustle (#14). Stash crates become rare loot from high-end raids and hard heists.
   - Part of #41 (ADR-014).
 - **Rationale:** The terminal racks gave no sense of a machine at work. Players couldn't see progress, printers stopped while the player stood beside them, and the Power Cooler was never needed. Physical printers follow the HOOD and DarkRP model the crew wants: you see each printer working, collect from it in person, and risk losing it. Buying with cash first keeps the first version small ("cash is king"), and crafting comes later.
 - **Considered Options:**
