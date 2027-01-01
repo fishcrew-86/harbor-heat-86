@@ -1,5 +1,6 @@
 import { validateClientMessage } from '../../../server/validators';
 import { blindedBy, cleanKit, HEAL, KIT, smokeBetween, smokeRadius, THROW, VESTS, type KitKind } from '../sim/escapeKit';
+import { HEAT } from '../data/heatRules';
 import { canSee } from '../sim/perception';
 import { offers } from '../sim/storefront';
 import { AgentHarness } from './agentHarness';
@@ -115,6 +116,31 @@ export const escapeKitScenarios: { name: string; run: () => void }[] = [
       sim.injure(me, 'accident');
       h.wait(HEAL.medkit.sec + 1, { heal: true, throwKit: 'smoke' });
       expect(sim.career.critical && me.health === 0 && kit.medkit === 1 && kit.smoke === 1, 'only a friend can');
+    },
+  },
+  {
+    name: 'escape kit (#952): the police helicopter loses you in smoke',
+    run: () => {
+      const { h, sim, me, kit } = afoot();
+      // the outskirts where the game starts are out of its beat
+      const road = sim.city.roads.find((q) => q.id === 'road_central_blvd_n')!;
+      h.cheatTeleport(road.x + 4, road.z, 0, 0);
+      for (const a of sim.agents) if (a.isBot && !a.isFleetDriver) a.alive = false;
+      const hunted = () => { me.health = 100; sim.career.heat = HEAT.lockdown; };
+      h.cheatHeat(HEAT.lockdown);
+      for (let t = 0; t < 30 && !sim.helicopter.spotting; t += 0.1) { hunted(); h.wait(0.1); }
+      expect(sim.helicopter.spotting, 'its light should find you in the open');
+      kit.smoke = 1;
+      h.wait(0.05, { throwKit: 'smoke' });
+      for (let t = 0; t < 5 && !sim.throws.smoke.length; t += 0.1) { hunted(); h.wait(0.1); }
+      h.wait(THROW.growSec);
+      expect(sim.helicopter.spotting, 'smoke beside you hides nobody from above');
+      // the cloud comes to you, not you to it: running off would shake the light by itself
+      Object.assign(sim.throws.list[0].pos, { x: me.pos.x, z: me.pos.z });
+      hunted();
+      h.wait(0.2);
+      expect(!sim.helicopter.spotting, 'in the cloud its light cannot find you');
+      h.dispose();
     },
   },
   {

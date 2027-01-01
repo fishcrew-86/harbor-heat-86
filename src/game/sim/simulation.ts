@@ -28,7 +28,7 @@ import { dropOverSide, floatingInReach } from './afloat';
 import { CanvasCutting } from './canvasCut';
 import { DumpsterSearch } from './dumpsters';
 import { jamOn, JammerHand } from './jammer';
-import { blindedBy, HEAL, healWith, isKit, isVest, KIT, paceIn, Patching, seizeKit, THROW, Throws, throughVest, VESTS, type EscapeKit, type ThrowKind } from './escapeKit';
+import { blindedBy, HEAL, healWith, isKit, isVest, KIT, paceIn, Patching, seizeKit, smokeBetween, THROW, Throws, throughVest, VESTS, type EscapeKit, type ThrowKind } from './escapeKit';
 import { BenchHands } from './cyberBench';
 import { WirePanel } from './wirePanel';
 import { Fishing } from './fishing';
@@ -4459,7 +4459,7 @@ export class GameSimulation {
       };
       // Movement updates indoor cover this frame. Read it before the helicopter can aim through a roof.
       const covered = !!local.insideBuildingId || !!this.elevators.cabOf(local) || (this.career.heat >= HEAT.helicopter && underCover(this.city, local.pos, this.shotColliders));
-      this.helicopter.step(this.career.heat, { pos: local.pos, covered }, resolveCityPlacementVec3(this.city, 'police_helipad'), streetStops(this.city), {
+      this.helicopter.step(this.career.heat, { pos: local.pos, covered: covered || smokeBetween(this.throws.smoke, this.helicopter.pos, { ...local.pos, y: local.pos.y + 1.2 }) }, resolveCityPlacementVec3(this.city, 'police_helipad'), streetStops(this.city), {
         zone: this.perception.tracked,
         block: (from, to) => {
           const d = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) || 1;
