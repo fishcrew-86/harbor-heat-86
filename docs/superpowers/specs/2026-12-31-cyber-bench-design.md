@@ -62,8 +62,8 @@ Stock today: outer door 50 s, heard from 14 m; bar door 75 s, heard from 9 m. It
 
 A jam screeches: on any other drill it brings the guards nearby to look (Noah, 2027-01-01).
 
-- **Tier 4, Remote Rig:** watch, pause and unjam the drill from your phone, so you can stop it while a guard walks past. *Catch:* it drills slower.
-- **Tier 4, Thermal Lance:** hold it and burn through yourself. No jams, little noise. *Catch:* you can't leave it, guards can see the glow, and it uses fuel. Thermite (ADR-037) stays the fast, loud, leave-it-burning way through the bar door; the lance is slower and quiet, and works on both doors.
+- **Tier 4, Remote Rig:** watch, pause, unjam and push the drill from your phone, so you can stop it while a guard walks past and run its heat gauge from anywhere in the building. *Catch:* it drills slower, and the phone fills your hands, so no gun while you use it.
+- **Tier 4, Wall Corer:** drills through a marked weak wall, so you make your own way in, past the vault's outer door. *Catch:* very loud, one wall per building, and guards can find the hole. Each building needs its wall placed. It replaces the Thermal Lance, which pushing the drill (#798) made pointless.
 
 ### Alarm jammer
 
@@ -74,7 +74,7 @@ A jam screeches: on any other drill it brings the guards nearby to look (Noah, 2
 | 3 | Longest hold, starts at once. **A warning it sits out to the end is wiped: the alarm is quiet again** | Three medium holds. **Recharges once if you pick it up** |
 
 - **Tier 4, Feedback Squeal:** set off a shriek through every guard radio in the circle. Guards hold their ears for a few seconds while you run past or tie them up. *Catch:* it's loud, they know someone is there, and that use doesn't hold the alarm or block calls.
-- **Tier 4, Dead Box:** leave it on the alarm box beforehand and the first alarm never rings. *Catch:* you have to reach the box unseen, it swallows one alarm only, and it burns out. Cutting the wires (#888) still kills the alarm for good.
+- **Tier 4, Sleeper:** leave the jammer anywhere in range and it sleeps. The first alarm or police call in its circle wakes it, and that one is wiped. *Catch:* it works once, then the part burns out, and you can't switch it on yourself. It replaces the Dead Box: whoever reaches the alarm box can cut its wires (#888), which kills the alarm for good.
 
 ## Getting parts
 
