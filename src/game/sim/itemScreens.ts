@@ -16,6 +16,7 @@ import { flipBreaker, powerLimit, powerNow, poweredItems, raiseBreaker } from '.
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, launderSecLeft } from '../modes/frontSafe';
 import { baitCounter, baitShopMain, baitShopNote, baitShopView, buyRod, sellCatch, type BaitShopView } from './baitShop';
 import { fleetDesk } from './fleetApp';
+import { HIDDEN_SPACE, tuckedIn } from './hiddenSpace';
 import { emptyRaidedSafe } from '../modes/frontRaid';
 import { cashInCarriedItems } from './itemSystem';
 import { boxPen, feedPen, packPen, penById, penMain, penNote, pensInReach, penView, sellRats, type RanchResult, type RatPenView } from './ratRanch';
@@ -66,7 +67,9 @@ export interface ScreenView {
     /** What the police took from this safe in the last raid, until the next drop */
     seized?: number;
   };
-  vehicle?: { label: string; archetype: string; health: number; disabled: boolean; flats: number; cost: number; bumper: 'fitted' | 'fits' | 'none'; driving: boolean } | null;
+  vehicle?: { label: string; archetype: string; health: number; disabled: boolean; flats: number; cost: number; bumper: 'fitted' | 'fits' | 'none'; driving: boolean;
+    /** The car kit (#954): null where it doesn't go */
+    kit: { scanner: boolean; hiddenSpace: boolean } | null } | null;
   goods?: { label: string; value: number }[];
   impounded?: { id: string; label: string; archetype: string }[];
   printer?: PrinterCard & { kind: PrinterKind };
@@ -80,7 +83,9 @@ export interface ScreenView {
     capacity: number;
     canHoldBulk: boolean;
     isCargoHold: boolean;
-    items: { id: string; kind: ItemKind; label: string; bulk: boolean; illicit: boolean; needsTruck?: boolean }[];
+    items: { id: string; kind: ItemKind; label: string; bulk: boolean; illicit: boolean; needsTruck?: boolean; tucked?: boolean }[];
+    /** Slots in the hidden compartment (#954); null without one */
+    hidden: number | null;
   };
 }
 
@@ -419,6 +424,7 @@ export class ItemScreens {
         if (!v) break;
         const spec = VEHICLE_ARCHETYPES[v.archetype];
         const isCargoHold = Boolean(spec.air || v.archetype === 'boat');
+        const tucked = tuckedIn(v);
         const trunkItems = v.trunkSlots
           .map((id) => sim.items.find((i) => i.id === id && !i.consumed))
           .filter((i): i is ItemEntity => Boolean(i))
@@ -429,6 +435,7 @@ export class ItemScreens {
             bulk: i.category === 'bulk',
             illicit: Boolean(ITEM_TEMPLATES[i.kind]?.illicit),
             needsTruck: i.needsTruck,
+            tucked: tucked.includes(i.id),
           }));
         view.name = v.label;
         view.trunk = {
@@ -439,6 +446,7 @@ export class ItemScreens {
           canHoldBulk: Boolean(spec.canHoldBulk),
           isCargoHold,
           items: trunkItems,
+          hidden: v.hiddenSpace ? HIDDEN_SPACE.slots : null,
         };
         const activeId = me.slots[me.activeSlot];
         const activeItem = activeId ? sim.items.find((i) => i.id === activeId && !i.consumed) : undefined;
@@ -563,6 +571,10 @@ export class ItemScreens {
       case 'auto_bay:repair': return sim.hideoutRepairAndRespray();
       case 'front:bumper':
       case 'auto_bay:bumper': return sim.hideoutEquipRamBumper();
+      case 'front:scanner':
+      case 'auto_bay:scanner': return sim.fitCarKit('scanner');
+      case 'front:hidden':
+      case 'auto_bay:hidden': return sim.fitCarKit('hiddenSpace');
       case 'auto_bay:exit': this.close(); return sim.toggleLocalEnterExit(me);
 
       case 'bank:deposit': this.put = true; return say(depositWallet(c, key ? Number(key) : undefined));
@@ -590,6 +602,7 @@ export class ItemScreens {
       case 'bait_shop:sell': return sellCatch(sim, key);
 
       case 'trunk:load': this.put = true; return sim.transferTrunkItem(open.ref, 'load', key);
+      case 'trunk:tuck': sim.tuckTrunkItem(open.ref, key); return;
       case 'trunk:unload': return sim.transferTrunkItem(open.ref, 'unload', key);
 
       case 'precinct:pay': {
@@ -659,6 +672,7 @@ export class ItemScreens {
     return {
       label: v.label, archetype: v.archetype, health: Math.max(0, v.health / v.maxHealth), disabled: v.disabled, flats: flatCount(v), cost: repairCost(v),
       bumper: v.hasRamBumper ? 'fitted' : sim.takesBumper(v) ? 'fits' : 'none', driving: sim.getLocalVehicle() === v,
+      kit: sim.takesCarKit(v) ? { scanner: Boolean(v.scanner), hiddenSpace: Boolean(v.hiddenSpace) } : null,
     };
   }
 }

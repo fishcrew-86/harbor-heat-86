@@ -130,6 +130,14 @@ export interface TownCarWire {
   health: number;
 }
 
+/** The last call on the police scanner in the vehicle they drive (#954): `n` counts them, `x`, `z` is where it is about */
+export interface ScannerWire {
+  n: number;
+  call: 'patrol' | 'search' | 'seen' | 'roadblock' | 'air' | 'raid' | 'lost';
+  x: number;
+  z: number;
+}
+
 export interface PeerStateWire {
   peerId: string;
   name: string;
@@ -164,7 +172,7 @@ export interface PeerStateWire {
   radio?: { setting: string; sec: number };
   /** How the vehicle they drive looks */
   car?: {
-    color: number; accent: number; ram: boolean; steer: number; damaged: boolean; health?: number; flats?: number; hasCrate?: boolean;
+    color: number; accent: number; ram: boolean; steer: number; damaged: boolean; health?: number; flats?: number; hasCrate?: boolean; scanner?: ScannerWire;
     /** How it sounds: revs 0..1, throttle -1..1, skid 0..1, the horn held, and a count of crashes with the last one's strength */
     revs?: number; throttle?: number; skid?: number; horn?: boolean; bump?: { n: number; power: number };
   };

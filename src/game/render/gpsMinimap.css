@@ -58,3 +58,24 @@
 
 .sr-gps-overlay .gps-body[data-layer="interior"] { display: block; }
 .sr-gps-overlay .gps-body[data-layer="interior"] .gps-directory { display: none; }
+
+/* the police scanner over the corner map (#954) */
+.sr-scanner {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  box-sizing: border-box;
+  width: clamp(112px, 17vw, 230px);
+  padding: 5px 8px;
+  border-radius: 4px;
+  border: 1px solid #33415c;
+  background: rgba(10, 14, 24, .86);
+  color: #93a4c4;
+  font: 600 12px/1.25 var(--hh-ui, system-ui, sans-serif);
+}
+.sr-scanner[hidden] { display: none; }
+.sr-scanner i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #3c4a68; }
+.sr-scanner-live { border-color: #5b8cff; color: #eef3ff; }
+.sr-scanner-live i { background: #5b8cff; box-shadow: 0 0 6px #5b8cff; }
+.sr-scanner-urgent { border-color: #ff6259; }
+.sr-scanner-urgent i { background: #ff4f45; box-shadow: 0 0 6px #ff4f45; }

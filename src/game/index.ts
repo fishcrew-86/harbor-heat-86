@@ -148,6 +148,7 @@ import { ownMarkers } from './render/ownMarkers';
 import { BustHud } from './render/bustHud';
 import { QuickCabMesh } from './render/bustMeshes';
 import { GpsMinimap } from './render/gpsMinimap';
+import { ScannerHud } from './render/scannerHud';
 import { CashGiftPromptUI } from './render/cashGiftPrompt';
 import { createCrackerBoard } from './render/crackerBoard';
 import { shouldShowCornerMinimap } from './render/hudMinimal';
@@ -562,6 +563,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   });
   // Corner GPS minimap with the road route to the pinned waypoint; [M] expands it to the full city (ADR-011)
   const gps = new GpsMinimap(container, sim.city, (point) => sim.pinOnMap(point), hud.gpsCorner);
+  const scannerHud = new ScannerHud(hud.gpsCorner, gps.canvas);
+  let scannerHeard = 0;
   // Crew chat [Enter] and quick calls [Y] (#760): the box has the keyboard while it is open
   const bustHud = new BustHud(container);
   const cabMesh = new QuickCabMesh(scene);
@@ -1568,9 +1571,14 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       fullMapOpen: gps.open,
     });
     gps.canvas.hidden = !showCornerMap;
+    const call = snap.scannerLine;
+    scannerHud.update(snap.scannerOn && showCornerMap, call);
+    if (call && call.n !== scannerHeard && !held()) playGameSfx(call.urgent ? 'scanner_urgent' : 'scanner_call', 0.5);
+    scannerHeard = call?.n ?? scannerHeard;
     if (showCornerMap || gps.open) {
       gps.crewPings = sim.crewChat.pings;
       gps.jam = sim.jamZone;
+      gps.patrols = sim.scannedPatrols;
       gps.draw(snap.localVehicle?.pos ?? snap.localAgent.pos, snap.localVehicle?.yaw ?? snap.localAgent.yaw,
         snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, sim.perception.zones,
         snap.screen?.id === 'fleet_screen' ? snap.dispatch.vans : null, crewMarkers(snap.peers, snap.career.pinnedWaypoint),

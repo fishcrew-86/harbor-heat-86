@@ -16,6 +16,8 @@ import { corkNotes } from '../sim/corkboard';
 import { paidAtHideout } from '../sim/lootAdvice';
 import { boxedRats } from '../sim/ratRanch';
 import { formatTownClock } from '../sim/simClock';
+import { HIDDEN_SPACE } from '../sim/hiddenSpace';
+import { SCANNER } from '../sim/policeScanner';
 import { RAM_BUMPER_COST, type SimSnapshot } from '../sim/simulation';
 import { parcelName, parcelStep, type ParcelAt } from '../sim/storeParcel';
 import { offers, type Offer } from '../sim/storefront';
@@ -616,10 +618,13 @@ export class ItemScreenUI {
     const car = v.vehicle;
     if (!car) return '<div class="is-bay"><p class="is-dim">Park your own car outside for repairs.</p></div>';
     const fine = car.health >= 1 && !car.disabled && !car.flats;
+    const kit = (action: string, fitted: boolean, cost: number) => (fitted ? '<b>Fitted</b>' : btn(action, `Fit it<small>${usd(cost)} clean</small>`));
     const bumper = car.bumper === 'fits' ? btn('bumper', `Fit it<small>${usd(RAM_BUMPER_COST)} clean</small>`) : `<b>${car.bumper === 'fitted' ? 'Fitted' : 'Pickups, 4x4s, vans and trucks only'}</b>`;
     return `<div class="is-bay"><div class="is-car">${icon(car.archetype, car.disabled ? RED : MINT)}<div><b>${esc(car.label)}</b><small>${car.disabled ? 'WRECKED' : `${pct(car.health)}% condition${car.flats ? ` · ${car.flats} flat tyre${car.flats > 1 ? 's' : ''}` : ''}`}</small>${bar(car.health, car.health > 0.5 ? MINT : RED)}</div></div>
       <div class="is-line"><span>Repair and respray</span>${fine ? '<b>Perfect shape</b>' : v.main?.action === 'repair' ? `<b>${usd(car.cost)}</b>` : btn('repair', `Repair<small>${usd(car.cost)} clean</small>`)}</div>
-      <div class="is-line"><span>Armored ram bumper<small>Smashes one bridge roadblock</small></span>${bumper}</div></div>`;
+      <div class="is-line"><span>Armored ram bumper<small>Smashes one bridge roadblock</small></span>${bumper}</div>
+      ${car.kit ? `<div class="is-line"><span>Police scanner<small>Nearby patrols on the map, and dispatch calls</small></span>${kit('scanner', car.kit.scanner, SCANNER.cost)}</div>
+      <div class="is-line"><span>Hidden trunk space<small>Hides ${HIDDEN_SPACE.slots} small items from most Police Stops</small></span>${kit('hidden', car.kit.hiddenSpace, HIDDEN_SPACE.cost)}</div>` : ''}</div>`;
   }
 
   private workOrder(s: SimSnapshot, v: ScreenView): string {
@@ -657,13 +662,19 @@ export class ItemScreenUI {
     const t = v.trunk;
     if (!t) return '';
     const handsFull = !s.localAgent.slots.includes(null);
+    const tucked = t.items.filter((it) => it.tucked).length;
     const cells = t.items.map((it) =>
-      btn('unload', `${icon(it.kind, it.bulk ? GOLD : BLUE)}<div class="is-tr-meta"><b>${esc(it.label)}</b><small>${it.bulk ? 'Heavy Bulk' : 'Compact'}${it.illicit ? ' · Illicit' : ''}</small></div><em class="is-tr-act">Take</em>`,
-        { key: it.id, cls: 'is-trunk-item', off: handsFull }));
+      btn('unload', `${icon(it.kind, it.bulk ? GOLD : BLUE)}<div class="is-tr-meta"><b>${esc(it.label)}</b><small>${it.bulk ? 'Heavy Bulk' : 'Compact'}${it.tucked ? ' · Hidden' : it.illicit ? ' · Illicit' : ''}</small></div><em class="is-tr-act">Take</em>`,
+        { key: it.id, cls: `is-trunk-item${it.tucked ? ' is-tucked' : ''}`, off: handsFull }))
+      .map((cell, i) => {
+        const it = t.items[i];
+        if (t.hidden === null || it.bulk) return cell;
+        return `<div class="is-trunk-cell">${cell}${btn('tuck', it.tucked ? 'Unhide' : 'Hide', { key: it.id, cls: 'is-tuck', off: !it.tucked && tucked >= t.hidden })}</div>`;
+      });
     while (cells.length < t.capacity) cells.push('<div class="is-trunk-item is-trunk-empty"><span>Empty slot</span></div>');
     const left = `<div class="is-trunk-bay">
       <div class="is-trunk-head">${icon(t.archetype, MINT)}<div><div class="is-plate">${t.isCargoHold ? 'CARGO HOLD' : 'TRUNK'} · ${esc(t.label)}</div>
-        <div class="is-trunk-meta">${t.items.length}/${t.capacity} slots · ${tag(t.canHoldBulk ? 'BULK OK' : 'COMPACT ONLY', t.canHoldBulk ? MINT : GOLD)}</div></div></div>
+        <div class="is-trunk-meta">${t.items.length}/${t.capacity} slots · ${tag(t.canHoldBulk ? 'BULK OK' : 'COMPACT ONLY', t.canHoldBulk ? MINT : GOLD)}${t.hidden === null ? '' : ` ${tag(`HIDDEN ${tucked}/${t.hidden}`, VIOLET)}`}</div></div></div>
       ${bar(t.items.length / Math.max(1, t.capacity), t.items.length >= t.capacity ? GOLD : MINT)}
       <div class="is-trunk-grid${t.capacity === 3 ? ' is-cols-3' : ''} is-scroll">${cells.join('')}</div>
       <p class="is-dim">${handsFull ? 'Hands are full (3/3) — load or drop an item first.' : 'Click a cargo item to take it, or click an item on the right to load it.'}</p>

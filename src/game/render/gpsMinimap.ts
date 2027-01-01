@@ -1,3 +1,5 @@
+import type { Patrol } from '../sim/policeScanner';
+import { drawPatrols } from './scannerHud';
 import { GpsDirectory, detailLevel, drawBadge, morePlaces, type PlaceKind } from './gpsDirectory';
 import { clampToEdge, crewDestinations, type CrewMarker } from './crewMarkers';
 import { PING_SEC, type CrewPing } from '../sim/crewChat';
@@ -284,6 +286,8 @@ export class GpsMinimap {
   private crew: readonly CrewMarker[] = [];
   /** Quick calls from the crew (#760), drawn over their markers until they run out */
   crewPings: readonly CrewPing[] = [];
+  /** Police the scanner in your car picks up (#954) */
+  patrols: readonly Patrol[] = [];
   private readonly crewKey = document.createElement('span');
   private own: readonly OwnMarker[] = [];
   private readonly ownKeys = new Map<OwnMarkerKind, HTMLElement>();
@@ -760,6 +764,7 @@ export class GpsMinimap {
       ctx.fillText('SEARCH ' + zone.level, x, z-r+4);
       ctx.restore();
     }
+    if (layer === 'surface') drawPatrols(ctx, this.patrols, mapX, mapZ, width, height, this.open ? 1 : 1.35);
     if (waypoint) {
       const start = findNearestRoadNode(city, player, onFoot);
       const key = JSON.stringify([start?.id, onFoot, gpsExit(city, player), waypoint.x, waypoint.z, closedBridges]);

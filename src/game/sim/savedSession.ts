@@ -16,6 +16,7 @@ import { isSoundSession, takeKnownGoods } from '../modes/saveGuard';
 import { AGENT_RADIUS, bodyFits, liftAshore, nearestDryGround, PITCH_LIMIT } from './agentPhysics';
 import { pressDoor } from './doors';
 import { isRaidCrew } from './frontRaidTeam';
+import { toggleTuck, tuckedIn } from './hiddenSpace';
 import { createItem, fillTrashBag } from './itemSystem';
 import { clamp, footprintsOverlap, getContainingInteriorBuilding, querySupportSurface, resolveHorizontalCollisions } from './math';
 import type { Perception } from './perception';
@@ -38,7 +39,7 @@ const VERSION = 1;
 const NOTICE_EXTRA_SEC = 14;
 
 interface SavedCar extends Pick<VehicleState, 'id' | 'archetype' | 'label' | 'ownerId' | 'isPersonalOwned' | 'isStolen' | 'hasRamBumper' | 'locked'
-  | 'trunkOpen' | 'trunkSlots' | 'color' | 'accentColor' | 'health' | 'disabled' | 'pos' | 'yaw' | 'grounded' | 'lastSafePos' | 'lastSafeYaw' | 'flats'> {
+  | 'trunkOpen' | 'trunkSlots' | 'color' | 'accentColor' | 'health' | 'disabled' | 'pos' | 'yaw' | 'grounded' | 'lastSafePos' | 'lastSafeYaw' | 'flats' | 'tucked'> {
   /** The hire slot of an AI van: its id changes from one login to the next */
   hire?: string;
   garbageLoad?: number;
@@ -95,9 +96,9 @@ function saveCars(sim: GameSimulation, bots: AgentState[]): SavedCar[] {
       || (!hire && (moved || car.isPersonalOwned || bots.some((b) => b.vehicleId === car.id)));
     if (!wanted) return [];
     const { id, archetype, label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, trunkSlots, color, accentColor,
-      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw, flats } = car;
+      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw, flats } = car, tucked = tuckedIn(car);
     return [{ id, archetype, label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, trunkSlots, color, accentColor,
-      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw, flats, garbageLoad: car.garbageLoad, hire, parked: !car.impounded && (!hire || mine) }];
+      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw, flats, ...(tucked.length && { tucked }), garbageLoad: car.garbageLoad, hire, parked: !car.impounded && (!hire || mine) }];
   });
 }
 
@@ -216,6 +217,7 @@ function restoreCars(sim: GameSimulation, session: Session): Map<string, Vehicle
     }
     const { label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, color, accentColor, disabled } = s;
     car.trunkSlots = [];
+    car.tucked = undefined;
     if (!s.parked || car.impounded) continue;
     Object.assign(car, { label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, color, accentColor, disabled });
     car.health = clamp(num(s.health), 0, car.maxHealth);
@@ -305,6 +307,7 @@ function restoreItems(sim: GameSimulation, session: Session, cars: Map<string, V
       if (!item) continue;
       item.inVehicleTrunkId = car!.id;
       car!.trunkSlots.push(item.id);
+      if (s.tucked?.includes(id)) toggleTuck(car!, item);
     }
   }
   return byOldId;

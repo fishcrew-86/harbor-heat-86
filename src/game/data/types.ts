@@ -581,6 +581,10 @@ export interface VehicleState {
   impounded?: boolean;
   isStolen: boolean;
   hasRamBumper: boolean;
+  /** A police scanner on the dashboard, and a hidden compartment in the trunk with the ids of what is in it (#954) */
+  scanner?: boolean;
+  hiddenSpace?: boolean;
+  tucked?: string[];
   /** Burst tyres, one bit per wheel in the order of `wheelTravel` (flatTyres.ts, #47) */
   flats?: number;
   locked: boolean;
@@ -953,7 +957,7 @@ export interface CareerEconomyState {
   utilityBelt: Record<UtilityToolId, boolean>;
   storedRoadCars: Record<string, ItemEntity[]>;
   roadKey: string | null;
-  vehicleCondition: Record<string, { health: number; hasRamBumper: boolean; flats?: number }>;
+  vehicleCondition: Record<string, { health: number; hasRamBumper: boolean; flats?: number; scanner?: boolean; hiddenSpace?: boolean }>;
   /** What your own vehicles' radios are tuned to, by vehicle id (#404) */
   radioSettings?: Record<string, RadioSetting>;
   ownedFrontIds: string[];

@@ -1,7 +1,7 @@
 import { MAX_CASH_GIFT } from './types';
 import type { OfficerHitWire, OfficerWire, RouletteWire } from './types';
 import { CREW_CALLS, CREW_SAY_MAX, PROPS_A_MESSAGE } from './types';
-import type { BotBulletWire, CarRamWire, ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, HeistLootWire, HelicopterWire, LootWire, PeerStateWire, PlacedWire, PropWire, RoadblockWire, SeizedBagWire, ShotWire, StoreActWire, StoreWire, TillsWire, TownCarWire, TrafficBumpWire, TrafficWire, VaultWire, Vec3Wire } from './types';
+import type { BotBulletWire, CarRamWire, ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, HeistLootWire, HelicopterWire, LootWire, PeerStateWire, PlacedWire, PropWire, RoadblockWire, ScannerWire, SeizedBagWire, ShotWire, StoreActWire, StoreWire, TillsWire, TownCarWire, TrafficBumpWire, TrafficWire, VaultWire, Vec3Wire } from './types';
 import { VAULT_BAGS } from './vaultRank';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
@@ -106,6 +106,13 @@ function carNoise(car: Record<string, unknown>): Partial<NonNullable<PeerStateWi
   const bump = car.bump as Record<string, unknown> | null | undefined;
   if (bump && Number.isInteger(bump.n) && within(bump.n, 0, MAX_BUMPS - 1) && within(bump.power, 0, 1)) out.bump = { n: bump.n, power: bump.power };
   return out;
+}
+
+const SCANNER_CALLS: readonly unknown[] = ['patrol', 'search', 'seen', 'roadblock', 'air', 'raid', 'lost'] satisfies ScannerWire['call'][];
+function scannerNews(raw: unknown): { scanner?: ScannerWire } {
+  const s = raw as Record<string, unknown> | null | undefined;
+  if (!s || !Number.isInteger(s.n) || !within(s.n, 0, 1e9) || !SCANNER_CALLS.includes(s.call) || !within(s.x, -10_000, 10_000) || !within(s.z, -10_000, 10_000)) return {};
+  return { scanner: { n: s.n, call: s.call as ScannerWire['call'], x: s.x, z: s.z } };
 }
 
 export const MAX_OFFICERS = 4;
@@ -249,6 +256,7 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
       damaged: car.damaged === true,
       ...carHealth(car.health),
       ...(car.hasCrate === true ? { hasCrate: true } : {}),
+      ...scannerNews(car.scanner),
       ...carNoise(car),
     };
   }
