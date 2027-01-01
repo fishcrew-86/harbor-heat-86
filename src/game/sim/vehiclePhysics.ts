@@ -1,3 +1,4 @@
+import { stepTowedHull } from './towedHull';
 import type { CityConfig, PlayerInput, RampDef, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { duckUnderCeiling, isBelowGround } from './belowGround';
@@ -5,7 +6,7 @@ import { clamp, distXZ, lerp, querySupportSurface, resolveHorizontalCollisions, 
 import { resolveRampSides } from './rampSides';
 import { settleBody, stepSprungBody } from './sprungBody';
 import { flatHandling } from './flatTyres';
-import { stepBoatPhysics } from './boatPhysics';
+import { isNavigableWater, stepBoatPhysics } from './boatPhysics';
 import { computeCargoLoadRatio, computeGroundCargoFactors } from './cargoWeight';
 import { recoverPlane, stepPlanePhysics } from './planePhysics';
 
@@ -79,6 +80,10 @@ export function stepVehiclePhysics(
 ): void {
   const spec = VEHICLE_ARCHETYPES[v.archetype];
   // a plane flies by its own rules (#255); recovering one sets it down on its last safe ground
+  if (spec.air && input.towed && v.grounded) {
+    stepTowedHull(v, city, colliders, dt);
+    return;
+  }
   if (spec.air) {
     if (input.recover && canFreeRecover && !v.disabled) {
       recoverPlane(v, city);
@@ -93,7 +98,9 @@ export function stepVehiclePhysics(
       recoverVehicle(v);
       return;
     }
-    stepBoatPhysics(v, input, city, colliders, dt, callbacks?.onMapEdge);
+    // on a tow truck's cable it comes ashore, and stays there until it is pulled or put back (#865)
+    if (input.towed || !isNavigableWater(city, v.pos.x, v.pos.z)) stepTowedHull(v, city, colliders, dt);
+    else stepBoatPhysics(v, input, city, colliders, dt, callbacks?.onMapEdge);
     return;
   }
   v.impactFlash = Math.max(0, v.impactFlash - dt * 3.5);
@@ -171,7 +178,7 @@ export function stepVehiclePhysics(
     const turnDir = fwdSpeed >= -0.1 ? 1 : -1;
     // The front wheels ask for a turn, the body takes it up with some inertia, and the tyres can only bend the
     // car's path so hard: past that it runs wide and slides instead of pivoting (#515). A load widens every turn (#7).
-    const heavy = v.archetype === 'van' || v.archetype === 'truck';
+    const heavy = v.archetype === 'van' || v.archetype === 'truck' || v.archetype === 'tow_truck';
     const grip = v.drifting ? GRIP_HANDBRAKE : tyres;
     const wanted = -v.steerAngle * 2.4 * agility * speedNorm * highSpeedDamp * driftTurnBoost * turnDir + rims.pull * speedNorm * turnDir;
     const most = (tyres * (v.drifting ? 1.5 : 1.08)) / Math.max(1, Math.abs(fwdSpeed));
@@ -364,6 +371,7 @@ const HANDLING: Partial<Record<VehicleArchetypeId, { agility?: number; grip?: nu
   muscle: { agility: 1.02, grip: 35 },
   offroad: { agility: 0.98, grip: 41 },
   exotic: { agility: 1.16, grip: 62 },
+  tow_truck: { agility: 0.9, grip: 34 },
 };
 
 // Match the bumper overhangs of the models in art/baku/cars.js.
@@ -442,7 +450,8 @@ export function vehicleContact(a: VehicleState, b: VehicleState) {
   return { nx, nz, overlap };
 }
 
-export function resolveVehicleToVehicleCollisions(vehicles: VehicleState[]): VehicleCollisionEvent[] {
+/** `joined`: two that are fixed together, so they can't collide */
+export function resolveVehicleToVehicleCollisions(vehicles: VehicleState[], joined?: (a: VehicleState, b: VehicleState) => boolean): VehicleCollisionEvent[] {
   const events: VehicleCollisionEvent[] = [];
 
   for (let i = 0; i < vehicles.length; i++) {
@@ -454,7 +463,7 @@ export function resolveVehicleToVehicleCollisions(vehicles: VehicleState[]): Veh
       const specA = VEHICLE_ARCHETYPES[a.archetype];
       const specB = VEHICLE_ARCHETYPES[b.archetype];
       const contact = vehicleContact(a, b);
-      if (contact) {
+      if (contact && !joined?.(a, b)) {
         const { nx, nz, overlap } = contact;
         const totalMass = specA.mass + specB.mass;
         const ratioA = specB.mass / totalMass;

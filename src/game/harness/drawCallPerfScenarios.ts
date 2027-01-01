@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { GALLERY_VOLUMES } from '../data/artGallery';
+import { gallerySightLines } from '../render/galleryShell';
+import { ThroughOpenings } from '../render/throughOpenings';
 import type { BuildingDef } from '../data/types';
 import { HARBOR_CITY } from '../data/harborCity';
 import { copyNightGlow, glowsAtNight, nightGlowSignature } from '../render/atmosphere';
@@ -8,6 +11,7 @@ import { stepDistanceFlag } from '../render/farCar';
 import { buildGarbageBinGroups } from '../render/garbageBins';
 import { extractInteriorDetails, inHiddenInterior, updateInteriorVisibility } from '../render/interiorCuller';
 import { buildPropMeshes, type PropMaterialKey } from '../render/propMeshes';
+import { shareShadowMaterials } from '../render/shadowMaterials';
 import { batchStaticMeshes, freezeStaticSubtree } from '../render/staticBatcher';
 
 function expect(cond: unknown, msg: string): asserts cond {
@@ -15,6 +19,27 @@ function expect(cond: unknown, msg: string): asserts cond {
 }
 
 export const drawCallPerfScenarios = [
+  {
+    name: 'shadow materials (#922): instanced, tinted and batched shadows each keep one of their own; cut-outs and single meshes keep the usual one',
+    run: () => {
+      const box = new THREE.BoxGeometry(), solid = new THREE.MeshStandardMaterial(), root = new THREE.Group();
+      const inst = (mat = solid, tint = false, cast = true) => {
+        const m = new THREE.InstancedMesh(box, mat, 2);
+        if (tint) m.setColorAt(0, new THREE.Color(1, 0, 0));
+        m.castShadow = cast;
+        root.add(m);
+        return m;
+      };
+      const [a, b, tinted, cutOut, unlit] = [inst(), inst(), inst(solid, true), inst(new THREE.MeshStandardMaterial({ alphaTest: 0.5 })), inst(solid, false, false)];
+      const batch = new THREE.BatchedMesh(1, 24, 36, solid), single = new THREE.Mesh(box, solid);
+      batch.castShadow = single.castShadow = true;
+      root.add(batch, single);
+      shareShadowMaterials(root);
+      expect(a.customDepthMaterial && a.customDepthMaterial === b.customDepthMaterial, 'instanced meshes share one');
+      expect(new Set([a, tinted, batch].map((m) => m.customDepthMaterial)).size === 3, 'one for each kind');
+      expect(!cutOut.customDepthMaterial && !unlit.customDepthMaterial && !single.customDepthMaterial, 'the others keep three.js\'s');
+    },
+  },
   {
     name: 'canvas atlas: packs rects with padding across pages without overlap',
     run: () => {
@@ -357,6 +382,55 @@ export const drawCallPerfScenarios = [
       expect(!stepDistanceFlag(461, true, 430, 460), 'hides beyond 460m');
       expect(!stepDistanceFlag(445, false, 430, 460), 'stays hidden in 430..460m band');
       expect(stepDistanceFlag(430, false, 430, 460), 'restores at 430m');
+    },
+  },
+  {
+    name: 'gallery: from inside, only what lines up with a door or window is drawn, and it all comes back for the shadows (#922)',
+    run: () => {
+      const g = GALLERY_VOLUMES.ground, sight = new ThroughOpenings([gallerySightLines()]);
+      const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(75, 16 / 9, 0.1, 2000);
+      const thing = (x: number, z: number, parent: THREE.Object3D = scene) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
+        m.position.set(g.x + x, 1.5, g.z + z); // relative to the gallery
+        parent.add(m);
+        return m;
+      };
+      const look = (x: number, y: number, z: number, tx: number, tz: number) => {
+        camera.position.set(g.x + x, y, g.z + z); // relative to the gallery
+        camera.lookAt(g.x + tx, y, g.z + tz);
+        scene.updateMatrixWorld();
+        camera.updateMatrixWorld();
+        return sight.hide(scene, camera);
+      };
+      // from the court, north: the big window runs from -4.4 to 2.2, then there is wall as far as the east end
+      const window = thing(-1, -60), wall = thing(24, -40), statue = thing(3, -6), always = thing(26, -44);
+      always.frustumCulled = false;
+      const holder = thing(27, -46);
+      thing(0, 0, holder);
+      look(-1, 1.6, 4, 3, -20);
+      const drawn = (o: THREE.Object3D) => o.visible;
+      if (!drawn(window)) throw new Error('what stands in the window was left out');
+      if (drawn(wall)) throw new Error('what the wall hides was still drawn');
+      if (!drawn(statue)) throw new Error('something inside the gallery was left out');
+      if (!drawn(always)) throw new Error('something that must always be drawn was left out');
+      if (!drawn(holder)) throw new Error('a thing with others hanging from it was left out, and they went with it');
+      sight.show();
+      if (!scene.children.every(drawn)) throw new Error('something stayed hidden after the picture');
+      if (look(-1, 1.6, -30, 24, -40) !== 0) throw new Error('something was left out from the street');
+      // every opening must let you see straight out of it, from a step inside
+      for (const { corners, out } of gallerySightLines().openings) {
+        const mid = corners[0].clone().add(corners[2]).multiplyScalar(0.5), far = thing(0, 0);
+        far.position.copy(mid).addScaledVector(out, 80);
+        camera.position.copy(mid).addScaledVector(out, -1);
+        camera.up.set(0, out.y ? 0 : 1, out.y ? 1 : 0);
+        camera.lookAt(far.position);
+        scene.updateMatrixWorld();
+        camera.updateMatrixWorld();
+        sight.hide(scene, camera);
+        if (!far.visible) throw new Error(`you cannot see out through the opening at ${mid.toArray().map((n) => n.toFixed(1))}`);
+        sight.show();
+        far.removeFromParent();
+      }
     },
   },
 ];

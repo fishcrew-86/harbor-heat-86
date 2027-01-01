@@ -10,7 +10,7 @@ import type { AgentState, FrontBusinessDef, ItemEntity, ItemKind, LockedCrateKin
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import {
   BANK_WITHDRAWAL, bankFrozen, cleanFunds, FIRST_FRONT_DIRTY_MULTIPLIER, FRONT_REFUSES_AT_HEAT, IMPOUND_FEE, buyFrontBusiness, depositWallet, hiddenCashCap,
-  launderAtFront, payImpoundFee, payLoanSharkDebt, saveCareerToStorage, withdrawFromBank,
+  launderAtFront, payImpoundFee, payLoanSharkDebt, saveCareerToStorage, shortBy, withdrawFromBank,
 } from '../modes/economy';
 import { flipBreaker, powerLimit, powerNow, poweredItems, raiseBreaker } from '../modes/coolerPower';
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, launderSecLeft } from '../modes/frontSafe';
@@ -123,7 +123,8 @@ export class ItemScreens {
     const c = sim.career;
     if (car) {
       const bay = sim.city.frontBusinesses.find((f) => f.kind === 'auto_respray');
-      const work = needsRepair(car) || (sim.takesBumper(car) && !car.hasRamBumper);
+      const towed = sim.towedForRepair();
+      const work = (towed && needsRepair(towed)) || needsRepair(car) || (sim.takesBumper(car) && !car.hasRamBumper);
       // once open it stays until you drive off or close it, so you see the job is done
       if (bay && (work || this.open?.id === 'auto_bay') && flat(car.pos, bay) < 7) add('auto_bay', bay.id, bay, false, bay.name);
       return found;
@@ -368,15 +369,15 @@ export class ItemScreens {
           main('launder', amount ? `Launder ${usd(amount)}` : 'Launder',
             refuses ? 'Too hot. Lose the cops first' : !left ? 'Full for today. Come back tomorrow' : !amount && 'No Dirty Cash on you');
         } else {
-          const clean = this.canPayClean(def.costClean);
+          const short = this.shortClean(def.costClean);
           main('buy', `Buy · ${usd(def.costClean)} Clean`,
-            !clean && 'Not enough Clean Cash — clean Dirty Cash at the Casino first', 'clean');
+            short && `${short}. Clean Dirty Cash at the Casino first`, 'clean');
         }
         break;
       }
       case 'auto_bay': {
         const v = view.vehicle = this.vehicleView();
-        if (v && (v.health < 1 || v.disabled)) main('repair', `Repair · ${usd(v.cost)} Clean`, !this.canPayClean(v.cost) && 'Not enough Clean Cash');
+        if (v && (v.health < 1 || v.disabled)) main('repair', `Repair · ${usd(v.cost)} Clean`, this.shortClean(v.cost));
         else main('exit', 'Get out');
         break;
       }
@@ -398,7 +399,7 @@ export class ItemScreens {
       case 'precinct': {
         view.impounded = sim.vehicles.filter((v) => v.impounded && v.ownerId === me.id).map(({ id, label, archetype }) => ({ id, label, archetype }));
         const car = view.impounded[0];
-        if (car) main('pay', `Pay ${usd(IMPOUND_FEE)}`, !this.canPayClean(IMPOUND_FEE) && 'Not enough Clean Cash', car.id);
+        if (car) main('pay', `Pay ${usd(IMPOUND_FEE)}`, this.shortClean(IMPOUND_FEE), car.id);
         break;
       }
       case 'loan_shark': {
@@ -408,7 +409,7 @@ export class ItemScreens {
       }
       case 'keypad': {
         const listing = view.listing = this.listing(open.ref) ?? undefined;
-        if (listing) main('buy', `Buy · ${usd(listing.costClean)} Clean`, sim.whyNotForSale(open.ref) ?? (!this.canPayClean(listing.costClean) && 'Not enough Clean Cash'));
+        if (listing) main('buy', `Buy · ${usd(listing.costClean)} Clean`, sim.whyNotForSale(open.ref) ?? this.shortClean(listing.costClean));
         break;
       }
       case 'trunk': {
@@ -625,8 +626,8 @@ export class ItemScreens {
     return b ? getHideoutListing(b) : null;
   }
 
-  private canPayClean(amount: number): boolean {
-    return cleanFunds(this.sim.career) >= amount;
+  private shortClean(price: number): string | undefined {
+    return shortBy(cleanFunds(this.sim.career), price);
   }
 
   private heldCash(me: AgentState): number {

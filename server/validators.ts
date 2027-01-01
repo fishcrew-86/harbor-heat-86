@@ -152,7 +152,34 @@ function validateParked(raw: unknown): PeerStateWire['parked'] | null {
   if (!isFiniteNum(v.yaw) || !isFiniteNum(v.pitch) || !isFiniteNum(v.roll)) return null;
   const { x, y, z } = v.pos;
   const radio = validateRadio(v.radio);
-  return { archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ram: v.ram === true, ...(v.damaged === true ? { damaged: true } : {}), ...carHealth(v.health), ...tyres(v.flats), ...(radio && { radio }) };
+  return { ...(isMapId(v.id) ? { id: v.id } : {}), archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ram: v.ram === true, ...(v.damaged === true ? { damaged: true } : {}), ...carHealth(v.health), ...tyres(v.flats), ...(radio && { radio }) };
+}
+
+const WINCH_MODES = ['home', 'held', 'hooked', 'lifted'] as const;
+/** Further than a cable reaches, with the longest load (m) */
+const MAX_TOW = 60;
+function validateTow(raw: unknown): PeerStateWire['tow'] | null {
+  const t = raw as Record<string, unknown> | null | undefined;
+  const mode = WINCH_MODES.find((m) => m === t?.mode);
+  if (!t || !mode || !isFiniteNum(t.out) || t.out < 0 || t.out > MAX_TOW || !isFiniteNum(t.raised) || t.raised < 0 || t.raised > 1) return null;
+  const reel = t.reel === 1 || t.reel === -1 ? t.reel : 0;
+  const tow = { mode, out: t.out, raised: t.raised, reel, ...(t.lifts === true ? { lifts: true } : {}) } as const;
+  if (t.load === undefined) return tow;
+  const l = t.load as Record<string, unknown> | null;
+  if (!l || !isMapId(l.id) || !isVec(l, MAX_TOW) || ![l.yaw, l.pitch, l.roll].every((n) => isFiniteNum(n) && Math.abs(n) < 10)) return null;
+  const { x, y, z } = l;
+  const q = l.q as { w: number; x: number; y: number; z: number } | null | undefined;
+  if (q && (![q.w, q.x, q.y, q.z].every(isFiniteNum) || Math.abs(Math.hypot(q.w, q.x, q.y, q.z) - 1) > 0.01)) return null;
+  const c = l.car as Record<string, unknown> | null | undefined;
+  if (c && (!isValidId(c.archetype) || !isColor(c.color) || !isColor(c.accent))) return null;
+  return {
+    ...tow,
+    load: {
+      id: l.id as string, ...(isValidId(l.owner) ? { owner: l.owner } : {}), end: l.end === -1 ? -1 : 1, x, y, z, yaw: l.yaw as number, pitch: l.pitch as number, roll: l.roll as number,
+      ...(q ? { q: { w: q.w, x: q.x, y: q.y, z: q.z } } : {}),
+      ...(c ? { car: { archetype: c.archetype as string, color: c.color as number, accent: c.accent as number, ram: c.ram === true, ...(c.damaged === true ? { damaged: true } : {}), ...carHealth(c.health), ...tyres(c.flats) } } : {}),
+    },
+  };
 }
 
 function validateRadio(raw: unknown): { setting: string; sec: number } | null {
@@ -228,6 +255,8 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (pin && isFiniteNum(pin.x) && isFiniteNum(pin.z) && Math.abs(pin.x) <= 10_000 && Math.abs(pin.z) <= 10_000) out.pin = { x: pin.x, z: pin.z };
   const parked = validateParked(p.parked);
   if (parked) out.parked = parked;
+  const tow = validateTow(p.tow);
+  if (tow) out.tow = tow;
   const crack = p.crack as Record<string, unknown> | null | undefined;
   if (crack && isValidId(crack.kind) && Number.isInteger(crack.seed) && (crack.seed as number) >= 0 && (crack.seed as number) < 2 ** 32 && isFiniteNum(crack.sec) && crack.sec >= 0 && crack.sec < 60) {
     out.crack = { kind: crack.kind, seed: crack.seed as number, sec: crack.sec };

@@ -1,6 +1,7 @@
 import type { CaughtFish, FishId } from './fishConfig';
 import type { RadioSetting } from './radioStations';
 import type { RatPenState } from './ratPen';
+import type { WinchState } from '../sim/winch';
 
 export interface Vec3 {
   x: number;
@@ -11,7 +12,7 @@ export interface Vec3 {
 /** Placeholder rival street gangs (names/colors in itemConfig GANGS) */
 export type GangId = 'pier_rats' | 'scrapyard_kings' | 'chrome_alley_crew';
 
-export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'garbage_truck' | 'police' | 'pickup' | 'muscle' | 'offroad' | 'exotic' | 'boat' | 'plane';
+export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'garbage_truck' | 'tow_truck' | 'police' | 'pickup' | 'muscle' | 'offroad' | 'exotic' | 'boat' | 'plane';
 
 export type ItemCategory = 'compact' | 'bulk';
 
@@ -587,6 +588,10 @@ export interface VehicleState {
   garbageLoad?: number;
   garbageArmSec?: number;
   garbageArmBinId?: string;
+  /** The tow truck's winch, hook and wheel-lift (#865) */
+  winch?: WinchState;
+  /** A boat hauled out of the water (#865) */
+  ashore?: boolean;
   trunkSlots: string[];
   /** Active stowed cargo mass in kg (#7), synced from trunkSlots */
   cargoMassKg?: number;
@@ -1060,6 +1065,8 @@ export interface PlayerInput {
   horn?: boolean;
   /** Turn the radio's dial: -1 back, +1 on (#404) */
   tuneRadio?: number;
+  /** At a tow truck's wheel, [Q] and [Z] held: 1 reels the winch in, -1 lets it out (#865) */
+  winch?: -1 | 0 | 1;
   selectSlot: number | null;
   /** A plane's pitch (#255): +1 pulls the nose up, -1 pushes it down (mouse up/down, or R/F) */
   flightPitch?: number;

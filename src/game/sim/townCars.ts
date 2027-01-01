@@ -17,6 +17,9 @@ export class TownCars {
     this.ids = new Set(city.spawns.filter((s) => s.kind === 'street_car').map((s) => s.id));
   }
 
+  /** Is this the name of one, whoever has it now */
+  readonly known = (id: string): boolean => this.ids.has(id);
+
   has(car: VehicleState): boolean {
     return !car.ownerId && !car.driverId && !car.impounded && this.ids.has(car.id);
   }

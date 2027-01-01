@@ -1,6 +1,6 @@
 # Moves cards on the GitHub Projects work board when issues and PRs change (AGENTS.md rule 6).
 # No agent tokens are spent on this: GitHub runs it. Needs a PROJECT_TOKEN repo secret (a personal access
-# token with the `project` and `repo` scopes) because the default Actions token can't edit a user's project.
+# token with the `project` and `repo` scopes) because the default Actions token can't edit an organization's project.
 name: Project board
 
 on:

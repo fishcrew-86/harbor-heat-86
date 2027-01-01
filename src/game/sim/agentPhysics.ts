@@ -242,11 +242,13 @@ export function findNearestVehicleRearTrunk(agent: AgentState, vehicles: Vehicle
   let bestD = 3.0;
   for (const v of vehicles) {
     const spec = VEHICLE_ARCHETYPES[v.archetype];
-    const rearX = v.pos.x - Math.sin(v.yaw) * (spec.length * 0.5 + 0.55);
-    const rearZ = v.pos.z - Math.cos(v.yaw) * (spec.length * 0.5 + 0.55);
+    // the winch has the back of a tow truck, so its load goes in the locker down the driver's side (#865)
+    const [back, left, reach] = v.archetype === 'tow_truck' ? [2.05, 1.6, 1.1] : [spec.length * 0.5 + 0.55, 0, bestD];
+    const rearX = v.pos.x - Math.sin(v.yaw) * back + Math.cos(v.yaw) * left;
+    const rearZ = v.pos.z - Math.cos(v.yaw) * back - Math.sin(v.yaw) * left;
     const d = Math.hypot(agent.pos.x - rearX, agent.pos.z - rearZ);
     // like boarding, a boat's hold is reached from the dock above it
-    if (d < bestD && Math.abs(agent.pos.y - v.pos.y) < (spec.water ? 2.8 : 1.8)) {
+    if (d < Math.min(bestD, reach) && Math.abs(agent.pos.y - v.pos.y) < (spec.water ? 2.8 : 1.8)) {
       bestD = d;
       best = v;
     }

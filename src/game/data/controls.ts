@@ -9,7 +9,7 @@ export type ControlGroupId = 'foot' | 'car' | 'boat' | 'plane' | 'place' | 'any'
 const MOVE = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight'];
 const LOOK_AROUND: ControlRow = { keys: ['Alt'], does: 'Hold to look around with the mouse', codes: ['AltLeft', 'AltRight'] };
 const RADIO: ControlRow = { keys: [',', '.'], does: 'Previous or next radio station', codes: ['Comma', 'Period'] };
-const RECOVER = 'Back to your last safe spot (only at Heat 0)';
+const RECOVER = 'Back to your last safe spot (Heat 0)';
 
 export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRow[] }[] = [
   {
@@ -20,20 +20,18 @@ export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRo
       { keys: ['Mouse'], does: 'Look around' },
       { keys: ['Shift'], does: 'Sprint', codes: ['ShiftLeft', 'ShiftRight'] },
       { keys: ['Space'], does: 'Jump', codes: ['Space'] },
-      { keys: ['E'], does: 'Use, pick up, open, get in, rear trunk / cargo transfer', codes: ['KeyE'] },
-      { keys: ['Hold E'], does: 'Rob someone you hold at gunpoint' },
+      { keys: ['E'], does: 'Use, pick up, open, get in, trunk', codes: ['KeyE'] },
+      { keys: ['Hold E'], does: 'Rob someone at gunpoint' },
       { keys: ['G'], does: 'Drop what you hold', codes: ['KeyG'] },
-      { keys: ['F'], does: 'Give what you hold. Empty hand: give a friend cash', codes: ['KeyF'] },
+      { keys: ['F'], does: 'Give what you hold, or cash', codes: ['KeyF'] },
       { keys: ['Tab'], does: 'Open your inventory', codes: ['Tab'] },
       { keys: ['1', '2', '3'], does: 'Switch hand slot', codes: ['Digit1', 'Digit2', 'Digit3'] },
-      { keys: ['Hold X'], does: 'Put your mask on', codes: ['KeyX'] },
-      { keys: ['Hold X'], does: 'Take your mask off, inside your hideout' },
+      { keys: ['Hold X'], does: 'Mask on, or off inside your hideout', codes: ['KeyX'] },
       { keys: ['Left click'], does: 'Fire (mask on)' },
       { keys: ['Right click'], does: 'Hold to aim' },
       { keys: ['R'], does: 'Reload', codes: ['KeyR'] },
-      { keys: ['Q'], does: 'Tap for suppressor, hold for Quick Bar', codes: ['KeyQ'] },
-      { keys: ['Q'], does: 'With a fish on the line: show or hide the tension meter' },
-      { keys: ['B'], does: 'Start placing items in your hideout', codes: ['KeyB'] },
+      { keys: ['Q'], does: 'Suppressor. Hold: Quick Bar', codes: ['KeyQ'] },
+      { keys: ['Q'], does: 'Fishing: tension meter on or off' },
     ],
   },
   {
@@ -44,7 +42,7 @@ export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRo
       { keys: ['A', 'D'], does: 'Steer' },
       { keys: ['Space'], does: 'Handbrake' },
       { keys: ['F'], does: 'Horn', codes: ['KeyF'] },
-      { keys: ['E'], does: 'Get out, or use the shop you stopped at' },
+      { keys: ['E'], does: 'Get out, or use the shop here' },
       LOOK_AROUND,
       RADIO,
       { keys: ['K'], does: 'Lock or unlock the doors', codes: ['KeyK'] },
@@ -70,7 +68,7 @@ export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRo
     rows: [
       { keys: ['W', 'S'], does: 'More or less engine power' },
       { keys: ['A', 'D'], does: 'Turn' },
-      { keys: ['↑', '↓'], does: 'Nose up or down (or move the mouse)' },
+      { keys: ['↑', '↓'], does: 'Nose up or down (or the mouse)' },
       { keys: ['Space'], does: 'Wheel brakes on the ground' },
       { keys: ['G'], does: 'Drop a smuggling crate' },
       { keys: ['E'], does: 'Climb out, once you have landed' },
@@ -83,7 +81,7 @@ export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRo
     id: 'place',
     name: 'Placing items',
     rows: [
-      { keys: ['B'], does: 'Start or stop placing, in your hideout' },
+      { keys: ['B'], does: 'Start or stop, in your hideout', codes: ['KeyB'] },
       { keys: ['[', ']'], does: 'Pick another item', codes: ['BracketLeft', 'BracketRight'] },
       { keys: ['R'], does: 'Turn it' },
       { keys: ['G'], does: 'Snap it to the grid, or not' },
@@ -97,10 +95,10 @@ export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRo
       { keys: ['P'], does: 'Phone: work, money, Heat', codes: ['KeyP'] },
       { keys: ['M'], does: 'City map. Click it to set a pin', codes: ['KeyM'] },
       { keys: ['C'], does: 'Switch camera', codes: ['KeyC'] },
-      { keys: ['Enter'], does: 'Crew chat: type a line to your friends in town' },
-      { keys: ['Y'], does: 'Ping where you look, then 1 Here, 2 Danger or 3 Need a ride', codes: ['KeyY'] },
-      { keys: ['H'], does: 'Quick controls card', codes: ['KeyH'] },
-      { keys: ['Esc'], does: 'Close what is open, or this menu', codes: ['Escape'] },
+      { keys: ['Enter'], does: 'Crew chat with friends in town' },
+      { keys: ['Y'], does: 'Ping the spot you look at', codes: ['KeyY'] },
+      { keys: ['H'], does: 'This page: every key', codes: ['KeyH'] },
+      { keys: ['Esc'], does: 'Close what is open, or the menu', codes: ['Escape'] },
       { keys: ['F11'], does: 'Full screen', codes: ['F11'] },
     ],
   },
@@ -114,29 +112,4 @@ export const FIRST_CONTROLS: ControlRow[] = [
   { keys: ['P'], does: 'Phone: find work' },
   { keys: ['M'], does: 'City map' },
   { keys: ['Esc'], does: 'Menu and all controls' },
-];
-
-/** The [H] card: every key above on one page, so a few rows hold more than one */
-export const QUICK_CARD: ControlRow[] = [
-  { keys: ['W', 'A', 'S', 'D'], does: 'Walk, drive and steer' },
-  { keys: ['Mouse'], does: 'Look around. Click the game once first, Esc lets the mouse go' },
-  { keys: ['Shift', 'Space'], does: 'On foot: Sprint / Jump. In a car: Space is the handbrake' },
-  { keys: ['E'], does: 'Use, pick up, open, get in and out, start a heist. In a screen: its main button. Hold it to rob someone at gunpoint' },
-  { keys: ['I'], does: 'Behind a vehicle: open its trunk' },
-  { keys: ['Tab'], does: 'Inventory. Drag items, R rotates, Ctrl-click transfers' },
-  { keys: ['1', '2', '3'], does: 'Switch hand slot or hold Q on foot for the Quick Bar' },
-  { keys: ['G', 'F'], does: 'Drop what you hold / Give it to someone close. Empty hand: F gives a friend cash' },
-  { keys: ['X'], does: 'Hold to put your mask on, for guns and heists. It comes off inside your hideout' },
-  { keys: ['Left', 'Right click'], does: 'Mask on: Fire / Hold to aim' },
-  { keys: ['R', 'Q'], does: 'With a gun: Reload / Fit or remove the suppressor. With a fish on the line, Q shows the tension meter' },
-  { keys: ['R'], does: 'In a vehicle: back to your last safe spot (only at Heat 0)' },
-  { keys: ['K', 'F'], does: 'In a car: lock or unlock the doors / Horn' },
-  { keys: ['Alt'], does: 'In a vehicle: hold to look around' },
-  { keys: [',', '.'], does: 'In a vehicle: change radio station. Volume: phone, Radio' },
-  { keys: ['W', 'S', '↑', '↓'], does: 'Plane: engine power / Nose up and down. A, D turn, G drops a crate, Space brakes' },
-  { keys: ['W', 'S', 'Space'], does: 'Boat: throttle and reverse / Tighter turn. E steps off at a dock, F sounds the horn' },
-  { keys: ['B'], does: 'In your hideout: place items. [ and ] pick, R turns, G snaps, E puts it down' },
-  { keys: ['P', 'M', 'C'], does: 'Phone / City map / Camera' },
-  { keys: ['Enter', 'Y'], does: 'Crew chat / Ping where you look: 1 Here, 2 Danger, 3 Need a ride' },
-  { keys: ['F11', 'Esc'], does: 'Full screen / Menu, with every key by vehicle' },
 ];

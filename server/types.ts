@@ -86,6 +86,8 @@ export interface HelicopterWire {
 }
 
 export interface ParkedWire {
+  /** What its owner's game calls it (#865) */
+  id?: string;
   archetype: string;
   pos: Vec3Wire;
   yaw: number;
@@ -101,6 +103,25 @@ export interface ParkedWire {
   flats?: number;
   /** Its radio, while it plays on for its owner: the setting and their broadcast clock (#757) */
   radio?: { setting: string; sec: number };
+}
+
+/** A tow truck's winch (#865). The truck is the one its player drives or got out of. */
+export interface TowWire {
+  mode: 'home' | 'held' | 'hooked' | 'lifted';
+  /** Cable off the drum (m), 1 while reeling in and -1 while letting out, and how far up the lift is (0..1) */
+  out: number;
+  reel: -1 | 0 | 1;
+  raised: number;
+  lifts?: boolean;
+  /**
+   * What is on the hook, and where as seen from the truck: metres right, up and ahead, and its turn from the truck's.
+   * `car` is how it looks, missing for a street prop, whose own turn is `q`. `owner`: the friend whose car it is.
+   */
+  load?: {
+    id: string; owner?: string; end: 1 | -1; x: number; y: number; z: number; yaw: number; pitch: number; roll: number;
+    q?: { w: number; x: number; y: number; z: number };
+    car?: { archetype: string; color: number; accent: number; ram: boolean; damaged?: boolean; health?: number; flats?: number };
+  };
 }
 
 /** A car parked around town that belongs to nobody, and what is left of it (#750) */
@@ -151,6 +172,8 @@ export interface PeerStateWire {
   pin?: { x: number; z: number };
   /** The vehicle they got out of, and where it stands */
   parked?: ParkedWire;
+  /** What their tow truck's winch is doing (#865) */
+  tow?: TowWire;
   /** The crate the Cracker is opening for them: its kind, its roll and the seconds since he began (#15) */
   crack?: { kind: string; seed: number; sec: number };
   /** The hurt ones among the cars that belong to nobody */

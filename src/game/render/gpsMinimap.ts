@@ -12,6 +12,7 @@ import { resolveCityPlacementVec3 } from '../data/sites';
 import { findConnectedRoadPath, findNearestRoadNode } from '../sim/pathfinding';
 import { drawLevel, drawTunnelExits, drawTunnels, isUnder, showsTunnels, TUNNEL_COLOR } from './gpsTunnels';
 import { fitToWindow } from './fitToWindow';
+import { listenForPresses, menuClosed, menuOpened } from './menuFeel';
 import { CRACKER_ID, crackerSpot } from '../data/cracker';
 import { unknownTunnelNodes, waysInFound } from '../sim/shortcutDiscovery';
 import { InteriorFogMap, layerOpacities, shouldShowPlace, shouldShowPlaceLabel, type MapLayer } from './mapLayers';
@@ -327,6 +328,7 @@ export class GpsMinimap {
     corner.appendChild(canvas);
 
     // styled like the HUD's own modals (the .sr-hud palette and .sr-btn buttons)
+    listenForPresses(this.overlay);
     this.overlay.className = 'sr-hud sr-gps-overlay';
     this.overlay.setAttribute('aria-labelledby', 'sr-gps-title');
     Object.assign(this.overlay.style, {
@@ -336,11 +338,10 @@ export class GpsMinimap {
       padding: '12px',
       boxSizing: 'border-box',
       color: 'var(--hh-ink)',
-      background: 'rgba(17, 10, 31, 0.97)',
-      border: '1px solid #05020a',
-      borderTop: '3px solid #61f6fb',
-      borderRadius: '0',
-      boxShadow: '6px 6px 0 rgba(5,2,10,0.6), 0 0 0 100vmax #0008',
+      background: 'linear-gradient(#183238, #0b1924)',
+      border: '9px solid #363441',
+      borderRadius: '22px',
+      boxShadow: 'inset 0 0 0 2px #13131b, 0 2px #777587, 0 18px 40px #06021499, 0 0 0 100vmax #0008',
       font: '600 13px var(--hh-label)',
     });
     const toolbar = document.createElement('header');
@@ -348,7 +349,7 @@ export class GpsMinimap {
     const title = document.createElement('strong');
     title.id = 'sr-gps-title';
     title.textContent = 'HARBOR CITY  /  GPS';
-    Object.assign(title.style, { marginRight: 'auto', color: '#61f6fb', letterSpacing: '0.1em', font: '700 14px var(--hh-label)' });
+    Object.assign(title.style, { marginRight: 'auto', color: '#66efd0', letterSpacing: '0.06em', font: '700 16px var(--hh-label)' });
     toolbar.append(title);
     const layerGroup = document.createElement('div');
     layerGroup.setAttribute('role', 'tablist');
@@ -576,6 +577,7 @@ export class GpsMinimap {
 
   toggleOverlay(open = !this.open): void {
     if (open === this.open) return;
+    (open ? menuOpened : menuClosed)();
     this.zoom = 1;
     this.panX = 0;
     this.panZ = 0;

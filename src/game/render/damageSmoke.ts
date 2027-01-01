@@ -138,7 +138,7 @@ export function smokeSeverity(v: Pick<VehicleState, 'health' | 'maxHealth' | 'di
 /** Where a damaged engine's smoke leaves a road vehicle's body, [height, forward]: over the hood, or the short nose of a van or truck */
 export const SMOKE_ENGINE: Record<RoadKind, [number, number]> = {
   coupe: [0.85, 1.35], sedan: [0.95, 1.45], police: [0.95, 1.5], muscle: [0.95, 1.55], exotic: [0.8, 1.3],
-  pickup: [1.15, 1.75], offroad: [1.2, 1.5], van: [1.1, 2.15], truck: [1.3, 2.88],
+  pickup: [1.15, 1.75], tow_truck: [1.3, 2.05], offroad: [1.2, 1.5], van: [1.1, 2.15], truck: [1.3, 2.88],
 };
 /** The garbage truck's cab stands over its engine: the smoke comes up its front, clear of the windshield */
 export const GARBAGE_TRUCK_ENGINE: [number, number] = [1.3, 3.1];

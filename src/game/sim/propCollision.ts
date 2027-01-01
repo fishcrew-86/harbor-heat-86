@@ -1,10 +1,11 @@
 import type { PropWire } from '../../../server/types';
-import type { CityConfig } from '../data/types';
+import type { CityConfig, Vec3 } from '../data/types';
 import { PROP_ASSETS, propColliderBox, type PropAssetId } from '../data/propLibrary';
 import { streetLayout } from '../data/streetLayout';
 import { clamp, type SolidBox } from './math';
+import { fixedHook, looseHook, type HookPoint } from './winch';
+import { rotate, corners, makeRigidProp, stepRigidProp, strike, type RigidProp } from './propPhysics';
 import { BoxIndex, joinSolids } from './nearby';
-import { corners, makeRigidProp, stepRigidProp, strike, type RigidProp } from './propPhysics';
 
 /**
  * Collision for the prop library's placed props. Rigid props (phone booths, planters, dumpsters) always
@@ -23,6 +24,10 @@ const BUMPER_Y = 0.55;
 const STRIKE_COOLDOWN = 0.3; // s between strikes on the same piece of debris
 const DEFLECT = 0.45; // sideways share of a strike, away from the car's centreline
 export const RESPAWN_SEC = 90;
+/** What stops a car but a winch can drag away (kg) */
+const HAULED_KG: Partial<Record<PropAssetId, number>> = { dumpster: 650 };
+/** A hook on a prop is `prop:<id>` */
+export const PROP_HOOK = 'prop:';
 /** Only the host stands props up. Its word can get lost, so the others wait this much longer before they do it themselves (s). */
 export const HOST_GRACE_SEC = 30;
 /** Two players' strikes on one prop this close together crossed on the way (s) */
@@ -41,6 +46,8 @@ export interface PropBody {
   rigid: RigidProp | null;
   /** where it stands, to break it loose from: base position, yaw, collider size */
   rest: { x: number; y: number; z: number; yaw: number; w: number; h: number; d: number };
+  /** On a tow truck's hook (#865): dragged, so cars don't knock it about and it doesn't stand back up */
+  hooked?: boolean;
   /** This player's car moved it last, so this player tells the others how it lands (#141) */
   mine?: boolean;
 }
@@ -100,11 +107,85 @@ export class PropField {
 
   /** Props that stop a vehicle (the rest get knocked over) */
   rigid(): SolidBox[] {
-    this.rigidCache ??= this.bodies.filter((b) => !b.knockable).map((b) => b.box);
+    this.rigidCache ??= this.bodies.filter((b) => !b.knockable && !b.rigid).map((b) => b.box);
     return this.rigidCache;
   }
 
   private rigidCache: SolidBox[] | null = null;
+
+  /** Where a tow hook goes on a prop, or null for one that isn't there (#865). What is bolted down holds, whatever pulls on it. */
+  hookPoint(id: string): HookPoint | null {
+    const b = this.bodies.find((x) => x.id === id);
+    if (!b) return null;
+    const { label, mass, anchored = 1 } = PROP_ASSETS[b.asset];
+    const { x, y, z, yaw, w, h, d } = b.rest;
+    const kg = mass ?? HAULED_KG[b.asset];
+    if (!b.rigid && (anchored < 1 || !kg)) return fixedHook(PROP_HOOK + id, label.toLowerCase(), { x, y: y + Math.min(0.6, h / 2), z }, Math.min(w, d) / 2);
+    const at = b.rigid ?? { pos: { x, y: y + h / 2, z }, vel: { x: 0, y: 0, z: 0 } };
+    const point = looseHook(PROP_HOOK + id, label.toLowerCase(), at, (kg ?? 40) / 1000, 0);
+    // out to the face of the box that looks that way
+    const side = (dx: number, dz: number) => {
+      const q = b.rigid?.q ?? { w: Math.cos(yaw / 2), x: 0, y: Math.sin(yaw / 2), z: 0 };
+      const across = ([[w, { x: 1, y: 0, z: 0 }], [h, { x: 0, y: 1, z: 0 }], [d, { x: 0, y: 0, z: 1 }]] as const).map(([size, axis]) => {
+        const a = rotate(q, axis);
+        return size / 2 / Math.max(1e-3, Math.abs(a.x * dx + a.z * dz));
+      });
+      return b.asset === 'bench' ? 0 : Math.min(...across);
+    };
+    return { ...point, under: Math.min(w, h, d) / 2, side, top: b.asset === 'dumpster' ? h / 2 - 0.3 : 0, shove: (dx, dz) => {
+      const { pos } = this.loosen(b, kg ?? 40);
+      pos.x += dx;
+      pos.z += dz;
+    }, tug: (dx, dz) => {
+      // it breaks loose the moment the cable pulls
+      const r = this.loosen(b, kg ?? 40);
+      r.vel.x += dx;
+      r.vel.z += dz;
+    } };
+  }
+
+  /** The hook goes on or comes off. It stays where it was dragged for as long as anything knocked over does. */
+  setHooked(id: string, hooked: boolean, now: number): void {
+    const b = this.bodies.find((x) => x.id === id);
+    if (!b) return;
+    b.hooked = hooked || undefined;
+    if (b.rigid) b.knockedUntil = now + RESPAWN_SEC;
+    if (b.rigid && !hooked) this.outgoing.add(b.id); // friends' games take it from here
+  }
+
+  /** On a friend's hook, it is where their game says */
+  follow(id: string, pos: Vec3, q: RigidProp['q'], now: number): void {
+    const b = this.bodies.find((x) => x.id === id);
+    if (!b) return;
+    const r = this.loosen(b, PROP_ASSETS[b.asset].mass ?? HAULED_KG[b.asset] ?? 40);
+    Object.assign(r, { pos: { ...pos }, q: { ...q }, vel: { x: 0, y: 0, z: 0 }, ang: { x: 0, y: 0, z: 0 } });
+    b.hooked = true;
+    b.mine = false;
+    b.knockedUntil = now + RESPAWN_SEC;
+    this.outgoing.delete(b.id);
+  }
+
+  /** Off that hook it lies where it is, until it stands up again like anything knocked over */
+  unfollow(id: string, now: number): void {
+    const b = this.bodies.find((x) => x.id === id);
+    if (!b?.hooked) return;
+    b.hooked = undefined;
+    if (b.rigid) b.knockedUntil = now + RESPAWN_SEC;
+  }
+
+  private loosen(b: PropBody, kg: number): RigidProp {
+    if (!b.rigid) {
+      const r = b.rest;
+      b.rigid = makeRigidProp(r.x, r.y, r.z, r.yaw, r.w, r.h, r.d, kg);
+      b.knockedUntil = Infinity; // until the hook comes off
+      this.solidCache = this.rigidCache = null;
+      this.outgoing.add(b.id);
+    }
+    b.mine = true;
+    b.rigid.asleep = false;
+    b.rigid.awakeFor = b.rigid.calmFor = 0;
+    return b.rigid;
+  }
 
   isKnocked(id: string): boolean {
     return (this.bodies.find((b) => b.id === id)?.knockedUntil ?? 0) > 0;
@@ -123,7 +204,7 @@ export class PropField {
       if (speed < KNOCK_SPEED || v.unshared) continue;
       const ahead = { ...v, pos: { x: v.pos.x + v.vel.x * dt, y: v.pos.y, z: v.pos.z + v.vel.z * dt } };
       for (const b of this.bodies) {
-        if (!b.knockable) continue;
+        if (!b.knockable || b.hooked) continue;
         let hitPoint: { x: number; y: number; z: number };
         if (b.rigid) {
           // debris: kicked when one of its corners (or its middle) is inside the car's footprint; shoved
@@ -136,7 +217,7 @@ export class PropField {
           const box = b.box;
           if (!carOverlap(ahead, box, 0.1)) continue;
           const r = b.rest;
-          b.rigid = makeRigidProp(r.x, r.y, r.z, r.yaw, r.w, r.h, r.d, PROP_ASSETS[b.asset].mass ?? 40);
+          b.rigid = makeRigidProp(r.x, r.y, r.z, r.yaw, r.w, r.h, r.d, PROP_ASSETS[b.asset].mass ?? HAULED_KG[b.asset] ?? 40);
           knocked.push(b.id);
           // struck at bumper height, square on through the middle of the face toward the car (any sideways
           // offset would spin a thin pole like a top about its own axis instead of felling it)
@@ -189,7 +270,7 @@ export class PropField {
     const r = b.rigid!;
     return {
       id: b.id,
-      remainingSec: Math.max(0, b.knockedUntil - now),
+      remainingSec: clamp(b.knockedUntil - now, 0, RESPAWN_SEC),
       pos: { ...r.pos }, vel: { ...r.vel }, q: { ...r.q }, ang: { ...r.ang },
       asleep: r.asleep,
     };
@@ -224,18 +305,18 @@ export class PropField {
     for (const s of list) {
       if (!usable(s)) continue;
       const b = this.bodies.find((x) => x.id === s.id);
-      if (!b || !b.knockable) continue;
+      if (!b || b.hooked || !(b.knockable || HAULED_KG[b.asset])) continue;
       if (this.justStruck(b, now) && (first || s.asleep)) continue;
       if (historical && first && b.knockedUntil > 0) continue;
       const r = b.rest;
-      b.rigid ??= makeRigidProp(r.x, r.y, r.z, r.yaw, r.w, r.h, r.d, PROP_ASSETS[b.asset].mass ?? 40);
+      b.rigid ??= makeRigidProp(r.x, r.y, r.z, r.yaw, r.w, r.h, r.d, PROP_ASSETS[b.asset].mass ?? HAULED_KG[b.asset] ?? 40);
       Object.assign(b.rigid, { pos: { ...s.pos }, vel: { ...s.vel }, q: { ...s.q }, ang: { ...s.ang }, asleep: s.asleep === true, calmFor: 0, awakeFor: 0, lastStruck: now });
       // 0 means standing, and a new game's clock starts there
       b.knockedUntil = Math.max(1e-6, now + clamp(s.remainingSec, 0, RESPAWN_SEC));
       b.mine = false;
       this.outgoing.delete(b.id);
     }
-    if (list.length) this.solidCache = null;
+    if (list.length) this.solidCache = this.rigidCache = null;
   }
 
   /** The host stood these props back up (#141) */
@@ -247,7 +328,7 @@ export class PropField {
       b.rigid = null;
       b.mine = false;
     }
-    if (ids.length) this.solidCache = null;
+    if (ids.length) this.solidCache = this.rigidCache = null;
   }
 
   /** Debris still moving (renderers redraw these every frame) */
@@ -293,13 +374,13 @@ export class PropField {
   respawn(now: number, occupants: readonly Pick<Mover, 'pos'>[], radius = 1.9): string[] {
     const up: string[] = [];
     for (const b of this.bodies) {
-      if (b.knockedUntil === 0 || now < b.knockedUntil) continue;
+      if (b.knockedUntil === 0 || b.hooked || now < b.knockedUntil) continue;
       if (occupants.some((o) => overlaps(b.box, o.pos.x, o.pos.y, o.pos.z, radius, 2))) continue;
       b.knockedUntil = 0;
       b.rigid = null;
       b.mine = false;
       this.outgoing.delete(b.id);
-      this.solidCache = null;
+      this.solidCache = this.rigidCache = null;
       up.push(b.id);
     }
     return up;

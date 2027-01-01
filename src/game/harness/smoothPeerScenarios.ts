@@ -3,6 +3,7 @@ import { HARBOR_CITY } from '../data/harborCity';
 import type { Vec3 } from '../data/types';
 import { createRemotePeerMotion, lerpAngle, stepRemotePeerMotion, type RemotePeerMotion } from '../net/remotePeerState';
 import { PeerClock } from '../net/peerClock';
+import type { PeerStatePacket } from '../net/roomSync';
 import type { AgentHarness } from './agentHarness';
 import { TICK_DT } from './agentHarness';
 import { querySupportSurface } from '../sim/math';
@@ -178,6 +179,17 @@ export const smoothPeerScenarios: { name: string; run: () => void }[] = [
     // nobody can know they will stop: for a moment they are drawn past it, then they come back to it
     expect(t.stopWorst < 2 && t.stopStep < SPRINT * TICK_DT * 1.05 && t.settled < 0.05, `drawn ${say(t)}`);
   }),
+  {
+    name: 'smooth friends (#762): a car does not swing round as a friend facing the other way gets in or out',
+    run: () => {
+      const packet = (inVehicle: boolean, yaw: number) => ({ peerId: 'friend', name: 'Friend', pos: { x: 0, y: 0, z: 0 }, yaw, pitch: 0, roll: 0, speed: 0, inVehicle }) as PeerStatePacket;
+      const motion = createRemotePeerMotion(packet(false, 0));
+      for (const [inVehicle, yaw] of [[true, Math.PI], [false, 0]] as const) {
+        stepRemotePeerMotion(motion, packet(inVehicle, yaw), TICK_DT);
+        expect(Math.abs(lerpAngle(yaw, motion.yaw, 1) - yaw) < 0.01, `it should stand as it stood: ${motion.yaw.toFixed(2)}, not ${yaw.toFixed(2)}`);
+      }
+    },
+  },
   {
     name: 'smooth friends (#762): the delay is measured whatever the two clocks say',
     run: () => {

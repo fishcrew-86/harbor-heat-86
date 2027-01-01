@@ -33,6 +33,7 @@ const INSIDE: Record<VehicleArchetypeId, Inside> = {
   exotic: { cab: [-1.22, 0.98], belt: 0.76, engine: [-0.48, 0.48, 0.2, 0.8, -1.8, -0.8] }, // behind the seats
   offroad: { cab: [-1.98, 0.72], belt: 1.17, engine: [-0.45, 0.45, 0.45, 1.05, 0.85, 1.8] },
   pickup: { cab: [-0.54, 0.94], belt: 1.09, engine: [-0.48, 0.48, 0.4, 1.0, 1.1, 2.3] },
+  tow_truck: { cab: [-0.32, 1.3], belt: 1.23, engine: [-0.5, 0.5, 0.45, 1.12, 1.45, 2.65] },
   van: { cab: [0.5, 1.98], belt: 1.18, engine: [-0.55, 0.55, 0.4, 1.02, 1.75, 2.4], solidBack: true },
   truck: { cab: [1.2, 2.6], belt: 1.33, engine: [-0.55, 0.55, 0.5, 1.15, 2.2, 2.8], solidBack: true },
   garbage_truck: { cab: [1.22, 2.95], belt: 1.44, engine: [-0.55, 0.55, 0.3, 0.85, 1.65, 2.75], solidBack: true },

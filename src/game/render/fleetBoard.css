@@ -63,6 +63,7 @@
 .fb-plus { font-size: 18px; color: #9be36b; }
 .fb-plus small { color: #b9cfd4; }
 .fb-hire strong { justify-self: end; padding: 6px 12px; border-radius: 7px; background: #9be36b; color: #142532; font: bold 17px var(--hh-mono); }
+.fb-hire strong small { display: block; font: bold 12.5px var(--hh-mono); color: #ffc4c8; }
 .fb-hire strong.is-short { background: none; color: #ff9fa5; }
 .is-screen .fb-full { margin: 0; padding: 4px; text-align: center; font-size: 13px; color: #b9cfd4; }
 @media (max-width: 700px) {

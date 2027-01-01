@@ -187,4 +187,51 @@ export const cityPackScenarios: { name: string; run: () => void }[] = [
       expect(loose.children.length === 2 && !packs(loose).length, 'pictures nobody marked were joined');
     },
   },
+  {
+    name: 'city pack: signs of different heights, glass of different strengths and small shadow casters each join up (#922)',
+    run: () => {
+      const g = globalThis as { HTMLCanvasElement?: unknown }, real = g.HTMLCanvasElement;
+      class Canvas { constructor(readonly width: number, readonly height: number) {} }
+      g.HTMLCanvasElement = Canvas;
+      try {
+        const sign = (height: number, x: number, reach = 1) => {
+          const mesh = box(new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(new Canvas(700, height) as unknown as HTMLCanvasElement) }), x);
+          const uv = mesh.geometry.attributes.uv;
+          for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * reach);
+          return mesh;
+        };
+        const signs = new THREE.Group();
+        signs.add(sign(90, 0), sign(210, 10));
+        packCity(signs, []);
+        const [one, ...rest] = packs(signs);
+        expect(one && !rest.length, `expected the signs in one mesh, got ${signs.children.length}`);
+        const { position, uv, pic } = one.geometry.attributes;
+        const span = (x: number) => {
+          const v = Array.from({ length: uv.count }, (_, i) => i).filter((i) => Math.abs(position.getX(i) - x) < 1).map((i) => uv.getY(i) * 2048);
+          return [Math.min(...v), Math.max(...v)];
+        };
+        const [a, b] = [span(0), span(10)];
+        expect(near(a[1] - a[0], 90) && near(b[1] - b[0], 210), `the signs are ${a[1] - a[0]} and ${b[1] - b[0]} rows tall, not 90 and 210`);
+        expect(pic.getX(0) === pic.getX(uv.count - 1) && (b[0] - a[1] >= 32 || a[0] - b[1] >= 32), `the signs overlap or touch: ${a} and ${b}`);
+        const wide = new THREE.Group();
+        wide.add(sign(90, 0), sign(210, 10, 2));
+        packCity(wide, []);
+        expect(packs(wide).length === 2, 'a picture drawn past its edges was put next to another');
+      } finally { g.HTMLCanvasElement = real; }
+
+      const panes = new THREE.Group();
+      const pane = (opacity: number) => new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, opacity });
+      panes.add(box(pane(0.2), 0), box(pane(0.5), 10));
+      packCity(panes, []);
+      const [glass, ...more] = packs(panes);
+      expect(glass && !more.length && (glass.material as THREE.Material).opacity === 1, 'panes of different strengths did not join');
+      const at = glass.geometry.attributes.position, fade = glass.geometry.attributes.uv;
+      for (let i = 0; i < at.count; i++) expect(near(fade.getX(i), at.getX(i) < 5 ? 0.2 : 0.5, 1e-6), `a pane's strength came out as ${fade.getX(i)}`);
+
+      const posts = new THREE.Group();
+      for (const x of [0, 400, 800]) { const post = box(new THREE.MeshStandardMaterial(), x); post.castShadow = true; posts.add(post); }
+      packCity(posts, []);
+      expect(packs(posts).length === 1 && packs(posts)[0].castShadow, `three posts far apart take ${packs(posts).length} draws`);
+    },
+  },
 ];

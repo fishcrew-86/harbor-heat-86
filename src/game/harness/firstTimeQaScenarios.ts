@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import { CONTROL_GROUPS, QUICK_CARD } from '../data/controls';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { formatMinimalPrompt } from '../render/hudMinimal';
@@ -90,20 +89,12 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     },
   },
   {
-    name: 'first-time QA (#648): the [H] card names every key on the Controls page, and the stunt jump where the map has it',
+    name: 'first-time QA (#648): the Controls page names the stunt jump where the map has it',
     run: ({ sim: { city } }) => {
-      const card = QUICK_CARD.flatMap((r) => [...r.keys, r.does]).join(' ');
-      const words = new Set(card.split(/[^\w[\]↑↓]+/).filter(Boolean).concat([...',.'].filter((k) => QUICK_CARD.some((r) => r.keys.includes(k)))));
-      for (const { name, rows } of CONTROL_GROUPS) {
-        for (const key of rows.flatMap((r) => r.keys).filter((k) => k !== 'H')) { // [H] is on its Close button
-          const bare = key.replace(/^Hold /, '').replace(/ click$/, '');
-          expect(words.has(bare), `${name}: [${key}] is missing from the [H] card`);
-        }
-      }
       const ramp = city.ramps.find((r) => r.id === 'ramp_canal_stunt')!;
       expect(getDistrictAt(city, ramp.x, ramp.z) === 'NEON PIER DOCKS', 'the jump is in Neon Pier Docks');
-      const hud = readFileSync(new URL('../render/hud.ts', import.meta.url), 'utf8');
-      expect(hud.includes('Stunt Crossing (Neon Pier Docks'), 'the tip names that district');
+      const menu = readFileSync(new URL('../render/pauseMenu.ts', import.meta.url), 'utf8');
+      expect(menu.includes('Stunt Crossing (Neon Pier Docks'), 'the tip names that district');
     },
   },
   {

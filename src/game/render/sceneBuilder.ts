@@ -47,6 +47,7 @@ import { lampPart, StreetArt } from './streetArt';
 import { createMakeshiftRampMesh } from './makeshiftRamps';
 import { addParkingGarageArt, litInGarage } from './parkingGarageArt';
 import { addConstructionSiteArt, drawsWorks } from './constructionSiteArt';
+import { addWreckerYardArt, drawsWreckerYard } from './wreckerYardArt';
 import { buildGarbageBinGroups } from './garbageBins';
 import { buildAsciiBillboards } from './asciiBillboard';
 import { clearOfNeighbours } from './facadeSigns';
@@ -1553,7 +1554,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     if (prop.id.startsWith('wi_')) continue; // drawn by walkInInterior.ts
     if (prop.id.startsWith(HALL_COLUMN_ID)) continue; // drawn by cityHallInterior.ts
     if (prop.id.startsWith(ROOM_SOLID_ID)) continue; // drawn by the room's own interior renderer
-    if (drawsWorks(prop.id) || drawsTunnel(prop.id)) continue;
+    if (drawsWorks(prop.id) || drawsTunnel(prop.id) || drawsWreckerYard(prop.id)) continue;
     if (/^(ct|tw)_/.test(prop.id) && (prop.kind === 'counter' || prop.kind === 'table' || /_(booth|vault)_/.test(prop.id))) continue; // drawn by creditTowerInterior.ts and furnitureMeshes.ts
     if (streetArt.prop(prop)) continue; // trees, fences, benches, containers and the like, modelled in Blender
     if (prop.kind === 'lamp') {
@@ -1669,6 +1670,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   }
 
   streetArt.build(root);
+  addWreckerYardArt(root, city);
   const csLitterGroups = addConstructionSiteArt(root);
   const { groups: garbageBinGroups, staticGroup: garbageBinsStatic } = buildGarbageBinGroups();
   root.add(garbageBinsStatic);

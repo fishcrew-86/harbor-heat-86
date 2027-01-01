@@ -4,6 +4,7 @@
 // the wheels and moves the named parts (steer, needle_speed, needle_rpm, boom, forearm, claw, blade, bags); its TRUCK table
 // repeats the axle, wheel, arm and cabin positions below, so change them together.
 import { kit } from './kit.js';
+import { lettering } from './lettering.js';
 await ba.session.reset({});
 
 const { box: rawBox, prism, turned, rod: rawRod, loft, sheet, pivot, finish } = kit({
@@ -19,31 +20,8 @@ const both = (f) => { f(1); f(-1); };
 const quad = (g, m, a, b, c, d, dir) => sheet(g, m, [a, b, c, d], [[0, 1, 2, 3]], () => dir);
 const lerp = (a, b, t) => a + (b - a) * t;
 const range = (n) => Array.from({ length: n }, (_, i) => i);
+const text = lettering(sheet);
 const B = (...a) => box('body', ...a), R = (...a) => rod('body', ...a);
-
-// ---------------------------------------------------------------- painted lettering, one flat quad per stroke
-const FONT = {
-  A: [[0, 0, 0, .7], [0, .7, .3, 1], [.3, 1, .7, 1], [.7, 1, 1, .7], [1, .7, 1, 0], [0, .4, 1, .4]], B: [[0, 0, 0, 1], [0, 1, .85, 1], [.85, 1, .85, .5], [0, .5, 1, .5], [1, .5, 1, 0], [1, 0, 0, 0]],
-  C: [[1, 1, 0, 1], [0, 1, 0, 0], [0, 0, 1, 0]], E: [[1, 1, 0, 1], [0, 1, 0, 0], [0, 0, 1, 0], [0, .5, .8, .5]], H: [[0, 0, 0, 1], [1, 0, 1, 1], [0, .5, 1, .5]], I: [[.5, 0, .5, 1]],
-  K: [[0, 0, 0, 1], [0, .4, 1, 1], [.35, .6, 1, 0]], N: [[0, 0, 0, 1], [0, 1, 1, 0], [1, 0, 1, 1]], O: [[0, 0, 0, 1], [0, 1, 1, 1], [1, 1, 1, 0], [1, 0, 0, 0]],
-  P: [[0, 0, 0, 1], [0, 1, 1, 1], [1, 1, 1, .5], [1, .5, 0, .5]], R: [[0, 0, 0, 1], [0, 1, 1, 1], [1, 1, 1, .5], [1, .5, 0, .5], [.45, .5, 1, 0]], S: [[1, 1, 0, 1], [0, 1, 0, .5], [0, .5, 1, .5], [1, .5, 1, 0], [1, 0, 0, 0]],
-  T: [[0, 1, 1, 1], [.5, 1, .5, 0]], Y: [[0, 1, .5, .5], [1, 1, .5, .5], [.5, .5, .5, 0]], 8: [[0, 0, 0, 1], [0, 1, 1, 1], [1, 1, 1, 0], [1, 0, 0, 0], [0, .5, 1, .5]], 6: [[1, 1, 0, 1], [0, 1, 0, 0], [0, 0, 1, 0], [1, 0, 1, .5], [1, .5, 0, .5]],
-};
-const textWidth = (s, h) => s.length * h * 0.78 - h * 0.23;
-/** place(u, v): u along the line from its middle, v up from its foot */
-function text(mat, s, h, place, dir) {
-  const w = h * 0.55, t = h * 0.095, v = [], f = [];
-  let u0 = -textWidth(s, h) / 2;
-  for (const ch of s) {
-    for (const [a, b, c, d] of FONT[ch] ?? []) {
-      const p = [u0 + t + a * (w - 2 * t), t + b * (h - 2 * t)], q = [u0 + t + c * (w - 2 * t), t + d * (h - 2 * t)], l = Math.hypot(q[0] - p[0], q[1] - p[1]), e = [(q[0] - p[0]) / l * t, (q[1] - p[1]) / l * t];
-      f.push(range(4).map((i) => v.length + i));
-      v.push(place(p[0] - e[0] - e[1], p[1] - e[1] + e[0]), place(p[0] - e[0] + e[1], p[1] - e[1] - e[0]), place(q[0] + e[0] + e[1], q[1] + e[1] - e[0]), place(q[0] + e[0] - e[1], q[1] + e[1] + e[0]));
-    }
-    u0 += h * 0.78;
-  }
-  sheet('body', mat, v, f, () => dir);
-}
 
 // ---------------------------------------------------------------- chassis
 const AX = [-1.75, 1.95], WR = 0.46, TRACK = 0.96;

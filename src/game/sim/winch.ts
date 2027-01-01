@@ -47,6 +47,14 @@ export interface HookPoint {
   tug(x: number, z: number): void;
   /** A road vehicle can be lifted by this end: 1 is its nose, -1 its tail */
   lift?: { car: VehicleState; end: 1 | -1 };
+  /** How far the ground, or the water, lies under it (m): a slack cable lies on that */
+  under?: number;
+  /** How far the thing's side is from it, going this way (a flat unit vector): the hook shows there (m) */
+  side?(x: number, z: number): number;
+  /** Something without wheels can be pushed along by the truck's tail (m) */
+  shove?(x: number, z: number): void;
+  /** With the pulley right over it, the hook hangs over its edge, this much higher */
+  top?: number;
 }
 
 export interface WinchState {
@@ -64,11 +72,17 @@ export interface WinchState {
   pull: number;
   /** 0 to 1: at 1 the hook lets go */
   strain: number;
+  /** What it holds can go up on the wheel-lift */
+  lifts?: boolean;
   /** How far up the wheel-lift is, 0 to 1 */
   raised: number;
 }
 
 export type WinchEvent = 'lifted' | 'let_go' | 'home';
+
+/** A friend's car on this player's own hook is a copy (friendTows.ts): not theirs to drive, sell or save */
+export const GUEST = 'friend_';
+export const isGuest = (v: Pick<VehicleState, 'id'>): boolean => v.id.startsWith(GUEST);
 
 export const newWinch = (): WinchState => ({ mode: 'home', out: 0, reel: 0, pull: 0, strain: 0, raised: 0 });
 
@@ -80,18 +94,19 @@ function behind(truck: VehicleState, back: number, up: number): Vec3 {
   const d = spec(truck).length / 2 + back;
   return { x: truck.pos.x - Math.sin(truck.yaw) * d, y: truck.pos.y + up + Math.sin(truck.pitch) * d, z: truck.pos.z - Math.cos(truck.yaw) * d };
 }
-/** Where the cable leaves the boom */
-export const pulleyOf = (truck: VehicleState): Vec3 => behind(truck, 0.3, 1.7);
-const hitchOf = (truck: VehicleState): Vec3 => behind(truck, 0.4, LIFT_HEIGHT);
+/** Where the cable leaves the boom; it and the lift are as built in art/baku/cars.js */
+export const pulleyOf = (truck: VehicleState): Vec3 => behind(truck, 0.17, 2);
+const hitchOf = (truck: VehicleState): Vec3 => behind(truck, 0.75, LIFT_HEIGHT);
 
 export function vehicleHook(car: VehicleState, end: 1 | -1): HookPoint {
   const arm = (end * spec(car).length) / 2;
   const { air, water } = spec(car);
+  const up = air ? (end === 1 ? 1.35 : 0.95) : 0.45; // a plane's nose and tail sit high
   return {
     id: `${car.id}:${end === 1 ? 'front' : 'back'}`,
     label: car.label,
     tonnes: tonnesOf(car),
-    at: () => ({ x: car.pos.x + Math.sin(car.yaw) * arm, y: car.pos.y + 0.45 - Math.sin(car.pitch) * arm, z: car.pos.z + Math.cos(car.yaw) * arm }),
+    at: () => ({ x: car.pos.x + Math.sin(car.yaw) * arm, y: car.pos.y + up - Math.sin(car.pitch) * arm, z: car.pos.z + Math.cos(car.yaw) * arm }),
     moving: () => ({ x: car.vel.x + Math.cos(car.yaw) * car.yawVel * arm, z: car.vel.z - Math.sin(car.yaw) * car.yawVel * arm }),
     // tyres roll forwards but not sideways: a pull from the side turns the car instead of sliding it
     tug: (x, z) => {
@@ -101,6 +116,7 @@ export function vehicleHook(car: VehicleState, end: 1 | -1): HookPoint {
       car.vel.z += Math.cos(car.yaw) * along;
       car.yawVel = clamp(car.yawVel + across / arm, -2.5, 2.5);
     },
+    under: water ? 0.2 : up,
     lift: air || water ? undefined : { car, end },
   };
 }
@@ -113,8 +129,8 @@ export const looseHook = (id: string, label: string, body: { pos: Vec3; vel: Vec
   tug: (x, z) => { body.vel.x += x; body.vel.z += z; },
 });
 
-export const fixedHook = (id: string, label: string, pos: Vec3): HookPoint => ({
-  id, label, tonnes: Infinity, at: () => pos, moving: () => ({ x: 0, z: 0 }), tug: () => {},
+export const fixedHook = (id: string, label: string, pos: Vec3, thick = 0): HookPoint => ({
+  id, label, under: 0.4, side: () => thick, tonnes: Infinity, at: () => pos, moving: () => ({ x: 0, z: 0 }), tug: () => {},
 });
 
 /** Is another truck's hook already on it? */
@@ -130,13 +146,25 @@ export function takeHook(w: WinchState, by: string): boolean {
 export function hookOn(w: WinchState, truck: VehicleState, point: HookPoint): boolean {
   const d = dist3D(pulleyOf(truck), point.at());
   if (w.mode !== 'held' || d > CABLE_M) return false;
-  Object.assign(w, newWinch(), { mode: 'hooked', on: point.id, out: Math.min(CABLE_M, d + 0.3) });
+  Object.assign(w, newWinch(), { mode: 'hooked', on: point.id, lifts: !!point.lift || undefined, out: Math.min(CABLE_M, d + 0.3) });
   return true;
+}
+
+/** A crate or a dumpster sliding on when the truck brakes stops at its tail, not inside it */
+export function keepOffTail(truck: VehicleState, point: HookPoint): void {
+  if (!point.shove) return;
+  const { length, width } = spec(truck), sin = Math.sin(truck.yaw), cos = Math.cos(truck.yaw), at = point.at();
+  const dx = at.x - truck.pos.x, dz = at.z - truck.pos.z, ahead = dx * sin + dz * cos, across = dx * cos - dz * sin;
+  const into = ahead + length / 2 + Math.max(0.3, point.side?.(sin, cos) ?? 0);
+  if (into <= 0 || ahead > 0 || Math.abs(across) > width / 2 + 0.3) return;
+  point.shove(-sin * into, -cos * into);
+  const v = point.moving(), closing = (v.x - truck.vel.x) * sin + (v.z - truck.vel.z) * cos;
+  if (closing > 0) point.tug(-sin * closing, -cos * closing);
 }
 
 /** Drops the hook, or takes it off what it holds. It winds itself home. */
 export function letGo(w: WinchState): void {
-  Object.assign(w, newWinch(), { out: w.out, by: undefined, on: undefined });
+  Object.assign(w, newWinch(), { out: w.out, by: undefined, on: undefined, lifts: undefined });
 }
 
 /** Someone walking with the hook: the cable follows them, and at its end holds them back. Changes `pos`. */
