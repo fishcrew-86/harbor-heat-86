@@ -1,3 +1,4 @@
+import { LOAN_OFFICE } from './loanShark';
 import { pawnShop } from './apexPawn';
 import { pieceSize, type Piece, type PieceKind } from './furniture';
 import type { DoorSide } from './types';
@@ -245,6 +246,21 @@ const lounge: Plan = (hw, hd, words) => {
   };
 };
 
+/** The members' lounge with the loan shark's office walled off where the bar would stand (#945) */
+const sharkLounge: Plan = (hw, hd, words) => {
+  const room = lounge(hw, hd, words);
+  const { half, deep } = LOAN_OFFICE;
+  const side = (kind: 'safe' | 'files', x: number, more: Partial<Piece> = {}): Piece => ({ kind, x, z: hd - pieceSize({ kind, x: 0, z: 0, ...more }).depth / 2 - 0.06, turn: 2, ...more });
+  return {
+    walls: [-half, half].map((at) => ({ along: 'z' as const, at, from: hd - deep, to: hd })),
+    lamps: [...room.lamps, [0, hd - deep]],
+    pieces: [
+      ...room.pieces.filter((p) => p.kind !== 'bar' && p.kind !== 'shelf' && !(p.kind === 'stool' && p.z > hd - deep)),
+      { kind: 'loan_desk', x: 0, z: hd - 2.3, turn: 2 }, side('safe', 1.85), side('files', -1.65, { len: 1.5 }),
+    ],
+  };
+};
+
 const look = (kind: RoomKind, wall: number, floor: [string, string], wood: number, trim: number, seat: number, light = 0xffe4bc, boards = false): RoomLook => ({ kind, wall, floor, wood, trim, seat, top: 0xe4dccb, light, boards });
 const L = {
   shop: look('shop', 0xe3d3b0, ['#a97d50', '#9a7046'], 0x7a4f34, 0xc9a45c, 0x9a4a3a, 0xffe0b0, true),
@@ -300,7 +316,7 @@ export const TRADES: Record<string, [door: DoorSide, look: RoomLook, plan: Plan,
   public_airstrip_hangar_3: ['west', L.store, hangar, 'LOG: "Altimeter sticks at 400. So do we."'],
   tideline_bathhouse: ['south', L.bath, bathhouse, 'RULES: "No diving. No business in the shallow end."'],
   lighthouse_tower: ['east', L.light, lighthouse, 'LOG: "3 am. Boat, no lights. Waved. It waved back."'],
-  bldg_credit_mezzanine: ['south', L.club, lounge, 'SONG LIST: "Members may request silence for 25 cents."'],
+  bldg_credit_mezzanine: ['south', L.club, sharkLounge, 'SONG LIST: "Members may request silence for 25 cents."'],
   bldg_lab_terrace: ['north', L.club, lounge, 'SONG LIST: "If a car lands on the roof, finish your drink."'],
   exchange_roof: ['east', L.club, lounge, 'SONG LIST: "All slow ones. The ceiling shakes."'],
 };

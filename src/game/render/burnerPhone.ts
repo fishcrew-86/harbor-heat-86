@@ -74,7 +74,7 @@ export function loanSharkPoint(city: CityConfig): Point {
   const { x, z } = resolveCityPlacementVec3(city, 'loan_shark');
   return { label: 'Loan Shark', x, z };
 }
-const loanSharkShop = (city: CityConfig) => city.frontBusinesses.find((f) => f.buildingId === city.placements.loan_shark.siteId)?.name ?? 'the pawn shop';
+const loanSharkShop = (city: CityConfig) => city.frontBusinesses.find((f) => f.buildingId === city.placements.loan_shark.siteId)?.name ?? 'the Mezzanine';
 
 export function journal(s: SimSnapshot, city: CityConfig) {
   const entries: { title: string; detail: string; point?: Point; tip?: boolean; cancel?: string; cost?: number }[] = [];

@@ -238,12 +238,19 @@ export const SITES: Site[] = [
     },
   },
   {
+    id: 'bldg_credit_mezzanine',
+    district: 'Harbor Credit Row',
+    tierHint: 'quick_stop',
+    nodes: {
+      // indoors, on the customer's side of the desk in the office at the back of the lounge (#317, #945)
+      loan_shark: { x: -32, baseY: 0, z: -70.9, yaw: Math.PI },
+    },
+  },
+  {
     id: 'bldg_front_pawn',
     district: 'Chrome Alley',
     tierHint: 'quick_stop',
     nodes: {
-      // indoors, on the customer's side of the desk in the pawn shop's back office (#317)
-      loan_shark: { x: -92.8, baseY: 0, z: 14, yaw: -Math.PI / 2 },
       // the pavement outside the big window: kept clear of street furniture, so the display shows
       shop_window: { x: -76, baseY: 0, z: 22, yaw: 0 },
       // the customer's side of the till: buying the shop and laundering both happen here (#661)
