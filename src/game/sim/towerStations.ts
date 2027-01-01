@@ -1,6 +1,6 @@
 import type { TowerStation } from '../data/creditTower';
 import { ALL_TOWER_STATIONS } from '../data/towers';
-import type { AgentState, PlayerInput } from '../data/types';
+import type { AgentState, PlayerInput, Vec3 } from '../data/types';
 import type { SolidBox } from './math';
 import { walledOff } from './walls';
 
@@ -9,7 +9,7 @@ const REACH = 1.9;
 
 export class TowerStations {
   /** The seat or telescope the player is using; moving or jumping leaves it */
-  public pose: { kind: 'sit' | 'scope'; id: string } | null = null;
+  public pose: { kind: 'sit' | 'scope'; id: string; seat: Vec3 } | null = null;
   /** When each running machine stops, in simulation seconds */
   public readonly until: Record<string, number> = {};
 
@@ -47,13 +47,21 @@ export class TowerStations {
     const s = this.inReach(a);
     if (!s || (this.until[s.id] ?? 0) > now) return null;
     if (s.kind === 'sit' || s.kind === 'scope') {
-      this.pose = { kind: s.kind, id: s.id };
+      this.pose = { kind: s.kind, id: s.id, seat: { ...s.pos } };
       if (s.yaw !== undefined) a.yaw = s.yaw;
       a.pitch = 0;
       return {};
     }
     if (s.runSec) this.until[s.id] = now + s.runSec;
     return { say: s.text };
+  }
+
+  /**
+   * Where to draw somebody sitting (#946): on the seat. Only the picture and the camera move there, so you get up where
+   * you sat down from and never inside the furniture.
+   */
+  public seated<T extends { pos: Vec3 }>(a: T): T {
+    return this.pose?.kind === 'sit' ? { ...a, pos: this.pose.seat } : a;
   }
 
   public step(a: AgentState, input: Pick<PlayerInput, 'throttle' | 'strafe'> & { jump?: boolean }): void {
