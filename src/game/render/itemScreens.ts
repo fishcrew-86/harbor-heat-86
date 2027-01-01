@@ -1,6 +1,6 @@
 import { spokenName } from '../sim/lockedCrates';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
-import { GUNS, gunAmmoText, isGun } from '../data/gunConfig';
+import { GUNS, gunAmmoText, isGun, accessoryOf } from '../data/gunConfig';
 import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP, isPrinter } from '../data/itemConfig';
 import { RAT_FEEDS, RAT_PEN, RATS, type RatFeed, type RatKind, type RatPenStatus } from '../data/ratPen';
 import { townWeek } from '../modes/bench';
@@ -301,7 +301,7 @@ export class ItemScreenUI {
       btn('tab', t, { key: t, cls: t === this.tab ? 'is-on' : '' })).join('');
     if (this.tab === 'Sell') return `<div class="is-tabs">${tabs}</div>${this.sell(s)}`;
     const cards = offers(c, held, !!s.locker.placed, townWeek(s.townClock.day)).filter((o) => o.tab === this.tab).map((o) => {
-      const picture = o.product.startsWith('suppressor:') ? 'suppressor' : isPart(o.product) ? PARTS[o.product].tool : o.product;
+      const picture = accessoryOf(o.product) ? accessoryOf(o.product)!.part : isPart(o.product) ? PARTS[o.product].tool : o.product;
       const short = !o.blocked && shortBy(o.dirty ? c.dirtyCash : cleanFunds(c), o.price, '');
       let label = o.label;
       let specLine = '';

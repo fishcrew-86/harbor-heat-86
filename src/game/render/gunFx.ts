@@ -3,7 +3,7 @@ import { BELOW, TUNNEL_UNIFORMS } from './tunnelLight';
 import * as THREE from 'three';
 import { ACTION_CUES, RELOAD_CUES, shotSfx } from '../audio/gunSounds';
 import { playGameSfx } from '../audio/sfxPlayer';
-import { GUNS, isGun } from '../data/gunConfig';
+import { GUNS, isGun, hasPart, kickOf } from '../data/gunConfig';
 import type { AgentState, ItemEntity, ShotEvent } from '../data/types';
 import type { SimSnapshot } from '../sim/simulation';
 import type { AgentRig, ItemRig } from './entityMeshes';
@@ -134,7 +134,7 @@ export class GunFx {
     for (const item of snap.items) {
       const gun = itemRigs.get(item.id)?.gun;
       if (!gun) continue;
-      gun.setSuppressed(item.suppressor === 'fitted');
+      gun.fit(item);
       if (item.kind === 'machine_gun') foldBipod(gun);
       cycleSlide(gun, simSec - (this.firedSec.get(item.id) ?? -Infinity), item.ammo === 0);
     }
@@ -186,7 +186,7 @@ export class GunFx {
       itemRig.root.visible = true;
       const kind = gunModelKind(item.kind);
       if (kind !== 'pistol') {
-        poseLongGun(rig, itemRig.root, kind, this.gunPose(a, snap, simSec) === 'aim', a.pitch);
+        poseLongGun(rig, itemRig.root, kind, this.gunPose(a, snap, simSec) === 'aim', a.pitch, hasPart(item, 'grip'));
         continue;
       }
       holdPistol(rig, itemRig.root);
@@ -252,7 +252,7 @@ export class GunFx {
     }
     if (local) {
       this.lastLocalShotSec = simSec;
-      this.onRecoil(GUNS[ev.gun].kick);
+      this.onRecoil(kickOf(ev.gun, snap.items.find((i) => i.id === snap.localAgent.slots[snap.localAgent.activeSlot] && i.kind === ev.gun)));
     }
     const loud = this.through(ev.from), shot = shotSfx(ev.gun, ev.suppressed);
     playGameSfx(shot, loud);

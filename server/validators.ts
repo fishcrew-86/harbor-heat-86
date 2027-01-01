@@ -59,6 +59,8 @@ function validateTownCars(raw: unknown): TownCarWire[] {
 }
 
 const FLAGS = ['masked', 'aiming', 'carryingBulk', 'heldSuppressed', 'keycard', 'labBadge', 'serviceVest', 'serviceFull', 'jailed', 'wantsOut'] as const;
+/** The parts a gun can have (#955), each once */
+const gunParts = (raw: unknown): string[] => ['magazine', 'sight', 'grip'].filter((p) => Array.isArray(raw) && raw.includes(p));
 const MAX_SEATS = 8;
 const MAX_MASK_UP_SEC = 4;
 const isColor = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 0xffffff;
@@ -233,6 +235,8 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   for (const flag of FLAGS) if (typeof p[flag] === 'boolean') out[flag] = p[flag];
   if (p.activeHideoutId === null || isValidId(p.activeHideoutId)) out.activeHideoutId = p.activeHideoutId;
   if (isValidId(p.heldKind)) out.heldKind = p.heldKind;
+  const heldParts = gunParts(p.heldParts);
+  if (heldParts.length) out.heldParts = heldParts;
   const riding = p.riding as Record<string, unknown> | null | undefined;
   if (riding && isValidId(riding.driverId) && Number.isInteger(riding.seat) && (riding.seat as number) >= 0 && (riding.seat as number) < MAX_SEATS) {
     out.riding = { driverId: riding.driverId, seat: riding.seat as number };
@@ -396,6 +400,7 @@ function validateBag(raw: unknown): SeizedBagWire | null {
       ...(isRounds(g.ammo) ? { ammo: g.ammo } : {}),
       ...(isRounds(g.spareAmmo) ? { spareAmmo: g.spareAmmo } : {}),
       ...(g.suppressor === 'fitted' || g.suppressor === 'off' ? { suppressor: g.suppressor } : {}),
+      ...(gunParts(g.gunParts).length ? { gunParts: gunParts(g.gunParts) } : {}),
       ...(heistLoot && { heistLoot }),
     });
   }
@@ -417,6 +422,7 @@ function validateLoot(raw: unknown): LootWire | null {
     ...(isRounds(i.ammo) ? { ammo: i.ammo } : {}),
     ...(isRounds(i.spareAmmo) ? { spareAmmo: i.spareAmmo } : {}),
     ...(i.suppressor === 'fitted' || i.suppressor === 'off' ? { suppressor: i.suppressor } : {}),
+    ...(gunParts(i.gunParts).length ? { gunParts: gunParts(i.gunParts) } : {}),
     ...(isRounds(i.trashCount) ? { trashCount: i.trashCount } : {}),
   };
 }

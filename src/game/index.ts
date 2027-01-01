@@ -63,7 +63,7 @@ import { GameHUD } from './render/hud';
 import { PlacementPreviewRenderer } from './render/placementPreviewMesh';
 import { FeedbackFx } from './render/feedbackFx';
 import { GunFx } from './render/gunFx';
-import { isGun } from './data/gunConfig';
+import { isGun, hasPart } from './data/gunConfig';
 import { FpsGun } from './render/fpsGun';
 import { dropGuidebook, FpsGuidebook, holdGuidebook } from './render/guidebookHold';
 import { showsFpsGun } from './render/fpsGunView';
@@ -625,6 +625,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     fpsBook.update({ camera: cameraRig.camera, show: manual, agent: me, bay: sim.career.bayIndex, simSec: sim.elapsedSec, dt });
     gunFx.sightsUp = fpsGun.onIronSights;
     gunFx.scopedUp = fpsGun.scoped;
+    cameraRig.sightZoom = me.aiming && hasPart(held, 'sight') ? 12 : 0;
   };
   let lockClock = 0;
   const leanToLock = (me: { yaw: number; pitch: number }, dt: number) => {

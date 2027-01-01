@@ -1,4 +1,4 @@
-import { GUNS } from '../data/gunConfig';
+import { GUNS, accessoryOf } from '../data/gunConfig';
 import { getItemWeightKg, ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { DEAD_DROP_NAMES } from '../data/placements';
 import { resolveCityPlacementVec3 } from '../data/sites';
@@ -26,14 +26,16 @@ const TOOL_NAMES: Record<UtilityToolId, string> = {
   rod: 'Fishing Rod', mask: 'Ski Mask', lockpick: 'Lockpick', keycard: 'Keycard', jammer: 'Jammer', drill: 'Drill', cutters: 'Wire Cutters', crowbar: 'Crowbar',
 };
 
+const PART_NAMES = { suppressor: 'Suppressor', magazine: 'Magazine', sight: 'Sight', grip: 'Grip' };
+
 export const isParcel = (item: Pick<ItemEntity, 'kind'> | null | undefined): boolean =>
   item?.kind === 'order_parcel' || item?.kind === 'order_parcel_illicit';
 
 /** "Drill parcel": what is in it, short enough for a hand slot */
 export function parcelName({ product, label, refill }: Pick<StoreOrder, 'product' | 'label' | 'refill'>): string {
-  const gun = GUNS[product.replace('suppressor:', '') as GunItemKind]?.shortLabel;
+  const extra = accessoryOf(product), gun = GUNS[(extra?.kind ?? product) as GunItemKind]?.shortLabel;
   const what = Object.hasOwn(UTILITY_TOOL_SHOP, product) ? TOOL_NAMES[product as UtilityToolId]
-    : gun ? `${gun}${product.startsWith('suppressor:') ? ' Suppressor' : refill ? ' Ammo' : ''}`
+    : gun ? `${gun}${extra ? ` ${PART_NAMES[extra.part]}` : refill ? ' Ammo' : ''}`
       : ITEM_TEMPLATES[product as keyof typeof ITEM_TEMPLATES]?.shortLabel ?? label;
   return `${what} parcel`;
 }

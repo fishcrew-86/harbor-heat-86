@@ -4,12 +4,14 @@
 // wraps the origin: every grip fills about y -0.08..0.02, z -0.095..0.015, so all six sit in the hand the same way.
 // Moving parts are their own objects with their origin on the hinge, for the game to move by name: slide, bolt and pump
 // run along z; trigger, hammer and bipod_* turn about x; mag drops out. `suppressor` screws onto the barrel.
+// Parts you can buy (#955), hidden until fitted: `mag_big` takes the place of `mag`, `sight` is a tube red dot and `grip` a
+// front grip (rubber grips on the pistol). The SMG's `strap` makes way for its grip.
 // `muzzle` and `muzzle_suppressed` are empty points where the shot leaves.
 await ba.session.reset({});
 for (const o of Array.from(D.objects)) D.objects.remove(o);
 const S = params.kind === 'pistol' ? 1.14 : 1; // the pistol is a little oversized so it reads from the chase camera
 const V = (x, y, z) => [x * S, -z * S, y * S];
-const PAL = { steel: 0x77818e, frame: 0x4a525e, black: 0x343941, bright: 0xa9b1ba, wood: 0x775139, walnut: 0x553a2b, olive: 0x5c6440, brass: 0xc99a3c, red: 0xb83227, web: 0x7d6a48, lens: 0x4f8fb0, bore: 0x0b0c0e };
+const PAL = { steel: 0x77818e, frame: 0x4a525e, black: 0x343941, bright: 0xa9b1ba, wood: 0x775139, walnut: 0x553a2b, olive: 0x5c6440, brass: 0xc99a3c, red: 0xb83227, web: 0x7d6a48, lens: 0x4f8fb0, bore: 0x0b0c0e, dot: 0xff2a1c, glass: 0xc96a4a };
 const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
 const mats = {};
 for (const [n, h] of Object.entries(PAL)) {
@@ -73,6 +75,29 @@ function suppressor(y, z0, z1, r) {
   points.muzzle_suppressed = [0, y, z1 + 0.005];
 }
 
+/** Open tube along z about (0, y), for looking through */
+function hoop(g, m, y, z0, z1, ri, ro, seg = 16) {
+  loft(g, m, range(seg + 1).map((i) => { const a = ((i + 0.5) / seg) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a); return [[c * ri, y + s * ri, z0], [c * ro, y + s * ro, z0], [c * ro, y + s * ro, z1], [c * ri, y + s * ri, z1]]; }));
+}
+/** A 1980s red dot: a fat tube on a mount that stands on the gun at height `on`, its axis at y, its dot on the axis */
+function sight(y, on, z0) {
+  hoop('sight', 'black', y, z0, z0 + 0.042, 0.0275, 0.0305, 20);
+  hoop('sight', 'frame', y, z0 - 0.003, z0 + 0.006, 0.0277, 0.0322, 20); hoop('sight', 'frame', y, z0 + 0.036, z0 + 0.046, 0.0277, 0.0322, 20);
+  tube('sight', 'glass', y, [[z0 + 0.034, 0.028], [z0 + 0.035, 0.028]], 20);
+  tube('sight', 'dot', y, [[z0 + 0.031, 0.0015], [z0 + 0.0315, 0.0015]], 8);
+  box('sight', 'frame', z0 + 0.008, z0 + 0.036, on - 0.004, y - 0.028, 0.018, 0.002);
+  box('sight', 'black', z0 + 0.014, z0 + 0.028, y + 0.029, y + 0.039, 0.014, 0.002); // turrets
+  box('sight', 'black', z0 + 0.014, z0 + 0.028, y - 0.007, y + 0.007, 0.011, 0.002, -0.0345);
+  pin('sight', 'bright', z0 + 0.021, on + 0.005, 0.005, 0.009, 0.016); // clamp screw
+}
+/** Ribbed grip hanging from y0 under the barrel, centred on z */
+function foregrip(z, y0) {
+  prism('grip', 'black', [[z - 0.021, y0 + 0.004], [z + 0.021, y0 + 0.004], [z + 0.019, y0 - 0.012], [z + 0.015, y0 - 0.1], [z - 0.019, y0 - 0.1], [z - 0.017, y0 - 0.012]], -0.0155, 0.0155, 0.005);
+  for (const i of range(4)) box('grip', 'frame', z - 0.0195, z + 0.0175, y0 - 0.085 + i * 0.018, y0 - 0.078 + i * 0.018, 0.034, 0.002);
+  box('grip', 'frame', z - 0.022, z + 0.018, y0 - 0.108, y0 - 0.099, 0.036, 0.003);
+  box('grip', 'frame', z - 0.026, z + 0.026, y0 - 0.002, y0 + 0.008, 0.036, 0.002);
+}
+
 const GUNS = {
   // ---- Service 9mm: open-topped slide over a bright barrel, walnut grips
   pistol() {
@@ -101,6 +126,19 @@ const GUNS = {
     trigger(-0.002, 0.008);
     points.muzzle = [0, y, 0.178];
     suppressor(y, 0.17, 0.335, 0.0205);
+    pivots.mag_big = pivots.mag;
+    prism('mag_big', 'steel', [[-0.044, -0.04], [-0.092, -0.04], [-0.136, -0.2], [-0.084, -0.2]], -0.012, 0.012);
+    prism('mag_big', 'black', [[-0.08, -0.198], [-0.14, -0.198], [-0.144, -0.212], [-0.076, -0.212]], -0.016, 0.016, 0.003);
+    for (const i of range(3)) both((s) => box('mag_big', 'black', -0.118 - i * 0.004, -0.084 - i * 0.004, -0.158 - i * 0.014, -0.154 - i * 0.014, 0.002, 0, s * 0.0123));
+    // on a bracket off the frame, so the slide runs free under it
+    sight(0.13, 0.098, 0.005);
+    prism('sight', 'frame', [[-0.01, 0.014], [0.07, 0.014], [0.05, 0.094], [0.008, 0.094]], 0.0195, 0.0245, 0.001);
+    box('sight', 'frame', 0.008, 0.05, 0.091, 0.099, 0.034, 0.001, 0.0075);
+    for (const z of [0.008, 0.05]) pin('sight', 'bright', z, 0.024, 0.005, 0.024, 0.0265);
+    // rubber target grips: fatter, with a shelf under the palm
+    both((s) => prism('grip', 'black', [[-0.1, 0.0], [-0.03, 0.0], [-0.032, -0.026], [-0.054, -0.124], [-0.124, -0.124], [-0.102, -0.024]], s * 0.0165, s * 0.0275, 0.005));
+    both((s) => { for (const i of range(5)) box('grip', 'frame', -0.108 + 0.004 * i, -0.05 + 0.004 * i, -0.108 + i * 0.02, -0.102 + i * 0.02, 0.003, 0, s * 0.028); });
+    prism('grip', 'black', [[-0.046, -0.118], [-0.138, -0.118], [-0.142, -0.13], [-0.04, -0.13]], -0.034, 0.034, 0.005);
   },
 
   // ---- Compact SMG: a steel box with the long magazine through the grip, wire stock and a front strap
@@ -131,10 +169,17 @@ const GUNS = {
     both((s) => strip('body', 'bright', [[-0.12, 0.034], [-0.335, 0.034], [-0.35, 0.026], [-0.35, -0.055]], 0.008, 0.008, s * 0.018));
     box('body', 'black', -0.358, -0.342, -0.07, 0.04, 0.046, 0.004);
     // webbing strap under the barrel
-    strip('body', 'web', [[0.142, 0.03], [0.162, 0.026], [0.168, -0.01], [0.158, -0.062], [0.14, -0.072], [0.124, -0.06], [0.118, -0.01], [0.124, 0.026]], 0.005, 0.026);
+    pivots.strap = [0, 0.03, 0.142];
+    strip('strap', 'web', [[0.142, 0.03], [0.162, 0.026], [0.168, -0.01], [0.158, -0.062], [0.14, -0.072], [0.124, -0.06], [0.118, -0.01], [0.124, 0.026]], 0.005, 0.026);
     trigger(0.018, 0.024);
     points.muzzle = [0, y, 0.206];
     suppressor(y, 0.198, 0.42, 0.027);
+    pivots.mag_big = pivots.mag;
+    box('mag_big', 'steel', -0.076, -0.02, -0.372, -0.05, 0.028, 0.003);
+    box('mag_big', 'black', -0.08, -0.016, -0.386, -0.37, 0.034, 0.003);
+    for (const i of range(6)) both((s) => box('mag_big', 'black', -0.07, -0.026, -0.345 + i * 0.04, -0.34 + i * 0.04, 0.002, 0, s * 0.0143));
+    sight(0.156, 0.102, -0.09);
+    foregrip(0.121, 0.022);
   },
 
   // ---- Scoped bolt-action: one long wooden stock, slim barrel
@@ -166,6 +211,10 @@ const GUNS = {
     trigger(0.0, -0.002);
     points.muzzle = [0, y, 0.721];
     suppressor(y, 0.7, 0.93, 0.0215);
+    pivots.mag_big = [0, 0, 0.085];
+    prism('mag_big', 'steel', [[0.04, 0.006], [0.132, 0.006], [0.136, -0.082], [0.046, -0.094]], -0.0135, 0.0135, 0.003);
+    prism('mag_big', 'black', [[0.14, -0.08], [0.141, -0.09], [0.042, -0.103], [0.042, -0.092]], -0.0165, 0.0165, 0.002);
+    for (const z of [0.065, 0.092]) both((s) => box('mag_big', 'frame', z, z + 0.008, -0.076, -0.012, 0.002, 0, s * 0.0138));
   },
 
   // ---- Pump shotgun: fat barrel over a magazine tube, ribbed wooden pump, spare shells on the side
@@ -200,6 +249,13 @@ const GUNS = {
     }
     trigger(0.022, 0.012);
     points.muzzle = [0, y, 0.666];
+    // a longer tube under the barrel, screwed on where the cap was
+    pivots.mag_big = [0, 0.034, 0.6];
+    tube('mag_big', 'bright', 0.034, [[0.6, 0.0175], [0.624, 0.0175]], 10);
+    tube('mag_big', 'steel', 0.034, [[0.62, 0.0165], [0.645, 0.0165]], 10);
+    tube('mag_big', 'bright', 0.034, [[0.643, 0.0185], [0.657, 0.0185], [0.662, 0.013]], 10);
+    sight(0.13, 0.092, 0.03);
+    foregrip(0.36, 0.008);
   },
 
   // ---- Assault rifle: black furniture, carry handle, curved magazine, tall front sight
@@ -241,6 +297,12 @@ const GUNS = {
     for (const s of [1, -1]) box('body', 'bore', 0.608, 0.638, y - 0.003, y + 0.003, 0.003, 0, s * 0.0135);
     bore('body', y, 0.65, 0.0075);
     points.muzzle = [0, y, 0.656];
+    pivots.mag_big = pivots.mag;
+    prism('mag_big', 'steel', [[0.036, 0.02], [0.104, 0.02], [0.108, -0.06], [0.124, -0.13], [0.15, -0.196], [0.19, -0.262], [0.134, -0.298], [0.09, -0.222], [0.058, -0.145], [0.042, -0.068]], -0.0135, 0.0135, 0.003);
+    prism('mag_big', 'black', [[0.195, -0.262], [0.203, -0.274], [0.136, -0.314], [0.128, -0.299]], -0.0165, 0.0165, 0.002);
+    both((s) => { for (const d of [0.018, 0.038]) prism('mag_big', 'frame', [[0.036 + d, 0], [0.042 + d, 0], [0.05 + d, -0.068], [0.066 + d, -0.145], [0.096 + d, -0.218], [0.12 + d, -0.262], [0.114 + d, -0.262], [0.09 + d, -0.218], [0.06 + d, -0.145], [0.044 + d, -0.068]], s * 0.0125, s * 0.0148); });
+    sight(0.174, 0.134, -0.045);
+    foregrip(0.262, 0.04);
   },
 
   // ---- Belt-fed machine gun: big receiver, heavy barrel on a bipod, brass belt out of an olive box
@@ -295,6 +357,8 @@ const GUNS = {
     }
     pivots.belt = [0.033, 0.093, 0.1];
     points.muzzle = [0, y, 0.782];
+    sight(0.18, 0.126, -0.03);
+    foregrip(0.34, 0.008);
   },
 };
 GUNS[params.kind]();

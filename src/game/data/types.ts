@@ -494,11 +494,16 @@ export type StoredGear = ({ tool: UtilityToolId } | { gun: SavedGun }) & {
   hidden?: boolean;
 };
 
+/** What you can fit to a gun besides a suppressor: a bigger magazine, a sight and a front grip (#955) */
+export type GunPart = 'magazine' | 'sight' | 'grip';
+
 export interface SavedGun {
   kind: GunItemKind;
   ammo: number;
   spareAmmo: number;
   suppressor?: 'fitted' | 'off';
+  /** Parts fitted for good (#955) */
+  gunParts?: GunPart[];
 }
 
 /** One of the things in a seized duffel */
@@ -509,6 +514,8 @@ export interface SeizedGood {
   ammo?: number;
   spareAmmo?: number;
   suppressor?: 'fitted' | 'off';
+  /** Parts fitted for good (#955) */
+  gunParts?: GunPart[];
   /** A vault bag stays the bag it was: paid once, and worth more after a quiet run (#836) */
   heistLoot?: ItemEntity['heistLoot'];
 }
@@ -548,6 +555,8 @@ export interface ItemEntity {
   ammo?: number;
   spareAmmo?: number;
   suppressor?: 'fitted' | 'off';
+  /** Parts fitted for good (#955) */
+  gunParts?: GunPart[];
   /** For garbage bag: collected litter pieces (0..LITTER_BAG) */
   trashCount?: number;
   /** For freight pallet: destination freight node ID & integrity 0..100 */
@@ -820,7 +829,7 @@ export interface PlacementPreviewState {
 }
 
 export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'battery_bank' | 'vent_filter' | 'cyber_bench' | 'tool_locker' | 'rat_pen' | 'corkboard' | 'security_manual' | PartId
-  | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
+  | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `${'suppressor' | GunPart}:${GunItemKind}`;
 
 export interface StoreOrder {
   product: StoreProduct;

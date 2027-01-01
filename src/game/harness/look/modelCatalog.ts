@@ -2,14 +2,14 @@ import { artModel, artNames, hasArt } from '../../render/artModels';
 import { PALLET_HOLD, STRIDE_RATE } from '../../render/crewPose';
 import { PedestrianMeshes } from '../../render/pedestrianMeshes';
 import * as THREE from 'three';
-import { GUN_ITEM_KINDS } from '../../data/gunConfig';
+import { GUN_ITEM_KINDS, hasPart } from '../../data/gunConfig';
 import { GANGS, isPrinter } from '../../data/itemConfig';
 import type { GangId, ItemKind, VehicleArchetypeId } from '../../data/types';
 import { VEHICLE_ARCHETYPES } from '../../data/vehicleConfig';
 import { CREW_LOOKS } from '../../render/crewLooks';
 import { dressCrew } from '../../render/crewMeshes';
 import { createAgentRig, createItemRig, createVehicleRig, reachWithArm, syncAgentRig } from '../../render/entityMeshes';
-import { createGunModel, GUN_KINDS, gunModelsSettled, SUPPRESSIBLE, type GunKind } from '../../render/gunMeshes';
+import { createGunModel, GUN_KINDS, gunModelsSettled, SUPPRESSIBLE, type GunFit, type GunKind } from '../../render/gunMeshes';
 import { foldBipod, poseLongGun } from '../../render/gunPoses';
 import { createItem } from '../../sim/itemSystem';
 import type { Pedestrian } from '../../sim/pedestrians';
@@ -70,7 +70,7 @@ export function listModelIds(): string[] {
     ...AGENT_LOOKS.map((a) => `agent:${a}`),
     ...CREW_LOOKS.flatMap((_, i) => ['', ...CREW_POSES.map((p) => `+${p}`)].map((p) => `crew:${i + 1}${p}`)),
     ...ITEM_KINDS.map((k) => `item:${k}`),
-    ...['gun', 'held'].flatMap((v) => GUN_KINDS.flatMap((g) => [`${v}:${g}`, ...(SUPPRESSIBLE.includes(g) ? [`${v}:${g}+suppressed`] : [])])),
+    ...['gun', 'held'].flatMap((v) => GUN_KINDS.flatMap((g) => [`${v}:${g}`, ...(SUPPRESSIBLE.includes(g) ? [`${v}:${g}+suppressed`] : []), `${v}:${g}+parts`])),
     ...Object.keys(CUSTOM_MODELS),
   ];
 }
@@ -83,9 +83,9 @@ function sim(): GameSimulation {
 }
 
 /** The player aiming a gun, for judging its size and grip: the 9mm in both hands, long guns from the shoulder */
-function holdGun(kind: GunKind, suppressed: boolean): THREE.Object3D {
+function holdGun(kind: GunKind, fit: GunFit): THREE.Object3D {
   const rig = createAgentRig(0x334155, 0x94a3b8);
-  const gun = createGunModel(kind, suppressed);
+  const gun = createGunModel(kind, fit);
   rig.root.add(gun.root);
   if (kind === 'pistol') {
     gun.root.position.set(-0.05, 1.46, 0.54);
@@ -96,7 +96,7 @@ function holdGun(kind: GunKind, suppressed: boolean): THREE.Object3D {
     reach(rig.leftArm, 0.05, -0.06, -0.03, new THREE.Vector3(0.5, -1, 0));
     return rig.root;
   }
-  poseLongGun(rig, gun.root, kind, true, 0);
+  poseLongGun(rig, gun.root, kind, true, 0, hasPart(fit, 'grip'));
   void gunModelsSettled().then(() => foldBipod(gun));
   return rig.root;
 }
@@ -160,8 +160,9 @@ export async function buildModel(id: string): Promise<THREE.Object3D> {
     if (!GUN_KINDS.includes(gunKind)) throw new Error(`Unknown gun "${rawArg}". Try: ${GUN_KINDS.join(', ')}`);
     const suppressed = mod === 'suppressed';
     if (suppressed && !SUPPRESSIBLE.includes(gunKind)) throw new Error(`The ${gunKind} takes no suppressor`);
-    if (kind === 'held') return holdGun(gunKind, suppressed);
-    const { root } = createGunModel(gunKind, suppressed);
+    const fit: GunFit = { suppressor: suppressed ? 'fitted' : undefined, gunParts: mod === 'parts' ? ['magazine', 'sight', 'grip'] : [] };
+    if (kind === 'held') return holdGun(gunKind, fit);
+    const { root } = createGunModel(gunKind, fit);
     await gunModelsSettled();
     root.position.y = -new THREE.Box3().setFromObject(root, true).min.y;
     return root;

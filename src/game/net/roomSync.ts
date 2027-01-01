@@ -2,7 +2,7 @@ import type { BotBulletWire, CarRamWire, ClientMessage, CopHitWire, CrewCallWire
 import type { CrackNews } from '../sim/lockedCratesModule';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
-import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
+import type { GunPart, ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
 import type { HelicopterWire, LockNoise, OfficerHitWire, OfficerWire, PropWire, RoadblockWire, RouletteWire } from '../../../server/types';
 import { PROPS_A_MESSAGE } from '../../../server/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -54,6 +54,8 @@ export interface PeerStatePacket extends HeistNews {
   /** What to draw in their hands (#581). Missing for empty hands, a gun under a coat and older games. */
   heldKind?: ItemKind;
   heldSuppressed?: boolean;
+  /** Parts on the gun in their hand (#955) */
+  heldParts?: GunPart[];
   /** What opens security doors for them (#513): a Cloned Keycard, or today's SynChem staff badge. Missing means neither. */
   keycard?: boolean;
   labBadge?: boolean;

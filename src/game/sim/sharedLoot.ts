@@ -205,7 +205,7 @@ export class SharedLoot {
 function toWire(id: string, i: ItemEntity): LootWire {
   return {
     id, kind: i.kind, label: i.label, value: i.value, pos: { ...i.pos }, vel: { ...i.vel }, yaw: i.yaw,
-    ammo: i.ammo, spareAmmo: i.spareAmmo, suppressor: i.suppressor, trashCount: i.trashCount,
+    ammo: i.ammo, spareAmmo: i.spareAmmo, suppressor: i.suppressor, gunParts: i.gunParts, trashCount: i.trashCount,
     ...(i.bag ? { bag: { ...i.bag, goods: i.bag.goods.map((g) => ({ ...g })) } } : {}),
   };
 }

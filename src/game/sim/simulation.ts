@@ -100,7 +100,7 @@ import {
   garbageDumpPayout,
   stepGarbageTrucks,
 } from './garbageHustle';
-import { GUNS, isGun, spareRounds, SUPPRESSED_DAMAGE } from '../data/gunConfig';
+import { GUNS, isGun, spareRounds, SUPPRESSED_DAMAGE, accessoryOf, fittingParts, hasPart, magazineOf, SIGHT_SPREAD } from '../data/gunConfig';
 import { GANGS, ITEM_TEMPLATES, isPrinter, PLAYER_CREW_COLORS, PRINTER_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import type {
   ActiveHeistProgress,
@@ -1339,7 +1339,7 @@ export class GameSimulation {
       } else {
         const gun = this.items.find(i => i.id === key && !i.consumed && me.slots.includes(i.id));
         if (!gun || !isGun(gun.kind)) return;
-        gear.push({ gun: { kind: gun.kind, ammo: gun.ammo ?? 0, spareAmmo: gun.spareAmmo ?? 0, suppressor: gun.suppressor } });
+        gear.push({ gun: { kind: gun.kind, ammo: gun.ammo ?? 0, spareAmmo: gun.spareAmmo ?? 0, suppressor: gun.suppressor, gunParts: gun.gunParts } });
         me.slots[me.slots.indexOf(key)] = null;
         if (me.reload?.gunId === key) me.reload = undefined;
         this.items.splice(this.items.indexOf(gun), 1);
@@ -1389,7 +1389,7 @@ export class GameSimulation {
     if (!this.laptopStatus().near || this.placementPreview) return warn('Use the laptop in your own hideout.');
     const held = this.items.filter(i => !i.consumed && me.slots.includes(i.id));
     const offer = offers(c, held, !!this.lockerStatus().placed, townWeek(this.townClock.day)).find(row => row.product === product);
-    if (!offer) return warn(product.startsWith('suppressor:') ? 'Carry the matching gun to order that.' : 'The darkweb does not sell that.');
+    if (!offer) return warn(accessoryOf(product) ? 'Carry the matching gun to order that.' : 'The darkweb does not sell that.');
     const problem = checkout(c, offer);
     if (problem) return warn(problem);
     if (isPart(product)) sellPart(c, product, townWeek(this.townClock.day));
@@ -1405,10 +1405,9 @@ export class GameSimulation {
     return this.storeParcel.interact();
   }
 
-  /** The gun an ammo or suppressor order is for */
+  /** The gun an ammo, suppressor or part order is for */
   private orderGun(o: StoreOrder): GunItemKind | null {
-    if (o.product.startsWith('suppressor:')) return o.product.slice(11) as GunItemKind;
-    return o.refill ? (o.product as GunItemKind) : null;
+    return accessoryOf(o.product)?.kind ?? ( o.refill ? (o.product as GunItemKind) : null);
   }
 
   /** Why a parcel can't be unpacked at home yet, or null when it can */
@@ -1451,13 +1450,13 @@ export class GameSimulation {
     } else {
       where = '';
       const forGun = this.orderGun(order);
-      const accessory = !!forGun && !order.refill;
+      const accessory = accessoryOf(product)?.part;
       const kind = forGun ?? (product as GunItemKind);
       if (forGun) {
         const gun = this.carriedGun(me, kind);
         if (!gun) {
           // The gun is gone, so this is no use to you: send it back, or it blocks the shop for good (#478)
-          const refund = order.price ?? (accessory ? GUNS[kind].suppressorCost ?? 0 : GUNS[kind].ammoCost);
+          const refund = order.price ?? ((accessory === 'suppressor' ? GUNS[kind].suppressorCost : accessory ? GUNS[kind].parts[accessory] : GUNS[kind].ammoCost) ?? 0);
           if (order.dirty ?? true) c.dirtyCash += refund;
           else c.cleanCash += refund;
           this.storeParcel.clear();
@@ -1465,9 +1464,10 @@ export class GameSimulation {
           this.sandbox.pushEvent(`Sent back ${label}: you no longer own a ${GUNS[kind].shortLabel}. Refunded $${refund.toLocaleString()}.`, 'success');
           return;
         }
-        if (accessory) gun.suppressor = 'fitted';
+        if (accessory === 'suppressor') gun.suppressor = 'fitted';
+        else if (accessory) gun.gunParts = fittingParts(kind, [...(gun.gunParts ?? []), accessory]);
         else {
-          gun.ammo = GUNS[kind].magazine;
+          gun.ammo = magazineOf(kind, gun);
           gun.spareAmmo = spareRounds(kind);
         }
       } else {
@@ -1489,11 +1489,11 @@ export class GameSimulation {
   /** Keeps the save's list of your guns. Returns 'guns' when one came or went, 'ammo' when only their state changed. */
   private syncGuns(): 'guns' | 'ammo' | null {
     const before = this.career.guns;
-    const now = this.items.flatMap(({ kind, ammo = 0, spareAmmo = 0, suppressor, consumed, holderId, townLootId }) =>
-      isGun(kind) && !consumed && !townLootId && (!holderId || holderId === LOCAL_AGENT_ID) ? [{ kind, ammo, spareAmmo, suppressor }] : []);
+    const now = this.items.flatMap(({ kind, ammo = 0, spareAmmo = 0, suppressor, gunParts, consumed, holderId, townLootId }) =>
+      isGun(kind) && !consumed && !townLootId && (!holderId || holderId === LOCAL_AGENT_ID) ? [{ kind, ammo, spareAmmo, suppressor, gunParts }] : []);
     this.career.guns = now;
     if (before?.length !== now.length) return 'guns';
-    return now.some((g, i) => g.kind !== before[i].kind || g.ammo !== before[i].ammo || g.spareAmmo !== before[i].spareAmmo || g.suppressor !== before[i].suppressor) ? 'ammo' : null;
+    return now.some((g, i) => g.kind !== before[i].kind || g.ammo !== before[i].ammo || g.spareAmmo !== before[i].spareAmmo || g.suppressor !== before[i].suppressor || g.gunParts?.length !== before[i].gunParts?.length) ? 'ammo' : null;
   }
 
   private saveGuns(): void {
@@ -4538,6 +4538,7 @@ export class GameSimulation {
         carryingBulk: Boolean(!lv && activeItem && activeItem.category === 'bulk'),
         heldKind: (!lv && shown?.kind) || undefined,
         heldSuppressed: (!lv && shown?.suppressor === 'fitted') || undefined,
+        heldParts: (!lv && shown?.gunParts?.length && [...shown.gunParts]) || undefined,
         keycard: this.career.utilityBelt.keycard,
         labBadge: labVisit(this.career).badge,
         ...this.custody.news,
@@ -4573,7 +4574,7 @@ export class GameSimulation {
     const gun = getActiveItem(local, this.items);
     if (!gun || !isGun(gun.kind) || local.reload) return;
     const spec = GUNS[gun.kind];
-    if ((gun.ammo ?? 0) >= spec.magazine) return;
+    if ((gun.ammo ?? 0) >= magazineOf(gun.kind, gun)) return;
     if (!gun.spareAmmo) {
       this.sandbox.pushEvent(`No spare ${spec.shortLabel} ammo. Order more on your laptop.`, 'info');
       return;
@@ -4591,7 +4592,7 @@ export class GameSimulation {
     local.reload.sec -= dt * actionRate(this.career);
     if (local.reload.sec > 0) return;
     local.reload = undefined;
-    const rounds = Math.min(GUNS[gun.kind].magazine - (gun.ammo ?? 0), gun.spareAmmo ?? 0);
+    const rounds = Math.min(magazineOf(gun.kind, gun) - (gun.ammo ?? 0), gun.spareAmmo ?? 0);
     gun.ammo = (gun.ammo ?? 0) + rounds;
     gun.spareAmmo = (gun.spareAmmo ?? 0) - rounds;
   }
@@ -4677,7 +4678,7 @@ export class GameSimulation {
       minDist = Math.max(0, (local.pos.x - origin.x) * dir.x + (local.pos.y + 1.4 - origin.y) * dir.y + (local.pos.z - origin.z) * dir.z);
     }
 
-    const spread = local.aiming && spec.pellets === 1 ? spec.spread / 2 : spec.spread;
+    const spread = spec.spread * (local.aiming && spec.pellets === 1 ? 0.5 * (hasPart(held, 'sight') ? SIGHT_SPREAD : 1) : 1);
     const hits: RayHit[] = [];
     const damage = new Map<AgentState, number>();
     const wounds = new Map<number, { damage: number; point: Vec3 }>();

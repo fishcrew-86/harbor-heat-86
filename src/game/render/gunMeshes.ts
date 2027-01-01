@@ -6,7 +6,7 @@ import machineGunUrl from '../../assets/models/gun_machine_gun.glb?url';
 import pistolUrl from '../../assets/models/gun_pistol.glb?url';
 import shotgunUrl from '../../assets/models/gun_shotgun.glb?url';
 import smgUrl from '../../assets/models/gun_smg.glb?url';
-import type { GunItemKind } from '../data/types';
+import type { GunItemKind, ItemEntity } from '../data/types';
 import { glowsAtNight } from './atmosphere';
 
 /** The six Blender-built guns (art/baku/guns.js, #331). */
@@ -25,6 +25,9 @@ export const GUN_KINDS = Object.keys(GUN_URL) as GunKind[];
 /** Guns whose barrel takes a suppressor */
 export const SUPPRESSIBLE: readonly GunKind[] = ['pistol', 'smg', 'bolt_rifle'];
 
+/** What is on the gun: its suppressor and parts */
+export type GunFit = Pick<ItemEntity, 'suppressor' | 'gunParts'>;
+
 export interface GunModel {
   /** The hand wraps its origin; the barrel points along +Z */
   root: THREE.Group;
@@ -32,7 +35,8 @@ export interface GunModel {
   muzzle: (out: THREE.Vector3) => THREE.Vector3;
   /** Pistol action: 0 closed, 1 slide fully back with the hammer cocked */
   cycle: (back: number) => void;
-  setSuppressed: (fitted: boolean) => void;
+  /** Show what is fitted to this gun, and nothing else */
+  fit: (on: GunFit) => void;
   /** A named moving part of the loaded model (slide, bolt, pump, mag, trigger), or undefined before it loads */
   part: (name: string) => THREE.Object3D | undefined;
 }
@@ -45,6 +49,9 @@ const paints = new Map<string, THREE.Material>();
 function paint({ name, color }: THREE.MeshStandardMaterial): THREE.Material {
   let mat = paints.get(name);
   if (!mat) {
+    if (name === 'dot') paints.set(name, (mat = new THREE.MeshBasicMaterial({ color, toneMapped: false, fog: false })));
+    if (name === 'glass') paints.set(name, (mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.07, depthWrite: false })));
+    if (mat) return mat;
     const metal = ['steel', 'frame', 'bright', 'brass'].includes(name);
     const std = new THREE.MeshStandardMaterial({ color, emissive: color, roughness: metal ? 0.42 : 0.75, metalness: metal ? 0.45 : 0.05, flatShading: true });
     paints.set(name, (mat = glowsAtNight(std, 'emissiveIntensity', 0.04, 0.09)));
@@ -67,7 +74,8 @@ const load = (kind: GunKind): Promise<THREE.Group> =>
 /** Resolves once every gun asked for so far has loaded or failed (for captures) */
 export const gunModelsSettled = (): Promise<unknown> => Promise.allSettled(Object.values(models));
 
-export function createGunModel(kind: GunKind, suppressed = false): GunModel {
+export function createGunModel(kind: GunKind, on: GunFit = {}): GunModel {
+  let { suppressor, gunParts } = on;
   const root = new THREE.Group();
   // a plain gun-sized block until the model loads, or if it can't
   const standIn = new THREE.Mesh(new THREE.BoxGeometry(0.047, 0.235, kind === 'pistol' ? 0.29 : 0.95), new THREE.MeshStandardMaterial({ color: 0x343941 }));
@@ -75,13 +83,27 @@ export function createGunModel(kind: GunKind, suppressed = false): GunModel {
   root.add(standIn);
   let part = (_name: string): THREE.Object3D | undefined => undefined;
   let slideZ = 0;
+  const show = (name: string, shown: boolean) => {
+    const piece = part(name);
+    if (piece) piece.visible = shown;
+  };
+  const dress = () => {
+    const has = (p: 'magazine' | 'sight' | 'grip') => Boolean(gunParts?.includes(p));
+    show('suppressor', suppressor === 'fitted');
+    show('mag_big', has('magazine'));
+    show('mag', !has('magazine'));
+    show('sight', has('sight'));
+    show('grip', has('grip'));
+    show('strap', !has('grip'));
+  };
 
   load(kind).then(
     (scene) => {
       const model = scene.clone();
       part = (name) => model.getObjectByName(name);
-      const can = part('suppressor');
-      if (can) can.visible = suppressed;
+      dress();
+      const pump = part('pump'), grip = part('grip');
+      if (pump && grip) pump.attach(grip); // it slides with the fore-end
       slideZ = part('slide')?.position.z ?? 0;
       root.remove(standIn);
       standIn.geometry.dispose();
@@ -95,15 +117,15 @@ export function createGunModel(kind: GunKind, suppressed = false): GunModel {
 
   return {
     root,
-    part: (name) => part(name),
+    // with a bigger magazine in, that is the one a reload takes out
+    part: (name) => (name === 'mag' && part('mag') && gunParts?.includes('magazine') ? part('mag_big') : part(name)),
     muzzle: (out) => {
-      const tip = part(suppressed ? 'muzzle_suppressed' : 'muzzle');
+      const tip = part(suppressor === 'fitted' ? 'muzzle_suppressed' : 'muzzle');
       return tip ? tip.getWorldPosition(out) : root.localToWorld(out.set(0, 0.055, 0.178));
     },
-    setSuppressed: (fitted) => {
-      suppressed = fitted;
-      const can = part('suppressor');
-      if (can) can.visible = fitted;
+    fit: (next) => {
+      ({ suppressor, gunParts } = next);
+      dress();
     },
     cycle: (back) => {
       const slide = part('slide');
