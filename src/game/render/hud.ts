@@ -2,7 +2,6 @@ import './gpsMinimap.css';
 import { getawayCard } from './getawayCard';
 import type { GetawayAction } from '../sim/getaway';
 import type { TrialAction } from '../sim/timeTrials';
-import { CONTROL_GROUPS, type ControlRow } from '../data/controls';
 import { ControlTooltipTracker, type ControlTipId } from './controlTooltips';
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { formatSupplyHud, freightRate, suppliedOrderPay } from '../sim/townSupply';
@@ -22,6 +21,10 @@ import { launderTimeLeft } from '../modes/frontSafe';
 import { crewMarkers } from './crewMarkers';
 import { clearOfPanels } from './edgeArrow';
 import './burnerPhone.css';
+import './menuFeel.css';
+import { fitToWindow } from './fitToWindow';
+import { currentInterfaceScale } from './interfaceScale';
+import { amountMoved, costMoney, listenForPresses, menuClosed, menuOpened, type Purse } from './menuFeel';
 import { BurnerPhone } from './burnerPhone';
 import { ItemScreenUI } from './itemScreens';
 import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP, handLabel } from '../data/itemConfig';
@@ -45,7 +48,6 @@ import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
 import { guidePoint, hasNewText, TRUCK_PIN } from '../sim/welcomeTexts';
 import { Vector3, type Camera } from 'three';
-import type { QualityPresetId } from './graphicsQuality';
 import {
   formatBannerHeadline,
   formatMinimalPrompt,
@@ -72,7 +74,6 @@ export interface HudCallbacks {
   onTexts: (action: 'read' | 'stop') => void;
   /** A button on the open item screen (#542) */
   onScreen: (action: string, key: string) => void;
-  onSetQuality?: (id: QualityPresetId) => void;
 }
 
 /** Event-feed lines are shown for this long after they appear, fading out over the last EVENT_FADE_SEC. */
@@ -244,7 +245,6 @@ export class GameHUD {
   private hurtEl = document.createElement('div');
   private hurts: number | undefined;
   private keyHints: HTMLDivElement;
-  private helpModal: HTMLDivElement;
   private tipToastEl: HTMLDivElement;
   private tooltips = new ControlTooltipTracker();
   private lastTipSig = '';
@@ -256,17 +256,14 @@ export class GameHUD {
   private debugBar: HTMLDivElement;
 
   public phoneOpen = false;
-  private helpVisible = false;
   private debugVisible = false;
   private mapOpen = false;
   private sessionCount = 1;
   private lastHudMs: number | null = null;
   private idleVisibleSec = 0;
-  private qualityTag = 'AUTO';
-  private lastFps = 0;
-  private gfxMetaEl: HTMLSpanElement | null = null;
   private latestSnap: SimSnapshot | null = null;
   private objSig = '';
+  private shownCash: Purse | null = null;
   private lastHeat = -1;
   private heatFlashUntil = 0;
   /** COOLING explainer under the compass, shown for a moment each time the label swaps to COOLING (#134) */
@@ -281,6 +278,7 @@ export class GameHUD {
     this.root = document.createElement('div');
     this.root.className = 'sr-hud';
     container.appendChild(this.root);
+    listenForPresses(this.root);
 
     // Top-Center: Subtle Sightline Compass Bar (NO corner GPS minimap!)
     this.compassBar = document.createElement('div');
@@ -415,61 +413,6 @@ export class GameHUD {
     this.debugBar.appendChild(exitBtn);
     this.root.appendChild(this.debugBar);
 
-    // === CONTROLS HELP [H] ===
-    const groupById = (id: string) => CONTROL_GROUPS.find((g) => g.id === id)?.rows ?? [];
-    const renderKeys = (keys: string[]) => keys.map((k) => `<kbd class="sr-help-kbd">${esc(k)}</kbd>`).join('');
-    const renderRows = (rows: readonly ControlRow[]) =>
-      rows.map((r) => `<div class="sr-help-row"><span class="sr-help-keys">${renderKeys(r.keys)}</span><span class="sr-help-does">${esc(r.does)}</span></div>`).join('');
-    const card = (title: string, accent: string, rows: readonly ControlRow[], extra = '') =>
-      `<section class="sr-help-card" style="--card-accent:${accent}"><div class="sr-help-card-title">${title}</div>${renderRows(rows)}${extra}</section>`;
-    const vehicleExtras = `
-      <div class="sr-help-sub">BOAT &amp; PLANE</div>
-      ${renderRows([
-        { keys: ['W', 'S'], does: 'Boat throttle/reverse · Plane engine power' },
-        { keys: ['↑', '↓'], does: 'Plane pitch (or move mouse)' },
-        { keys: ['Space'], does: 'Boat tight turn · Plane wheel brakes' },
-        { keys: ['G'], does: 'Plane: drop smuggling crate' },
-      ])}
-    `;
-    this.helpModal = document.createElement('div');
-    this.helpModal.className = 'sr-modal sr-help';
-    this.helpModal.style.display = 'none';
-    this.helpModal.innerHTML = `
-      <div class="sr-modal-head">
-        <span class="sr-help-title"><span>HARBOR HEAT '86 // FIELD MANUAL</span><span class="sr-help-tag">CONTROLS</span></span>
-        <button class="sr-btn sr-btn-sm" id="sr-help-close">CLOSE [H]</button>
-      </div>
-      <div class="sr-help-gfx">
-        <span class="sr-help-gfx-lbl">GRAPHICS</span>
-        <div class="sr-help-gfx-btns">
-          <button class="sr-btn sr-btn-sm" data-quality="low">LOW</button>
-          <button class="sr-btn sr-btn-sm" data-quality="medium">MEDIUM</button>
-          <button class="sr-btn sr-btn-sm" data-quality="high">HIGH</button>
-        </div>
-        <span class="sr-help-gfx-meta" id="sr-help-gfx-meta">-- FPS · AUTO</span>
-      </div>
-      <div class="sr-help-cards">
-        <div class="sr-help-col">
-          ${card('ON FOOT', '#ffd23f', groupById('foot'))}
-          ${card('HIDEOUT &amp; PLACING', '#5be9c8', groupById('place'))}
-        </div>
-        <div class="sr-help-col">
-          ${card('DRIVING &amp; VEHICLES', '#5ad8ff', groupById('car'), vehicleExtras)}
-          ${card('MENUS &amp; CAMERA', '#f9a8d4', groupById('any'))}
-        </div>
-      </div>
-      <div class="sr-help-tip"><b>FIELD TIP:</b> Cross any GREEN-gantry City Exit Bridge into the Outskirts to cool off Heat, or launch a fast Coupe off the Secret Canal Stunt Crossing (Neon Pier Docks, the star on your map).</div>
-    `;
-    this.root.appendChild(this.helpModal);
-    this.helpModal.querySelector('#sr-help-close')?.addEventListener('click', () => this.toggleHelp());
-    this.gfxMetaEl = this.helpModal.querySelector('#sr-help-gfx-meta');
-    this.helpModal.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = btn.dataset.quality as QualityPresetId | undefined;
-        if (id) callbacks.onSetQuality?.(id);
-      });
-    });
-
     // === FIRST-TIME CONTEXTUAL CONTROL TOOLTIP ===
     this.tipToastEl = document.createElement('div');
     this.tipToastEl.className = 'sr-tip-toast';
@@ -477,28 +420,8 @@ export class GameHUD {
     this.root.appendChild(this.tipToastEl);
   }
 
-  public setGraphicsQuality(id: QualityPresetId, tag?: string): void {
-    if (tag) this.qualityTag = tag;
-    this.helpModal.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach((btn) => {
-      btn.classList.toggle('sr-btn-active', btn.dataset.quality === id);
-    });
-    this.refreshGfxMeta(true);
-  }
-
-  public setFps(fps: number): void {
-    if (fps === this.lastFps) return;
-    this.lastFps = fps;
-    if (this.helpVisible) this.refreshGfxMeta(false);
-  }
-
-  private refreshGfxMeta(force: boolean): void {
-    if (!this.gfxMetaEl || (!force && !this.helpVisible)) return;
-    const fpsText = this.lastFps > 0 ? `${this.lastFps} FPS` : '-- FPS';
-    this.gfxMetaEl.textContent = `${fpsText} · ${this.qualityTag}`;
-  }
-
   public isAnyModalBlockingPointer(): boolean {
-    return this.phoneOpen || this.screens.isOpen || this.helpVisible;
+    return this.phoneOpen || this.screens.isOpen;
   }
 
   public setMapOpen(open: boolean): void {
@@ -514,24 +437,13 @@ export class GameHUD {
     this.root.style.display = visible ? 'block' : 'none';
   }
 
-  public isHelpOpen(): boolean {
-    return this.helpVisible;
-  }
-
   public isDebugBarOpen(): boolean {
     return this.debugVisible;
   }
 
-  public toggleHelp(force?: boolean): void {
-    this.helpVisible = force ?? !this.helpVisible;
-    if (this.helpVisible) {
-      this.tooltips.markSeen('help');
-      this.togglePhone(false);
-      this.callbacks.onScreen('close', '');
-    }
-    this.helpModal.style.display = this.helpVisible ? 'block' : 'none';
-    this.keyHints.classList.toggle('sr-keyhints-help', this.helpVisible);
-    if (this.helpVisible) this.refreshGfxMeta(true);
+  /** After the window or the interface size changes: fit whatever is open */
+  public fitMenus(): void {
+    this.screens.fit();
   }
 
   public toggleDebugBar(): void {
@@ -541,10 +453,12 @@ export class GameHUD {
   }
 
   public togglePhone(force?: boolean): void {
+    const was = this.phoneOpen;
     this.phoneOpen = force !== undefined ? force : !this.phoneOpen;
+    if (this.phoneOpen !== was) (this.phoneOpen ? menuOpened : menuClosed)();
+    if (was && !this.phoneOpen) this.phone.closed();
     if (this.phoneOpen) {
       this.tooltips.markSeen('phone');
-      this.toggleHelp(false);
       this.callbacks.onScreen('close', '');
     }
     this.phoneModal.style.display = this.phoneOpen ? 'flex' : 'none';
@@ -721,7 +635,13 @@ export class GameHUD {
       objMain = `<b>${esc(wp.label)}</b>`;
       objTone = 'job';
     }
-    const modalOpen = this.phoneOpen || this.screens.isOpen || this.helpVisible || this.mapOpen;
+    // the phone still offers Undo: the card must not send you on with a job you just cancelled
+    const gone = this.phoneOpen && this.phone.cancelling;
+    if (gone && gone === (street ? 'street-' + street.id : run && cardShowsSmuggleRun(this.city, snap.career, airborne) ? 'smuggle' : fj && 'freight')) {
+      objKicker = 'CANCELLED';
+      objSub = '';
+    }
+    const modalOpen = this.phoneOpen || this.screens.isOpen || this.mapOpen;
     if (objTone === 'idle' && !raid && !modalOpen && this.root.style.display !== 'none') {
       if (this.lastHudMs !== null) this.idleVisibleSec += Math.min(0.25, Math.max(0, (now - this.lastHudMs) / 1000));
     }
@@ -840,6 +760,13 @@ export class GameHUD {
       ${foot.length ? `<div class="sr-fund-foot">${foot.join('')}</div>` : ''}
       ${extraRows}
     `);
+    // paying shows on the wallet too; being paid already has its own show (feedbackFx.ts)
+    const shownCash = { clean: cleanCash, dirty: dirtyCash, bank: snap.career.bankCash };
+    if (this.shownCash && costMoney(this.shownCash, shownCash)) {
+      if (cleanCash < this.shownCash.clean) amountMoved(fundsEl.querySelector('.sr-cash-clean'), 'down');
+      if (dirtyCash < this.shownCash.dirty) amountMoved(fundsEl.querySelector('.sr-cash-dirty'), 'down');
+    }
+    this.shownCash = shownCash;
 
     const card = snap.printerCard;
     this.printerCardEl.style.opacity = card && !this.isAnyModalBlockingPointer() && !this.mapOpen ? '1' : '0';
@@ -943,7 +870,7 @@ export class GameHUD {
     this.screens.update(snap);
 
     // First-time contextual control tooltip (never overlaps modals/map/screens)
-    const tipBlocked = this.helpVisible || this.phoneOpen || this.mapOpen || Boolean(snap.screen) || !snap.localAgent.alive || Boolean(snap.critical) || Boolean(snap.contextPrompt?.startsWith('PLACEMENT MODE:'));
+    const tipBlocked = this.phoneOpen || this.mapOpen || Boolean(snap.screen) || !snap.localAgent.alive || timer !== null || Boolean(snap.critical) || Boolean(snap.contextPrompt?.startsWith('PLACEMENT MODE:'));
     const nowSec = Math.max(0, (now - this.hudStartMs) / 1000);
     const tip = this.tooltips.update(snap, nowSec, tipBlocked);
     const tipSig = tip ? tip.id : '';
@@ -1061,8 +988,9 @@ export class GameHUD {
     // Clamp onto an inset rectangle that keeps clear of the compact compass and bottom bars
     const left = 36;
     const right = W - 36;
-    const top = 66;
-    const bottom = H - 108;
+    const z = currentInterfaceScale();
+    const top = 66 * z;
+    const bottom = H - 108 * z;
     const cx = W / 2;
     const cy = (top + bottom) / 2;
     const dx = nx * (W / 2);
@@ -1134,16 +1062,16 @@ export class GameHUD {
       .sr-cardinal b { font-size: 11.5px; }
       .sr-district { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--hh-ink); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; font-size: 10.5px; }
       .sr-heat-wrap { flex: 0 0 auto; display: flex; align-items: center; gap: 2px; }
-      .sr-heat-lbl { font: 700 9.5px/1 var(--hh-ui); letter-spacing: 0.08em; color: var(--hh-gold); margin-right: 2px; padding: 1px 3px; border-radius: 2px; }
+      .sr-heat-lbl { font: 700 10px/1 var(--hh-ui); letter-spacing: 0.08em; color: var(--hh-gold); margin-right: 2px; padding: 1px 3px; border-radius: 2px; }
       .sr-heat-hot .sr-heat-lbl { color: var(--hh-red); }
       .sr-heat-pip { width: 6px; height: 8px; border-radius: 1px; border: 1px solid var(--pip); opacity: 0.35; }
       .sr-heat-on { background: var(--pip); opacity: 1; }
-      .sr-zone { flex: 0 0 auto; font: 700 9.5px/1 var(--hh-ui); letter-spacing: 0.08em; padding: 2px 5px; border-radius: 2px; }
+      .sr-zone { flex: 0 0 auto; font: 700 10px/1 var(--hh-ui); letter-spacing: 0.08em; padding: 2px 5px; border-radius: 2px; }
       .sr-zone-safe { background: rgba(82, 240, 176, 0.2); color: var(--hh-mint); border: 1px solid rgba(82, 240, 176, 0.45); }
       .sr-heat-flash .sr-heat-lbl { background: var(--hh-red); color: #fff; }
       .sr-tape { position: relative; height: 12px; border-top: 1px solid rgba(255,255,255,0.08); overflow: hidden; }
       .sr-tape-tick { position: absolute; bottom: 0; width: 1px; height: 3px; background: rgba(243,245,250,0.32); }
-      .sr-tape-lbl { position: absolute; top: 1px; transform: translateX(-50%); font: 600 9.5px/1 var(--hh-ui); color: rgba(243,245,250,0.68); letter-spacing: 0.04em; }
+      .sr-tape-lbl { position: absolute; top: 1px; transform: translateX(-50%); font: 600 10px/1 var(--hh-ui); color: rgba(243,245,250,0.68); letter-spacing: 0.04em; }
       .sr-tape-major { color: var(--hh-ink); font-weight: 700; }
       .sr-tape-center { position: absolute; left: 50%; bottom: 0; width: 0; height: 0; margin-left: -3px; border-left: 3px solid transparent; border-right: 3px solid transparent; border-bottom: 3px solid var(--hh-gold); }
       .sr-tape-obj { position: absolute; top: 0; height: 12px; margin-left: -5px; color: var(--hh-gold); }
@@ -1163,10 +1091,10 @@ export class GameHUD {
       .sr-edge-pin.sr-edge-pulse .sr-edge-arrow { animation: sr-pin-pop 0.55s ease-in-out infinite; }
       @keyframes sr-pin-pop { 50% { transform: scale(1.14); } }
       .sr-edge-name { color: var(--hh-gold); text-transform: uppercase; }
-      .sr-edge-arrow { display: block; width: 26px; height: 26px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.65)); animation: sr-pulse 1.2s ease-in-out infinite; }
-      .sr-edge-pin .sr-edge-arrow { width: 32px; height: 32px; }
+      .sr-edge-arrow { display: block; width: calc(26px * var(--hh-scale, 1)); height: calc(26px * var(--hh-scale, 1)); filter: drop-shadow(0 2px 4px rgba(0,0,0,0.65)); animation: sr-pulse 1.2s ease-in-out infinite; }
+      .sr-edge-pin .sr-edge-arrow { width: calc(32px * var(--hh-scale, 1)); height: calc(32px * var(--hh-scale, 1)); }
       .sr-edge-arrow svg { display: block; width: 100%; height: 100%; }
-      .sr-edge-dist { white-space: nowrap; font: 700 11px/1 var(--hh-ui); letter-spacing: 0.04em; color: #fff; background: rgba(12,14,20,0.72); border: 1px solid rgba(255,255,255,0.16); border-radius: 3px; padding: 2px 5px; }
+      .sr-edge-dist { white-space: nowrap; zoom: var(--hh-scale, 1); font: 700 11px/1 var(--hh-ui); letter-spacing: 0.04em; color: #fff; background: rgba(12,14,20,0.72); border: 1px solid rgba(255,255,255,0.16); border-radius: 3px; padding: 2px 5px; }
       @keyframes sr-pulse { 50% { opacity: 0.65; } }
 
       .sr-top-left { position: absolute; top: 10px; left: 12px; width: min(268px, 23vw); pointer-events: none; }
@@ -1213,19 +1141,19 @@ export class GameHUD {
       .sr-bottom-left { bottom: 12px; left: 12px; width: min(332px, 28vw); padding: 5px 7px; transition: opacity 0.2s, transform 0.2s; }
       .sr-bottom-left.sr-drive-hide { opacity: 0; transform: translateY(8px); pointer-events: none; }
       .sr-hands-meta { display: flex; align-items: center; gap: 5px; margin-bottom: 4px; white-space: nowrap; overflow: hidden; }
-      .sr-mask-chip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px; border-radius: 3px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14); color: var(--hh-dim); font: 700 9.5px/1.2 var(--hh-ui); letter-spacing: 0.06em; }
-      .sr-mask-chip kbd { min-width: 13px; padding: 0 3px; font-size: 9px; margin: 0; }
+      .sr-mask-chip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px; border-radius: 3px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14); color: var(--hh-dim); font: 700 10px/1.2 var(--hh-ui); letter-spacing: 0.06em; }
+      .sr-mask-chip kbd { min-width: 13px; padding: 0 3px; font-size: 10px; margin: 0; }
       .sr-mask-on { background: rgba(255, 90, 110, 0.28); border-color: rgba(255, 90, 110, 0.65); color: #fff; }
       .sr-belt { display: flex; gap: 3px; overflow: hidden; }
-      .sr-belt-chip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 4px; border-radius: 2px; background: rgba(255,255,255,0.08); color: var(--hh-dim); font: 700 9px/1.2 var(--hh-ui); letter-spacing: 0.05em; }
+      .sr-belt-chip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 4px; border-radius: 2px; background: rgba(255,255,255,0.08); color: var(--hh-dim); font: 700 10px/1.2 var(--hh-ui); letter-spacing: 0.05em; }
       .sr-belt-ico { width: 10px; height: 10px; flex: 0 0 10px; opacity: 0.85; }
-      .sr-catch { margin-left: auto; font: 600 9.5px/1.2 var(--hh-ui); color: var(--hh-mint); }
+      .sr-catch { margin-left: auto; font: 600 10px/1.2 var(--hh-ui); color: var(--hh-mint); }
       .sr-slots { display: flex; gap: 4px; }
       .sr-slot { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; padding: 3px 5px; border-radius: 3px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); font-size: 10.5px; color: var(--hh-ink); }
       .sr-slot-label { line-height: 1.15; white-space: normal; overflow-wrap: break-word; }
       .sr-slot-empty { color: rgba(243,245,250,0.45); border-style: dashed; background: transparent; }
       .sr-slot-active { flex: 1.2; border-color: rgba(255,210,63,0.75); background: rgba(255,210,63,0.12); color: #fff4c4; font-weight: 600; }
-      .sr-slot-num { flex: 0 0 13px; height: 13px; display: inline-flex; align-items: center; justify-content: center; border-radius: 2px; background: rgba(255,255,255,0.12); color: var(--hh-ink); font: 700 9.5px/1 var(--hh-ui); }
+      .sr-slot-num { flex: 0 0 13px; height: 13px; display: inline-flex; align-items: center; justify-content: center; border-radius: 2px; background: rgba(255,255,255,0.12); color: var(--hh-ink); font: 700 10px/1 var(--hh-ui); }
       .sr-slot-active .sr-slot-num { background: var(--hh-gold); color: #161820; }
 
       .sr-gps-corner {
@@ -1257,7 +1185,7 @@ export class GameHUD {
       .sr-fill-green { background: var(--hh-mint); }
       .sr-fill-red { background: var(--hh-red); }
 
-      .sr-tag-gold { font: 700 9.5px/1 var(--hh-ui); padding: 2px 4px; border-radius: 2px; background: rgba(255,210,63,0.9); color: #161820; letter-spacing: 0.05em; }
+      .sr-tag-gold { font: 700 10px/1 var(--hh-ui); padding: 2px 4px; border-radius: 2px; background: rgba(255,210,63,0.9); color: #161820; letter-spacing: 0.05em; }
       .sr-tag-mint { font: 700 10px/1 var(--hh-ui); padding: 2px 6px; border-radius: 3px; background: rgba(82,240,176,0.22); border: 1px solid rgba(82,240,176,0.5); color: var(--hh-mint); letter-spacing: 0.05em; }
       .sr-tag-neutral { font: 700 10px/1 var(--hh-ui); padding: 2px 6px; border-radius: 3px; background: rgba(12,14,20,0.68); border: 1px solid var(--hh-hairline); color: var(--hh-ink); letter-spacing: 0.05em; }
       .sr-stall { animation: sr-stall-blink 0.5s steps(1) infinite; } @keyframes sr-stall-blink { 50% { opacity: 0.25; } }
@@ -1266,8 +1194,8 @@ export class GameHUD {
       .sr-keyhints { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 11px; align-items: center; white-space: nowrap; padding: 4px 10px; background: var(--hh-panel); backdrop-filter: var(--hh-blur); border: 1px solid var(--hh-hairline); border-radius: 4px; font: 600 10.5px/1 var(--hh-ui); letter-spacing: 0.05em; color: var(--hh-ink); opacity: 0.82; transition: opacity 0.4s; }
       .sr-keyhints .sr-btn { pointer-events: auto; }
       .sr-keyhints.sr-hide-hints { display: none; }
-      .sr-keyhints.sr-keyhints-faded:not(.sr-keyhints-help) { opacity: 0.65; gap: 0; padding: 3px 7px; }
-      .sr-keyhints.sr-keyhints-faded:not(.sr-keyhints-help) > :not(.sr-hint-help) { display: none; }
+      .sr-keyhints.sr-keyhints-faded { opacity: 0.65; gap: 0; padding: 3px 7px; }
+      .sr-keyhints.sr-keyhints-faded > :not(.sr-hint-help) { display: none; }
       .sr-hint { display: inline-flex; align-items: center; gap: 2px; text-transform: uppercase; }
 
       .sr-prompt { position: absolute; bottom: 54px; display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 4px 2px; width: max-content; left: 50%; transform: translateX(-50%); max-width: min(640px, calc(100vw - 260px)); box-sizing: border-box; text-align: center; background: rgba(12,14,20,0.72); backdrop-filter: var(--hh-blur); border: 1px solid rgba(255,255,255,0.16); border-radius: 4px; color: #f8fafc; padding: 5px 11px; font: 600 12px/1.2 var(--hh-ui); transition: opacity 0.15s; box-shadow: 0 2px 10px rgba(0,0,0,0.3); pointer-events: none; }
@@ -1280,7 +1208,7 @@ export class GameHUD {
 
       .sr-printer-card { position: absolute; top: 48%; left: calc(50% + 120px); width: 224px; background: var(--hh-panel); backdrop-filter: var(--hh-blur); border: 1px solid var(--hh-hairline); border-radius: 4px; padding: 6px 9px; transition: opacity 0.15s; box-shadow: 0 2px 10px rgba(0,0,0,0.28); pointer-events: none; }
       .sr-prn-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; font: 700 10.5px/1 var(--hh-ui); color: var(--hh-ink); text-transform: uppercase; letter-spacing: 0.05em; }
-      .sr-prn-state { font: 700 9.5px/1 var(--hh-ui); white-space: nowrap; }
+      .sr-prn-state { font: 700 10px/1 var(--hh-ui); white-space: nowrap; }
       .sr-prn-on { color: var(--hh-mint); } .sr-prn-wait { color: var(--hh-gold); } .sr-prn-off { color: var(--hh-red); }
       .sr-prn-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding-top: 4px; font: 600 10px/1.1 var(--hh-ui); color: var(--hh-dim); white-space: nowrap; }
       .sr-prn-cash { font-size: 11px; color: var(--hh-gold); font-weight: 700; }
@@ -1298,53 +1226,32 @@ export class GameHUD {
         .sr-keyhints { left: 306px; right: 206px; transform: none; justify-content: center; gap: 6px; }
       }
 
-      /* Modals & buttons keep the 1986 hardware / Field Manual look */
-      .sr-btn { background: #2d2246; color: #f3e8ff; border: 1px solid #05020a; border-radius: 0; padding: 5px 8px; font: 700 11.5px/1.1 var(--hh-label); letter-spacing: 0.05em; cursor: pointer; box-shadow: inset 1px 1px 0 rgba(255,255,255,0.18), inset -1px -1px 0 rgba(0,0,0,0.5); }
-      .sr-btn:hover { background: #4a3672; }
-      .sr-btn-active { background: #ffd23f; color: #1c1030; }
-      .sr-btn-sm { padding: 4px 7px; font-size: 11px; }
+      /* Modals & buttons are the Burner Phone's plastic and LCD, like every menu (ADR-026) */
+      .sr-btn { background: #363649; color: #f2eff7; border: 0; border-radius: 7px; padding: 7px 11px; font: 700 12.5px/1.1 var(--hh-label); letter-spacing: 0.04em; cursor: pointer; box-shadow: inset 0 1px #6b697c, 0 2px #11111b; }
+      .sr-btn:hover:not(:disabled) { filter: brightness(1.16); }
+      .sr-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+      .sr-btn:disabled { background: #252530; color: #9c99ad; cursor: not-allowed; box-shadow: inset 0 0 0 1px #3c3a4b; }
+      .sr-btn-active { background: #66efd0; color: #141529; }
+      .sr-btn-sm { min-height: 28px; padding: 6px 10px; font-size: 12px; }
       .sr-btn-gold { background: #ffd23f; color: #1c1030; }
       .sr-store-alarm { position: absolute; top: 116px; left: 50%; transform: translateX(-50%); display: none; align-items: baseline; gap: 12px; background: #8f1712; border-left: 5px solid #ffd166; color: #fff3dd; padding: 5px 16px; font: 800 15px/1 var(--hh-label); letter-spacing: 0.08em; box-shadow: 4px 4px 0 rgba(5,2,10,0.55); }
       .sr-store-alarm b { font-size: 30px; min-width: 1.2em; text-align: center; font-variant-numeric: tabular-nums; }
       .sr-hurt { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 45%, rgba(190,20,16,0.55) 100%); }
       .sr-hurt i { position: absolute; left: calc(50% - 60px); top: calc(50% - 170px); width: 120px; height: 340px; }
       .sr-hurt i::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 44px; background: #ff2a1c; clip-path: polygon(50% 0, 100% 100%, 50% 55%, 0 100%); }
-      .sr-modal { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: auto; background: rgba(17, 10, 31, 0.97); border: 1px solid #05020a; border-top: 4px solid var(--hh-gold); border-radius: 0; padding: 14px 16px; box-shadow: 6px 6px 0 rgba(5,2,10,0.6), 0 0 0 100vmax rgba(0,0,0,0.45); font-family: var(--hh-label); }
+      .sr-modal { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: auto; background: linear-gradient(#183238, #0b1924); border: 9px solid #363441; border-radius: 22px; padding: 14px 16px; box-shadow: inset 0 0 0 2px #13131b, 0 2px #777587, 0 18px 40px #06021499, 0 0 0 100vmax rgba(0,0,0,0.45); font-family: var(--hh-label); }
       .sr-kbd-big { font-size: 15px !important; min-width: 24px !important; padding: 3px 7px 4px !important; margin-right: 6px !important; }
       @media (max-width: 960px) {
         .sr-radio { left: 14px !important; top: auto !important; bottom: 128px; transform: none !important; max-width: calc(100vw - 48px - max(112px, 17vw)); box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
-        .sr-modal.sr-help { width: min(760px, 96vw); max-height: 95vh; overflow: auto; z-index: 3; }
       }
-      @media (max-width: 760px) {
-        .sr-help-cards { grid-template-columns: 1fr !important; }
-      }
-      .sr-modal-head { display: flex; justify-content: space-between; align-items: center; font: 700 13px/1.2 var(--hh-label); color: var(--hh-gold); margin-bottom: 6px; letter-spacing: 0.1em; }
-      .sr-help { width: min(880px, 95vw); max-height: calc(100vh - 20px); overflow-y: auto; padding: 11px 15px; }
-      .sr-help-title { display: inline-flex; align-items: center; gap: 8px; }
-      .sr-help-tag { font: 700 9.5px/1 var(--hh-label); letter-spacing: 0.14em; color: #161820; background: var(--hh-gold); padding: 2px 5px; }
-      .sr-help-gfx { display: flex; align-items: center; gap: 8px; padding: 5px 9px; margin-bottom: 7px; background: rgba(255,255,255,0.05); border-left: 3px solid var(--hh-cyan); }
-      .sr-help-gfx-lbl { font: 700 10.5px/1 var(--hh-label); letter-spacing: 0.12em; color: #ddd2ea; }
-      .sr-help-gfx-btns { display: flex; gap: 4px; }
-      .sr-help-gfx-meta { margin-left: auto; font: 700 10.5px/1 var(--hh-label); letter-spacing: 0.08em; color: var(--hh-cyan); white-space: nowrap; }
-      .sr-help-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-      .sr-help-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-      .sr-help-card { background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.09); border-top: 2px solid var(--card-accent, var(--hh-gold)); padding: 6px 10px; }
-      .sr-help-card-title { font: 700 10px/1 var(--hh-label); letter-spacing: 0.15em; color: var(--card-accent, var(--hh-gold)); margin-bottom: 4px; }
-      .sr-help-sub { font: 700 9.5px/1 var(--hh-label); letter-spacing: 0.13em; color: rgba(255,255,255,0.62); margin: 6px 0 3px; padding-top: 4px; border-top: 1px solid rgba(255,255,255,0.08); }
-      .sr-help-row { display: grid; grid-template-columns: 102px 1fr; align-items: center; gap: 8px; padding: 1.5px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
-      .sr-help-row:last-child { border-bottom: 0; }
-      .sr-help-keys { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
-      .sr-help-kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 19px; padding: 1px 4.5px; font: 700 9.5px/1.1 var(--hh-ui); color: #fff4cc; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.24); border-bottom: 2px solid rgba(0,0,0,0.55); border-radius: 2px; white-space: nowrap; }
-      .sr-help-does { font: 500 11px/1.2 var(--hh-ui); color: #f5eefb; }
-      .sr-help-tip { margin-top: 7px; padding: 6px 10px; background: rgba(255,210,63,0.08); border-left: 3px solid var(--hh-gold); font: 500 11px/1.3 var(--hh-ui); color: #fde68a; }
-      .sr-help-tip b { color: var(--hh-gold); letter-spacing: 0.08em; }
-      .sr-tip-toast { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); pointer-events: auto; display: none; align-items: center; gap: 9px; max-width: min(460px, 90vw); padding: 6px 10px 6px 9px; background: rgba(17,10,31,0.94); border: 1px solid rgba(255,255,255,0.14); border-left: 3px solid var(--hh-cyan); box-shadow: 4px 4px 0 rgba(5,2,10,0.5); z-index: 2; }
+      .sr-modal-head { display: flex; justify-content: space-between; align-items: center; font: 700 15px/1.2 var(--hh-label); color: #66efd0; margin-bottom: 8px; letter-spacing: 0.06em; }
+      .sr-tip-toast { position: absolute; top: 106px; /* under the banner and the radio, which can show at the same time */ left: 50%; transform: translateX(-50%); pointer-events: auto; display: none; align-items: center; gap: 9px; max-width: min(460px, 90vw); padding: 6px 10px 6px 9px; background: #14313af2; border-left: 4px solid #66efd0; border-radius: 4px 9px 9px 4px; box-shadow: 0 6px 16px rgba(5,2,10,0.45); z-index: 2; }
       .sr-tip-keys { display: flex; gap: 3px; flex: 0 0 auto; }
-      .sr-tip-kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; padding: 3px 6px; font: 700 11px/1 var(--hh-ui); color: #161820; background: var(--hh-gold); border: 1px solid #05020a; border-radius: 2px; white-space: nowrap; }
+      .sr-hud .sr-tip-kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; padding: 3px 6px; font: 700 11px/1 var(--hh-ui); color: #141529; background: #66efd0; border: 0; border-radius: 4px; box-shadow: 0 2px #0b1924; white-space: nowrap; }
       .sr-tip-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
       .sr-tip-body b { font: 700 11.5px/1.15 var(--hh-label); letter-spacing: 0.06em; color: #fdf3e7; }
       .sr-tip-body small { font: 500 11px/1.2 var(--hh-ui); color: rgba(245,238,251,0.82); }
-      .sr-tip-close { flex: 0 0 auto; width: 20px; height: 20px; margin-left: 2px; border: 0; background: rgba(255,255,255,0.08); color: #fdf3e7; font: 700 14px/1 sans-serif; cursor: pointer; }
+      .sr-tip-close { flex: 0 0 auto; width: 26px; height: 26px; margin-left: 2px; border: 0; border-radius: 6px; background: rgba(255,255,255,0.1); color: #ebfffa; font: 700 14px/1 sans-serif; cursor: pointer; }
       .sr-tip-close:hover { background: rgba(255,255,255,0.2); }
       .sr-debug-bar { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); pointer-events: auto; display: flex; align-items: center; gap: 6px; background: rgba(15, 20, 26, 0.92); border: 1px solid #26b5c4; padding: 6px 10px; }
       .sr-dbg-label { font-size: 10px; font-weight: 800; color: #67e8f9; }

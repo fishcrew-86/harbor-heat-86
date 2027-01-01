@@ -124,6 +124,8 @@ import { reloadAndTake, type BayTab } from './net/bayTabs';
 import type { CrewLink } from './net/crewLink';
 import { JoinScreen } from './render/joinScreen';
 import { PauseMenu, type SettingRow } from './render/pauseMenu';
+import { applyInterfaceScale, INTERFACE_SIZES } from './render/interfaceScale';
+import { setMenuFeel } from './render/menuFeel';
 import { TextToast } from './render/textToast';
 import { GameSimulation } from './sim/simulation';
 import { createCameraCollisionWorld } from './render/cameraCollision';
@@ -150,7 +152,7 @@ import { createShadowSync, shouldUpdateShadowMap } from './render/shadowSync';
 
 export { receiveCareer } from './modes/economy';
 
-export type HudPanelId = 'pause' | 'settings' | 'controls' | 'phone' | 'screen' | 'map' | 'help' | 'debug' | 'chat' | 'calls';
+export type HudPanelId = 'pause' | 'settings' | 'controls' | 'phone' | 'screen' | 'map' | 'debug' | 'chat' | 'calls';
 
 declare global {
   interface Window {
@@ -536,7 +538,6 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       onCancelJob: kind => sim.cancelJob(kind),
       onTexts: action => (action === 'read' ? readTexts : stopTexts)(sim.career),
       onScreen: (action, key) => sim.screens.act(action, key),
-      onSetQuality: (id) => applyQuality(id, true),
     },
     showDebug
   );
@@ -579,12 +580,6 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     postFx.setQuality(preset);
     lighting.applyQuality(preset);
     interiorLights?.setBudget(preset.pointLights, preset.spotLights);
-    const sourceTag = persist
-      ? 'SAVED'
-      : initialQuality.source === 'auto'
-        ? 'AUTO'
-        : initialQuality.source.toUpperCase();
-    hud.setGraphicsQuality(id, sourceTag);
     updateLighting();
     if (mounted) void shaderWarmup.warmupScene();
     if (paused) renderOnce();
@@ -649,22 +644,36 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   let started = !join;
   const alone = () => sim.roomSync.peers.size === 0;
   const settings = loadSettings();
-  const change = (edit: () => void) => {
-    edit();
+  const resizeInterface = () => {
+    applyInterfaceScale(settings.interfaceSize);
+    hud.fitMenus();
+  };
+  const applySettings = () => {
     setMasterVolume(settings.muted ? 0 : settings.volume);
     cameraRig.shakeIntensity = settings.screenShake;
+    setMenuFeel({ sounds: settings.menuSounds, motion: settings.menuMotion, play: playGameSfx });
+    resizeInterface();
+  };
+  const change = (edit: () => void) => {
+    edit();
+    applySettings();
     saveSettings(settings);
   };
-  setMasterVolume(settings.muted ? 0 : settings.volume);
-  cameraRig.shakeIntensity = settings.screenShake;
+  applySettings();
   const percent = (v: number) => `${Math.round(v * 100)}%`;
   const onOff = [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }];
+  let fpsEma = 60;
   const settingRows: SettingRow[] = [
     { section: 'Sound', label: 'Sound', kind: 'choice', options: onOff, get: () => (settings.muted ? 'off' : 'on'), set: (v) => change(() => { settings.muted = v === 'off'; }) },
     { section: 'Sound', label: 'Volume', kind: 'range', min: 0, max: 1, step: 0.05, show: percent, get: () => settings.volume, set: (v) => change(() => { settings.volume = v; }) },
+    { section: 'Sound', label: 'Menu sounds', kind: 'choice', options: onOff, get: () => (settings.menuSounds ? 'on' : 'off'), set: (v) => change(() => { settings.menuSounds = v === 'on'; }) },
     { section: 'Mouse', label: 'Speed', kind: 'range', min: -1, max: 1, step: 0.1, show: (v) => percent(MOUSE_SPEED.max ** v), get: () => Math.log(settings.mouseSpeed) / Math.log(MOUSE_SPEED.max), set: (v) => change(() => { settings.mouseSpeed = MOUSE_SPEED.max ** v; }) },
     { section: 'Mouse', label: 'Invert mouse up/down', note: 'Also flips the nose when you fly with the mouse', kind: 'choice', options: onOff, get: () => (settings.invertY ? 'on' : 'off'), set: (v) => change(() => { settings.invertY = v === 'on'; }) },
     { section: 'Camera', label: 'Screen shake', kind: 'range', min: 0, max: 1, step: 0.1, show: percent, get: () => settings.screenShake, set: (v) => change(() => { settings.screenShake = v; }) },
+    { section: 'Picture', label: 'Graphics', get note() { return `${Math.round(fpsEma)} frames a second right now`; }, kind: 'choice', options: [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }], get: () => activeQuality, set: (v) => applyQuality(v as QualityPresetId, true) },
+    // steps, not a slider: the slider would change size under the mouse that drags it
+    { section: 'Picture', label: 'Text and menus', kind: 'choice', options: INTERFACE_SIZES, get: () => String(settings.interfaceSize), set: (v) => change(() => { settings.interfaceSize = Number(v); }) },
+    { section: 'Picture', label: 'Menu motion', note: 'Off: menus fade in and nothing slides or bounces', kind: 'choice', options: onOff, get: () => (settings.menuMotion ? 'on' : 'off'), set: (v) => change(() => { settings.menuMotion = v === 'on'; }) },
     { section: 'Picture', label: 'Full screen', kind: 'choice', options: onOff, get: () => (document.fullscreenElement ? 'on' : 'off'), set: (v) => { if ((v === 'on') !== Boolean(document.fullscreenElement)) toggleFullscreen(); } },
   ];
   const pauseMenu = new PauseMenu(container, {
@@ -687,11 +696,11 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     if (!menuOpen() && !gps.open) grabMouse();
   });
   const menuOpen = () => inventory.open || !started || pauseMenu.isOpen || hud.isAnyModalBlockingPointer();
-  const openPauseMenu = () => {
+  const openPauseMenu = (page?: 'controls') => {
     keys.clear();
     edgePress.clear();
     mouseLookX = mouseLookY = 0;
-    pauseMenu.open();
+    pauseMenu.open(page);
     releaseMouse();
     updateCaptureHint();
   };
@@ -844,7 +853,6 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         releaseMouse();
         hud.togglePhone(false);
         sim.screens.close();
-        hud.toggleHelp(false);
         gps.toggleOverlay(true);
       } else {
         gps.toggleOverlay(false);
@@ -882,16 +890,21 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       edgePress.add(code);
       const inMenu = hud.isAnyModalBlockingPointer(); // these two act on the game behind it
       if (code === 'KeyC' && !inMenu) cameraRig.togglePlayMode();
-      if (code === 'KeyH') hud.toggleHelp();
+      if (code === 'KeyH') {
+        hud.togglePhone(false);
+        sim.screens.close();
+        hud.markControlTipSeen('help');
+        openPauseMenu('controls');
+        return;
+      }
       if (code === 'KeyV' && showDebug) hud.toggleDebugBar();
       if (code === 'KeyP') hud.togglePhone();
       if (code === 'KeyB' && !inMenu) sim.hideoutTogglePlacementMode();
       if (code === 'BracketLeft' || code === 'BracketRight') sim.cyclePlacement(code === 'BracketRight' ? 1 : -1);
       if (code === 'Escape') {
         // Esc closes what is open first; with nothing open it is the menu
-        if (sim.placementPreview?.active || hud.isHelpOpen()) {
+        if (sim.placementPreview?.active) {
           sim.hideoutCancelPlacement();
-          hud.toggleHelp(false);
         } else {
           if (!e.repeat) openPauseMenu();
           return;
@@ -993,6 +1006,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     renderer.setSize(w, h);
     postFx.setSize(w, h);
     cameraRig.setAspect(w / h);
+    resizeInterface();
   };
   window.addEventListener('resize', onResize);
 
@@ -1824,7 +1838,6 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       hud.togglePhone(panel === 'phone');
       if (panel !== 'screen') sim.screens.close();
       gps.toggleOverlay(panel === 'map');
-      if (hud.isHelpOpen() !== (panel === 'help')) hud.toggleHelp();
       if (hud.isDebugBarOpen() !== (panel === 'debug')) hud.toggleDebugBar();
       if (panel === 'chat') crewHud.open();
       else crewHud.close();
@@ -1852,7 +1865,6 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   let agentHarness: AgentHarness | null = null;
   let lastTime = 0;
   let accumulator = 0;
-  let fpsEma = 60;
   const FIXED_DT = 1 / 60;
 
   const frame = (now: number) => {
@@ -1861,8 +1873,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const frameDt = Math.min(0.05, Math.max(0, rawDtMs / 1000));
     lastTime = now;
     fpsEma = fpsEma * 0.9 + (1000 / Math.max(1, rawDtMs)) * 0.1;
-    hud.setFps(Math.round(fpsEma));
-    const prof = profilingFrames;
+      const prof = profilingFrames;
     const cpuStart = performance.now();
     renderer.info.reset();
     accumulator += frameDt;

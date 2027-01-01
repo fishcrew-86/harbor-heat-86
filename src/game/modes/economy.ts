@@ -344,6 +344,10 @@ export function migrateCareerForCity(state: CareerEconomyState, city: CityConfig
   }
 }
 
+/** How far your money is from a price, as "$1,200 Clean Cash short", or undefined when it is enough */
+export const shortBy = (have: number, price: number, kind = 'Clean Cash'): string | undefined =>
+  have < price ? `$${Math.ceil(price - have).toLocaleString('en-US')}${kind && ` ${kind}`} short` : undefined;
+
 /** Clean Cash you can spend: the Bank plus your Wallet. */
 export function cleanFunds(state: CareerEconomyState): number {
   return (bankFrozen(state) ? 0 : state.bankCash) + state.cleanCash;

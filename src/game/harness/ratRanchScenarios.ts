@@ -60,7 +60,7 @@ export const ratRanchScenarios: { name: string; run: (h: AgentHarness) => void }
       expect(h.observe().prompt === '[E] Rat Pen · needs feed', `prompt: ${h.observe().prompt}`);
       h.press('interact');
       expect(screen(h)?.id === 'rat_pen' && screen(h)?.ref === placed.id, '[E] opens the pen');
-      expect(screen(h)?.main?.blocked === 'Not enough Clean Cash', 'feed costs Clean Cash');
+      expect(screen(h)?.main?.blocked === '$60 Clean Cash short', 'feed costs Clean Cash');
       h.wait(0.4);
       h.press('interact');
       expect(pen(h).ratPen!.feedSec === 0 && money(h) === 0, 'no cash, no feed');

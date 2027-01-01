@@ -1,0 +1,30 @@
+/* How menus come in (menuFeel.ts has the rest). Each starts when its menu is shown, never when it redraws, and only on the way in. */
+:root { --hh-spring: linear(0, 0.21 8%, 0.62 22%, 0.88 35%, 1.01 48%, 1.035 60%, 1.02 75%, 1); }
+.sr-modal.sr-phone-modal { animation: hh-rise 260ms var(--hh-spring), hh-show 90ms ease-out; }
+.sr-modal.is-screen, .sr-modal.sr-help, .sr-gps-overlay[open], .fs-panel-in { animation: hh-grow 170ms var(--hh-spring), hh-show 80ms ease-out; }
+.sr-tip-toast { animation: hh-drop 200ms var(--hh-spring), hh-show 100ms ease-out; }
+@keyframes hh-rise { from { translate: 0 46px; } }
+@keyframes hh-grow { from { scale: 0.96; } }
+@keyframes hh-drop { from { translate: 0 -10px; } }
+@keyframes hh-show { from { opacity: 0; } }
+
+/* Every plastic button goes down when pressed, as the item screens' already did */
+.sr-phone-modal button, .fs-panel button, .sr-btn { transition: translate 90ms ease-out, filter 90ms ease-out; }
+.sr-phone-modal button:active, .fs-panel button:active, .sr-btn:active { translate: 0 2px; transition-duration: 0ms; }
+.bp-grid button span { transition: scale 110ms ease-out; }
+.bp-grid button:hover span, .bp-grid button:focus-visible span { scale: 1.06; }
+.bp-grid button:active span { scale: 0.94; }
+
+/* Settings > Menu motion off, or the system asks for less: things fade and nothing travels or pulses */
+.hh-still .sr-modal, .hh-still .sr-gps-overlay[open], .hh-still .fs-panel-in, .hh-still .sr-tip-toast { animation: hh-show 100ms ease-out !important; }
+.hh-still .sr-edge-arrow, .hh-still .fs-toast, .hh-still .fs-glint { animation: none !important; }
+.hh-still .bp-grid button span, .hh-still button:active { scale: none !important; translate: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .sr-modal, .sr-gps-overlay[open], .fs-panel-in, .sr-tip-toast { animation: hh-show 100ms ease-out !important; }
+  .sr-edge-arrow { animation: none !important; }
+  .bp-grid button span, .sr-hud button:active, .fs-panel button:active { scale: none !important; translate: none !important; }
+}
+
+/* One size for every screen (interfaceScale.ts) */
+.sr-compass, .sr-compass-alerts, .sr-banner, .sr-top-left, .sr-top-right, .sr-bottom-left, .sr-gps-corner, .sr-keyhints, .sr-prompt,
+.sr-printer-card, .sr-tip-toast, .sr-store-alarm, .sr-radio, .sr-phone-modal, .fs-panel, .cc-box, .cc-calls { zoom: var(--hh-scale, 1); }
