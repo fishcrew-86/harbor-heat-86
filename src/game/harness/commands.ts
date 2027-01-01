@@ -20,7 +20,7 @@ export type HarnessCommand =
   | { cmd: 'menu'; action: MenuAction }
   | { cmd: 'screen'; action: string; key?: string }
   | { cmd: 'reset'; seed?: number }
-  | { cmd: 'friend'; say?: string; ping?: string; bay?: number; ahead?: number; pingAhead?: number; side?: number }
+  | { cmd: 'friend'; say?: string; ping?: string; bay?: number; ahead?: number; pingAhead?: number; side?: number; chips?: string }
   | { cmd: 'cheat'; teleport?: { x: number; z: number; y?: number; yaw?: number }; clean?: number; dirty?: number; debt?: number; heat?: number; exposure?: number; raidAtSec?: number; crateSeed?: number; frontRaid?: { front: string; safe?: number }; giveItem?: ItemKind; giveTool?: UtilityToolId; giveVehicle?: VehicleArchetypeId; placePreview?: ItemKind; placeCivilian?: { x: number; z: number }; rollCar?: number; downedFriend?: string; injured?: CriticalCause; station?: string; cashPrompt?: string; summon?: 'police' | 'gang' | 'friend_police'; fish?: string; carHealth?: number; car?: string };
 
 export interface CommandResponse {
@@ -43,7 +43,7 @@ export const HELP = {
     menu: '{cmd:"menu", action} — phone buttons: accept_freight freight:<0-5> getaway:<job id> getaway:cancel trial:<downtown|exchange|marsh|slide> (pins the start line) trial:cancel text:accept text:decline (the street order waiting under Texts; then goto waypoint)',
     screen: '{cmd:"screen", action, key?} — a button on the open item screen (press interact at a usable item or counter opens it; interact again presses obs.screen.main; close shuts it). laptop: order <product> | route | place <id|keys> | sell <id> | stow | pack | fleet_hire <vans you have> | fleet_route <van>:<east|pier|rats|fronts|park> | fleet_find <van> | fleet_dismiss <van>. tool_locker: store/take/protect <key> | pack. key_rack: key <vehicle id> | pack. cash_stash: put | take | pack. hidden_safe: hide_item | hide_cash | take_cash | take_item <n>. bed: rest | pack. fleet_screen: job | pack. printer: collect | pick_up. front: buy | launder | repair | bumper. auto_bay: repair | bumper | exit. bank: deposit | withdraw <amount>. fence: sell. bait_shop: buy | sell [mullet|catfish|bass|butterfly] (no kind = all). precinct: pay <vehicle id>. loan_shark: pay [amount]. cracker: open [crate id]. keypad: buy',
     reset: '{cmd:"reset", seed?} — fresh career & world',
-    friend: '{cmd:"friend", say?, ping?:here|danger|ride, bay?, ahead?, pingAhead?, side?} — a pretend friend in front of you says a line or pings a spot (crew chat #760); for captures',
+    friend: '{cmd:"friend", say?, ping?:here|danger|ride, bay?, ahead?, pingAhead?, side?, chips?:"red:1:4,17:0" (spot:chip:count, in the next seat at your roulette table)} — a pretend friend in front of you says a line or pings a spot (crew chat #760); for captures',
     cheat: '{cmd:"cheat", teleport?:{x,z}, clean?, dirty?, debt?, heat?, exposure?, raidAtSec? (schedule a hideout raid at this day-clock second; 0 = now), crateSeed? (the next locked crate opened rolls this seed), frontRaid?:{front,safe?} (own that Front, put safe$ Dirty in its safe, police raid it now), giveItem?, giveTool?, giveVehicle?:coupe|sedan|van|truck|pickup|muscle|offroad|exotic, placeCivilian?:{x,z}, rollCar?:<m/s> (out of your car, which rolls at you from 12 m behind), station?:<screen id or front id> (go there and open its screen), cashPrompt?:<name>[:<step 0-4>][:dirty] (show the give-cash prompt for a pretend friend, for captures), summon?:police|gang|friend_police (park a police or gang car 10 m ahead; a gang turns hostile; friend_police: the chasing cruiser of a pretend friend), fish?:<id>:<lb> (what takes the line already in the water), carHealth?:0..1 (health of car?:<vehicle id>, or the car you are in; 0 wrecks it)} — test setup only; do not use when judging normal play',
   },
   tips: [
@@ -234,7 +234,7 @@ export function parseWords(words: string[]): HarnessCommand {
     case 'friend':
       return {
         cmd: 'friend', say: typeof flags.say === 'string' ? flags.say.replace(/_/g, ' ') : undefined, ping: typeof flags.ping === 'string' ? flags.ping : undefined,
-        bay: num(flags.bay), ahead: num(flags.ahead), pingAhead: num(flags.ping_ahead), side: num(flags.side),
+        bay: num(flags.bay), ahead: num(flags.ahead), pingAhead: num(flags.ping_ahead), side: num(flags.side), chips: typeof flags.chips === 'string' ? flags.chips : undefined,
       };
     case 'cheat': {
       const civ = typeof flags.civilian === 'string' ? flags.civilian.split(',').map(Number) : null;

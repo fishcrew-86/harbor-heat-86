@@ -878,6 +878,10 @@ export interface CareerEconomyState {
   order?: StoreOrder;
   laptopGranted?: boolean;
   maskOn?: boolean;
+  /** Dirty Cash bet at the casino on this work day, against its daily limit (#868) */
+  casinoBets?: { week: number; day: number; dirty: number };
+  /** Clean Cash won at the casino while the ball is still rolling (#868) */
+  casinoOwes?: number;
   /** Lying at 0 health (#47), so a reload is no way out of it */
   critical?: import('../sim/critical').CriticalInjury;
   /** Carrying a free loaner rod from a bait shop's rack (#811) */

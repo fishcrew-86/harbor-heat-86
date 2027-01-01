@@ -180,6 +180,8 @@ export interface PeerStateWire {
   townCars?: TownCarWire[];
   /** Putting the Mask on or taking it off, and the seconds since they started */
   maskUp?: { to: boolean; sec: number };
+  /** The roulette table they are at, their chips on it, and the ball if it is rolling */
+  roulette?: RouletteWire;
   /** Holding [E] on something with both hands, so their gun is away */
   holdingUse?: boolean;
   pickingLock?: boolean;
@@ -204,6 +206,18 @@ export interface PeerStateWire {
   sent?: number;
   echo?: Record<string, [number, number]>;
   ts?: number;
+}
+
+/**
+ * Roulette (#868). `rail`: how many chips stand in each of their stacks, sent while they sit there. Chips are [spot, which
+ * chip, how many]; a spin is its id, the pocket the ball ends in and the seconds since it was thrown.
+ */
+export interface RouletteWire {
+  table: number;
+  seat: number;
+  rail?: number[];
+  chips: [string, number, number][];
+  spin?: { id: string; pocket: string; sec: number };
 }
 
 /** One thing a player placed in their Hideout */

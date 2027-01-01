@@ -4,6 +4,7 @@ import { HARBOR_CITY } from '../data/harborCity';
 import { hasArt, type Tint } from './artModels';
 import { createRoomArt, hangCeiling, hangPrint, lineWall, mapFurniture, shade, tileFloor, type RoomArt, type WallStyle } from './landmarkArt';
 import { stillPerson } from './stillPeople';
+import { SEATS } from '../sim/roulette';
 
 /**
  * The Pierlight Casino's rooms (#660): panelled walls, carpets, ceilings, lamps, and the machines, tables and furniture
@@ -272,7 +273,13 @@ function tables(room: RoomArt, at: Props): void {
   const craps = at('craps');
   craps.art('table_craps', { dy: 0.06, fit: [3.4, 1.01, 1.6], tint: felt });
   dealer(craps.x + 0.3, craps.z - 1.2, 0);
-  for (const id of ['roulette', 'roulette_2']) at(id).art('table_roulette', { dy: 0.06, fit: [1.6, 0.96, 1.6], tint: felt });
+  // the wheel, the printed layout and the chips move, so render/rouletteRig.ts draws those
+  for (const id of ['roulette', 'roulette_2']) {
+    const t = at(id);
+    t.art('table_roulette', { dy: 0.06, fit: [2.8, 0.95, 1.4], tint: felt });
+    dealer(t.x + 0.5, t.z - 1.05, 0);
+    for (const { x, z } of SEATS) stool(t.x + x, t.z + z);
+  }
   for (const s of [-1, 1]) {
     const t = at(`poker_${s * 1.8}`);
     t.art('table_poker', { dy: 0.06, fit: [2.6, 0.96, 1.3], tint: { felt: 0x25567a } });
