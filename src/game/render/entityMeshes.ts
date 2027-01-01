@@ -910,10 +910,10 @@ export function poseOnStool(rig: AgentRig, floor: number): void {
  * buttons (`rest`, 0 to 1) while the reels turn.
  */
 export function poseAtSlots(rig: AgentRig, pull: number, rest: number): void {
-  const to = (ready: number, down: number, resting: number, k = pull) => THREE.MathUtils.lerp(THREE.MathUtils.lerp(ready, down, k), resting, rest);
-  rig.body.rotation.set(to(0.05, 0.17, 0.05), 0, 0);
-  rig.rightArm.rotation.set(to(-1.55, 0.12, -0.3), 0, to(-0.16, -0.16, 0));
-  bendElbow(rig.rightArm, to(-0.12, -1.9, -0.95, Math.sin((pull * Math.PI) / 2))); // the elbow folds first, so the hand stays on the knob
+  const to = (ready: number, down: number, resting: number) => THREE.MathUtils.lerp(THREE.MathUtils.lerp(ready, down, pull), resting, rest);
+  rig.body.rotation.set(to(0.06, 0.04, 0.05), 0, 0);
+  rig.rightArm.rotation.set(to(-0.97, 0.16, -0.3), 0, to(-0.4, -0.4, 0));
+  bendElbow(rig.rightArm, to(-1.3, -1.85, -0.95));
   rig.leftArm.rotation.set(-0.12, 0, 0);
   bendElbow(rig.leftArm, -0.25);
 }
