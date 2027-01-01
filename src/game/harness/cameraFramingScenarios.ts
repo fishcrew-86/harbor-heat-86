@@ -51,12 +51,42 @@ function poleMiss(lens: THREE.Vector3, body: { x: number; z: number }, pole: Thi
 
 export const cameraFramingScenarios: CameraFramingScenario[] = [
   {
+    name: 'camera (#938): on foot you look through your own eyes, in or out of doors, whatever view you drive with, and your eyes follow a hooked fish',
+    run: (h) => {
+      const rig = new CameraRig(16 / 9), me = walker(h, 0), base = h.sim.vehicles[0];
+      rig.setCollisionWorld(openWorld());
+      const car = { ...base, archetype: 'sedan' as const, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, speed: 0 };
+      const atEyes = (when: string) => {
+        settle(h, rig, me, 1); // at once, with no glide through the body
+        const lens = rig.camera.position;
+        expect(Math.hypot(lens.x, lens.z) < 0.01 && lens.y > 1.4 && lens.y < 1.8, `${when}, the lens is at ${lens.toArray().map((v) => v.toFixed(2))}`);
+        expect(rig.hidesLocalBody && rig.isFirstPersonInterior, `${when}, your own body is in the way`);
+      };
+      atEyes('at the start');
+      for (const view of ['chase', 'driver'] as const) {
+        rig.playMode = view;
+        for (let i = 0; i < 60; i++) rig.update({ ...me, vehicleId: car.id }, car, car, 1 / 60);
+        const back = rig.camera.position.length();
+        expect(view === 'chase' ? back > 4 && !rig.hidesLocalBody : back < 2, `driving in the ${view} view, the lens is ${back.toFixed(1)} m off`);
+        atEyes(`getting out of a car driven in the ${view} view`);
+      }
+      const dir = new THREE.Vector3(), fish = new THREE.Vector3(me.pos.x + 6, 0, me.pos.z + 8), off = (to: THREE.Vector3) => rig.camera.getWorldDirection(dir).angleTo(to.clone().sub(rig.camera.position));
+      rig.gaze = fish;
+      settle(h, rig, me);
+      expect(off(fish) < 0.02 && rig.hidesLocalBody, `the eyes are ${off(fish).toFixed(2)} rad off the fish`);
+      rig.gaze = null;
+      settle(h, rig, me);
+      expect(off(new THREE.Vector3(me.pos.x, rig.camera.position.y, me.pos.z + 10)) < 0.02, 'with the rod away, you look where you were looking');
+      atEyes('once the rod is away');
+    },
+  },
+  {
     name: 'camera: a shot kicks the view up in first person too, less than from behind and least through a scope, and it settles',
     run: (h) => {
       const kicked = (how: 'behind' | 'eyes' | 'scope') => {
         const rig = new CameraRig(16 / 9), me = walker(h, 0), dir = new THREE.Vector3();
         rig.setCollisionWorld(openWorld());
-        if (how !== 'behind') rig.playMode = 'driver';
+        rig.behindOnFoot = how === 'behind';
         if (how === 'scope') rig.viewPose = 'scope';
         const tilt = () => Math.asin(rig.camera.getWorldDirection(dir).y);
         settle(h, rig, me, 400);
@@ -78,6 +108,7 @@ export const cameraFramingScenarios: CameraFramingScenario[] = [
       const me = walker(h, 0); // facing +Z
       const plain = new CameraRig(16 / 9);
       plain.setCollisionWorld(openWorld());
+      plain.behindOnFoot = true;
       settle(h, plain, me);
       const lens = plain.camera.position.clone();
       // A pole halfway along the default sight line to the body.
@@ -88,6 +119,7 @@ export const cameraFramingScenarios: CameraFramingScenario[] = [
       const rig = new CameraRig(16 / 9);
       rig.setCollisionWorld(openWorld());
       rig.setThinOccluders([pole]);
+      rig.behindOnFoot = true;
       settle(h, rig, me);
       const after = poleMiss(rig.camera.position, me.pos, pole);
       expect(after.miss >= after.need, `the pole should pass beside the body (miss ${after.miss.toFixed(2)} m, needs ${after.need.toFixed(2)} m)`);
@@ -98,6 +130,7 @@ export const cameraFramingScenarios: CameraFramingScenario[] = [
       const knocked = new CameraRig(16 / 9);
       knocked.setCollisionWorld(openWorld());
       knocked.setThinOccluders([pole], () => true);
+      knocked.behindOnFoot = true;
       settle(h, knocked, me);
       expect(knocked.camera.position.distanceTo(lens) < 0.02, 'a knocked-over lamp should leave the lens where it was');
     },

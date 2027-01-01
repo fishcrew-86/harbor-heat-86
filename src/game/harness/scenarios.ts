@@ -4503,6 +4503,7 @@ const scenarios: Scenario[] = [
     name: 'camera: walking stays near center and aiming rides the right shoulder',
     run: (h) => {
       const rig = new CameraRig(16 / 9);
+      rig.behindOnFoot = true;
       const me = { ...h.sim.getLocalAgent(), pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, vehicleId: null, insideBuildingId: null, pitch: 0 };
       for (const yaw of [0, Math.PI, 1.1]) {
         for (const aiming of [false, true]) {
@@ -4593,6 +4594,7 @@ const scenarios: Scenario[] = [
 
       const free = new CameraRig(16 / 9);
       free.setCollisionWorld(world);
+      free.behindOnFoot = true;
       settle(free, { ...me, aiming: false }, 60);
       const normalPosition = free.camera.position.clone();
       const normalRotation = free.camera.quaternion.clone();
@@ -4615,6 +4617,7 @@ const scenarios: Scenario[] = [
       vehicles.length = 0;
       const aim = new CameraRig(16 / 9);
       aim.setCollisionWorld(world);
+      aim.behindOnFoot = true;
       settle(aim, { ...me, aiming: true }, 60);
       expect(lensRight(aim) > 0.5, `aim lens should start on the right shoulder (x ${lensRight(aim).toFixed(2)})`);
       vehicles.push(car);

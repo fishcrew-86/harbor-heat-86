@@ -690,7 +690,7 @@ async function knockdown(d: Driver, view: 'chase' | 'side' | 'low' | 'close' | '
 }
 
 /** Fishing (#556): each fish from bite to photo, answering every move the way a careful player would. View: behind, side or low. */
-async function fishing(d: Driver, view: 'behind' | 'side' | 'low', catches: string[]): Promise<string[]> {
+async function fishing(d: Driver, view: 'eyes' | 'side' | 'low', catches: string[]): Promise<string[]> {
   const log: string[] = [];
   const obs = async () => (await d.run({ cmd: 'observe' })).obs!;
   if ((await obs()).vehicle) await d.run({ cmd: 'press', button: 'enter_exit' });
@@ -698,7 +698,7 @@ async function fishing(d: Driver, view: 'behind' | 'side' | 'low', catches: stri
   await d.run({ cmd: 'cheat', teleport: { x: spot.x, z: spot.z, y: spot.y, yaw: 0 }, giveTool: 'rod' });
   await d.run({ cmd: 'press', button: 'slot_2' });
   const y = spot.y + 1.5;
-  if (view !== 'behind') await d.freeCam(view === 'side' ? [spot.x - 7, y + 0.6, spot.z + 3, spot.x, y - 0.4, spot.z + 3] : [spot.x - 1.6, y - 1.1, spot.z - 2.6, spot.x + 0.2, y, spot.z + 3]);
+  if (view !== 'eyes') await d.freeCam(view === 'side' ? [spot.x - 7, y + 0.6, spot.z + 3, spot.x, y - 0.4, spot.z + 3] : [spot.x - 1.6, y - 1.1, spot.z - 2.6, spot.x + 0.2, y, spot.z + 3]);
   await d.wait(0.6);
   for (const fish of catches) {
     await d.caption(`Fishing: ${fish.split(':')[0]}`);
@@ -785,17 +785,16 @@ async function crews(d: Driver): Promise<string[]> {
   return log;
 }
 
-/** Masking up (#545). Long: record one view at a time with maskup-street, -front, -first, -switch or -home. */
+/** Masking up (#545). Long: record one view at a time with maskup-front, -first or -home. */
 async function maskup(d: Driver, only?: string): Promise<string[]> {
   const STILLS = [1, 2.2, 2.4, 2.55, 2.7, 2.8, 2.9, 3, 3.1, 3.2];
-  const pull = async (name: string, throttle = 0, during?: (t: number) => Promise<void>) => {
+  const pull = async (name: string) => {
     d.rec(true);
     await d.wait(0.5);
     let shot = 0;
     for (let t = 0; t < 3.24; t += d.slice) {
-      await d.run({ cmd: 'hold', input: { mask: t < 2.1, throttle }, seconds: d.slice });
+      await d.run({ cmd: 'hold', input: { mask: t < 2.1 }, seconds: d.slice });
       await d.frame();
-      await during?.(t);
       if (t >= STILLS[shot]) await d.still(`${name}_${STILLS[shot++]}`);
     }
     await d.wait(1);
@@ -807,7 +806,7 @@ async function maskup(d: Driver, only?: string): Promise<string[]> {
   const home = (await d.run({ cmd: 'observe' })).obs!.player.pos; // a new game starts in the hideout
   const road = HARBOR_CITY.roads.find((r) => r.id === 'road_central_blvd_n')!;
   const start = { x: road.x + 9, z: road.z + 18 };
-  for (const view of ['street', 'front', 'first', 'switch', 'home']) {
+  for (const view of ['front', 'first', 'home']) {
     if (only && view !== only) continue;
     await d.freeCam(null);
     await d.run({ cmd: 'cheat', teleport: { x: home.x, z: home.z, yaw: Math.PI } });
@@ -821,14 +820,8 @@ async function maskup(d: Driver, only?: string): Promise<string[]> {
     }
     await d.run({ cmd: 'cheat', teleport: { x: start.x, z: start.z, yaw: 0 } });
     if (view === 'front') await d.freeCam([start.x + 1.1, 1.75, start.z + 2.6, start.x, 1.35, start.z]);
-    if (view === 'first') await d.key('KeyC');
     await d.wait(1);
-    let switched = 0;
-    await pull(view, view === 'street' ? 0.5 : 0, view !== 'switch' ? undefined : async (t) => {
-      if (switched === 0 && t > 2.5) { switched = 1; await d.key('KeyC'); }
-      if (switched === 1 && t > 2.95) { switched = 2; await d.key('KeyC'); }
-    });
-    if (view === 'first') await d.key('KeyC');
+    await pull(view);
     await d.freeCam(null);
   }
   return [];
@@ -844,7 +837,6 @@ async function fpsgun(d: Driver, only?: string): Promise<string[]> {
   await d.run({ cmd: 'cheat', teleport: { x: start.x, z: start.z, yaw: 0 }, dirty: 50_000 });
   for (let t = 0; t < 2.6; t += d.slice) await d.run({ cmd: 'hold', input: { mask: true }, seconds: d.slice });
   await d.wait(0.5);
-  await d.key('KeyC');
   d.rec(true);
   // the machine gun is filmed only on its own (fpsgun-machine_gun), to keep the full loop short
   const guns = ['sidearm', 'smg', 'shotgun', 'bolt_rifle', 'machine_gun'] as const;
@@ -1603,8 +1595,8 @@ async function smoke(d: Driver): Promise<string[]> {
 const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { crates, critical, heat, raid, friendcops, camera, curfew, smoke, freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews, night_checkpoint: nightCheckpoint,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
   ...Object.fromEntries((['chase', 'side', 'low', 'close', 'overview'] as const).map((v) => [`knockdown-${v}`, (d: Driver) => knockdown(d, v)])),
-  fishing: (d) => fishing(d, 'behind', ['bass:20', 'catfish:24', 'butterfly:0.8']), 'fishing-side': (d) => fishing(d, 'side', ['bass:14']), 'fishing-low': (d) => fishing(d, 'low', ['catfish:16']),
-  maskup, fpsgun, ...Object.fromEntries(['sidearm', 'smg', 'shotgun', 'bolt_rifle', 'machine_gun', 'indoors'].map((g) => [`fpsgun-${g}`, (d: Driver) => fpsgun(d, g)])), ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
+  fishing: (d) => fishing(d, 'eyes', ['bass:20', 'catfish:24', 'butterfly:0.8']), 'fishing-side': (d) => fishing(d, 'side', ['bass:14']), 'fishing-low': (d) => fishing(d, 'low', ['catfish:16']),
+  maskup, fpsgun, ...Object.fromEntries(['sidearm', 'smg', 'shotgun', 'bolt_rifle', 'machine_gun', 'indoors'].map((g) => [`fpsgun-${g}`, (d: Driver) => fpsgun(d, g)])), ...Object.fromEntries(['front', 'first', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);

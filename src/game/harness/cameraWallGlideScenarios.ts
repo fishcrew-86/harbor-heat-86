@@ -24,6 +24,7 @@ function walk(h: AgentHarness, walls: SolidBox[], turnAt: number, steer: number,
   const { sim } = h;
   const rig = new CameraRig(16 / 9);
   rig.setCollisionWorld(worldOf(walls));
+  rig.behindOnFoot = true;
   const me = { ...sim.getLocalAgent(), pos: { x: 0, y: 0, z: startZ }, vel: { x: 0, y: 0, z: 0 }, vehicleId: null, insideBuildingId: null, pitch: 0, yaw: 0, aiming: false };
   for (let i = 0; i < 120; i++) rig.update(me, null, sim.vehicles[0], DT);
   const lens = rig.camera.position;
@@ -61,6 +62,7 @@ export const cameraWallGlideScenarios: WallGlideScenario[] = [
       const { sim } = h;
       const rig = new CameraRig(16 / 9);
       rig.setCollisionWorld(worldOf([]));
+      rig.behindOnFoot = true;
       rig.focusPoint = new THREE.Vector3(0, 0, 0);
       const me = { ...sim.getLocalAgent(), pos: { x: 0, y: 0, z: -14 }, vel: { x: 0, y: 0, z: 0 }, vehicleId: null, insideBuildingId: null, pitch: 0, yaw: 0, aiming: false }; // synthetic fixture
       rig.update(me, null, sim.vehicles[0], DT);

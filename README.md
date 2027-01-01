@@ -115,7 +115,7 @@ If you (or your AI coding agent) are jumping in to contribute, start here:
 | `,` / `.` | Tune car radio |
 | `P` | Open Burner-Deck Phone (jobs, orders, cab, deliveries) |
 | `M` | Toggle the full-city Neon Grid GPS map (search, tunnel layer, click to pin, right-click to clear) |
-| `C` | Switch camera |
+| `C` | Switch camera in a vehicle (on foot is first person) |
 | `Enter` | Crew chat: type a short line to friends in town |
 | `Y` | Ping where you look for friends, then `1` Here, `2` Danger, `3` Need a ride |
 | `Shift` | Sprint on foot |

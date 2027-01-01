@@ -95,7 +95,7 @@ export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRo
     rows: [
       { keys: ['P'], does: 'Phone: work, money, Heat', codes: ['KeyP'] },
       { keys: ['M'], does: 'City map. Click it to set a pin', codes: ['KeyM'] },
-      { keys: ['C'], does: 'Switch camera', codes: ['KeyC'] },
+      { keys: ['C'], does: 'Switch camera in a vehicle', codes: ['KeyC'] },
       { keys: ['Enter'], does: 'Crew chat with friends in town' },
       { keys: ['Y'], does: 'Ping the spot you look at', codes: ['KeyY'] },
       { keys: ['H'], does: 'This page: every key', codes: ['KeyH'] },
