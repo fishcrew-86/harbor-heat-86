@@ -91,6 +91,9 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
 
   // the cruiser is black and white whatever colour it was spawned with
   const chassisMat = flat(kind === 'police' ? 0x16181d : v.color, 0.38, 0.2);
+  // rust thins out into whatever colour the truck is
+  const rusted = (share: number) => { const m = flat(v.color, 0.6, 0.12); m.color.lerp(new THREE.Color(0x8f5a2a), share); return m; };
+  const rust = kind === 'tow_truck' ? { rustFade1: rusted(0.6), rustFade2: rusted(0.27) } : null;
   chassisMat.side = THREE.DoubleSide; // the shell is one skin thick, and seen from the driver's seat too
   chassisMat.shadowSide = THREE.BackSide; // or every panel would shade itself in stripes
   const siren = (color: number) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.9 });
@@ -134,7 +137,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   const beacons = kind === 'tow_truck' ? towBeacons() : undefined;
   const rig: Pick<VehicleRig, 'hatch' | 'far' | 'tyres'> = {}; // filled in once the model has loaded
   let dials: Record<'steer' | 'needle_speed' | 'needle_rpm', THREE.Object3D> | undefined;
-  mountVehicleModel(kind, root, bodyGroup, { ...roadPaint(), skin: chassisMat, accent: flat(v.accentColor, 0.4, 0.2), ...sirens, ...beacons }, [width, height * 0.6, length], (part) => {
+  mountVehicleModel(kind, root, bodyGroup, { ...roadPaint(), skin: chassisMat, accent: flat(v.accentColor, 0.4, 0.2), ...sirens, ...beacons, ...rust }, [width, height * 0.6, length], (part) => {
     dials = { steer: part('steer'), needle_speed: part('needle_speed'), needle_rpm: part('needle_rpm') };
     glass = part('glass');
     const cabinPart = part('cabin');

@@ -101,7 +101,7 @@ const { box: rawBox, prism, turned, rod: rawRod, loft, sheet, pivot, finish } = 
   skin: 0xb04030, accent: 0x00a8c0, trim: 0x24272e, chrome: 0xe2e7ec, rim: 0xc9ced4, tyre: 0x191a1e, well: 0x101114, grille: 0x15171c,
   glass: 0x1d3142, head: 0xfff2d0, tail: 0xd02020, turnL: 0xff9a20, turnR: 0xff9a20, plate: 0xf0ede2, white: 0xf0f0ec,
   sirenL: 0xef4444, sirenR: 0x3b82f6, wood: 0x7a5233, carpet: 0x1e1d20, head_liner: 0xb9b2a4, dial: 0x0c0d10, gauge: 0xf3efe4, needle: 0xff4a20,
-  lcd: 0x46ff9a, mirror: 0x9fb4c4, liner: 0x4a4f5c, floorboard: 0x2c2a2e, lamp: 0xfff1d0, slot: 0x9a7f22, hazRed: 0xd93829, hazWhite: 0xf3efe4, steel: 0x8b9199, dark: 0x3a3f46, chain: 0xb9a35a, beaconL: 0xf59e0b, beaconR: 0xf59e0b, rust: 0x8f5a2a, mud: 0x8f7f66, worn: 0xb4b0a6, dice: 0xf6f2ea, mark: 0xe0481c, grip: K === 'sedan' ? 0xc9975e : 0xcfc6b0, ...S.colors,
+  lcd: 0x46ff9a, mirror: 0x9fb4c4, liner: 0x4a4f5c, floorboard: 0x2c2a2e, lamp: 0xfff1d0, slot: 0x9a7f22, hazRed: 0xd93829, hazWhite: 0xf3efe4, steel: 0x8b9199, dark: 0x3a3f46, chain: 0xb9a35a, beaconL: 0xf59e0b, beaconR: 0xf59e0b, rust: 0x8f5a2a, rustFade1: 0x9e4c2e, rustFade2: 0xa54030, mud: 0x8f7f66, worn: 0xb4b0a6, dice: 0xf6f2ea, mark: 0xe0481c, grip: K === 'sedan' ? 0xc9975e : 0xcfc6b0, ...S.colors,
 });
 // a bevel nobody could see is only triangles
 const box = (g, m, w, h, d, x, y, z, bevel = 0, tilt = 0) => rawBox(g, m, w, h, d, x, y, z, Math.min(w, h, d) < 0.045 ? 0 : bevel, tilt);
@@ -527,13 +527,19 @@ if (K === 'tow_truck') {
   const JAG = [0.3, 0.55, 0.75, 0.68, 0.95, 0.8, 0.62, 0.7, 0.35];
   /** a ragged patch round a wheel arch from angle a0 to a1, w across at its widest */
   const archWear = (m, s, at, r, a0, a1, w) => { const v = JAG.flatMap((j, i) => { const t = i / (JAG.length - 1), a = a0 + (a1 - a0) * t, o = r + w * j * Math.sin(Math.PI * (0.06 + 0.88 * t)); return [at(Math.cos(a) * r, Math.sin(a) * r), at(Math.cos(a) * o, Math.sin(a) * o)]; }); sheet('body', m, v, JAG.slice(1).map((_, i) => [2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2]), () => [s, 0, 0]); };
+  /** rust that thins out into the paint in two steps (the game mixes them from the truck's own colour) */
+  const archRust = (s, at, r, a0, a1, w) => {
+    const p = (a, q) => at(Math.cos(a) * q, Math.sin(a) * q), n = JAG.length, e = (i) => Math.sin(Math.PI * (0.04 + 0.92 * i / (n - 1)));
+    const rim = (k) => JAG.map((_, i) => r + w * e(i) * [0, 0.62 * JAG[i], 0.62 * JAG[i] + 0.2 + 0.26 * JAG[(i + 4) % n], 0.62 * JAG[i] + 0.46 + 0.62 * JAG[(i + 2) % n]][k]), a = (i) => a0 + (a1 - a0) * i / (n - 1);
+    ['rust', 'rustFade1', 'rustFade2'].forEach((m, k) => { const lo = rim(k), hi = rim(k + 1); sheet('body', m, JAG.flatMap((_, i) => [p(a(i), lo[i]), p(a(i), hi[i])]), JAG.slice(1).map((_, i) => [2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2]), () => [s, 0, 0]); });
+  };
   /** and one creeping up from an edge at y0 */
   const footWear = (m, s, at, z0, z1, y0, h) => { const v = JAG.flatMap((j, i) => { const z = z0 + (z1 - z0) * i / (JAG.length - 1); return [at(z, y0), at(z, y0 + h * j)]; }); sheet('body', m, v, JAG.slice(1).map((_, i) => [2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2]), () => [s, 0, 0]); };
   const scrape = (m, s, at, z, y, w, t = 0.02) => sheet('body', m, [at(z - w / 2, y), at(z + w / 2, y + 0.025), at(z + w / 2 - 0.03, y + 0.025 + t), at(z - w / 2 + 0.05, y + t * 0.8)], [[0, 1, 2, 3]], () => [s, 0, 0]);
   both((s) => {
     const cab = (z, y) => onSide(s, z, y, 0.0045), arch = (dz, dy) => cab(S.ax[1] + dz, S.r + dy);
     footWear('mud', s, cab, -0.28, 1.4, S.sill + 0.005, 0.1); footWear('mud', s, cab, 2.52, 2.84, S.sill + 0.005, 0.09);
-    archWear('rust', s, arch, R + 0.046, 2.25, 2.95, 0.11); archWear('rust', s, arch, R + 0.046, 0.2, 0.75, 0.08);
+    archRust(s, arch, R + 0.046, 2.3, 2.95, 0.074); archRust(s, arch, R + 0.046, 0.2, 0.75, 0.062);
     const over = (z, y) => onSide(s, z, y, 0.0065); footWear('rust', s, over, 1.24, 1.42, S.sill + 0.005, 0.1); footWear('rust', s, over, -0.3, -0.1, S.sill + 0.005, 0.09);
     scrape('worn', s, cab, 0.72, 0.675, 0.46); scrape('worn', s, cab, 2.6, 1.0, 0.22, 0.014);
     const nose = (x, y) => [s * x, y, half + 0.003]; // chips below the lamps, and a rusty corner
@@ -550,7 +556,7 @@ if (K === 'tow_truck') {
 
   // chassis
   const X = S.ax[0], END = -2.8;
-  both((s) => { box('body', 'trim', 0.11, 0.18, 2.6, s * 0.42, 0.7, -1.5); });
+  both((s) => { box('body', 'trim', 0.11, 0.18, 2.55, s * 0.42, 0.7, -1.475); });
   for (const z of [-0.6, -1.3, -2.3]) box('body', 'trim', 0.84, 0.1, 0.1, 0, 0.7, z);
   turned('body', 'trim', 'x', [-0.6, S.r, X], [[0, 0.07], [1.2, 0.07]], 8); turned('body', 'trim', 'x', [-0.16, S.r, X], [[0, 0.09], [0.07, 0.17], [0.25, 0.17], [0.32, 0.09]], 8);
   // the wrecker body: a toolbox down each flank with the wheel arch cut out of it, and a deck between
@@ -580,7 +586,7 @@ if (K === 'tow_truck') {
     // the same life on the body: rust over the arch and at the foot, dirt, and scrapes across the lockers
     { const bed = (z, y) => [s * (xo + 0.004), y, z], over = (z, y) => [s * (xo + 0.0205), y, z], arch2 = (dz, dy) => bed(X + dz, S.r + dy);
       footWear('mud', s, bed, -1.2, -0.42, foot + 0.003, 0.075); footWear('mud', s, bed, END, -2.38, foot + 0.063, 0.07);
-      archWear('rust', s, arch2, ar + 0.03, 0.35, 1.0, 0.1); archWear('rust', s, arch2, ar + 0.03, 1.95, 2.75, 0.12);
+      archRust(s, arch2, ar + 0.03, 0.35, 1.0, 0.1); archRust(s, arch2, ar + 0.03, 1.95, 2.75, 0.12);
       footWear('rust', s, over, -0.72, -0.5, 0.672, 0.055); scrape('worn', s, over, -0.86, 1.06, 0.36); scrape('worn', s, over, -1.66, 1.09, 0.5, 0.016); scrape('worn', s, over, -2.6, 0.86, 0.2, 0.016); }
     // side markers, mudflap, tail lamps
     for (const z of [-0.5, -2.7]) box('body', s > 0 ? 'turnL' : 'turnR', 0.02, 0.04, 0.08, s * (xo + 0.03), top - 0.03, z);
@@ -605,7 +611,7 @@ if (K === 'tow_truck') {
   for (let i = -4; i <= 4; i++) rod('body', 'dark', [i * 0.15, 1.38, rz], [i * 0.15, rt, rz], 0.022, 0.022);
   // on the deck: a fuel can and a spare wheel
   box('body', 'hazRed', 0.16, 0.3, 0.24, 0.45, 1.09, -0.68, 0.02);
-  turned('body', 'tyre', 'x', [-0.53, 1.12, -0.74], [[0, 0.13], [0.03, 0.17], [0.13, 0.17], [0.16, 0.13]], 14); turned('body', 'rim', 'x', [-0.375, 1.12, -0.74], [[0, 0.1], [0.012, 0.08]], 10);
+  turned('body', 'tyre', 'x', [-0.53, 1.12, -0.74], [[0, 0.13], [0.03, 0.17], [0.13, 0.17], [0.16, 0.13]], 12); turned('body', 'rim', 'x', [-0.375, 1.12, -0.74], [[0, 0.1], [0.012, 0.08]], 10);
 
   // the winch: a frame bolted to the deck, and a drum that turns in it
   const D = [0, 1.24, -1.12];
@@ -613,7 +619,7 @@ if (K === 'tow_truck') {
   turned('body', 'dark', 'x', [-0.62, D[1], D[2]], [[0, 0.1], [0.02, 0.12], [0.25, 0.12], [0.27, 0.08]], 10); // its motor
   rod('body', 'steel', [0.46, 0.94, -1.5], [0.46, 1.42, -1.58], 0.03, 0.02); turned('body', 'needle', 'y', [0.46, 1.42, -1.58], [[0, 0.025], [0.05, 0.03]], 8); rod('body', 'steel', [0.52, 0.94, -1.5], [0.52, 1.38, -1.52], 0.03, 0.02); turned('body', 'grille', 'y', [0.52, 1.38, -1.52], [[0, 0.025], [0.05, 0.03]], 8); // levers
   pivot('drum', ...D);
-  turned('drum', 'steel', 'x', [-0.26, D[1], D[2]], Array.from({ length: 12 }, (_, i) => [i * 0.52 / 11, i % 2 ? 0.137 : 0.122]), 10); // the cable's turns
+  turned('drum', 'steel', 'x', [-0.26, D[1], D[2]], Array.from({ length: 8 }, (_, i) => [i * 0.52 / 7, i % 2 ? 0.137 : 0.122]), 10); // the cable's turns
   both((s) => { turned('drum', 'dark', 'x', [s * 0.265 - 0.012, D[1], D[2]], [[0, 0.2], [0.024, 0.2]], 12); for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2; box('drum', i ? 'chrome' : 'hazWhite', 0.034, 0.05, 0.05, s * 0.265, D[1] + Math.sin(a) * 0.16, D[2] + Math.cos(a) * 0.16); } });
 
   // the boom: two legs that meet at the pulley, hinged ahead of the drum
@@ -621,7 +627,7 @@ if (K === 'tow_truck') {
   pivot('boom', ...P);
   both((s) => { rod('boom', 'skin', [s * 0.4, P[1], P[2]], [s * 0.1, TIP[1], TIP[2] + 0.04], 0.12, 0.1, [1, 0, 0], 0.016); rod('boom', 'hazWhite', [s * (0.4 - 0.3 * 0.62), P[1] + 1.12 * 0.62, P[2] - 1.36 * 0.62], [s * (0.4 - 0.3 * 0.7), P[1] + 1.12 * 0.7, P[2] - 1.36 * 0.7], 0.128, 0.108, [1, 0, 0]); rod('boom', 'hazRed', [s * (0.4 - 0.3 * 0.7), P[1] + 1.12 * 0.7, P[2] - 1.36 * 0.7], [s * (0.4 - 0.3 * 0.78), P[1] + 1.12 * 0.78, P[2] - 1.36 * 0.78], 0.128, 0.108, [1, 0, 0]);
     turned('body', 'dark', 'x', [s * 0.4 - 0.07, P[1], P[2]], [[0, 0.09], [0.14, 0.09]], 10);
-    box('boom', 'dark', 0.022, 0.3, 0.3, s * 0.085, TIP[1], TIP[2], 0.02);
+    box('boom', 'dark', 0.022, 0.3, 0.3, s * 0.085, TIP[1], TIP[2]);
     rod('boom', 'chrome', [s * 0.24, 1.5, -2.25], [s * 0.3, 1.05, -2.52], 0.05, 0.05); turned('body', 'dark', 'y', [s * 0.3, 0.94, -2.53], [[0, 0.06], [0.24, 0.06]], 8); }); // lift rams
   rod('boom', 'skin', [-0.24, 1.6, -2.36], [0.24, 1.6, -2.36], 0.08, 0.08, [0, 1, 0], 0.012);
   rod('boom', 'grille', [0, D[1] + 0.13, D[2] - 0.03], [0, TIP[1] + 0.115, TIP[2] + 0.03], 0.02, 0.02, [1, 0, 0]); // the cable up to the pulley
@@ -632,17 +638,19 @@ if (K === 'tow_truck') {
   const H = [0, 1.86, TIP[2] - 0.11];
   pivot('hook', 0, TIP[1], H[2]); // it swings from where the cable leaves the pulley
   rod('hook', 'grille', [0, H[1] - 0.02, H[2]], [0, TIP[1], H[2]], 0.034, 0.034, [0, 0, 1]);
-  turned('hook', 'chrome', 'y', [0, H[1] - 0.09, H[2]], [[0, 0.045], [0.09, 0.03]], 8); box('hook', 'hazRed', 0.1, 0.13, 0.13, 0, H[1] - 0.15, H[2], 0.02);
+  turned('hook', 'chrome', 'y', [0, H[1] - 0.09, H[2]], [[0, 0.045], [0.09, 0.03]], 8); box('hook', 'hazRed', 0.1, 0.13, 0.13, 0, H[1] - 0.15, H[2]);
   { const c = [H[1] - 0.33, H[2]], pts = Array.from({ length: 10 }, (_, i) => { const a = Math.PI / 2 + i / 9 * Math.PI * 1.5; return [0, c[0] + Math.sin(a) * 0.115, c[1] + Math.cos(a) * 0.115]; }); pts.unshift([0, H[1] - 0.2, H[2]]); pts.slice(1).forEach((p, i) => rod('hook', 'steel', pts[i], p, 0.055, 0.055 - i * 0.003, [1, 0, 0])); }
 
   // the wheel-lift, modelled down and out behind; the game folds it up against the tail
   const L = [0, 0.5, END - 0.04];
   pivot('lift', ...L);
-  both((s) => box('body', 'dark', 0.06, 0.34, 0.16, s * 0.17, 0.52, END - 0.02, 0.01));
+  both((s) => box('body', 'dark', 0.06, 0.34, 0.16, s * 0.17, 0.52, END - 0.02));
   box('lift', 'skin', 0.2, 0.13, 0.62, 0, 0.42, END - 0.33, 0.015); box('lift', 'steel', 0.14, 0.09, 0.26, 0, 0.42, END - 0.72);
   box('lift', 'dark', 1.5, 0.12, 0.12, 0, 0.42, END - 0.84, 0.015); for (let i = -3; i <= 3; i++) sheet('lift', i % 2 ? 'hazWhite' : 'hazRed', [[i * 0.2 - 0.1, 0.375, END - 0.9 - 0.004], [i * 0.2 + 0.1, 0.375, END - 0.904], [i * 0.2 + 0.1, 0.465, END - 0.904], [i * 0.2 - 0.1, 0.465, END - 0.904]], [[0, 1, 2, 3]], () => [0, 0, -1]);
   both((s) => { box('lift', 'steel', 0.1, 0.09, 0.62, s * 0.76, 0.42, END - 1.1); box('lift', 'steel', 0.34, 0.08, 0.09, s * 0.92, 0.42, END - 1.38); box('lift', 'steel', 0.34, 0.08, 0.09, s * 0.92, 0.42, END - 0.84); });
-  tag(-0.37, 0.8, END - 0.012, -1); ['KEEP', 'BACK'].forEach((w, i) => text('white', w, 0.1, (u, v) => [0.37 - u, 0.815 - i * 0.125 + v, END - 0.004], [0, 0, -1]));
+  tag(-0.37, 0.8, END - 0.012, -1);
+  // on the mudflaps, where the folded wheel-lift never covers it
+  ['KEEP', 'BACK'].forEach((w, i) => text('white', w, 0.122, (u, v) => [(i ? -0.84 : 0.84) - u, 0.385 + v, X - ar - 0.1145], [0, 0, -1]));
   turned('body', 'chrome', 'y', [-0.93, 0.7, -0.4], [[0, 0.045], [1.5, 0.045], [1.56, 0.05]], 8); turned('body', 'grille', 'y', [-0.93, 2.262, -0.4], [[0, 0.036], [0.004, 0.036]], 8); // exhaust stack
   turned('body', 'steel', 'y', [-0.93, 1.3, -0.4], [[0, 0.07], [0.5, 0.07]], 8);
 }
