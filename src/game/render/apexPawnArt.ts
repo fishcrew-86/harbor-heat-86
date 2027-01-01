@@ -201,7 +201,7 @@ export function dressApexPawn(city: CityConfig): THREE.Group {
   inner.rotation.y = Math.PI;
   const kit = createInteriorKit(inner);
   const [teal, frame, brass] = [kit.std(0x24606a, 0.6), kit.std(0x4a3324, 0.8), kit.std(GOLD, 0.45, 0.3)];
-  kit.box(frame, 1.16, 2.26, 0.12, 0, 1.13, -0.02);
+  kit.box(frame, 1.16, 2.36, 0.12, 0, 1.18, -0.02);
   kit.box(teal, 1, 2.14, 0.04, 0, 1.07, 0.045);
   kit.box(brass, 0.05, 0.16, 0.05, 0.36, 1.05, 0.08);
   lettered(kit, inner, words('#12282c', [['TECH FLATS', '#8ff0e4', 0.4, 0.48], ['RESIDENTS ONLY', '#e8dcc0', 0.24, 0.84]], 'Arial'), 1.5, 0.5, 0, 2.6, 0.02, [0.5, 0.7]);
