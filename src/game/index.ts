@@ -15,6 +15,7 @@ import { LockPickView } from './render/lockPickView';
 import { createFishingHud, createFishingRig } from './render/fishingRig';
 import { createRouletteRig } from './render/rouletteRig';
 import { createSlotsRig, handAt } from './render/slotsRig';
+import { createBlackjackRig } from './render/blackjackRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
 import { WitnessMarkers } from './render/witnessMarkers';
@@ -338,6 +339,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const fishingHud = createFishingHud(container);
   const rouletteRig = createRouletteRig(scene, sim.roulette);
   const slotsRig = createSlotsRig(scene, sim.slots);
+  const blackjackRig = createBlackjackRig(scene, sim.blackjack);
   const trialGates = createTrialGates(scene, sim.city);
   const trialHud = createTrialHud(container);
   const canvasRig = createCanvasRig(scene, sim.canvases);
@@ -1166,6 +1168,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       else {
         lightForCabin(vis.agentRig, false);
         if (p.roulette?.rail) poseOnStool(vis.agentRig, p.pos.y + 0.06);
+        else if (p.blackjack?.rail) blackjackRig.pose(vis.agentRig, p.peerId, p.blackjack, sim.elapsedSec);
         else if (p.slots?.here) poseAtSlots(vis.agentRig, ...handAt(sim.slots.machines[p.slots.machine]?.spin));
       }
     }
@@ -1616,8 +1619,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     cameraRig.waterPoint = fishingRig.watch;
     cameraRig.showingCatch = fishingRig.showing;
     const slotsView = slotsRig.sync({ peers: sim.roomSync.peers, me: sim.getLocalAgent(), simSec: sim.elapsedSec, camera: cameraRig.camera, dt });
-    const table = rouletteRig.sync({ career: sim.career, peers: sim.roomSync.peers, me: sim.getLocalAgent(), simSec: sim.elapsedSec, camera: cameraRig.camera, dt })
-      ?? slotsView;
+    const atTables = { career: sim.career, peers: sim.roomSync.peers, me: sim.getLocalAgent(), simSec: sim.elapsedSec, camera: cameraRig.camera, dt };
+    const blackjackView = blackjackRig.sync(atTables);
+    const table = rouletteRig.sync(atTables) ?? blackjackView ?? slotsView;
     canvasPractice?.sync(sim.getLocalAgent(), dt);
     cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt) ?? table ?? wireRig.sync(cameraRig.camera, dt, sim.getLocalAgent().utilityBelt.cutters);
   };
@@ -2056,6 +2060,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     fishingHud.dispose();
     rouletteRig.dispose();
     slotsRig.dispose();
+    blackjackRig.dispose();
     trialGates.dispose();
     trialHud.dispose();
     canvasRig.dispose();

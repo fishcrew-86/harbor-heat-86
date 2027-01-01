@@ -1,5 +1,5 @@
 import { MAX_CASH_GIFT } from './types';
-import type { OfficerHitWire, OfficerWire, RouletteWire, SlotsWire } from './types';
+import type { BlackjackWire, OfficerHitWire, OfficerWire, RouletteWire, SlotsWire } from './types';
 import { CREW_CALLS, CREW_SAY_MAX, PROPS_A_MESSAGE } from './types';
 import type { BotBulletWire, CarRamWire, ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, HeistLootWire, HelicopterWire, LootWire, PeerStateWire, PlacedWire, PropWire, RoadblockWire, SeizedBagWire, ShotWire, StoreActWire, StoreWire, TillsWire, TownCarWire, TrafficBumpWire, TrafficWire, VaultWire, Vec3Wire } from './types';
 import { VAULT_BAGS } from './vaultRank';
@@ -236,6 +236,18 @@ function validateSlots(raw: unknown): SlotsWire | null {
   return { machine: r.machine, bet: r.bet, ...(r.here === true ? { here: true as const } : {}), ...(spin ? { spin } : {}) };
 }
 
+const BLACKJACK = { tables: 3, seats: 4, chips: 40, stack: 10, kinds: 3, from: -6, sec: 150 };
+function validateBlackjack(raw: unknown): BlackjackWire | null {
+  const r = raw as Record<string, unknown> | null | undefined;
+  if (!r || !below(r.table, BLACKJACK.tables) || !below(r.seat, BLACKJACK.seats) || !Array.isArray(r.chips) || r.chips.length > BLACKJACK.chips || !r.chips.every((c) => below(c, BLACKJACK.kinds))) return null;
+  const t = r.round as Record<string, unknown> | null | undefined;
+  const round = t && isValidId(t.id) && below(t.seed, 2 ** 32) && isFiniteNum(t.sec) && t.sec >= BLACKJACK.from && t.sec <= BLACKJACK.sec
+    ? { id: t.id, seed: t.seed, sec: t.sec, ...(isFiniteNum(t.turn) && t.turn >= 0 && t.turn <= BLACKJACK.sec ? { turn: t.turn } : {}) } : null;
+  const rail = Array.isArray(r.rail) && r.rail.length === BLACKJACK.kinds && r.rail.every((n) => below(n, BLACKJACK.stack + 1)) ? (r.rail as number[]) : null;
+  const moves = typeof r.moves === 'string' && /^[hsd]{0,20}$/.test(r.moves) ? r.moves : null;
+  return { table: r.table, seat: r.seat, ...(rail ? { rail } : {}), chips: r.chips as number[], ...(moves === null ? {} : { moves }), ...(round ? { round } : {}) };
+}
+
 /** The fields a game may leave out. A bad one is dropped on its own: it only costs a detail, never the player's position. */
 function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   const out: Partial<PeerStateWire> = {};
@@ -279,6 +291,8 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (roulette) out.roulette = roulette;
   const slots = validateSlots(p.slots);
   if (slots) out.slots = slots;
+  const blackjack = validateBlackjack(p.blackjack);
+  if (blackjack) out.blackjack = blackjack;
   if (p.holdingUse === true) out.holdingUse = true;
   if (p.pickingLock === true) out.pickingLock = true;
   if (p.atWires === true) out.atWires = true;

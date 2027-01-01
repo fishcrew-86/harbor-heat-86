@@ -64,6 +64,8 @@ const SLOT_BANKS: readonly [string, number, number, number][] = [
   ['centre_w', 1.2, -1.65, 3], ['centre_e', 8.75, 1.65, 2], ['centre_mid_s', 4.6, 1.65, 2], ['centre_mid_n', 5, -1.65, 2],
   ['-5.5', 11.5, -5.5, 4], ['5.5', 11.5, 5.5, 4],
 ];
+/** Blackjack tables (#884): [lx, lz, the side the players sit on: 1 south, -1 north]. sim/blackjack.ts plays on them. */
+const BLACKJACK_TABLES: readonly [number, number, 1 | -1][] = [[1, -3.5, -1], [1, 3.5, 1], [6, -3.5, -1]];
 
 const TO_ROOF = H - 0.34 - UPPER;
 const props: PropDef[] = [
@@ -85,7 +87,7 @@ const props: PropDef[] = [
   solid('up_hub_s_w', 'partition', -13, 1, 8, 0.3, TO_ROOF, WALL, UPPER),
   solid('up_hub_s_e', 'partition', -6.5, 1, 1, 0.3, TO_ROOF, WALL, UPPER),
   // the casino floor: blackjack tables, a craps table, roulette and two slot banks (cover), the hotel desk
-  ...[[1, -3.5], [1, 3.5], [6, -3.5]].map(([lx, lz]) => solid(`blackjack_${lx}_${lz}`, 'counter', lx, lz, 2.6, 1.3, 0.9, 0x1f5a3c)),
+  ...BLACKJACK_TABLES.map(([lx, lz]) => solid(`blackjack_${lx}_${lz}`, 'counter', lx, lz, 2.6, 1.3, 0.9, 0x1f5a3c)),
   solid('craps', 'counter', 6, 3.5, 3.4, 1.6, 0.95, 0x1f5a3c),
   // roulette (#868): the wheel at the west end, the players along the south side. sim/roulette.ts plays on these.
   solid('roulette', 'counter', -2.9, -0.9, 2.8, 1.4, 0.95, 0x2a1a14),
@@ -233,6 +235,7 @@ const site: Site = {
     roulette: node(-2.4, 0.25, Math.PI),
     roulette_2: node(-2.5, -4.85, Math.PI),
     ...Object.fromEntries(SLOT_BANKS.map(([id, lx, lz]) => [`slots_${id}`, node(lx, lz + 1, Math.PI)])),
+    ...Object.fromEntries(BLACKJACK_TABLES.map(([lx, lz, side]) => [`blackjack_${lx}_${lz}`, node(lx, lz + side * 1.05, side > 0 ? Math.PI : 0)])),
     breach: node(-14.5, 1, Math.PI),
     vault: node(-12, 5, 0, 0, { roadNodeId: YARD_ROAD, via: [...yardIn, p3(SERVICE_DOOR_X, -8.5), p3(-12.9, -5.2), p3(-15.1, -2.0), p3(SERVICE_DOOR_X, 3), p3(GATE_X, 4.3)] }),
     security_office: node(-12, -6, -Math.PI / 2, UPPER),
@@ -280,6 +283,7 @@ export function addCasino(city: CityConfig): CityConfig {
       casino_roulette: { siteId: ID, nodeId: 'roulette' },
       casino_roulette_2: { siteId: ID, nodeId: 'roulette_2' },
       ...Object.fromEntries(SLOT_BANKS.map(([id]) => [`casino_slots_${id}`, { siteId: ID, nodeId: `slots_${id}` }])),
+      ...Object.fromEntries(BLACKJACK_TABLES.map(([lx, lz], i) => [`casino_blackjack_${i}`, { siteId: ID, nodeId: `blackjack_${lx}_${lz}` }])),
       casino_vault: { siteId: ID, nodeId: 'vault' },
       casino_getaway: { siteId: ID, nodeId: 'getaway' },
       casino_roof_entry: { siteId: ID, nodeId: 'roof_entry' },

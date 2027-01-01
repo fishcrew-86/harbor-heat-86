@@ -59,7 +59,8 @@ const card = (g, x, y, z, m) => { box(g, 'white', 0.09, 0.005, 0.13, x, y, z); b
 /** A closed base under a table, set in from its edge so knees fit, with panels and a brass kick */
 const plinth = (g, w, d, h, k) => { slab(g, 'black', oval(w + 0.01, d + 0.01, 20, k), 0, 0.1); slab(g, 'metal_brass', oval(w + 0.02, d + 0.02, 20, k), 0.1, 0.13); slab(g, 'wood', oval(w, d, 20, k), 0.13, h); };
 
-// ---- Blackjack, 2.6 x 1.3 and 0.9 high: the dealer stands at -z, the players sit round the curve at +z
+// ---- Blackjack, 2.6 x 1.3 and 0.9 high: the dealer stands at -z, the players sit round the curve at +z.
+// The layout, the cards, the chips and the dealer are drawn by render/blackjackRig.ts.
 {
   const g = 'table_blackjack';
   const edge = (w, d, back) => [[-w, back], [w, back], [w, 0.02 * d], [w * 0.93, d * 0.45], [w * 0.74, d * 0.78], [w * 0.42, d * 0.96], [0, d], [-w * 0.42, d * 0.96], [-w * 0.74, d * 0.78], [-w * 0.93, d * 0.45], [-w, 0.02 * d]];
@@ -72,15 +73,7 @@ const plinth = (g, w, d, h, k) => { slab(g, 'black', oval(w + 0.01, d + 0.01, 20
   box(g, 'metal_brass', 2.34, 0.03, 0.03, 0, 0.9, -0.62);
   // the chip rack, the shoe, the discards
   box(g, 'gloss_black', 0.8, 0.04, 0.2, 0, 0.92, -0.47); for (const i of up(8)) { const x = (i - 3.5) * 0.094; box(g, ['red', 'green', 'white', 'blue', 'yellow', 'red', 'purple', 'green'][i], 0.07, 0.035, 0.05 + ((i * 3) % 5) * 0.025, x, 0.945, -0.46); }
-  box(g, 'gloss_black', 0.14, 0.11, 0.24, 0.72, 0.96, -0.42); box(g, 'white', 0.1, 0.015, 0.05, 0.72, 0.925, -0.28); box(g, 'gloss_red', 0.12, 0.07, 0.15, -0.72, 0.94, -0.45);
-  // the layout: an arc of gold, a betting circle and a hand for each seat
-  const arc = up(11).map((i) => { const a = PI * (0.12 + 0.076 * i); return [Math.cos(a) * 0.78, 0.907, -0.3 + Math.sin(a) * 0.38]; }); path(g, 'yellow', arc, 0.02, 0.004, [0, 0.01, 1]);
-  for (const i of up(5)) {
-    const a = PI * (0.12 + 0.19 * i), [x, z] = [Math.cos(a) * 0.98, -0.14 + Math.sin(a) * 0.52];
-    turned(g, 'yellow', 'y', [x, 0.904, z], [[0, 0.085], [0.003, 0.085]], 12); turned(g, 'felt_dark', 'y', [x, 0.905, z], [[0, 0.07], [0.003, 0.07]], 12);
-    if (i % 2 === 0 || i === 1) { card(g, x * 0.78 - 0.04, 0.91, z - 0.17, i % 2 ? 'red' : 'black'); card(g, x * 0.78 + 0.03, 0.914, z - 0.15, 'red'); chips(g, x, 0.908, z, 3 + i, ['red', 'blue', 'green', 'yellow', 'red'][i]); }
-  }
-  for (const x of [-0.06, 0.06]) card(g, x, 0.91, -0.27, x > 0 ? 'red' : 'black');
+  box(g, 'gloss_black', 0.14, 0.11, 0.2, 0.56, 0.96, -0.47); box(g, 'white', 0.1, 0.015, 0.05, 0.56, 0.925, -0.355); box(g, 'gloss_red', 0.12, 0.07, 0.15, -0.56, 0.94, -0.46);
 }
 
 // ---- Poker, 2.6 x 1.3 and 0.9 high, padded all round

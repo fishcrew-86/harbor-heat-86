@@ -184,6 +184,8 @@ export interface PeerStateWire {
   roulette?: RouletteWire;
   /** The slot machine they play, and its reels if they turn */
   slots?: SlotsWire;
+  /** The blackjack table they are at, their chips and the hand they play */
+  blackjack?: BlackjackWire;
   /** Holding [E] on something with both hands, so their gun is away */
   holdingUse?: boolean;
   pickingLock?: boolean;
@@ -228,6 +230,20 @@ export interface SlotsWire {
   bet: number;
   here?: true;
   spin?: { id: string; stops: [number, number, number]; sec: number };
+}
+
+/**
+ * Blackjack (#884). `rail`: how many chips stand in each of their stacks, sent while they sit there. `chips`: what each
+ * chip in their circle is. `moves`: what they did with their hand so far (h, s, d), once the house has their bet.
+ */
+export interface BlackjackWire {
+  table: number;
+  seat: number;
+  rail?: number[];
+  chips: number[];
+  moves?: string;
+  /** The round on the table: what the cards are shuffled by, the seconds since the first one, and when the dealer's turn came */
+  round?: { id: string; seed: number; sec: number; turn?: number };
 }
 
 /** One thing a player placed in their Hideout */

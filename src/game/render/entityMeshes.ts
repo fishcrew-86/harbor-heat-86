@@ -905,6 +905,25 @@ export function poseOnStool(rig: AgentRig, floor: number): void {
   bendElbow(rig.leftArm, -1.15);
 }
 
+/** The arm from shoulder to elbow, and from there to the palm */
+const UPPER_ARM = 0.335, TO_PALM = 0.345;
+const REACH = new THREE.Vector3(), PALM = new THREE.Vector3(), ARM_TURN = new THREE.Quaternion(), ARM_TWIST = new THREE.Quaternion();
+/**
+ * Puts a hand on a point in the world, or as near to it as the arm gets, the elbow a little out. `part`: how far from the pose the arm
+ * is in (0) to there (1). The body's world matrix must be up to date.
+ */
+export function reachFor(rig: AgentRig, side: 'left' | 'right', at: THREE.Vector3, part = 1): void {
+  const arm = side === 'left' ? rig.leftArm : rig.rightArm;
+  arm.parent!.worldToLocal(REACH.copy(at)).sub(arm.position);
+  const far = Math.max(0.16, Math.min(UPPER_ARM + TO_PALM - 0.004, REACH.length()));
+  const bend = Math.acos(THREE.MathUtils.clamp((UPPER_ARM ** 2 + TO_PALM ** 2 - far ** 2) / (2 * UPPER_ARM * TO_PALM), -1, 1)) - Math.PI;
+  PALM.set(0, -UPPER_ARM - TO_PALM * Math.cos(bend), -TO_PALM * Math.sin(bend)).normalize();
+  ARM_TURN.setFromUnitVectors(PALM, REACH.normalize());
+  ARM_TURN.premultiply(ARM_TWIST.setFromAxisAngle(REACH, side === 'left' ? -0.45 : 0.45));
+  arm.quaternion.slerp(ARM_TURN, part);
+  bendElbow(arm, THREE.MathUtils.lerp((arm.userData.elbow as THREE.Group).rotation.x, bend, part));
+}
+
 /**
  * At a slot machine (#883): the right hand on its arm, pulling it down (`pull`, 0 to 1), then off it and resting over the
  * buttons (`rest`, 0 to 1) while the reels turn.

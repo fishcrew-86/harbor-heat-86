@@ -30,6 +30,7 @@ import { WirePanel } from './wirePanel';
 import { Fishing } from './fishing';
 import { Roulette } from './roulette';
 import { Slots } from './slots';
+import { Blackjack } from './blackjack';
 import { payCasinoWins } from '../modes/casinoGamble';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { StreetOrderRuns } from './streetOrderRuns';
@@ -502,6 +503,7 @@ export class GameSimulation {
   public readonly fishing: Fishing;
   public readonly roulette: Roulette;
   public readonly slots: Slots;
+  public readonly blackjack: Blackjack;
   /** Paintings that can be cut out of their frames (#859) */
   public readonly canvases = new CanvasCutting();
   /** The local player's hand in an alarm box (#888) */
@@ -849,6 +851,7 @@ export class GameSimulation {
     this.fishing = new Fishing(this.city);
     this.roulette = new Roulette(this.city);
     this.slots = new Slots(this.city);
+    this.blackjack = new Blackjack(this.city);
     this.fishing.roll = () => this.rng.next();
     const cachedColliders = getCityColliders(this.city);
     this.staticColliders = cachedColliders.staticColliders;
@@ -1720,8 +1723,8 @@ export class GameSimulation {
     return this.population?.people.find((p) => p.state === 'heldUp' && this.apart(p.pos, local.pos) <= HOLD_UP.reach) ?? null;
   }
 
-  /** At a roulette table or a slot machine, which take the mouse and keys */
-  public get gambling(): boolean { return Boolean(this.roulette.seat || this.slots.seat); }
+  /** At a roulette or blackjack table or a slot machine, which take the mouse and keys */
+  public get gambling(): boolean { return Boolean(this.roulette.seat || this.slots.seat || this.blackjack.seat); }
 
   /** The [E] hold under way, for the ring: a wallet, a till, a camera, a store or vault heist's job, litter or a friend you are helping up */
   public holdView(): { part: number; left: number; label: string } | null {
@@ -3815,7 +3818,7 @@ export class GameSimulation {
     if (room) footColliders.push(...room.walls, room.panel(this.roomDoor.home === interior.id ? this.roomDoor.open : 0));
 
     // 1. Discrete local player actions
-    if (input.selectSlot !== null && input.selectSlot >= 0 && input.selectSlot <= 2) {
+    if (input.selectSlot !== null && input.selectSlot >= 0 && input.selectSlot <= 2 && !this.gambling) { // at a casino table they pick chips
       if (input.selectSlot !== local.activeSlot) {
         const current = getActiveItem(local, this.items);
         if (current && current.category === 'bulk') this.setDownHeld(local, 'Set down', 1.5);
@@ -3887,11 +3890,11 @@ export class GameSimulation {
       const onScreen = this.screens.open !== null;
       const friendFirst = !this.gambling && !this.canvases.active && this.downedFriend(local) !== null;
       const down = this.knockdown.down || Boolean(this.career.critical); // off the stool, as if you had walked away
-      for (const game of [this.roulette, this.slots]) {
+      for (const game of [this.roulette, this.slots, this.blackjack]) {
         const plays = game.step(local, this.roomSync.peerId, this.career, down ? { ...input, throttle: 1 } : onScreen || friendFirst ? game.steer(input) : input, dt, this.sandbox.pushEvent, this.roomSync.peers.values());
         if (plays) input = game.steer(input);
       }
-      if (this.career.casinoOwes) payCasinoWins(this.career, this.roulette.inAir + this.slots.inAir);
+      if (this.career.casinoOwes) payCasinoWins(this.career, this.roulette.inAir + this.slots.inAir + this.blackjack.inAir);
       const cutting = this.canvases.step(local, onScreen || friendFirst ? this.canvases.steer(input) : input, dt, this.sandbox.pushEvent, this.roomSync.peers.values());
       if (cutting) input = this.canvases.steer(input);
       if (this.locks.active) {
@@ -4504,6 +4507,7 @@ export class GameSimulation {
         maskUp: local.maskUp && { ...local.maskUp },
         roulette: this.roulette.news(this.career),
         slots: this.slots.news(),
+        blackjack: this.blackjack.news(this.career),
         holdingUse: local.holdingUse,
         pickingLock: local.pickingLock,
         atWires: local.atWires,
@@ -6853,7 +6857,7 @@ export class GameSimulation {
     if (canvas && this.canvases.active) return canvas;
     const helping = this.helpUp.prompt(this.downedFriend(local));
     if (helping && !this.gambling) return helping;
-    const casino = this.roulette.prompt(local) ?? this.slots.prompt(local);
+    const casino = this.roulette.prompt(local) ?? this.slots.prompt(local) ?? this.blackjack.prompt(local, this.career);
     if (casino !== null) return casino;
     if (canvas) return canvas;
     const fishing = this.fishing.prompt(local, this.career, nearbyFishingBuddies(this.roomSync.peers, local.pos));

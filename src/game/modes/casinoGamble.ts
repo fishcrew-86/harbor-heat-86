@@ -89,7 +89,13 @@ export function takeCasinoBets(state: CareerEconomyState, dirty: number, wins: n
   return true;
 }
 
-/** Pays out what the casino owes, in Clean Cash, apart from `inAir`: what a ball or reels that still turn have won */
+/** A bet already taken now wins something else: a blackjack hand was played on */
+export function reviseCasinoWins(state: CareerEconomyState, was: number, now: number): void {
+  state.casinoOwes = Math.max(0, (state.casinoOwes ?? 0) + now - was) || undefined;
+  saveCareerToStorage(state);
+}
+
+/** Pays out what the casino owes, in Clean Cash, apart from `inAir`: what a ball, reels or a hand still in play have won */
 export function payCasinoWins(state: CareerEconomyState, inAir = 0): number {
   const wins = (state.casinoOwes ?? 0) - inAir;
   if (wins <= 0) return 0;
