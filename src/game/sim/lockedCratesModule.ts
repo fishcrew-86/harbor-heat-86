@@ -2,6 +2,7 @@ import { ITEM_TEMPLATES } from '../data/itemConfig';
 import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, ItemEntity, LockedCrateKind, Vec3 } from '../data/types';
 import type { SimContext, SimFeatureModule } from './featureModule';
+import { stow } from './inventory';
 import { createItem } from './itemSystem';
 import { isLockedCrate, PRIZE_OUT_SEC, RARITY_STYLE, REEL_SHOWN_SEC, REEL_SPIN_SEC, rollCrate, CRATE_LOOT, type CrateRoll } from './lockedCrates';
 import type { PeerStatePacket } from '../net/roomSync';
@@ -89,9 +90,9 @@ export class LockedCratesModule implements SimFeatureModule {
     this.stepSpots(ctx);
   }
 
-  /** The locked crates in your hands, the one you hold first */
+  /** The locked crates on you, the one you hold first, then the rest of the Quick Bar, pockets and Backpack */
   held(me: AgentState): ItemEntity[] {
-    return [me.slots[me.activeSlot], ...me.slots].filter((id, i, all) => id && all.indexOf(id) === i)
+    return [me.slots[me.activeSlot], ...me.slots, ...(me.packed ?? []).map((p) => p.id)].filter((id, i, all) => id && all.indexOf(id) === i)
       .flatMap((id) => this.sim.items.find((it) => it.id === id && !it.consumed && isLockedCrate(it.kind)) ?? []);
   }
 
@@ -113,7 +114,7 @@ export class LockedCratesModule implements SimFeatureModule {
 
   /** Why he won't open one right now, or null when he will */
   refuses(me: AgentState): string | null {
-    if (!this.held(me).length) return 'No locked crate in your hands';
+    if (!this.held(me).length) return 'No locked crate on you';
     return cleanFunds(this.sim.career) < CRACKER_FEE ? 'Not enough Clean Cash' : null;
   }
 
@@ -127,7 +128,12 @@ export class LockedCratesModule implements SimFeatureModule {
     this.forcedSeed = null;
     const kind = crate.kind as LockedCrateKind;
     const roll = rollCrate(kind, seed);
-    const slot = me.slots.indexOf(crate.id);
+    let slot = me.slots.indexOf(crate.id);
+    // out of a pocket, the prize goes to a free hand first
+    if (slot < 0) {
+      me.packed = me.packed?.filter((p) => p.id !== crate.id);
+      slot = me.slots.indexOf(null);
+    }
     crate.holderId = null;
     crate.consumed = true;
     const loot = createItem(roll.loot.kind, me.pos);
@@ -137,9 +143,11 @@ export class LockedCratesModule implements SimFeatureModule {
     if (roll.loot.trash !== undefined) loot.trashCount = roll.loot.trash;
     loot.holderId = me.id;
     loot.grounded = false;
-    me.slots[slot] = loot.id;
-    me.activeSlot = slot;
     sim.items.push(loot);
+    if (slot >= 0) {
+      me.slots[slot] = loot.id;
+      me.activeSlot = slot;
+    } else if (!stow(me, sim.items, loot.id)) loot.holderId = null; // no room anywhere: it lands at your feet
 
     const crateLabel = ITEM_TEMPLATES[kind].shortLabel ?? kind;
     this.reveal = { seq: ++this.seq, startSec: sim.elapsedSec, roll, crateLabel, lootItemId: loot.id, announced: false };
