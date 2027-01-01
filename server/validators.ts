@@ -1,5 +1,5 @@
 import { MAX_CASH_GIFT } from './types';
-import type { OfficerHitWire, OfficerWire, RouletteWire } from './types';
+import type { OfficerHitWire, OfficerWire, RouletteWire, SlotsWire } from './types';
 import { CREW_CALLS, CREW_SAY_MAX, PROPS_A_MESSAGE } from './types';
 import type { BotBulletWire, CarRamWire, ClientMessage, CopHitWire, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, HeistLootWire, HelicopterWire, LootWire, PeerStateWire, PlacedWire, PropWire, RoadblockWire, SeizedBagWire, ShotWire, StoreActWire, StoreWire, TillsWire, TownCarWire, TrafficBumpWire, TrafficWire, VaultWire, Vec3Wire } from './types';
 import { VAULT_BAGS } from './vaultRank';
@@ -204,6 +204,7 @@ function validateEcho(raw: unknown): PeerStateWire['echo'] | null {
   return out;
 }
 
+const below = (v: unknown, n: number): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < n;
 const ROULETTE = { tables: 2, seats: 4, chips: 100, stack: 10, kinds: 3, sec: 13 };
 const BOX = /^(red|black|odd|even|low|high|dozen[1-3]|column[1-3])$/;
 const POCKET = /^(00|[0-9]|[12][0-9]|3[0-6])$/;
@@ -211,7 +212,6 @@ const POCKET = /^(00|[0-9]|[12][0-9]|3[0-6])$/;
 const isRouletteSpot = (id: string): boolean => BOX.test(id) || (id.length <= 20 && id.split('-').length <= 6 && id.split('-').every((n) => POCKET.test(n)));
 function validateRoulette(raw: unknown): RouletteWire | null {
   const r = raw as Record<string, unknown> | null | undefined;
-  const below = (v: unknown, n: number): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < n;
   if (!r || !below(r.table, ROULETTE.tables) || !below(r.seat, ROULETTE.seats) || !Array.isArray(r.chips) || r.chips.length > ROULETTE.chips) return null;
   const chips: RouletteWire['chips'] = [];
   let count = 0;
@@ -225,6 +225,16 @@ function validateRoulette(raw: unknown): RouletteWire | null {
     ? { id: s.id, pocket: s.pocket, sec: s.sec } : null;
   const rail = Array.isArray(r.rail) && r.rail.length === ROULETTE.kinds && r.rail.every((n) => below(n, ROULETTE.stack + 1)) ? (r.rail as number[]) : null;
   return { table: r.table, seat: r.seat, ...(rail ? { rail } : {}), chips, ...(spin ? { spin } : {}) };
+}
+
+const SLOTS = { machines: 200, bets: 3, stops: 20, sec: 12 };
+function validateSlots(raw: unknown): SlotsWire | null {
+  const r = raw as Record<string, unknown> | null | undefined;
+  if (!r || !below(r.machine, SLOTS.machines) || !below(r.bet, SLOTS.bets)) return null;
+  const s = r.spin as Record<string, unknown> | null | undefined;
+  const spin = s && isValidId(s.id) && Array.isArray(s.stops) && s.stops.length === 3 && s.stops.every((n) => below(n, SLOTS.stops)) && isFiniteNum(s.sec) && s.sec >= 0 && s.sec <= SLOTS.sec
+    ? { id: s.id, stops: s.stops as [number, number, number], sec: s.sec } : null;
+  return { machine: r.machine, bet: r.bet, ...(r.here === true ? { here: true as const } : {}), ...(spin ? { spin } : {}) };
 }
 
 /** The fields a game may leave out. A bad one is dropped on its own: it only costs a detail, never the player's position. */
@@ -268,6 +278,8 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (maskUp && typeof maskUp.to === 'boolean' && isFiniteNum(maskUp.sec) && maskUp.sec >= 0 && maskUp.sec <= MAX_MASK_UP_SEC) out.maskUp = { to: maskUp.to, sec: maskUp.sec };
   const roulette = validateRoulette(p.roulette);
   if (roulette) out.roulette = roulette;
+  const slots = validateSlots(p.slots);
+  if (slots) out.slots = slots;
   if (p.holdingUse === true) out.holdingUse = true;
   if (p.pickingLock === true) out.pickingLock = true;
   if (p.atWires === true) out.atWires = true;

@@ -57,6 +57,14 @@ const WALL = 0xd9c9b2;
 const STEEL = 0x6d777a;
 /** Partitions reach 1 cm into the slab above, so no light leaks along their tops */
 const UNDER_DECK = UPPER - 0.24;
+/** Banks of slot machines, a metre each and back to back (#883): [name, lx, lz, width]. sim/slots.ts plays on them. */
+const SLOT_BANKS: readonly [string, number, number, number][] = [
+  ['stair', 1, 6.5, 4], ['pit', 5.5, -7.2, 4], ['craps', 6.2, 6.5, 3],
+  // either side of the centre aisle: standing cover between the table rows (#164)
+  ['centre_w', 1.2, -1.65, 3], ['centre_e', 8.75, 1.65, 2], ['centre_mid_s', 4.6, 1.65, 2], ['centre_mid_n', 5, -1.65, 2],
+  ['-5.5', 11.5, -5.5, 4], ['5.5', 11.5, 5.5, 4],
+];
+
 const TO_ROOF = H - 0.34 - UPPER;
 const props: PropDef[] = [
   // casino floor | staff side (lx -6): the cage's keycard door, the counter window, the vault's east wall
@@ -83,15 +91,7 @@ const props: PropDef[] = [
   solid('roulette', 'counter', -2.9, -0.9, 2.8, 1.4, 0.95, 0x2a1a14),
   solid('roulette_2', 'counter', -3, -6, 2.8, 1.4, 0.95, 0x2a1a14),
   ...[-1.8, 1.8].map((lz) => solid(`poker_${lz}`, 'counter', 11.5, lz, 2.6, 1.3, 0.9, 0x1f5a3c)),
-  solid('slots_stair', 'partition', 1, 6.5, 4, 0.9, 1.9, 0x6b2a4e),
-  solid('slots_pit', 'partition', 5.5, -7.2, 4, 0.9, 1.9, 0x6b2a4e),
-  solid('slots_craps', 'partition', 6.2, 6.5, 3, 0.9, 1.9, 0x6b2a4e),
-  // slot banks either side of the centre aisle: standing cover between the table rows (#164)
-  solid('slots_centre_w', 'partition', 1.2, -1.65, 3, 0.9, 1.9, 0x6b2a4e),
-  solid('slots_centre_e', 'partition', 8.75, 1.65, 2, 0.9, 1.9, 0x6b2a4e),
-  solid('slots_centre_mid_s', 'partition', 4.6, 1.65, 2, 0.9, 1.9, 0x6b2a4e),
-  solid('slots_centre_mid_n', 'partition', 5, -1.65, 2, 0.9, 1.9, 0x6b2a4e),
-  ...[-5.5, 5.5].map((lz) => solid(`slots_${lz}`, 'partition', 11.5, lz, 4, 0.9, 1.9, 0x6b2a4e)),
+  ...SLOT_BANKS.map(([id, lx, lz, w]) => solid(`slots_${id}`, 'partition', lx, lz, w, 0.9, 1.9, 0x6b2a4e)),
   // change booths in the gaps between the centre slot banks, either side of the aisle: standing cover (#182)
   solid('change_booth_n', 'counter', 7, -1.75, 1.2, 1, 1.6, 0x5a2a36),
   solid('change_booth_s', 'counter', 6.7, 1.75, 1, 1, 1.6, 0x5a2a36),
@@ -232,6 +232,7 @@ const site: Site = {
     counter: node(-5.4, -2.5, -Math.PI / 2),
     roulette: node(-2.4, 0.25, Math.PI),
     roulette_2: node(-2.5, -4.85, Math.PI),
+    ...Object.fromEntries(SLOT_BANKS.map(([id, lx, lz]) => [`slots_${id}`, node(lx, lz + 1, Math.PI)])),
     breach: node(-14.5, 1, Math.PI),
     vault: node(-12, 5, 0, 0, { roadNodeId: YARD_ROAD, via: [...yardIn, p3(SERVICE_DOOR_X, -8.5), p3(-12.9, -5.2), p3(-15.1, -2.0), p3(SERVICE_DOOR_X, 3), p3(GATE_X, 4.3)] }),
     security_office: node(-12, -6, -Math.PI / 2, UPPER),
@@ -278,6 +279,7 @@ export function addCasino(city: CityConfig): CityConfig {
       casino_counter: { siteId: ID, nodeId: 'counter' },
       casino_roulette: { siteId: ID, nodeId: 'roulette' },
       casino_roulette_2: { siteId: ID, nodeId: 'roulette_2' },
+      ...Object.fromEntries(SLOT_BANKS.map(([id]) => [`casino_slots_${id}`, { siteId: ID, nodeId: `slots_${id}` }])),
       casino_vault: { siteId: ID, nodeId: 'vault' },
       casino_getaway: { siteId: ID, nodeId: 'getaway' },
       casino_roof_entry: { siteId: ID, nodeId: 'roof_entry' },

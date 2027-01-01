@@ -227,7 +227,7 @@ function bankSheet(): THREE.MeshBasicMaterial | null {
   return new THREE.MeshBasicMaterial({ map });
 }
 
-/** Back-to-back rows of machines on every slot bank in the map, a metre each, under a lit name board */
+/** Back-to-back rows of machines on every slot bank in the map, a metre each, under a lit name board. Their reels, arms, bulbs and coins are drawn by render/slotsRig.ts. */
 function slots(group: THREE.Group, room: RoomArt): void {
   const at = mapFurniture(room, ID);
   const sheet = bankSheet();

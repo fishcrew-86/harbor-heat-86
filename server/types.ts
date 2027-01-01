@@ -182,6 +182,8 @@ export interface PeerStateWire {
   maskUp?: { to: boolean; sec: number };
   /** The roulette table they are at, their chips on it, and the ball if it is rolling */
   roulette?: RouletteWire;
+  /** The slot machine they play, and its reels if they turn */
+  slots?: SlotsWire;
   /** Holding [E] on something with both hands, so their gun is away */
   holdingUse?: boolean;
   pickingLock?: boolean;
@@ -220,6 +222,14 @@ export interface RouletteWire {
   rail?: number[];
   chips: [string, number, number][];
   spin?: { id: string; pocket: string; sec: number };
+}
+
+/** A slot machine (#883): which one, the bet on its buttons, whether they stand `here` still, and a pull: its id, where the reels stop and the seconds since */
+export interface SlotsWire {
+  machine: number;
+  bet: number;
+  here?: true;
+  spin?: { id: string; stops: [number, number, number]; sec: number };
 }
 
 /** One thing a player placed in their Hideout */

@@ -905,6 +905,19 @@ export function poseOnStool(rig: AgentRig, floor: number): void {
   bendElbow(rig.leftArm, -1.15);
 }
 
+/**
+ * At a slot machine (#883): the right hand on its arm, pulling it down (`pull`, 0 to 1), then off it and resting over the
+ * buttons (`rest`, 0 to 1) while the reels turn.
+ */
+export function poseAtSlots(rig: AgentRig, pull: number, rest: number): void {
+  const to = (ready: number, down: number, resting: number) => THREE.MathUtils.lerp(THREE.MathUtils.lerp(ready, down, pull), resting, rest);
+  rig.body.rotation.set(to(0.06, 0.04, 0.05), 0, 0);
+  rig.rightArm.rotation.set(to(-0.97, 0.16, -0.3), 0, to(-0.4, -0.4, 0));
+  bendElbow(rig.rightArm, to(-1.3, -1.85, -0.95));
+  rig.leftArm.rotation.set(-0.12, 0, 0);
+  bendElbow(rig.leftArm, -0.25);
+}
+
 const holds = new WeakMap<ItemRig, BulkHold>();
 /**
  * How a bulk item is carried (#377), measured once from the parts you can see in its own space. `bounds` counts

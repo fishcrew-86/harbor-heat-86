@@ -20,6 +20,7 @@ import { CANVAS_SFX } from './canvasSounds';
 import { LOCK_SFX } from './lockSounds';
 import { FISHING_SFX } from './fishingSounds';
 import { ROULETTE_SFX } from './rouletteSounds';
+import { SLOT_SFX } from './slotSounds';
 import { FOOTSTEP_PREVIEWS, FOOTSTEP_SFX } from './footstepSounds';
 import { FRIEND_STEP_PREVIEWS } from './friendStepPreviews';
 import { GUN_SFX } from './gunSounds';
@@ -185,6 +186,7 @@ export const SFX_BANK: Record<string, SfxDef> = {
   ...LOCK_SFX,
   ...FISHING_SFX,
   ...ROULETTE_SFX,
+  ...SLOT_SFX,
   ...TYRE_SFX,
   traffic_pass: { description: 'Civilian sedan accelerating past the listener', durationSec: 8.2, render: previewPass },
   traffic_horn: { description: 'Short two-tone civilian horn', durationSec: 0.3, render: horn },

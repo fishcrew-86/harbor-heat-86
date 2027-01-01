@@ -1,5 +1,5 @@
 import type { AgentState, CareerEconomyState, CityConfig, PlayerInput } from '../data/types';
-import { CASINO_BETS, CASINO_GAMES, casinoBlocked, casinoRoomLeft, payCasinoWins, takeCasinoBets } from '../modes/casinoGamble';
+import { CASINO_BETS, CASINO_GAMES, casinoBlocked, casinoRoomLeft, takeCasinoBets } from '../modes/casinoGamble';
 import type { RouletteWire } from '../../../server/types';
 
 /**
@@ -137,6 +137,10 @@ export interface RouletteTable { id: string; x: number; y: number; z: number; sp
 export interface Friend { peerId: string; inVehicle: boolean; bayIndex?: number; roulette?: RouletteWire; lag?: number }
 type Report = (text: string, tone?: 'info' | 'success' | 'alert' | 'gold') => void;
 
+/** What the rest of the game may still do with the player's input while they play at the casino */
+export const seatedInput = (input: PlayerInput): PlayerInput => ({ ...input, throttle: 0, steer: 0, strafe: 0, sprint: false, jump: false, lookDeltaX: 0, lookDeltaY: 0, wheel: 0, interact: false, interactHeld: false, drop: false, give: false,
+  fireSidearm: false, fireHeld: false, aim: false, selectSlot: null, toggleMask: false, maskHeld: false, toggleSuppressor: false, recover: false });
+
 const TABLE_IDS = ['casino_roulette', 'casino_roulette_2'] as const;
 
 export class Roulette {
@@ -217,10 +221,12 @@ export class Roulette {
     return i < 0 ? null : this.freeSeat(i, a.pos.x) < 0 ? 'Every seat is taken' : '[E] Roulette';
   }
 
-  /** What the rest of the game may still do with the player's input while they lean over the table */
-  steer(input: PlayerInput): PlayerInput {
-    return { ...input, throttle: 0, steer: 0, strafe: 0, sprint: false, jump: false, lookDeltaX: 0, lookDeltaY: 0, wheel: 0, interact: false, interactHeld: false, drop: false, give: false,
-      fireSidearm: false, fireHeld: false, aim: false, selectSlot: null, toggleMask: false, maskHeld: false, toggleSuppressor: false, recover: false };
+  steer(input: PlayerInput): PlayerInput { return seatedInput(input); }
+
+  /** What your chips won, from the moment the house takes them until everyone has seen where the ball stopped */
+  get inAir(): number {
+    const { bets } = this, spin = bets?.taken ? this.tables[bets.table].spin : null;
+    return spin && spin.sec < PAY_SEC ? chipsWin(bets!.chips, spin.pocket) : 0;
   }
 
   /** What friends hear about your table */
@@ -279,9 +285,6 @@ export class Roulette {
       t.spin = null;
       if (mine?.taken) this.bets = null;
     });
-    // paid once everyone has seen where the ball stopped, or straight away after closing the game on it
-    const rolling = this.bets?.taken && (this.tables[this.bets.table].spin?.sec ?? END_SEC) < PAY_SEC;
-    if (career.casinoOwes && !rolling) payCasinoWins(career);
   }
 
   /** True while sitting at a table has a use for the player's input */
