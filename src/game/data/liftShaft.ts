@@ -5,8 +5,8 @@ export interface Shaft { x: number; z: number; nx: 0 | 1 | -1; nz: 0 | 1 | -1; w
 /** At the back of Metro Telephone, facing the street door */
 export const EXCHANGE_LIFT: Shaft = { x: 0, z: 8.85, nx: 0, nz: -1, width: 2.8, depth: 2.4 };
 
-/** Half the gap in front of the doors, and how high it is */
-const HALF_DOOR = 0.8;
+/** Half the gap in front of the doors: a little wider than they are, so its edge is inside the brass frame. And how high it is. */
+const HALF_DOOR = 0.86;
 const HEAD = 2.6;
 
 /** The walls round a cab, the same on every floor: both sides, the back, and the front with its doorway */
