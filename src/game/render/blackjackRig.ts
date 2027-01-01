@@ -225,7 +225,7 @@ export function createBlackjackRig(scene: THREE.Scene, blackjack: Blackjack) {
           if (who === 'me' && here && sec < Math.min(bustAt, pay + CLEAR_AFTER)) {
             const down = hand.cards.filter((_, j) => s.dealt.get(`me|${j}`)?.landed);
             const sum = total(down), spot = spotOf(k, 0, false);
-            if (down.length > 1) mineTag.show([{ text: hand.ending === 'blackjack' ? 'BLACKJACK' : sum.soft && sum.n < 21 && !hand.ending ? `${sum.n - 10} / ${sum.n}` : String(sum.n), colour: sum.n > 21 ? 0xff8a7a : 0xfff6e2 }], spot.x - 0.045, FELT + 0.02, spot.z - 0.082, s.root);
+            if (down.length > 1) mineTag.show([{ text: hand.ending === 'blackjack' ? 'BLACKJACK' : sum.soft && sum.n < 21 && !hand.ending ? `${sum.n - 10} / ${sum.n}` : String(sum.n), colour: sum.n > 21 ? 0xff8a7a : 0xfff6e2 }], spot.x - (hand.ending === 'blackjack' ? 0.19 : sum.soft && sum.n < 21 && !hand.ending ? 0.125 : 0.095), FELT + 0.02, spot.z - 0.01, s.root);
           }
         });
         const house = dealerHand(round.seed), shows = 2 + (round.turn === undefined ? 0 : round.draws);
