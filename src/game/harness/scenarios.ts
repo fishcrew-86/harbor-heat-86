@@ -2648,9 +2648,12 @@ const scenarios: Scenario[] = [
       // the casino and the precinct last, so the other doors keep the side they have room on
       const late = (d: (typeof doors)[number]) => Number(/casino|lockup/.test(d.def.buildingId));
       const street = { ...me.pos };
-      [...doors].sort((a, b) => late(a) - late(b)).forEach((door, i) => {
+      let turn = 0;
+      [...doors].sort((a, b) => late(a) - late(b)).forEach((door) => {
         const { def } = door;
-        const from = i % 2 ? -1 : 1; // in from the street at one door, out at the next
+        const from = turn % 2 ? -1 : 1; // in from the street at one door, out at the next
+        // the gallery's west door is a keycard door now (#944): count its turn, so the doors after it keep their side
+        turn += def.id === 'bldg_art_gallery_door_south' ? 2 : 1;
         // the gallery's upper doors open onto a balcony, a roof and an office: less room than a street
         const gallery = def.buildingId.startsWith('bldg_art_gallery'), away = gallery ? 2 : 3;
         const depth = () => ((me.pos.x - def.x) * def.nx + (me.pos.z - def.z) * def.nz) * from;
@@ -3308,6 +3311,26 @@ const scenarios: Scenario[] = [
   {
     name: 'north exchange: box truck hauls a pallet from the freight depot to the docks',
     run: (h) => checkFreightDelivery(h, 'truck'),
+  },
+  {
+    name: 'harness (#474): goto stepped in short slices drives a van out of a drive-in bay',
+    run: (h) => {
+      clearBots(h, (a) => a.isPolice); // a patrol car on the way isn't what this is about
+      h.press('enter_exit');
+      const vanId = h.cheatGiveVehicle('van');
+      arrived(h, vanId, { radius: 3 });
+      h.press('enter_exit');
+      h.menu('accept_freight');
+      // At the back of Bay 1, nose to the wall: where the freight tour's van starts
+      const bay = h.listPOIs().find((p) => p.id === 'bldg_hideout_bay1')!;
+      h.cheatTeleport(bay.x - 3, bay.z + 4, 0, 0);
+      h.wait(0.3);
+      expect(h.sim.getLocalAgent().insideBuildingId === bay.id, 'van did not start inside the bay');
+      // The recorded tours draw a frame between steps, so they call goto a few ticks at a time
+      let status: string = 'timeout';
+      for (let t = 0; t < 120 && status === 'timeout'; t += 0.15) status = h.goto('job', { fast: true, timeoutSec: 0.15 }).status;
+      expect(status === 'arrived', `sliced goto ended ${status}`);
+    },
   },
   {
     name: 'freight (#72): park short of the dock and walk over: hint when too far, unload when the van is in reach',

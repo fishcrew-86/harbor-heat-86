@@ -11,6 +11,7 @@ import {
   querySupportSurface,
   resolveHorizontalCollisions,
   type SolidBox,
+  perches,
 } from './math';
 
 export const AGENT_RADIUS = 0.48;
@@ -33,6 +34,8 @@ const AIR_ACCEL = 9;
 export const LOOK_SENS_X = 0.0026;
 export const LOOK_SENS_Y = 0.0024;
 export const PITCH_LIMIT = 1.22;
+/** How far past the edge of a thing your middle can be while you still stand on it (m) */
+const PERCH_LEAN = 0.1;
 
 /**
  * WASD + mouse-look on-foot locomotion: W/S walk forward/back, A/D strafe left/right relative to where the
@@ -108,6 +111,7 @@ export function stepAgentOnFoot(
   agent.pos.z = clamp(agent.pos.z, -(city.worldHalfZ - 3), city.worldHalfZ - 3);
 
   const surf = querySupportSurface(city, agent.pos.x, agent.pos.z, agent.pos.y);
+  let under: SolidBox[] = [];
   if (surf.isWater) {
     if (city.terrain) {
       const previous = querySupportSurface(city, previousX, previousZ, agent.pos.y);
@@ -127,9 +131,17 @@ export function stepAgentOnFoot(
     agent.vel.y = 0;
     agent.grounded = true;
   } else {
+    const feetY = agent.pos.y;
+    // above the ground: what is there to land or stand on? (#942)
+    if (feetY > surf.y + 0.05) under = perches(colliders, agent.pos, AGENT_RADIUS, feetY, surf.y);
+    const top = Math.max(-Infinity, ...under.filter((b) => agent.pos.x > b.minX - PERCH_LEAN && agent.pos.x < b.maxX + PERCH_LEAN && agent.pos.z > b.minZ - PERCH_LEAN && agent.pos.z < b.maxZ + PERCH_LEAN).map((b) => b.standY ?? b.maxY));
     agent.vel.y -= GRAVITY * dt;
     agent.pos.y += agent.vel.y * dt;
-    if (agent.pos.y <= surf.y + 0.05 && agent.vel.y <= 0) {
+    if (agent.pos.y <= top && agent.vel.y <= 0) {
+      agent.pos.y = top;
+      agent.vel.y = 0;
+      agent.grounded = true;
+    } else if (agent.pos.y <= surf.y + 0.05 && agent.vel.y <= 0) {
       agent.pos.y = surf.y;
       agent.vel.y = 0;
       agent.grounded = true;
@@ -139,7 +151,8 @@ export function stepAgentOnFoot(
   }
 
   duckUnderCeiling(city, agent, AGENT_HEIGHT, 0);
-  if (agent.grounded) agent.lastGroundY = agent.pos.y;
+  // on a bench you reach no higher over things than from the ground beside it, so nothing is a step over a fence
+  if (agent.grounded) agent.lastGroundY = under.length ? Math.min(surf.y, agent.pos.y) : agent.pos.y;
   const before = { x: agent.pos.x, z: agent.pos.z };
   // Horizontal resolution already allows a 0.50 m step. Only count the extra
   // clearance earned in the air, capped below the bridge and rooftop railings.
@@ -148,7 +161,7 @@ export function stepAgentOnFoot(
     ? Math.min(agent.pos.y - 0.5, groundRef + 0.3)
     : Math.min(agent.pos.y, groundRef);
   const probe = { x: agent.pos.x, y: jumpProbeY, z: agent.pos.z };
-  resolveHorizontalCollisions(probe, AGENT_RADIUS, AGENT_HEIGHT, colliders);
+  resolveHorizontalCollisions(probe, AGENT_RADIUS, AGENT_HEIGHT, colliders, under);
   const railProbe = { x: probe.x, y: Math.min(agent.pos.y, groundRef), z: probe.z };
   resolveRampSides(railProbe, AGENT_RADIUS, AGENT_HEIGHT, city.ramps);
   resolveStairRails(railProbe, AGENT_RADIUS, AGENT_HEIGHT, city.ramps);
@@ -273,7 +286,7 @@ export function tryToggleEnterExitVehicle(
       const landing = VEHICLE_ARCHETYPES[v.archetype].water && city ? findBoatLanding(city, v) : null;
       if (VEHICLE_ARCHETYPES[v.archetype].water && city && !landing) return { action: 'no_landing', vehicle: v };
       v.driverId = null;
-      agent.pos = (landing && city && roomBeside(city, landing, colliders, rider)) ?? (city && findExitSpot(city, v, colliders, rider)) ?? besideVehicle(v, -EXIT_SIDE_M, 0);
+      agent.pos = (landing && city && roomBeside(city, landing, colliders, rider)) ?? (city && findExitSpot(city, v, colliders, rider)) ?? besideVehicle(v, EXIT_SIDE_M, 0);
       agent.vel = { x: 0, y: 0, z: 0 };
       agent.yaw = v.yaw;
       agent.pitch = 0;
@@ -353,7 +366,7 @@ export function bodyFits(spot: Vec3, radius: number, colliders: SolidBox[]): boo
 }
 
 /**
- * Where to stand after getting out (#475): the usual side, else the other side, behind, in front, then anywhere
+ * Where to stand after getting out (#475): the driver's side (#942), else the other side, behind, in front, then anywhere
  * close. The spot has to be dry, not a drop, and not on the far side of a wall or barrier. Null if there is none.
  * A rider gets out on their own seat's side, and never where the driver or anyone else stands.
  */
@@ -362,7 +375,7 @@ function findExitSpot(city: CityConfig, v: VehicleState, colliders: SolidBox[], 
   const floor = querySupportSurface(city, v.pos.x, v.pos.z, v.pos.y).y;
   const near = colliders.filter((b) =>
     b.maxX > v.pos.x - 8 && b.minX < v.pos.x + 8 && b.maxZ > v.pos.z - 8 && b.minZ < v.pos.z + 8);
-  const spots = [besideVehicle(v, -EXIT_SIDE_M, 0), besideVehicle(v, EXIT_SIDE_M, 0), besideVehicle(v, 0, -end), besideVehicle(v, 0, end)];
+  const spots = [besideVehicle(v, EXIT_SIDE_M, 0), besideVehicle(v, -EXIT_SIDE_M, 0), besideVehicle(v, 0, -end), besideVehicle(v, 0, end)];
   for (const r of [end, end + 1.5]) {
     for (let k = 0; k < 16; k++) {
       const a = (k / 16) * Math.PI * 2;

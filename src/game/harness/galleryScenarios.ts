@@ -10,7 +10,7 @@ import { isNavigableWater } from '../sim/boatPhysics';
 import { dressArtGallery, dressArtGalleryFirst, dressArtGallerySecond } from '../render/galleryInterior';
 import { buildGalleryShell, buildGalleryWalls, loadGalleryModel, useGalleryModel } from '../render/galleryShell';
 import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
-import { buildSolidColliders, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from '../sim/math';
+import { perches, buildSolidColliders, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from '../sim/math';
 import { resolveRampSides, resolveStairRails } from '../sim/rampSides';
 import { SavedSession } from '../sim/savedSession';
 import { stepVehiclePhysics } from '../sim/vehiclePhysics';
@@ -181,6 +181,7 @@ export const galleryScenarios: { name: string; run: (h: AgentHarness) => void | 
 
       // the red tower, from its street door to the terrace
       v.place(-24, 5.2);
+      h.sim.career.utilityBelt.keycard = true;
       v.walk('tower door', [[-19, 5.2], [-15.85, 5]]);
       v.walk('service stair to the first floor', TOWER_STOREY, v.indoors('service stair'));
       v.level('service stair', F);
@@ -246,7 +247,7 @@ export const galleryScenarios: { name: string; run: (h: AgentHarness) => void | 
       const shut = (d: { open: number }) => d.open === 0, wide = (d: { open: number }) => d.open === 1;
       const [toE, toW] = [Math.PI / 2, -Math.PI / 2];
       // the public ways in: pushed open by walking into them, and shut again behind you
-      for (const [lx, lz, y, yaw] of [[-7, -7.8, 0, 0], [3.6, 7.8, 0, 0], [-20.8, 5.2, 0, toE], [13, 14.8, F, 0], [-13.8, 4.6, S2, toE], [9.8, 0, S2, toE], [0, -3.1, S2, 0], [13.15, 3.4, 0, toE]] as const) {
+      for (const [lx, lz, y, yaw] of [[-7, -7.8, 0, 0], [3.6, 7.8, 0, 0], [13, 14.8, F, 0], [-13.8, 4.6, S2, toE], [9.8, 0, S2, toE], [0, -3.1, S2, 0], [13.15, 3.4, 0, toE]] as const) {
         const d = door(lx, lz, y), dx = Math.sin(yaw), dz = Math.cos(yaw);
         expect(d.def.kind === 'swing' && d.open === 0, `the door at (${lx}, ${lz}) should be a shut swing door, is ${d.def.kind} at ${d.open}`);
         v.place(lx - dx * 1.3, lz - dz * 1.3, y + 0.1);
@@ -259,7 +260,7 @@ export const galleryScenarios: { name: string; run: (h: AgentHarness) => void | 
       const front = door(-7, -7.8, 0);
       expect(shut(front), 'the front door should have shut again');
       // staff doors, from the public side: shut without a keycard, open with one; and always open to whoever is leaving
-      for (const [name, lx, lz, y, side] of [['tower', -14.75, 5.7, 0, 1], ['staff wing', 6, 3.2, 0, -1], ['vault', 13.15, -4, 0, 1], ['studio', -14.75, 4.4, F, 1], ['security room', -9.35, -1.7, S2, 1]] as const) {
+      for (const [name, lx, lz, y, side] of [['tower street door', -20.8, 5.2, 0, -1], ['tower', -14.75, 5.7, 0, 1], ['staff wing', 6, 3.2, 0, -1], ['vault', 13.15, -4, 0, 1], ['studio', -14.75, 4.4, F, 1], ['security room', -9.35, -1.7, S2, 1]] as const) {
         const d = door(lx, lz, y), into = side > 0 ? toW : toE;
         const outside = () => wait(lx + side * 1.4, lz, y, into, 4);
         h.sim.career.utilityBelt.keycard = false;
@@ -370,7 +371,9 @@ export const galleryScenarios: { name: string; run: (h: AgentHarness) => void | 
           const p = v.me.pos;
           const spot = `${where} (${x.toFixed(0)}, ${z.toFixed(0)}) heading ${k}: at (${p.x.toFixed(1)}, ${p.z.toFixed(1)}, y ${p.y.toFixed(2)})`;
           expect(!resolveHorizontalCollisions({ ...p }, 0.33, 1.8, v.colliders).hit, `${spot}, inside a wall`);
-          expect(Math.abs(querySupportSurface(v.city, p.x, p.z, p.y).y - p.y) < 0.1, `${spot}, not standing on anything`);
+          // on a floor, or on the furniture (#942)
+          const floor = querySupportSurface(v.city, p.x, p.z, p.y).y;
+          expect([floor, ...perches(v.colliders, p, 0.48, p.y, floor).map((b) => b.standY ?? b.maxY)].some((y) => Math.abs(y - p.y) < 0.1), `${spot}, not standing on anything`);
           // and not stuck there
           let best = 0;
           for (let t = 0; t < 8 && best < 1; t++) {

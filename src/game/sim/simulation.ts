@@ -226,6 +226,7 @@ import { StoreRobbery } from './storeRobbery';
 import { VaultRobberies, type HeistStep } from './vaultRobbery';
 import type { StoreState } from './storeHeist';
 import type { RobberyWorld } from './robberyBase';
+import { OffRoad, WayBack } from './offRoad';
 import { computeBotVehicleInput, driveToLane, inspectionChance, unwedge } from './botAI';
 import { closedTo, closedToCars, PoliceFleet, type PoliceWorld } from './policeFleet';
 import { FrontRaidTeam, isRaidCrew, type RaidWorld } from './frontRaidTeam';
@@ -779,6 +780,9 @@ export class GameSimulation {
   private readonly policeFleet = new PoliceFleet();
   private readonly sharedPolice = new SharedPolice();
   private noCarBoxes?: SolidBox[];
+  /** The ways over open ground to whoever the police are after (#940) */
+  private readonly offRoad = new OffRoad();
+  private readonly wayBack = new WayBack();
   /** The police who come for a Front's safe (#517) */
   public readonly frontRaid = new FrontRaidTeam();
   private peakHeat = 0;
@@ -4098,6 +4102,9 @@ export class GameSimulation {
       } else if (v.driverId) {
         const bot = driver;
         if (bot && bot.isBot) {
+          this.noCarBoxes ??= closedToCars(this.city);
+          const noCars = this.noCarBoxes;
+          const country = { field: this.offRoad, back: this.wayBack, walls: () => [...this.besideRoad(), ...noCars], nowSec: this.elapsedSec };
           const hunt = this.tunnelHunt.goal(this.city, bot, this.agents, this.perception.tracked?.pos, this.elapsedSec);
           bot.lookout = !!hunt?.wait && distXZ(v.pos, hunt.pos) < 16;
           let cmd: ReturnType<typeof computeBotVehicleInput> | undefined = this.frontRaid.drive(this.city, v) ?? computeBotVehicleInput(
@@ -4115,24 +4122,24 @@ export class GameSimulation {
             (hunt ? null : this.policeResponse.pursuitGoal(v, this.getLocalVehicle(), this.career.heat, this.elapsedSec)) ?? this.perception.tracked?.pos, // no PIT while they hunt you in the tunnels
             Math.abs(this.getLocalVehicle()?.speed ?? Math.hypot(local.vel.x, local.vel.z)),
             hunt,
-            (way) => this.policeResponse.wayRound(v, way, () => this.besideRoad())
+            (way) => this.policeResponse.wayRound(v, way, () => this.besideRoad(), this.city.terrain),
+            country
           );
           if (patrol && bot.botState === 'patrol') {
             const home = bot.gang ? this.city.spawns.find(s => s.id === v.id) : undefined;
             const target = patrol.patrol(v, home, local.pos, this.vehicles, walkers,
               !this.initializedPatrols.has(v));
             this.initializedPatrols.add(v);
-            cmd = target && driveToLane(this.city, v, target);
+            cmd = target && driveToLane(this.city, v, target, country);
           } else if (patrol) {
             this.initializedPatrols.add(v);
             patrol.releasePatrol(v);
           }
           // a cruiser boxing the player in keeps pushing; anywhere else a wedged bot backs out
           if (cmd && this.apart(v.pos, local.pos) > 10) cmd = unwedge(v, cmd, dt);
-          this.noCarBoxes ??= closedToCars(this.city);
-            const extraWalls = bot.isFleetDriver ? [] : closedTo(v, this.noCarBoxes);
+            const extraWalls = bot.isFleetDriver ? [] : closedTo(v, noCars);
             const walls = extraWalls.length > 0 ? joinSolids(activeColliders, extraWalls) : activeColliders;
-            if (cmd) stepVehiclePhysics(v, bot.botState === 'police_pursuit' ? cmd : this.policeResponse.holdShort(v, cmd), this.city, walls, dt, false);
+            if (cmd) stepVehiclePhysics(v, bot.botState === 'police_pursuit' || (bot.isPolice && this.policeResponse.isPassing(v.id)) ? cmd : this.policeResponse.holdShort(v, cmd), this.city, walls, dt, false);
         }
       } else if (!sleeping) {
         stepVehiclePhysics(
