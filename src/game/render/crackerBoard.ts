@@ -10,7 +10,7 @@ import { loadPrizes } from './prizeModels';
 import { CRATE_MODELS, createLockedCrateRig } from './lockedCrateMesh';
 
 /**
- * The crate reel (#15), floating over the Cracker's bench where the whole crew can watch. At rest it holds one prize of
+ * The crate reel (#15), floating over Qaesar's bench where the whole crew can watch. At rest it holds one prize of
  * each rarity and his price. When he opens a crate the cards whip past the marker and ease onto the prize the sim already
  * rolled, and the crate on the bench opens to let it out (crateBurst.ts); it decides nothing. Sim time drives it, so every player sees the same spin.
  */

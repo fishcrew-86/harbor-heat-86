@@ -12,7 +12,7 @@ import { cleanFunds, payClean, saveCareerToStorage } from '../modes/economy';
 import type { GameSimulation } from './simulation';
 
 /**
- * Locked Smuggled Crates in the sim (#15): where crates wash up, and the Cracker who opens them for a fee.
+ * Locked Smuggled Crates in the sim (#15): where crates wash up, and Qaesar who opens them for a fee.
  * The roll is decided here, before the reel shows anything; the reel over his bench (render/crackerBoard.ts) only plays it back.
  */
 
@@ -96,7 +96,7 @@ export class LockedCratesModule implements SimFeatureModule {
       .flatMap((id) => this.sim.items.find((it) => it.id === id && !it.consumed && isLockedCrate(it.kind)) ?? []);
   }
 
-  /** At the Cracker's bench with nothing on the reel, which has the screen to itself until it is gone */
+  /** At Qaesar's bench with nothing on the reel, which has the screen to itself until it is gone */
   atBench(me: AgentState): boolean {
     const at = crackerSpot(this.sim.city);
     return !!at && !this.showing() && distXZ(me.pos, at) < BENCH_REACH && Math.abs(me.pos.y - at.y) < 2;
@@ -108,7 +108,7 @@ export class LockedCratesModule implements SimFeatureModule {
     if (found.includes(CRACKER_ID)) return;
     found.push(CRACKER_ID);
     saveCareerToStorage(this.sim.career);
-    this.sim.sandbox.pushEvent('You met the Cracker. He is on your map', 'gold');
+    this.sim.sandbox.pushEvent('You met Qaesar. He is on your map', 'gold');
     this.sim['pendingSfx'].push('smooth_chime');
   }
 
@@ -151,7 +151,7 @@ export class LockedCratesModule implements SimFeatureModule {
 
     const crateLabel = ITEM_TEMPLATES[kind].shortLabel ?? kind;
     this.reveal = { seq: ++this.seq, startSec: sim.elapsedSec, roll, crateLabel, lootItemId: loot.id, announced: false };
-    sim.sandbox.pushEvent(`The Cracker takes $${CRACKER_FEE.toLocaleString()} and starts on the ${crateLabel}…`, 'info');
+    sim.sandbox.pushEvent(`Qaesar takes $${CRACKER_FEE.toLocaleString()} and starts on the ${crateLabel}…`, 'info');
     saveCareerToStorage(sim.career);
     return roll;
   }
@@ -196,7 +196,7 @@ export class LockedCratesModule implements SimFeatureModule {
   /** What [E] does at his bench, or null when there is nothing to do */
   benchPrompt(me: AgentState): string | null {
     const [crate] = this.held(me), fee = `$${CRACKER_FEE.toLocaleString()} Clean`;
-    if (!crate) return this.sim.career.foundShortcutIds?.includes(CRACKER_ID) ? null : '[E] Meet the Cracker';
+    if (!crate) return this.sim.career.foundShortcutIds?.includes(CRACKER_ID) ? null : '[E] Meet Qaesar';
     return this.refuses(me) ? `Not enough Clean Cash · ${fee}` : `[E] Open the ${ITEM_TEMPLATES[crate.kind].shortLabel} · ${fee}`;
   }
 
@@ -215,7 +215,7 @@ export class LockedCratesModule implements SimFeatureModule {
     if (!crate || crate.id !== me.slots[me.activeSlot]) return null;
     const name = (ITEM_TEMPLATES[crate.kind].shortLabel ?? crate.label).toUpperCase();
     return this.sim.career.foundShortcutIds?.includes(CRACKER_ID)
-      ? `LOCKED ${name} · the Cracker opens it for $${CRACKER_FEE.toLocaleString()}`
+      ? `LOCKED ${name} · Qaesar opens it for $${CRACKER_FEE.toLocaleString()}`
       : `LOCKED ${name} · a mark is chalked on it. Find the same mark on a wall`;
   }
 

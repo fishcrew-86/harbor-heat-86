@@ -9,7 +9,7 @@ import { nearOnly } from './nearDetail';
 import { belowMaterial } from './tunnelArt';
 
 /**
- * The Cracker (#15) in his den off the north line, both modelled in art/baku/cracker.js. Everything is in his frame: he
+ * Qaesar (#15) in his den off the north line, both modelled in art/baku/cracker.js. Everything is in his frame: he
  * looks along +z over a bench a metre in front of him, at the customer. The bench is solid because a tunnel table is
  * there (data/tunnelNetwork.ts), drawn as his own; the rest is out of reach behind it.
  */

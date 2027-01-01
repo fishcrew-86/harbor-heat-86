@@ -6,7 +6,7 @@ import { prizeOf, type PrizeId } from '../sim/lockedCrates';
 import type { ItemRig } from './entityMeshes';
 import { ownPaint } from './itemMeshes';
 
-/** The prizes of the Cracker's crates (art/baku/prizes.js), for his reel and for the ones people carry (#895) */
+/** The prizes of Qaesar's crates (art/baku/prizes.js), for his reel and for the ones people carry (#895) */
 
 let loading: Promise<THREE.Object3D> | undefined;
 let models: THREE.Object3D | null = null;

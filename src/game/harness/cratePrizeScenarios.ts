@@ -20,7 +20,7 @@ function expect(cond: unknown, msg: string): asserts cond {
 const LOOT = Object.values(CRATE_LOOT).flat();
 const GUITAR = LOOT.find((l) => l.id === 'mythic_guitar')!;
 
-/** Puts a prize in hand, as the Cracker does */
+/** Puts a prize in hand, as Qaesar does */
 function give(h: AgentHarness, loot = GUITAR): string {
   const id = h.cheatGiveItem('cyber_stash')!;
   Object.assign(h.sim.items.find((i) => i.id === id)!, { label: loot.label, value: loot.value });

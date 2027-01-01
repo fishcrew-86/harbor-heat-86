@@ -96,9 +96,9 @@ _Avoid_: Downed, stunned
 At 0 health and bleeding out, when a friend can still help the player up. If nobody does, it ends in a **Bust** or at the hospital, depending on the cause.
 _Avoid_: Knocked down, downed, dying
 
-**Cracker**:
+**Qaesar**:
 The hidden man in the tunnels who opens locked crates for a fee.
-_Avoid_: Decrypter, locksmith
+_Avoid_: Cracker, decrypter, locksmith
 
 **Front Raid**:
 A police raid on one of a player's **Fronts**: officers walk in and work on the safe to seize the Dirty Cash not yet laundered. Taking the officers down, or emptying the safe and getting away, beats it.

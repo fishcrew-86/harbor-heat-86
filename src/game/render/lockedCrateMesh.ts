@@ -5,7 +5,7 @@ import { artModel, hasArt } from './artModels';
 import { ownPaint } from './itemMeshes';
 
 /**
- * Locked Smuggled Crates (#15), with the Cracker's mark chalked on them. Each tier reads apart at a glance: a padlocked plank crate,
+ * Locked Smuggled Crates (#15), with Qaesar's mark chalked on them. Each tier reads apart at a glance: a padlocked plank crate,
  * a ribbed flight case with cyan seams, and a black safe with gold corners and a dial. Each has something that glows,
  * so a crate is easy to spot on a dark dock. Pivots sit 0.14 m above the base (the sim's rest height).
  */
@@ -20,7 +20,7 @@ export const CRATE_MODELS: Readonly<Record<LockedCrateKind, CrateLook>> = {
   crate_vault: { model: 'ck_crate_vault', size: [0.62, 0.42, 0.46], cut: 0.309, color: 0x25262d, lid: 0.3, end: 0.26, x: 0, z: 0 },
 };
 
-/** The Cracker's mark in chalk, `size` metres across, a hair off the face it is on. The picture is shared by every crate. */
+/** Qaesar's mark in chalk, `size` metres across, a hair off the face it is on. The picture is shared by every crate. */
 let chalk: THREE.MeshBasicMaterial | undefined;
 function chalkMark(root: THREE.Group, size: number, pos: [number, number, number], rot: [number, number, number]): void {
   if (!chalk) {

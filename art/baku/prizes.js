@@ -1,4 +1,4 @@
-// What the Cracker's crates can hold (#15), one object per prize, each about 1 m across so they fill the reel's cards.
+// What Qaesar's crates can hold (#15), one object per prize, each about 1 m across so they fill the reel's cards.
 // ba --session prizes script --params '{"out":"<absolute path>/src/assets/models/prizes.glb"}' art/baku/prizes.js
 import { kit } from './kit.js';
 await ba.session.reset({});

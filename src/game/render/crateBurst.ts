@@ -3,7 +3,7 @@ import { PRIZE_OUT_SEC, RARITY_STYLE, type CrateRarity } from '../sim/lockedCrat
 import { litByTunnel, TUNNEL_UNIFORMS } from './tunnelLight';
 
 /**
- * What comes out of a crate on the Cracker's bench (#15): the prize floats up in a glow of its rarity's colour, which
+ * What comes out of a crate on Qaesar's bench (#15): the prize floats up in a glow of its rarity's colour, which
  * lights the whole den while its lamps sink, then drifts to whoever paid. The rarer it is, the more there is of everything, and the better
  * ones add something of their own: rays, a shock ring, stars circling it, a fountain of gold. All of it follows from the
  * seconds since the lid gave, so every player sees the same.

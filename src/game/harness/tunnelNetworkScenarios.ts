@@ -86,7 +86,7 @@ const VEHICLE_EXITS: ExitKey[] = ['exchange', 'port', 'drain'];
 
 export const tunnelNetworkScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
-    name: 'tunnels: nobody walks through the Cracker\'s crates or round behind his bench (#948)',
+    name: 'tunnels: nobody walks through Qaesar\'s crates or round behind his bench (#948)',
     run: (h) => {
       h.cheatStation('cracker');
       const me = h.sim.getLocalAgent(), counter = { ...me.pos };

@@ -645,7 +645,7 @@ export class FeedbackFx {
       } else if (item.holderId) {
         const isSelected = holder?.slots[holder.activeSlot] === item.id;
         if (!holder || holder.vehicleId || !isSelected || item.label === OPENING_LABEL) {
-          visible = false; // a prize the Cracker's reel hasn't shown yet, riding along in the cab or stowed in a non-active hand slot
+          visible = false; // a prize Qaesar's reel hasn't shown yet, riding along in the cab or stowed in a non-active hand slot
         } else if (inHand) {
           // GunFx already supplied the live hand pose for the end of the pickup animation.
           placed = true;
