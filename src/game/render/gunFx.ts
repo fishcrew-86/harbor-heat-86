@@ -49,6 +49,8 @@ export class GunFx {
   private hitMarkKill = false;
   /** Where your own shots leave when the gun you see isn't the body's (the first-person gun, #650) */
   public localMuzzle: ((out: THREE.Vector3) => THREE.Vector3 | null) | null = null;
+  /** Your last shot left the gun on screen */
+  private onMuzzle = false;
 
   private readonly flashLight: THREE.PointLight;
   private readonly streak: ShotStreak;
@@ -277,12 +279,18 @@ export class GunFx {
       mesh.updateWorldMatrix(true, false);
       rig?.gun?.muzzle(from);
     }
+    this.onMuzzle = near && !scopedShot;
     this.drawShot(ev, this.streak, from, simSec, near, scopedShot ? 2 : near ? 0.25 : 0);
     if (local && ev.hit === 'agent') {
       this.hitMarkSec = simSec;
       this.hitMarkKill = ev.killed;
       playGameSfx('hit_marker');
     }
+  }
+
+  /** Your own streak stays on the muzzle while the kick moves it. Call once the first-person gun is placed. */
+  public followMuzzle(): void {
+    if (this.onMuzzle && this.localMuzzle?.(this.tmpV)) this.streak.startFrom(this.tmpV);
   }
 
   /** The streak from the muzzle and the sparks where it lands */

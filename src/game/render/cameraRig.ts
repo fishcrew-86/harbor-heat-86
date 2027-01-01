@@ -120,6 +120,8 @@ const THIN_SHIFT_RATE = 5;
 const THIN_SHIFT_RELEASE = 2.2;
 /** Default vertical field of view; the chase preset widens it with speed. */
 const BASE_FOV = 58;
+/** How much of the recoil kick reaches the lens in first person, where the gun in your hands jumps as well */
+const FPS_KICK = 0.45;
 const SCOPE_FOV = 11;
 /** Rate (1/s) at which the lens blends from one framing preset to the next (driving, on foot, loading). */
 const PRESET_BLEND_RATE = 5.5;
@@ -869,11 +871,14 @@ export class CameraRig {
       }
     }
     this.applyPose(this.resolvedPos, aim, this.pivot, dt, prevFrame !== 'foot');
-    // Recoil kick: tilt the lens up, then let it settle (applied after lookAt, so it never accumulates).
-    if (this.kickPitch > 1e-4) {
-      this.camera.rotateX(this.kickPitch);
-      this.kickPitch *= Math.exp(-10 * dt);
-    }
+    this.applyKick(1, dt);
+  }
+
+  /** Recoil kick: tilt the lens up, then let it settle. Call after lookAt, so it never accumulates. */
+  private applyKick(share: number, dt: number): void {
+    if (this.kickPitch <= 1e-4) return;
+    this.camera.rotateX(this.kickPitch * share);
+    this.kickPitch *= Math.exp(-10 * dt);
   }
 
   /**
@@ -1191,6 +1196,8 @@ export class CameraRig {
     this.fovTarget = this.viewPose === 'scope' ? SCOPE_FOV : BASE_FOV;
     this.presetBlend = 0;
     this.applyPose(this.currentPos, this.currentLook, this.currentPos, dt, false);
+    // zoomed in, the same tilt would throw the target much further across the lens
+    this.applyKick(FPS_KICK * (this.camera.fov / BASE_FOV), dt);
   }
 }
 

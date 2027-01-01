@@ -25,6 +25,8 @@ export class ShotStreak {
   private tracerT0 = -Infinity;
   private flashT0 = -Infinity;
   private near = false;
+  private ends: THREE.Vector3[] = [];
+  private lead = 0;
 
   constructor(scene: THREE.Scene, private readonly light: THREE.PointLight, pellets: number) {
     for (let i = 0; i < pellets; i++) this.tracers.push(new THREE.Mesh(tracerGeo, this.tracerMat));
@@ -42,16 +44,9 @@ export class ShotStreak {
   public fire(from: THREE.Vector3, ends: THREE.Vector3[], suppressed: boolean, simSec: number, near = false, lead = 0): void {
     this.near = near;
     this.tracerT0 = simSec;
-    this.tracers.forEach((tracer, i) => {
-      const len = ends[i] ? from.distanceTo(ends[i]) : 0;
-      tracer.userData.live = len > 0.05;
-      if (!tracer.userData.live) return;
-      tracer.position.copy(from);
-      tracer.lookAt(ends[i]);
-      const skip = Math.min(lead, len / 2);
-      tracer.translateZ(skip);
-      tracer.scale.set(1, 1, len - skip);
-    });
+    this.ends = ends;
+    this.lead = lead;
+    this.startFrom(from);
     this.flash.position.copy(from);
     this.flash.lookAt(ends[0]);
     this.flash.rotateZ(Math.random() * Math.PI);
@@ -61,6 +56,20 @@ export class ShotStreak {
     // the gun is right under the light: a metre down the shot it lights the scene instead
     if (near) this.light.position.add(ends[0].clone().sub(from).normalize());
     this.light.userData.streak = this;
+  }
+
+  /** Lays the tracers from here to where they land. The first-person gun calls it again as the kick moves its muzzle. */
+  public startFrom(from: THREE.Vector3): void {
+    this.tracers.forEach((tracer, i) => {
+      const end = this.ends[i], len = end ? from.distanceTo(end) : 0;
+      tracer.userData.live = len > 0.05;
+      if (!tracer.userData.live) return;
+      tracer.position.copy(from);
+      tracer.lookAt(end);
+      const skip = Math.min(this.lead, len / 2);
+      tracer.translateZ(skip);
+      tracer.scale.set(1, 1, len - skip);
+    });
   }
 
   public animate(simSec: number): void {

@@ -3,6 +3,7 @@ import { CameraRig } from '../render/cameraRig';
 import type { CameraCollisionWorld } from '../render/cameraCollision';
 import type { ThinOccluder } from '../render/cameraThinProps';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { GUNS } from '../data/gunConfig';
 import type { SolidBox } from '../sim/math';
 import type { AgentHarness } from './agentHarness';
 
@@ -49,6 +50,28 @@ function poleMiss(lens: THREE.Vector3, body: { x: number; z: number }, pole: Thi
 }
 
 export const cameraFramingScenarios: CameraFramingScenario[] = [
+  {
+    name: 'camera: a shot kicks the view up in first person too, less than from behind and least through a scope, and it settles',
+    run: (h) => {
+      const kicked = (how: 'behind' | 'eyes' | 'scope') => {
+        const rig = new CameraRig(16 / 9), me = walker(h, 0), dir = new THREE.Vector3();
+        rig.setCollisionWorld(openWorld());
+        if (how !== 'behind') rig.playMode = 'driver';
+        if (how === 'scope') rig.viewPose = 'scope';
+        const tilt = () => Math.asin(rig.camera.getWorldDirection(dir).y);
+        settle(h, rig, me, 400);
+        const before = tilt();
+        rig.kick(GUNS.bolt_rifle.kick);
+        settle(h, rig, me, 1);
+        const up = tilt() - before;
+        settle(h, rig, me, 60);
+        expect(Math.abs(tilt() - before) < 0.002, `${how}: should settle, off by ${tilt() - before}`);
+        return up;
+      };
+      const behind = kicked('behind'), eyes = kicked('eyes'), scope = kicked('scope');
+      expect(eyes > 0.03 && eyes < behind && scope > 0.005 && scope < eyes, `kicks: ${behind} from behind, ${eyes} first person, ${scope} scoped`);
+    },
+  },
   {
     name: 'camera (#30): a lamp pole on the sight line slides the on-foot lens until the pole passes beside the body',
     run: (h) => {
