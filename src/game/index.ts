@@ -623,6 +623,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const free = cameraRig.isFirstPersonInterior && cameraRig.hidesLocalBody && !cameraRig.viewPose && !cameraRig.debugPreset && !cameraRig.freePose && me.alive && !handsBusy(me);
     const manual = free && heldId !== null && sim.items.some((i) => i.id === heldId && i.kind === 'security_manual') && sim.screens.view()?.id !== 'security_manual';
     fpsBook.update({ camera: cameraRig.camera, show: manual, agent: me, bay: sim.career.bayIndex, simSec: sim.elapsedSec, dt });
+    gunFx.followMuzzle();
     gunFx.sightsUp = fpsGun.onIronSights;
     gunFx.scopedUp = fpsGun.scoped;
   };
