@@ -299,7 +299,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
   private facts() {
     const s = this.state;
     return {
-      visit: s.visit, stage: this.store.stage as string, key: s.key, cut: s.alarm.cut, wrong: wrongSnips(s.alarm), jam: s.alarm.jams ?? 0, jamming: jamOn(s.alarm), drillJam: Boolean(s.drill?.jammed), open: s.gate.open,
+      visit: s.visit, stage: this.store.stage as string, key: s.key, cut: s.alarm.cut, wrong: wrongSnips(s.alarm), jam: s.alarm.jams ?? 0, jamming: jamOn(s.alarm), dead: s.alarm.jam?.calls ?? 0, drillJam: Boolean(s.drill?.jammed), open: s.gate.open,
       way: s.outer?.way, slammed: s.outer ? s.outer.slam !== null : false, broken: Boolean(s.outer?.broken), pulling: s.outer ? s.outer.release !== null : false, raided: Boolean(s.outer?.raided), closed: s.closed > 0, officers: s.crew.filter((n) => n.role === 'officer').map((n) => n.id).length, chain: s.chainOff, drilling: s.drill?.on,
     };
   }
@@ -315,6 +315,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
     if (now.stage !== was.stage && now.stage === 'loud') say(this.state.alarm.why === 'called' ? `${CLUES.called}! They are on their way. You can still finish the job.` : 'ALARM! The police are on their way. You can still finish the job.', 'alert');
     if (now.cut && !was.cut) say('Alarm wires cut. No call will go out.', 'success');
     if (now.jam > was.jam) say(`Alarm Jammer: ${this.state.alarm.jam?.warm ? `starts in ${Math.ceil(this.state.alarm.jam.warm)} s, then ` : ''}no call gets out for ${Math.ceil(this.state.alarm.jam?.on ?? 0)} s`, 'gold');
+    if (now.dead > was.dead) say('Somebody tried to call the police. The line was dead.', 'success');
     if (was.jamming && !now.jamming) say('The Alarm Jammer has stopped. Pick it up before you go.', 'alert');
     if (now.chain && !was.chain && now.stage !== 'loud') say('The chain is off.', 'success');
     if (now.drillJam && !was.drillJam) say('The drill has jammed!', 'alert');

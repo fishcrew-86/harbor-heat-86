@@ -9,7 +9,7 @@ import type { RayWorld } from './ballistics';
 import type { DoorState } from './doors';
 import type { SolidBox } from './math';
 import { friendCritical } from './critical';
-import { holdsLeft, inJam, jamBusy, jamOn, type JamSpot } from './jammer';
+import { CALL_GAP, holdsLeft, inJam, jamBusy, jamOn, type JamSpot } from './jammer';
 import { crewBody, type CrewHome, type StoreCrew } from './storeCrew';
 import type { StoreGrant, StorePlayer } from './storeHeist';
 import type { AlarmWires, Site, WirePanel } from './wirePanel';
@@ -114,6 +114,18 @@ export abstract class RobberyBase<S, A extends { do: string }, H extends HostedH
   get jammerOut(): boolean { return this.state.alarm.jam?.by === this.w.net().peerId; }
   /** The jammer standing here keeps this spot's calls from getting through */
   jams(at: Vec3): boolean { const { alarm } = this.state; return jamOn(alarm) && inJam(alarm.jam!, at); }
+
+  private blockedAt = -Infinity;
+  /** Somebody here tries to call the police: whether the jammer stops it, which everyone at the robbery then hears */
+  blockCall(at: Vec3): boolean {
+    if (!this.jams(at)) return false;
+    const { jam, jams = 0 } = this.state.alarm, now = jams * 1000 - jam!.on;
+    if (now - this.blockedAt >= CALL_GAP) {
+      this.blockedAt = now;
+      this.ask({ do: 'jam', i: 2 } as unknown as A);
+    }
+    return true;
+  }
 
   jamHere(me: AgentState): ReturnType<JamSpot['jamHere']> {
     const b = this.store.bounds, { alarm, closed } = this.state, { jam } = alarm;

@@ -12,7 +12,7 @@ import { recordCleanTake } from './worldMemory';
 /** Joins the Gem Exchange's robbery (storeHeist.ts) to the local player, their items and the other players (#558) */
 export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> {
   private lastGrant = 0;
-  private told: { epoch: number; visit: number; stage: string; cut: boolean; wrong: number; jam: number; jamming: boolean; drillJam: boolean; safe: boolean; closed: boolean; officers: boolean; haul: number };
+  private told: { epoch: number; visit: number; stage: string; cut: boolean; wrong: number; jam: number; jamming: boolean; dead: number; drillJam: boolean; safe: boolean; closed: boolean; officers: boolean; haul: number };
   /** You took something in this robbery */
   private took = false;
   private askSec = 0;
@@ -193,7 +193,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
   private facts() {
     const s = this.state;
     return {
-      epoch: s.epoch, visit: s.visit, stage: this.store.stage as string, cut: s.alarm.cut, wrong: wrongSnips(s.alarm), jam: s.alarm.jams ?? 0, jamming: jamOn(s.alarm), drillJam: Boolean(s.drill?.jammed), safe: s.safe.open, closed: s.closed > 0,
+      epoch: s.epoch, visit: s.visit, stage: this.store.stage as string, cut: s.alarm.cut, wrong: wrongSnips(s.alarm), jam: s.alarm.jams ?? 0, jamming: jamOn(s.alarm), dead: s.alarm.jam?.calls ?? 0, drillJam: Boolean(s.drill?.jammed), safe: s.safe.open, closed: s.closed > 0,
       officers: s.crew.some((n) => n.role === 'officer'), haul: this.store.haul,
     };
   }
@@ -221,6 +221,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
     if (now.stage !== was.stage && now.stage === 'loud') this.w.say('ALARM! The police are on their way.', 'alert');
     if (now.cut && !was.cut) this.w.say('Alarm wires cut. No call will go out.', 'success');
     if (now.jam > was.jam) this.w.say(`Alarm Jammer: ${this.state.alarm.jam?.warm ? `starts in ${Math.ceil(this.state.alarm.jam.warm)} s, then ` : ''}no call gets out for ${Math.ceil(this.state.alarm.jam?.on ?? 0)} s`, 'gold');
+    if (now.dead > was.dead) this.w.say('Somebody tried to call the police. The line was dead.', 'success');
     if (was.jamming && !now.jamming) this.w.say('The Alarm Jammer has stopped. Pick it up before you go.', 'alert');
     if (now.drillJam && !was.drillJam) this.w.say('The drill has jammed!', 'alert');
     if (now.safe && !was.safe) this.w.say('The safe is open.', 'success');

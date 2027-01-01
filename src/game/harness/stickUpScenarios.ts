@@ -7,6 +7,7 @@ import type { Pedestrian } from '../sim/pedestrians';
 import { AGENT_RADIUS } from '../sim/agentPhysics';
 import { resolveHorizontalCollisions } from '../sim/math';
 import { handsBusy } from '../sim/maskUp';
+import { CALL_GAP, setJam } from '../sim/jammer';
 import { shopVisit, type ShopVisit } from '../sim/stickUp';
 import { journal } from '../render/burnerPhone';
 import { validateClientMessage } from '../../../server/validators';
@@ -341,6 +342,24 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
       expect(entry()?.detail.includes(`$${v.cash.toLocaleString()}`) && entry()?.point, `and the Journal keeps it: ${entry()?.detail}`);
       cashIn(h)[0].consumed = true;
       expect(!entry(), 'gone once the cash is');
+    },
+  },
+  {
+    name: 'alarm jammer (#24): a clerk in its circle keeps trying, and it is heard each time it stops them',
+    run: (h) => {
+      const a = armed(h), shop = shopsOf(h)[0], { alarm } = h.sim.vaults.all[0].state;
+      visitLike(h, shop, (v) => v.mood === 'steady' && !v.customer);
+      stand(h, shop, 'customer');
+      face(h, node(h, shop, 'clerk'));
+      h.wait(0.2, AIM);
+      a.yaw = node(h, shop, 'customer').yaw;
+      const warnings = () => h.sim.sandbox.eventLog.filter((e) => e.text.includes('going for the alarm')).length, before = warnings();
+      expect(setJam(alarm, h.sim.roomSync.peerId, { ...a.pos }), 'it stands here');
+      h.wait(HOLD_UP.coverSec + CLERK_MOODS.steady.alarmSec + CALL_GAP + 2);
+      const calls = h.sim.vaults.all[0].state.alarm.jam?.calls ?? 0;
+      const told = warnings() - before;
+      expect(heatOf(h) === 0 && !said(h, 'silent alarm') && told === 1, `no alarm, and you are warned once: ${told}`);
+      expect(calls >= 2 && calls <= 5, `it spoke up now and then, not all the time: ${calls}`);
     },
   },
   {

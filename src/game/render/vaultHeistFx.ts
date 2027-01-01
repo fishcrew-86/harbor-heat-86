@@ -116,6 +116,7 @@ export class VaultHeistFx {
   private readonly drill = new DrillRig();
   private readonly jammer = new JammerRig();
   private held = false;
+  private calls = 0;
   private warming = false;
   private readonly shelf: THREE.Group[];
   private readonly loose = new Map<number, THREE.Group>();
@@ -340,7 +341,10 @@ export class VaultHeistFx {
     if (jam && this.held && !holding) play('jam_off', jam.pos, 25);
     this.held = holding;
     this.warming = Boolean(jam && jam.warm > 0);
-    if (jam && holding) every('jam', 2, () => play('jam_hum', jam.pos, 14, 0.5));
+    // a call it blocked is heard all over its circle
+    if (jam && (jam.calls ?? 0) > this.calls) play('jam_dead', jam.pos, 130);
+    this.calls = jam?.calls ?? 0;
+    if (jam && holding) every('jam', 2, () => play(Math.floor(time / 2) % 2 ? 'jam_hum' : 'jam_hum_2', jam.pos, 14, 0.5));
     if (store.ringing) every('bell', 2, () => play('gem_bell', places.center, 110, 0.8));
     else if (store.stage === 'alarm_delay') every('beep', 1, () => play('gem_beep', places.center, 40));
     else if (now.pulling && now.way === 'shut') every('beep', 1, () => play('gem_beep', places.release ?? lock, 14));

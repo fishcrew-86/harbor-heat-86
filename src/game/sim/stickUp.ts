@@ -384,7 +384,8 @@ export class StickUps {
       if (p.left === p.alarmSec && here.some((g) => g.isLocal)) {
         this.hooks.say(p.isClerk ? 'The clerk is going for the alarm! Aim at them to stop it.' : 'A customer is calling the police! Aim at them to stop it.', 'alert');
       }
-      if (!this.hooks.jammed?.(body.pos)) p.left -= dt;
+      // on a dead line they get no further than reaching for it
+      p.left = this.hooks.jammed?.(body.pos) ? Math.min(p.left, p.alarmSec - dt) : p.left - dt;
       // the clerk reaches under the counter; a customer picks up the phone
       body.call = { source: { ...body.pos }, identifies: true, run: p.isClerk ? 1 : 0, remaining: Math.max(0, 10 * p.left / p.alarmSec) };
       if (p.left > 0) continue;

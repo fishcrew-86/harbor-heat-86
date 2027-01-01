@@ -228,14 +228,12 @@ export class Perception {
   /** Told where every crime was that somebody reported */
   onReport?: (source: Vec3) => void;
 
-  /** Whether a call from here is jammed, and what to do when one failed for it (#24) */
+  /** Somebody calls from here: whether a jammer stops it (#24) */
   jammed?: (at: Vec3) => boolean;
-  onDeadLine?: () => void;
 
   /** A call is done: it gets through, unless a jammer covers whoever is making it */
   private phone(from: Vec3, call: { source: Vec3; identifies: boolean }) {
-    if (this.jammed?.(from)) this.onDeadLine?.();
-    else this.report(call.source, call.identifies);
+    if (!this.jammed?.(from)) this.report(call.source, call.identifies);
   }
 
   private report(source: Vec3, identifies: boolean) {

@@ -2,16 +2,16 @@
 
     python art/sounds/bench.py [<out>]      # needs earshot, numpy, scipy, soundfile and ffmpeg
 
-Made like heist.py: earshot's new takes of public-domain recordings, free to use without credit. No synth tones.
+Made like heist.py: earshot's new takes of public-domain recordings, free to use without credit. No synth tones: the jammer's chatter is a telephone and a buzzer, chopped up, with radio static.
 """
 import json, os, subprocess, sys, tempfile
 import numpy as np, soundfile as sf
-from scipy.signal import butter, sosfiltfilt, resample_poly
+from scipy.signal import butter, resample_poly, sosfiltfilt
 
 SR = 48000
 out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), '../../src/assets/sounds/bench')
 os.makedirs(out, exist_ok=True)
-PARTS = {'hum': 'microwave/run', 'panel': 'switch/panel', 'rocker': 'toggle/rocker_on', 'small': 'switch/electronic', 'ratchet': 'ratchet/wrench', 'deny': 'buzzer/deny'}
+PARTS = {'hum': 'microwave/run', 'panel': 'switch/panel', 'rocker': 'toggle/rocker_on', 'small': 'switch/electronic', 'ratchet': 'ratchet/wrench', 'deny': 'buzzer/deny', 'ring': 'phone/ring'}
 tmp = tempfile.mkdtemp()
 with open(os.path.join(tmp, 'spec.json'), 'w') as f:
     json.dump({'sounds': [{'name': n, 'want': s.replace('/', ' '), 'sound': s} for n, s in PARTS.items()]}, f)
@@ -41,15 +41,27 @@ def write(name, peak, *layers):
     os.remove(wav)
 
 
-def steady(x, sec=2.0, lap=0.3):
-    """`sec` + `lap` s that overlap the next take without a dip"""
-    x, n = x[:int((sec + lap) * SR)].copy(), int(lap * SR)
-    x[:n] *= np.sin(np.linspace(0, np.pi / 2, n))
-    x[-n:] *= np.cos(np.linspace(0, np.pi / 2, n))
-    return x
+def radio(x, lo=280, hi=3600):
+    """Only what a small radio speaker lets through"""
+    return sosfiltfilt(butter(3, [lo, hi], 'band', fs=SR, output='sos'), x)
 
 
-write('jam_hum', 0.5, steady(part('hum', 1.2, 4.2, semis=-5, low=2600)))
+def chatter(seed, sec=2.0):
+    """Scrambled talk on a jammed channel: bits of a ring and a buzz in random order. Silent at both ends, so takes join without a seam."""
+    n, rng = int(sec * SR), np.random.default_rng(seed)
+    level = lambda x: x / np.sqrt((x ** 2).mean())
+    bits = [level(radio(np.resize(x, n), 300, 3200)) for x in (part('ring', 0.1, 1.1, semis=-5), part('deny', 0.06, 0.26))]
+    static = level(radio(rng.standard_normal(n), 900, 3400))
+    t, y, at = np.arange(n) / SR, 0.08 * static, 0.02
+    while at < sec - 0.1:
+        end = min(at + rng.uniform(0.04, 0.13), sec - 0.05)
+        y += bits[int(rng.random() > 0.55)] * rng.uniform(0.6, 1) * np.clip(np.minimum((t - at) / 0.004, (end + 0.01 - t) / 0.01), 0, 1)
+        at = end + rng.uniform(0.015, 0.06)
+    return radio(np.tanh(1.3 * level(y))) * np.clip(np.minimum(t, sec - t) / 0.02, 0, 1)
+
+
+write('jam_hum', 0.2, chatter(86))
+write('jam_hum_2', 0.2, chatter(87))
 write('jam_on', 0.75, part('panel'), (0.16, part('hum', 1.2, 2.2, semis=-3, db=-8, low=3500, fade=0.5)))
 write('jam_off', 0.6, part('rocker', semis=-4), (0.05, part('hum', 1.2, 1.7, semis=-9, db=-10, low=1500, fade=0.35)))
 write('jam_dead', 0.6, part('small'), (0.12, part('deny', semis=-10, db=-6, low=1800)))

@@ -977,14 +977,13 @@ export class GameSimulation {
       propAt: (id) => { const b = this.props.bodies.find((p) => p.id === id); return b ? { ...(b.rigid?.pos ?? b.rest), y: b.rest.y } : null; },
       say: (text, tone) => this.sandbox.pushEvent(text, tone), save: () => saveCareerToStorage(this.career),
     });
-    this.perception.jammed = (at) => this.callsJammed(at);
-    this.perception.onDeadLine = () => this.sandbox.pushEvent('Somebody tried to call the police. The line was dead.', 'success');
+    this.perception.jammed = (at) => this.callBlocked(at);
     this.cameras = new SecurityCameras({
       city: this.city, walls: this.shotColliders, solids: this.staticColliders, doors: () => this.doorColliders, clock: () => this.townClock,
       friends: () => this.roomSync.peers.values(), armed: (a) => this.armedOnFoot(a),
       busy: (a) => Boolean(doorInReach(this.doors, this.localDoorUser(a)) || this.nearestLoose(a)),
       evidence: (at, radius) => this.heistEvidence(at, radius), alarm: (at) => this.perception.alarm(at),
-      jammed: (at) => this.callsJammed(at),
+      jammed: (at) => this.callBlocked(at),
       noise: (at) => { if (this.roomSync.isHost) this.perception.notice('glass', at); }, say: (text, tone) => this.sandbox.pushEvent(text, tone),
     });
     this.stickUps = new StickUps(this.city, {
@@ -994,7 +993,7 @@ export class GameSimulation {
       share: (tills) => this.roomSync.sendTills(tills),
       pay: (cash) => this.takeTillCash(cash),
       heat: (amount, reason) => this.addCrimeHeat(amount, reason),
-      jammed: (at) => this.callsJammed(at),
+      jammed: (at) => this.callBlocked(at),
       say: (text, tone) => this.sandbox.pushEvent(text, tone),
     });
     this.rideAlong = new RideAlong(this.roomSync, this.city, (text, tone) => this.sandbox.pushEvent(text, tone));
@@ -6179,8 +6178,8 @@ export class GameSimulation {
   }
 
   /** A jammer keeps calls from here off the air (#24) */
-  public callsJammed(at: Vec3): boolean {
-    return this.robbery.jams(at) || this.vaults.all.some((v) => v.jams(at));
+  private callBlocked(at: Vec3): boolean {
+    return [this.robbery, ...this.vaults.all].filter((v) => v.blockCall(at)).length > 0;
   }
 
   /** What blocks a look across town: buildings, ramps, floors and shut doors */

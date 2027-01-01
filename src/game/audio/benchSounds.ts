@@ -8,7 +8,8 @@ import { layered } from './towSounds';
  */
 const SOUNDS: Parameters<typeof layered>[0] = {
   jam_on: ['The jammer switched on', 1.2, [{ file: 'bench/jam_on', rate: 1, gain: 0.9 }]],
-  jam_hum: ['The jammer holding: overlapping takes make it continuous', 2.3, [{ file: 'bench/jam_hum', rate: 1, gain: 0.8, steady: true }]],
+  jam_hum: ['The jammer holding: scrambled radio chatter, two takes in turn', 2, [{ file: 'bench/jam_hum', rate: 1, gain: 0.8, steady: true }]],
+  jam_hum_2: ['The jammer holding, the other take', 2, [{ file: 'bench/jam_hum_2', rate: 1, gain: 0.8, steady: true }]],
   jam_off: ['The jammer giving out', 0.8, [{ file: 'bench/jam_off', rate: 1, gain: 0.9 }]],
   jam_dead: ['A call to the police failing on a dead line', 0.7, [{ file: 'bench/jam_dead', rate: 1, gain: 0.8 }]],
   bench_work: ['A tool opened up and bolted shut at the Workbench', 1.9, [{ file: 'bench/bench_work', rate: 1, gain: 0.8 }]],

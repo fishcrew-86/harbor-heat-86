@@ -16,6 +16,9 @@ export interface JamState {
   warm: number;
   /** Seconds it still works, once it has started */
   on: number;
+  /** Calls to the police it has swallowed in this hold, and how long it still had to go at the last one */
+  calls?: number;
+  last?: number;
 }
 /** What a robbery's alarm keeps of it */
 export interface JammedAlarm {
@@ -51,7 +54,10 @@ export function stepJam({ jam }: JammedAlarm, dt: number): void {
   if (late > 0) jam.on = Math.max(0, jam.on - late);
 }
 
-/** `pos` sets one down, or switches yours on again; `i: 1` picks it up. `value` is the part in it. */
+/** People keep trying a dead line: it makes itself heard once in so many seconds */
+export const CALL_GAP = 4;
+
+/** `pos` sets one down, or switches yours on again; `i: 1` picks it up, `i: 2` tells of a call it blocked. `value` is the part in it. */
 export type JamAct = { do: 'jam'; pos?: Vec3; value?: number; i?: number };
 interface JamHost {
   readonly state: { alarm: JammedAlarm & { run: HeistRunState } };
@@ -68,6 +74,12 @@ export function applyJam(place: JamHost, from: string, act: JamAct, players: rea
     alarm.jam = null;
     // a friend who fetches it hands it back; with its owner gone it is the finder's
     place.grant(players.some((p) => p.id === jam.by) ? jam.by : from, { kind: 'jammer', value: partCode(jam.part) });
+    return true;
+  }
+  if (act.i === 2) {
+    if (!jam || !jamOn(alarm) || (jam.last !== undefined && jam.last - jam.on < CALL_GAP)) return false;
+    jam.calls = (jam.calls ?? 0) + 1;
+    jam.last = jam.on;
     return true;
   }
   return Boolean(act.pos) && !place.ringing && place.nearby(act.pos!, JAMMER_RADIUS) && setJam(alarm, from, act.pos!, partOf(act.value, 'jammer'));
