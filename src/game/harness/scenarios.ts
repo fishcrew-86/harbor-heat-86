@@ -4322,7 +4322,7 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'pistol: hits the target under the crosshair, walls stop bullets, click draws the gun',
+    name: 'pistol: hits the target under the crosshair, walls stop bullets, a click never draws a gun',
     run: (h) => {
       const s = h.sim;
       h.press('toggle_mask');
@@ -4393,13 +4393,14 @@ const scenarios: Scenario[] = [
         expect(lastShot().hit === 'agent' && bot.health === Math.max(0, hp - 38), `point-blank shot at ${gap} m should hit (hit ${lastShot().hit}, bot ${bot.health} HP)`);
       }
 
-      // 4. Clicking with empty hands draws the pistol instead of firing.
+      // 4. Clicking with empty hands does nothing (#946): the gun is drawn with its number key.
       h.wait(0.4);
       h.press('slot_2');
       const shots = s.shotEvents.length;
       const ammoBefore = gun.ammo;
       h.press('fire');
-      expect(me.activeSlot === 0 && gun.ammo === ammoBefore && s.shotEvents.length === shots, 'fire with an empty hand should draw the pistol, not shoot');
+      expect(me.activeSlot === 1 && gun.ammo === ammoBefore && s.shotEvents.length === shots, 'fire with an empty hand should neither draw nor shoot');
+      h.press('slot_1');
 
       // 5. Empty magazine: a dry click, no shot.
       gun.ammo = 0;

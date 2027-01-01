@@ -48,7 +48,7 @@ export type ButtonAction =
   | 'drop' // G
   | 'give' // F
   | 'toggle_mask' // X
-  | 'fire' // Left-click on foot (aims along the agent's yaw/pitch; draws a gun if it is in another slot)
+  | 'fire' // Left-click on foot (aims along the agent's yaw/pitch; with no gun in hand it does only what the held thing does)
   | 'suppressor' // [Q] on foot: fit or remove the held gun's suppressor
   | 'jump' // Space on foot
   | 'recover' // R (only works at Heat 0)
