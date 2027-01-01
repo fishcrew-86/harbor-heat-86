@@ -279,24 +279,23 @@ export function createDoorMeshes(doors: readonly DoorState[], lampLitWalls: Read
     return { group: g, lights, rolling, panels: [own(g, geometry, face)], drawn: NaN, moving: 0, glass: [], parts: [] };
   });
   root.updateMatrixWorld(true);
-  for (const surface of new Set(parts.map((p) => p.surface))) for (const castShadow of [false, true]) {
+  // the frames never move, but share a draw with the doors in them: apart, three.js looks the surface's shader up twice a frame
+  const frames = new Map<THREE.Material, THREE.BufferGeometry>();
+  for (const [list, surface] of [[steelFrames, steel], [floodlitFrames, floodlit], [shopFrames, shopMetal]] as const) {
+    const merged = list.length ? mergeGeometries([...list], false) : null;
+    if (merged) frames.set(surface, merged);
+    for (const f of list) f.dispose();
+  }
+  for (const surface of new Set([...frames.keys(), ...parts.map((p) => p.surface)])) for (const castShadow of [false, true]) {
     const list = parts.filter((p) => p.surface === surface && p.cast === castShadow);
-    if (!list.length) continue;
-    const by = new DrawnTogether(root, surface, list.length, list.map((p) => p.geometry), { castShadow, receiveShadow: surface !== pane && surface !== glass });
+    const frame = castShadow ? undefined : frames.get(surface);
+    if (!list.length && !frame) continue;
+    const by = new DrawnTogether(root, surface, list.length + (frame ? 1 : 0), [...list.map((p) => p.geometry), ...(frame ? [frame] : [])], { castShadow, receiveShadow: surface !== pane && surface !== glass });
     for (const p of list) p.drawn = { by, i: by.add(p.geometry, p.part.matrixWorld) };
+    if (frame) by.add(frame, new THREE.Matrix4());
+    frame?.dispose();
   }
   const show = ({ drawn }: Part, on: boolean) => drawn!.by.show(drawn!.i, on);
-
-  for (const [frames, surface] of [[steelFrames, steel], [floodlitFrames, floodlit], [shopFrames, shopMetal]] as const) {
-    const merged = frames.length ? mergeGeometries([...frames], false) : null;
-    if (merged) {
-      const m = new THREE.Mesh(merged, surface);
-      m.castShadow = false;
-      m.receiveShadow = true;
-      root.add(m);
-    }
-    for (const f of frames) f.dispose();
-  }
 
   const place = (rig: (typeof rigs)[number]) => {
     for (const { part } of rig.panels) part.updateMatrix();

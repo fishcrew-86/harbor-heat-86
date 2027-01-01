@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { GALLERY_VOLUMES, GALLERY_Y } from '../data/artGallery';
+import { GALLERY_VOLUMES, GALLERY_WELLS, GALLERY_Y } from '../data/artGallery';
 import { glowsAtNight } from './atmosphere';
 import { createInteriorKit } from './interiorKit';
+import type { Opening as WayOut, SealedBuilding } from './throughOpenings';
 
 /**
  * The Art Gallery's outside (#858): the shell modelled in art/baku/gallery.js, and the straight rooms' own walls inside it.
@@ -84,6 +85,31 @@ export function buildGalleryWalls(keys: Key[] = ['ground', 'first', 'second']): 
   mesh.name = 'wall';
   mesh.receiveShadow = true;
   return mesh;
+}
+
+/** What you can see out through from the rooms, in the world: every opening in the walls above, and the hatch in the roof */
+export function gallerySightLines(): SealedBuilding {
+  const g = GALLERY_VOLUMES.ground, SPARE = 0.25; // a little over each edge, to be safe
+  const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const openings: WayOut[] = [], rooms: THREE.Box3[] = [], home = new THREE.Box3();
+  const tops: Record<Key, number> = { ground: F, first: S, second: R };
+  for (const key of ['ground', 'first', 'second'] as const) {
+    const v = GALLERY_VOLUMES[key];
+    rooms.push(new THREE.Box3(v3(v.x - v.w / 2, FLOORS[key].y0, v.z - v.d / 2), v3(v.x + v.w / 2, tops[key], v.z + v.d / 2)));
+    for (const { side, from, to, y0, y1 } of FLOORS[key].openings) {
+      const alongX = side === 'north' || side === 'south', sign = side === 'south' || side === 'east' ? 1 : -1;
+      const face = alongX ? v.z + (sign * v.d) / 2 : v.x + (sign * v.w) / 2;
+      const at = (t: number, y: number) => (alongX ? v3(g.x + t, y, face) : v3(face, y, g.z + t));
+      const [a, b, low, high] = [from - SPARE, to + SPARE, y0 - SPARE, y1 + SPARE];
+      openings.push({ corners: [at(a, low), at(b, low), at(b, high), at(a, high)], out: alongX ? v3(0, 0, sign) : v3(sign, 0, 0) });
+    }
+  }
+  for (const [x0, x1, z0, z1] of GALLERY_WELLS.roof) {
+    const [a, b, c, d] = [g.x + x0 - SPARE, g.x + x1 + SPARE, g.z + z0 - SPARE, g.z + z1 + SPARE];
+    openings.push({ corners: [v3(a, R, c), v3(b, R, c), v3(b, R, d), v3(a, R, d)], out: v3(0, 1, 0) });
+  }
+  for (const r of rooms) home.union(r);
+  return { rooms, openings, home: home.expandByVector(v3(6, 3, 6)) }; // the shell's curves, the balconies and the quay's rails
 }
 
 let model: THREE.Object3D | undefined;
