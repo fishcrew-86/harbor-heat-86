@@ -11,7 +11,7 @@
   - Every side hustle and income path MUST be self-contained, deeply interactive, and independently profitable throughout on its own.
   - **Zero FOMO / zero forced dependency chains:** A player who only wants to run aquaculture fish farming, fly smuggler planes, or run a shady trading card shop must never feel forced into another loop to progress. Optional Motor Town-style supply-chain catalysts, district multipliers, player-to-player trading, and co-op bonuses are encouraged on top of that guarantee, never mandatory (see ADR-002).
 - **Target Player Count:** Small community of **<8 friends total**, with **2–3 players online at the same time**.
-- **Crew Model:** **Separate Rival/Allied Crews** — each friend owns their own personal Garage Bay/Hideout (up to 8 bays), wallet (Clean & Dirty Cash), vehicles/aircraft, and Front Shops in the same town. Online friends can team up for heists/convoys, trade goods, or playfully compete.
+- **Crew Model:** **Separate Rival/Allied Crews** — each friend owns their own personal Hideout (up to 8 players), wallet (Clean & Dirty Cash), vehicles/aircraft, and Front Shops in the same town. Online friends can team up for heists/convoys, trade goods, or playfully compete.
 - **Setting & Vibe:** Low-poly **1980s harbor crime town** (*Harbor Heat '86*, set in Harbor City; see ADR-012) blending:
   - **Motor Town** (legit freight hauling, e-waste recycling, night-cab taxi, AI fleet)
   - **HOOD** (bills, real estate, hideout gear, clean vs. dirty cash)
@@ -152,4 +152,4 @@ These rules override generic agent skills (e.g. `domain-modeling`, `grill-with-d
 - **Numbering:** Append new decisions at the end as `## ADR-0NN: <Title>`, incrementing from the highest existing number. Never renumber existing ADRs.
 - **Format:** Match existing entries — `- **Status:**` (`Proposed` until the crew agrees, then `Locked`), `- **Decision:**`, and `- **Rationale:**`; add `- **Considered Options:**` only when rejected alternatives are worth remembering. Separate entries with `---`.
 - **Changing an ADR:** Rewrite it in place, so each topic has one current answer and nothing contradicts it. Don't add "superseded" notes; git keeps the old text. Change a **Locked** ADR only when a crew member asks, and name the change in the PR. Keep ADRs short: build steps, gaps and acceptance details go in issues.
-- **Glossary:** Domain terms (e.g. Clean vs. Dirty Cash, Front Shop, Hideout Bay, Gantry, Dead-Drop) go in a single root `GLOSSARY.md`, created lazily when the first term is resolved. Definitions only — no implementation details.
+- **Glossary:** Domain terms (e.g. Clean vs. Dirty Cash, Front Shop, Hideout, Gantry, Dead-Drop) go in a single root `GLOSSARY.md`, created lazily when the first term is resolved. Definitions only — no implementation details.
