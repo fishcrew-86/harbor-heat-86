@@ -14,6 +14,7 @@ import { createCanvasHud, createCanvasPractice, createCanvasRig } from './render
 import { LockPickView } from './render/lockPickView';
 import { createFishingHud, createFishingRig } from './render/fishingRig';
 import { createRouletteRig } from './render/rouletteRig';
+import { createSlotsRig, leverAt } from './render/slotsRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
 import { WitnessMarkers } from './render/witnessMarkers';
@@ -34,7 +35,7 @@ import {
   createAgentRig,
   poseAsPassenger,
   poseAtHelm,
-  poseOnStool,
+  poseOnStool, poseAtSlots,
   createItemRig,
   createVehicleRig,
   dressGuard,
@@ -336,6 +337,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const fishingRig = createFishingRig(scene, sim.city.waterY);
   const fishingHud = createFishingHud(container);
   const rouletteRig = createRouletteRig(scene, sim.roulette);
+  const slotsRig = createSlotsRig(scene, sim.slots);
   const trialGates = createTrialGates(scene, sim.city);
   const trialHud = createTrialHud(container);
   const canvasRig = createCanvasRig(scene, sim.canvases);
@@ -1164,6 +1166,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       else {
         lightForCabin(vis.agentRig, false);
         if (p.roulette?.rail) poseOnStool(vis.agentRig, p.pos.y + 0.06);
+        else if (p.slots?.here) poseAtSlots(vis.agentRig, leverAt(sim.slots.machines[p.slots.machine]?.spin?.sec ?? 0), !p.slots.spin);
       }
     }
     if (sim.rideAlong.ride && !cameraRig.hidesLocalBody) seat(agentRigs.get(snap.localAgent.id), snap.localAgent, sim.rideAlong.ride);
@@ -1612,7 +1615,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     cameraRig.focusPoint = wp ? camFocus.set(wp.x, 0, wp.z) : null;
     cameraRig.waterPoint = fishingRig.watch;
     cameraRig.showingCatch = fishingRig.showing;
-    const table = rouletteRig.sync({ career: sim.career, peers: sim.roomSync.peers, me: sim.getLocalAgent(), simSec: sim.elapsedSec, camera: cameraRig.camera, dt });
+    const slotsView = slotsRig.sync({ peers: sim.roomSync.peers, me: sim.getLocalAgent(), simSec: sim.elapsedSec, camera: cameraRig.camera, dt });
+    const table = rouletteRig.sync({ career: sim.career, peers: sim.roomSync.peers, me: sim.getLocalAgent(), simSec: sim.elapsedSec, camera: cameraRig.camera, dt })
+      ?? slotsView;
     canvasPractice?.sync(sim.getLocalAgent(), dt);
     cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt) ?? table ?? wireRig.sync(cameraRig.camera, dt, sim.getLocalAgent().utilityBelt.cutters);
   };
@@ -1915,7 +1920,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const simVeh = sim.getLocalVehicle();
     const localVeh = simVeh ? poses.vehicle(simVeh) : rideView();
     const viewAgent =
-      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && !sim.roulette.seat && !sim.canvases.active && (!sim.locks.active || aimHeld) && !sim.wires.box && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
+      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && !sim.gambling && !sim.canvases.active && (!sim.locks.active || aimHeld) && !sim.wires.box && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
         ? { ...me, yaw: me.yaw - mouseLookX * LOOK_SENS_X, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, me.pitch - mouseLookY * LOOK_SENS_Y)) }
         : me;
     cameraRig.knockedDown = sim.knockdown.down;
@@ -2050,6 +2055,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     fishingRig.dispose();
     fishingHud.dispose();
     rouletteRig.dispose();
+    slotsRig.dispose();
     trialGates.dispose();
     trialHud.dispose();
     canvasRig.dispose();

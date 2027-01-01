@@ -3,7 +3,7 @@ import { DROP_SEC, FRET_HITS, LAND_SEC } from '../sim/roulette';
 
 /** Roulette (#868): clay chips, the ball running round its wooden track, and its clatter across the frets. */
 let hiss: AudioBuffer | null = null;
-function noise(ctx: BaseAudioContext, t: number, sec: number): AudioBufferSourceNode {
+export function noise(ctx: BaseAudioContext, t: number, sec: number): AudioBufferSourceNode {
   if (hiss?.sampleRate !== ctx.sampleRate) {
     hiss = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = hiss.getChannelData(0);
@@ -18,7 +18,7 @@ function noise(ctx: BaseAudioContext, t: number, sec: number): AudioBufferSource
   return src;
 }
 /** Something small and hard struck once: a few uneven partials that die at once, and the tick of the contact */
-function knock(ctx: BaseAudioContext, out: AudioNode, t: number, hz: number, peak: number, ring: number) {
+export function knock(ctx: BaseAudioContext, out: AudioNode, t: number, hz: number, peak: number, ring: number) {
   for (const [ratio, level] of [[1, 1], [1.83, 0.55], [2.71, 0.3]]) {
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.frequency.setValueAtTime(hz * ratio, t);

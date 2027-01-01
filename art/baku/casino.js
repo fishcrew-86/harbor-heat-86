@@ -9,7 +9,7 @@ const K = kit({
   paint: 0x7a1f3a, paint_dark: 0x4a1226, wood: 0x6b3f26, wood_dark: 0x3f2618, wood_light: 0x8f5a38, felt: 0x1f7049, felt_dark: 0x175638, leather: 0x4a1a26,
   black: 0x18161c, dark: 0x2a272f, cream: 0xf1e8d2, white: 0xf7f3ea, red: 0xc4302b, blue: 0x2c5fa8, green: 0x3a8f52, yellow: 0xe8b53a, purple: 0x6a3f8f, orange: 0xe07a2c,
   metal_chrome: 0xcfd4d8, metal_brass: 0xcf9f48, metal_dark: 0x4a4f55, gloss_red: 0xc22a2a, gloss_black: 0x17161a, gloss_white: 0xf7f4ec, gloss_wood: 0x7a4526, gloss_wood_light: 0xa8683a,
-  glow_belly: 0xd8486f, glow_top: 0xf0a840, glow_reel: 0xf6ecd0, glow_button: 0xffd27a, glow_white: 0xfff1cf, glow_red: 0xe2463c, glow_mint: 0x5fd8a0, glass_pane: 0xbfe0dc,
+  glow_belly: 0xd8486f, glow_top: 0xf0a840, glow_white: 0xfff1cf, glow_red: 0xe2463c, glow_mint: 0x5fd8a0, glass_pane: 0xbfe0dc,
 });
 const { box, prism, turned, rod, path, loft, finish } = K;
 const PI = Math.PI, SIDES = [-1, 1], up = (n) => [...Array(n).keys()];
@@ -35,23 +35,25 @@ const card = (g, x, y, z, m) => { box(g, 'white', 0.09, 0.005, 0.13, x, y, z); b
   // belly glass, coin tray
   box(g, 'metal_chrome', 0.72, 0.34, 0.02, 0, 0.29, 0.405); box(g, 'glow_belly', 0.67, 0.29, 0.02, 0, 0.29, 0.411);
   for (const [i, m] of ['yellow', 'white', 'yellow'].entries()) { const x = (i - 1) * 0.2; box(g, m, 0.11, 0.028, 0.01, x, 0.36, 0.425); rod(g, m, [x + 0.04, 0.355, 0.425], [x - 0.02, 0.22, 0.425], 0.032, 0.01, [1, 0, 0]); }
-  box(g, 'black', 0.6, 0.13, 0.03, 0, 0.6, 0.396); box(g, 'metal_chrome', 0.62, 0.03, 0.07, 0, 0.53, 0.415); box(g, 'metal_chrome', 0.62, 0.05, 0.015, 0, 0.55, 0.445);
-  // the button deck
-  for (const i of up(5)) box(g, i === 4 ? 'glow_red' : 'glow_button', 0.09, 0.025, 0.05, (i - 2) * 0.14, 0.905, 0.4, 0, 0.53);
-  // reels behind a chrome surround
-  box(g, 'metal_chrome', 0.76, 0.36, 0.03, 0, 1.145, 0.312, 0, -0.07); box(g, 'gloss_black', 0.7, 0.31, 0.03, 0, 1.145, 0.32, 0, -0.07);
-  for (const i of up(3)) {
-    const x = (i - 1) * 0.225;
-    box(g, 'glow_reel', 0.195, 0.27, 0.02, x, 1.145, 0.331, 0, -0.07);
-    for (const r of up(3)) box(g, ['red', 'green', 'purple', 'orange', 'blue'][(i * 2 + r * 3) % 5], r === 1 ? 0.11 : 0.09, r === 1 ? 0.075 : 0.05, 0.01, x, 1.145 + (r - 1) * 0.095, 0.341 - (r - 1) * 0.0067, 0, -0.07);
-  }
-  box(g, 'glow_red', 0.68, 0.008, 0.01, 0, 1.145, 0.349);
+  box(g, 'black', 0.6, 0.13, 0.03, 0, 0.6, 0.396); box(g, 'metal_chrome', 0.64, 0.02, 0.1, 0, 0.525, 0.44); box(g, 'metal_chrome', 0.64, 0.065, 0.014, 0, 0.55, 0.488);
+  for (const s of SIDES) box(g, 'metal_chrome', 0.014, 0.065, 0.09, s * 0.313, 0.55, 0.44);
+  // the button deck: one for each bet. Their faces, like the reels and the pay table, are drawn by render/slotsRig.ts.
+  for (const i of up(3)) box(g, 'black', 0.19, 0.03, 0.075, (i - 1) * 0.225, 0.9, 0.395, 0, 0.53);
+  // a deep chrome surround for the reels, with dark posts between them and a pointer either side of the line
+  const tilt = -0.07;
+  box(g, 'gloss_black', 0.72, 0.34, 0.02, 0, 1.145, 0.316, 0, tilt);
+  for (const s of SIDES) { box(g, 'metal_chrome', 0.045, 0.39, 0.085, s * 0.3625, 1.145, 0.35, 0, tilt); box(g, 'metal_chrome', 0.77, 0.04, 0.085, 0, 1.145 + s * 0.175, 0.35 - s * 0.012, 0, tilt); }
+  for (const s of SIDES) { box(g, 'black', 0.028, 0.32, 0.06, s * 0.1125, 1.145, 0.345, 0, tilt); prism(g, 'gloss_red', [[0.393, 1.125], [0.399, 1.145], [0.393, 1.165], [0.38, 1.145]], s * 0.335, s * 0.385); }
   // the award glass
   box(g, 'metal_chrome', 0.76, 0.3, 0.02, 0, 1.57, 0.362); box(g, 'glow_top', 0.71, 0.25, 0.02, 0, 1.57, 0.368);
-  box(g, 'red', 0.5, 0.075, 0.01, 0, 1.64, 0.381); for (const i of up(6)) box(g, i % 2 ? 'cream' : 'black', 0.28, 0.018, 0.01, (i % 2 ? 1 : -1) * 0.165, 1.56 - (i >> 1) * 0.038, 0.38);
   box(g, 'glow_white', 0.34, 0.035, 0.12, 0, 1.905, 0.17);
-  // the arm
-  turned(g, 'metal_chrome', 'x', [0.425, 0.99, 0.2], [[0, 0.055], [0.04, 0.05]], 8); rod(g, 'metal_chrome', [0.462, 0.99, 0.2], [0.462, 1.32, 0.25], 0.02); turned(g, 'gloss_red', 'y', [0.462, 1.3, 0.25], [[0, 0.02], [0.02, 0.035], [0.05, 0.035], [0.07, 0.015]], 7);
+  // the arm's hub; the arm itself is the next model
+  turned(g, 'metal_chrome', 'x', [0.42, 0.99, 0.36], [[0, 0.06], [0.04, 0.055]], 8);
+}
+// its arm, which the game swings about the hub it is made on
+{
+  const g = 'slot_lever';
+  turned(g, 'metal_chrome', 'x', [-0.012, 0, 0], [[0, 0.03], [0.024, 0.03]], 8); rod(g, 'metal_chrome', [0, 0, 0], [0, 0.33, 0.045], 0.022); turned(g, 'gloss_red', 'y', [0, 0.31, 0.045], [[0, 0.018], [0.018, 0.034], [0.05, 0.036], [0.075, 0.018]], 9);
 }
 
 /** A closed base under a table, set in from its edge so knees fit, with panels and a brass kick */

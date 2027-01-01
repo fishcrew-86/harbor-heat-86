@@ -29,6 +29,8 @@ import { CanvasCutting } from './canvasCut';
 import { WirePanel } from './wirePanel';
 import { Fishing } from './fishing';
 import { Roulette } from './roulette';
+import { Slots } from './slots';
+import { payCasinoWins } from '../modes/casinoGamble';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { StreetOrderRuns } from './streetOrderRuns';
 import type { StreetOrder } from './streetOrders';
@@ -499,6 +501,7 @@ const FRIEND_FIRE = {
 export class GameSimulation {
   public readonly fishing: Fishing;
   public readonly roulette: Roulette;
+  public readonly slots: Slots;
   /** Paintings that can be cut out of their frames (#859) */
   public readonly canvases = new CanvasCutting();
   /** The local player's hand in an alarm box (#888) */
@@ -845,6 +848,7 @@ export class GameSimulation {
     } : { ...city, placements: { ...city.placements } };
     this.fishing = new Fishing(this.city);
     this.roulette = new Roulette(this.city);
+    this.slots = new Slots(this.city);
     this.fishing.roll = () => this.rng.next();
     const cachedColliders = getCityColliders(this.city);
     this.staticColliders = cachedColliders.staticColliders;
@@ -1715,6 +1719,9 @@ export class GameSimulation {
     if ((!this.armedOnFoot(local) && !this.holdingBat(local)) || !local.masked) return null;
     return this.population?.people.find((p) => p.state === 'heldUp' && this.apart(p.pos, local.pos) <= HOLD_UP.reach) ?? null;
   }
+
+  /** At a roulette table or a slot machine, which take the mouse and keys */
+  public get gambling(): boolean { return Boolean(this.roulette.seat || this.slots.seat); }
 
   /** The [E] hold under way, for the ring: a wallet, a till, a camera, a store or vault heist's job, litter or a friend you are helping up */
   public holdView(): { part: number; left: number; label: string } | null {
@@ -3835,7 +3842,7 @@ export class GameSimulation {
       );
     }
     if (handsBusy(local)) local.reload = undefined;
-    if (!local.masked && !local.maskUp && !this.roulette.seat && (input.aim || input.fireSidearm) && this.armedOnFoot(local)
+    if (!local.masked && !local.maskUp && !this.gambling && (input.aim || input.fireSidearm) && this.armedOnFoot(local)
         && !this.placementPreview?.active && !this.locks.active && this.elapsedSec - this.maskHintSec > 6) {
       this.maskHintSec = this.elapsedSec;
       this.sandbox.pushEvent('Hold [X] to put on your mask and draw a weapon.', 'info');
@@ -3878,10 +3885,13 @@ export class GameSimulation {
       if (input.recover) this.towWreckedPlane();
       const flying = local.vehicleId ? this.vehicles.find((v) => v.id === local.vehicleId && VEHICLE_ARCHETYPES[v.archetype].air) : undefined;
       const onScreen = this.screens.open !== null;
-      const friendFirst = !this.roulette.seat && !this.canvases.active && this.downedFriend(local) !== null;
+      const friendFirst = !this.gambling && !this.canvases.active && this.downedFriend(local) !== null;
       const down = this.knockdown.down || Boolean(this.career.critical); // off the stool, as if you had walked away
-      const atRoulette = this.roulette.step(local, this.roomSync.peerId, this.career, down ? { ...input, throttle: 1 } : onScreen || friendFirst ? this.roulette.steer(input) : input, dt, this.sandbox.pushEvent, this.roomSync.peers.values());
-      if (atRoulette) input = this.roulette.steer(input);
+      for (const game of [this.roulette, this.slots]) {
+        const plays = game.step(local, this.roomSync.peerId, this.career, down ? { ...input, throttle: 1 } : onScreen || friendFirst ? game.steer(input) : input, dt, this.sandbox.pushEvent, this.roomSync.peers.values());
+        if (plays) input = game.steer(input);
+      }
+      if (this.career.casinoOwes) payCasinoWins(this.career, this.roulette.inAir + this.slots.inAir);
       const cutting = this.canvases.step(local, onScreen || friendFirst ? this.canvases.steer(input) : input, dt, this.sandbox.pushEvent, this.roomSync.peers.values());
       if (cutting) input = this.canvases.steer(input);
       if (this.locks.active) {
@@ -4493,6 +4503,7 @@ export class GameSimulation {
         masked: local.masked,
         maskUp: local.maskUp && { ...local.maskUp },
         roulette: this.roulette.news(this.career),
+        slots: this.slots.news(),
         holdingUse: local.holdingUse,
         pickingLock: local.pickingLock,
         atWires: local.atWires,
@@ -6841,9 +6852,9 @@ export class GameSimulation {
     const canvas = this.canvases.prompt(local);
     if (canvas && this.canvases.active) return canvas;
     const helping = this.helpUp.prompt(this.downedFriend(local));
-    if (helping && !this.roulette.seat) return helping;
-    const roulette = this.roulette.prompt(local);
-    if (roulette !== null) return roulette;
+    if (helping && !this.gambling) return helping;
+    const casino = this.roulette.prompt(local) ?? this.slots.prompt(local);
+    if (casino !== null) return casino;
     if (canvas) return canvas;
     const fishing = this.fishing.prompt(local, this.career, nearbyFishingBuddies(this.roomSync.peers, local.pos));
     if (fishing) return fishing;

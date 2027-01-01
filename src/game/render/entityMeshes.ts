@@ -905,6 +905,16 @@ export function poseOnStool(rig: AgentRig, floor: number): void {
   bendElbow(rig.leftArm, -1.15);
 }
 
+/** At a slot machine (#883): the right hand on its arm, pulling it down, or resting by the buttons while the reels turn */
+export function poseAtSlots(rig: AgentRig, pull: number, ready: boolean): void {
+  const k = Math.max(0, Math.min(1, pull)), up = ready || pull > 0.02;
+  rig.body.rotation.set(0.05 + 0.12 * k, 0, 0);
+  rig.rightArm.rotation.set(up ? -1.55 + 1.05 * k : -0.75, 0, up ? -0.16 : 0);
+  bendElbow(rig.rightArm, up ? -0.12 - 1.2 * k : -0.9);
+  rig.leftArm.rotation.set(-0.12, 0, 0);
+  bendElbow(rig.leftArm, -0.25);
+}
+
 const holds = new WeakMap<ItemRig, BulkHold>();
 /**
  * How a bulk item is carried (#377), measured once from the parts you can see in its own space. `bounds` counts
