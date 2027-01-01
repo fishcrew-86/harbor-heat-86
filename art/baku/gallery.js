@@ -7,7 +7,7 @@
 await ba.session.reset({});
 for (const o of Array.from(D.objects)) D.objects.remove(o);
 const V = (x, y, z) => [x, -z, y], TAU = Math.PI * 2;
-const PAL = { lime: 0xf3e2c6, soffit_: 0xa97a50, base: 0xb9a688, bronze: 0x5b4532, sign_: 0x6b5138, glass_: 0x1f3038, room_: 0xecd9b8, lamp_: 0xffd9a0 };
+const PAL = { lime: 0xf3e2c6, soffit_: 0xa97a50, base: 0xb9a688, bronze: 0x5b4532, sign_: 0x6b5138, glass_: 0x1f3038, lamp_: 0xffd9a0 };
 const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
 const mats = {};
 for (const [n, h] of Object.entries(PAL)) {
@@ -151,15 +151,14 @@ function apron(mat, pts, y, push, [x0, x1, z0, z1], up, skip = () => false, face
   if (flat && (flat.normal[2] > 0) !== up) ob.data.flip_normals();
   return ob;
 }
-/** A window in the gap between two bands: glass, slim bronze bars and the plain lit room behind it. No art shows from outside.
- *  `low` and `high` are how far down and up the straight room's own windows reach. */
-function glaze(pts, lo, hi, k, bars, skip = () => false, [low, high] = [lo(pts[0]), hi(pts[0])]) {
+/** A window in the gap between two bands: clear glass and slim bronze bars. You see in and out through it.
+ *  `low` and `high` are how far down and up the straight room's own windows reach; there is no floor where it is `open`. */
+function glaze(pts, lo, hi, k, bars, skip = () => false, [low, high] = [lo(pts[0]), hi(pts[0])], open = () => false) {
   const n = pts.length, every = Math.round(bars / (pts.total / n)), out = () => k, inner = (q) => -Math.min(1 - k, Math.max(0.08 - k, q.gap - 0.05));
-  band('room_', pts, (q) => lo(q) - 0.2, (q) => hi(q) + 0.2, inner, skip, 1);
   band('glass_', pts, (q) => lo(q) - 0.05, (q) => hi(q) + 0.05, out, skip, 1);
   ledge('lime', pts, (q) => lo(q) - 0.14, inner, k + 0.02, 0.1, skip); ledge('lamp_', pts, (q) => hi(q) + 0.02, inner, k + 0.02, 0.08, skip);
   // on to the straight room's wall, or from its windows you would look down to the street and up to the sky between the two
-  apron('lime', pts, (q) => lo(q) - 0.04, inner, pts.room, true, skip, 0, (q) => Math.min(lo(q), low) - 0.05); apron('lime', pts, (q) => hi(q) + 0.02, inner, pts.room, false, skip, 0, (q) => Math.max(hi(q), high) + 0.03);
+  apron('lime', pts, (q) => lo(q) - 0.04, inner, pts.room, true, (q) => skip(q) || open(q), 0, (q) => Math.min(lo(q), low) - 0.05); apron('lime', pts, (q) => hi(q) + 0.02, inner, pts.room, false, skip, 0, (q) => Math.max(hi(q), high) + 0.03);
   for (let a = 0; a + every / 2 < n; a += every) { const q = pts[a]; if (skip(q) || hi(q) - lo(q) < 0.8) continue; tube('bronze', [lo(q) - 0.05, hi(q) + 0.05].map((y) => [q.x + q.nx * (k + 0.03), y, q.z + q.nz * (k + 0.03)]), 0.05, false, 4); }
 }
 /** A plain bronze door frame standing in the glass */
@@ -205,9 +204,18 @@ const cWide = (q) => near(q.t, SO, 1.05), cBot = () => S - 0.45;
 const cA = (q) => mix(S + 1.95 - 1.15 * cWide(q), S + 0.02, cDoor(q)), cB = (q) => mix(S + 2.45 + 1.65 * cWide(q), S + 3.1, cDoor(q)), cTop = (q) => (q.x < -10 && Math.abs(q.z - 14) < 1.05 ? R - 0.02 : R + 1.3);
 const slim = (q) => 1 - 0.75 * smooth(-7, -14.5, q.x), landing = (q) => q.x < -10 && Math.abs(q.z - 14) < 1.05;
 const inDrum = (q) => ((q.x + 16.9) / 3) ** 2 + ((q.z + 0.6) / 4.8) ** 2 < 1;
+/** Where the hall's front stands out past its straight wall, over the canal */
+const overWater = (q) => q.z - q.nz > c.room[3];
 const cP0 = leaning(cBot, cA, 0, 0.35), cQ0 = leaning(cB, cTop, 0.6, 1.9), cP = (q, y) => cP0(q, y) * slim(q), cQ = (q, y) => cQ0(q, y) * slim(q);
 wall(c, cBot, (q) => (inDrum(q) ? cBot() : cA(q)), cP); wall(c, (q) => (inDrum(q) ? cTop(q) : cB(q)), cTop, cQ);
-glaze(c, cA, cB, -0.2, 3.2, (q) => cSkip(q) || inDrum(q), [S + 0.8, S + 4.1]); apron('soffit_', c, S - 0.41, () => -0.6, m.room, false);
+glaze(c, cA, cB, -0.2, 3.2, (q) => cSkip(q) || inDrum(q), [S + 0.8, S + 4.1], overWater);
+{ // the underside stops at the hall's wall: between that and the big window you look straight down at the canal
+  const p = c.filter((_, i) => i % 2 === 0), n = p.length, hold = (a, lo, hi) => Math.min(hi, Math.max(lo, a)), v = [], f = [];
+  for (const q of p) { const x = q.x - q.nx * 0.6, z = Math.min(q.z - q.nz * 0.6, c.room[3]); v.push([x, S - 0.41, z], [hold(x, m.room[0], m.room[1]), S - 0.41, hold(z, m.room[2], m.room[3])]); }
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; f.push([i * 2, i * 2 + 1, j * 2 + 1, j * 2]); }
+  const ob = raw('soffit_', v, f), flat = Array.from(ob.data.polygons).find((q) => Math.abs(q.normal[2]) > 0.9);
+  if (flat && flat.normal[2] > 0) ob.data.flip_normals();
+}
 apron('lime', c, R + 1.1, (q) => 0.9 * slim(q), c.room, true, landing, 1.1);
 frame(-16.35, 4.6, -Math.PI / 2, 2, 2.6, 2.3, S); frame(12.4, 0, Math.PI / 2, 3.6, 3, 2.3, S);
 
@@ -218,7 +226,7 @@ const w = curve({ x: -16.9, z: -0.7, east: 2.95, west: 3.1, north: 5.2, south: 4
 const slot = (q) => q.nx < -0.9 && Math.abs(q.z + 0.7) < 0.8, arch = (q) => q.z > 2.2, flush = () => 0;
 wall(w, () => S - 0.02, (q) => (slot(q) || arch(q) ? S - 0.02 : 19.4), flush, 0.3); wall(w, () => S + 3.3, (q) => (arch(q) ? 19.4 : S + 3.3), flush, 0.3);
 wall(w, () => 19.38, () => 20.2, flush, 0.3); fill('lime', w, 19.5, () => -0.2, 0.1);
-band('room_', w, () => S + 0.2, () => 19.4, () => -0.28, (q) => !slot(q), 1); band('glass_', w, () => S, () => 19.4, () => -0.1, (q) => !slot(q), 1);
+band('glass_', w, () => S, () => 19.4, () => -0.1, (q) => !slot(q), 1);
 
 /* the roof stair climbs behind a solid stone balustrade */
 { const v = []; for (const x of [-19.02, -18.82]) for (const [z, y] of [[3.8, S], [13, R - 0.35], [15.1, R - 0.35], [15.1, R + 1.15], [13, R + 1.15], [3.8, S + 1.2]]) v.push([x, y, z]); outward(raw('lime', v, [[0, 1, 2, 3, 4, 5], [6, 7, 8, 9, 10, 11], ...loop(6, (i) => [i, (i + 1) % 6, 6 + (i + 1) % 6, 6 + i])])); }
@@ -233,7 +241,7 @@ sign('sign_', 'TIDELINE ART GALLERY', c, SO, S - 0.06, 0.7, (q, h) => cP(q, h) +
 
 /* the quay: two plain round columns under the hall and one bronze */
 for (const x of [-11, 7]) lathe('lime', x, 0, 16, [[0, 0.62], ...loop(12, (i) => { const u = i / 11; return [S - 2.4 + u * 1.98, 0.62 + 0.34 * u ** 2.4]; })], 28);
-for (const [y, spots] of [[F - 0.42, loop(9, (i) => [-17 + i * 4.2, 12.4])], [S - 0.42, [[-10, 18.5], [-2, 19], [6, 18.5], [-7, 23], [3, 23], [-2, 27]]]]) for (const [x, z] of spots) lathe('lamp_', x, y - 0.03, z, [[0, 0.16], [0.03, 0.19]], 14);
+for (const [y, spots] of [[F - 0.42, loop(9, (i) => [-17 + i * 4.2, 12.4])], [S - 0.42, [[-10, 18.5], [-2, 19], [6, 18.5], [-7, 23], [3, 23]]]]) for (const [x, z] of spots) lathe('lamp_', x, y - 0.03, z, [[0, 0.16], [0.03, 0.19]], 14);
 { // a single smooth loop
   const n = 72, k = 14, v = [], f = [];
   for (let i = 0; i < n; i++) { const a = (i / n) * TAU, r = 0.36 + 0.2 * Math.cos(a - 0.9), cx = Math.cos(a) * 1.15, cy = Math.sin(a) * 1.4, dx = 0.35 * Math.sin(2 * a); for (let j = 0; j < k; j++) { const b = (j / k) * TAU; v.push([10.5 + cx + Math.cos(a) * Math.cos(b) * r, 2.55 + cy + Math.sin(a) * Math.cos(b) * r, 13 + dx + Math.sin(b) * r]); } }
