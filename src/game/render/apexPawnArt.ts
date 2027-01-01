@@ -195,7 +195,7 @@ export function dressApexPawn(city: CityConfig): THREE.Group {
   }
   root.add(inside);
   // on the stairwell behind the flats' door, facing into the shop: its other door, shut, and where it goes
-  const wall = city.props.find((p) => p.id === `wi_${b.id}_wall_2_0`)!; // the stairwell's, along the front of the shop
+  const wall = city.props.find((p) => p.id === `wi_${b.id}_wall_0_0`)!; // the stairwell's, along the front of the shop
   const inner = new THREE.Group();
   inner.position.set(b.x + 4.4, b.baseY, wall.z - wall.depth / 2 - 0.1); // proud of the wall's panelling and what hangs on it
   inner.rotation.y = Math.PI;
