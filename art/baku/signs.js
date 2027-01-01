@@ -6,7 +6,7 @@ await ba.session.reset({});
 const { box, loft, turned, rod, finish } = kit({
   body: 0x6e2430, body_d: 0x45161f, cream: 0xefe2c4, soffit: 0xd9c9a4, violet: 0x3a2a5e, teal: 0x1f7a78, coral: 0xe0705a, sand: 0xf0dfba, navy: 0x22405a, metal_brass: 0xc79a4a, metal_dark: 0x3a4145, glow_bulb: 0xffdf9a, glow_green: 0x2fae4c, glow_pink: 0xff7ac0, glow_coral: 0xff8a6a,
 });
-const bulb = (g, x, y, z, r = 0.075) => turned(g, 'glow_bulb', 'y', [x, y - r, z], [[0, r * 0.5], [r, r], [r * 2, r * 0.5]], 6);
+const bulb = (g, x, y, z, r = 0.075) => turned(g, 'glow_bulb', 'y', [x, y - r, z], [[0, r * 0.5], [r, r], [r * 2, r * 0.5]], 5);
 
 /* ---- cinema canopy: a wedge, so that it reads from a car coming either way ---- */
 const M = 'sg_marquee';
