@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { smokeRadius, THROW, type Thrown, type VestKind } from '../sim/escapeKit';
+import { radialTexture } from './atmosphere';
 import { createSmokeCloud } from './damageSmoke';
 import { reachWithArm, type AgentRig } from './entityMeshes';
 import { catchesLamps } from './lampLight';
@@ -95,16 +96,17 @@ const paints = { smoke: new THREE.MeshStandardMaterial({ color: 0x59634a, roughn
   band: new THREE.MeshStandardMaterial({ color: 0xf2e25a, roughness: 0.6 }), pin: new THREE.MeshStandardMaterial({ color: 0x26282b, roughness: 0.6 }) };
 
 let glareMap: THREE.DataTexture | undefined;
-/** White in the middle, falling away softly, with faint rays */
+/** The light of a flash going off */
 function glare(): THREE.DataTexture {
   if (glareMap) return glareMap;
-  const N = 128, px = new Uint8Array(N * N * 4);
+  const N = 256, px = new Uint8Array(N * N * 4);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const dx = (x + 0.5) / N * 2 - 1, dy = (y + 0.5) / N * 2 - 1, r = Math.hypot(dx, dy), turn = Math.atan2(dy, dx);
-    const rays = 0.75 + 0.25 * Math.cos(turn * 7 + 1) * Math.cos(turn * 4);
-    const v = Math.max(0, 1 - r) ** 2 * (r < 0.25 ? 2.4 : 2.4 * rays ** Math.min(1, (r - 0.25) * 4));
-    const byte = Math.min(255, Math.round(v * 255));
-    px.set([255, 255, 250, byte], (y * N + x) * 4);
+    // a white core, and thin spikes of yellow light: a soft round edge reads as a puff of smoke
+    const spike = Math.abs(Math.cos(turn * 4 + 0.4)) ** 14 * 0.9 + Math.abs(Math.cos(turn * 7 + 1.3)) ** 24 * 0.6;
+    const v = Math.min(1, Math.max(0, 1 - r / 0.42) * 3 + Math.max(0, 1 - r) ** 1.5 * spike * 1.6 + Math.max(0, 1 - r) ** 3 * 0.6);
+    const white = Math.max(0, Math.min(1, (0.5 - r) / 0.3));
+    px.set([255, Math.round(214 + 41 * white), Math.round(110 + 140 * white), Math.round(v * 255)], (y * N + x) * 4);
   }
   glareMap = new THREE.DataTexture(px, N, N);
   glareMap.magFilter = glareMap.minFilter = THREE.LinearFilter;
@@ -177,13 +179,13 @@ export class EscapeKitFx {
       s.burst.material.onBeforeCompile = standsClear;
       s.burst.renderOrder = 60; // over the far skyline too
       // what it lights up on the ground round it
-      s.pool = new THREE.Mesh(POOL, new THREE.MeshBasicMaterial({ map: glare(), color: 0xfff4d8, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
+      s.pool = new THREE.Mesh(POOL, new THREE.MeshBasicMaterial({ map: radialTexture(), color: 0xfff4d8, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
       s.pool.renderOrder = 2;
       this.scene.add(s.burst, s.pool);
     }
     const k = Math.min(1, t.off / 0.45);
     s.burst.position.set(t.pos.x, t.pos.y + 1.4, t.pos.z);
-    s.burst.scale.setScalar(2.6 + 4.4 * Math.sqrt(k));
+    s.burst.scale.setScalar(4.5 + 4.5 * Math.sqrt(k));
     s.burst.material.opacity = 1 - k * k;
     s.pool!.position.set(t.pos.x, t.pos.y + 0.04, t.pos.z);
     (s.pool!.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k);
