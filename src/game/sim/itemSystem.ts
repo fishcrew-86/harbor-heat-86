@@ -1,10 +1,12 @@
 import { isGun, spareRounds } from '../data/gunConfig';
 import { isPrinter, ITEM_TEMPLATES } from '../data/itemConfig';
 import { LITTER_BAG } from '../data/litterConfig';
+import { carries, letGo, roomFor, takeInto, type Destination } from './inventory';
 import { newPrinterState } from '../modes/printers';
 import type { AgentState, CityConfig, ItemEntity, ItemKind, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { computeCargoMassKg, formatCargoLoadGauge } from './cargoWeight';
+import { inTheOpen } from './hiddenSpace';
 import { distXZ, querySupportSurface } from './math';
 
 /** Moving cargo and laptop parcels: nobody else can take these */
@@ -149,6 +151,7 @@ export function loadOrUnloadVehicleTrunk(
     active.holderId = null;
     active.inVehicleTrunkId = vehicle.id;
     vehicle.trunkSlots.push(active.id);
+    inTheOpen(vehicle, active.id);
     vehicle.cargoMassKg = computeCargoMassKg(vehicle, items);
     return { ok: true, message: `Loaded ${active.label} into ${vehicle.label} trunk (${vehicle.trunkSlots.length}/${spec.trunkCapacity} · ${formatCargoLoadGauge(vehicle, items)}).` };
   }
@@ -175,39 +178,32 @@ export function loadItemIntoVehicleTrunk(
   items: ItemEntity[],
   itemId: string
 ): { ok: boolean; message: string } {
-  const slotIdx = agent.slots.indexOf(itemId);
-  const item = slotIdx >= 0 ? items.find((i) => i.id === itemId && !i.consumed) : undefined;
-  if (!item) return { ok: false, message: 'That item is not in your hands.' };
-  const spec = VEHICLE_ARCHETYPES[vehicle.archetype];
-  if (vehicle.trunkSlots.length >= spec.trunkCapacity) {
-    return { ok: false, message: `${vehicle.label} is full (${spec.trunkCapacity}/${spec.trunkCapacity}).` };
-  }
-  if (item.needsTruck && vehicle.archetype !== 'truck') {
-    return { ok: false, message: 'Steel needs a box truck. Pin yours in Jobly [P].' };
-  }
-  if (item.category === 'bulk' && !spec.canHoldBulk) {
-    return { ok: false, message: `${item.label} is HEAVY BULK — requires a pickup, van or truck.` };
-  }
-  agent.slots[slotIdx] = null;
+  const item = carries(agent, itemId) ? items.find((i) => i.id === itemId && !i.consumed) : undefined;
+  if (!item) return { ok: false, message: 'You don’t have that on you.' };
+  const spec = VEHICLE_ARCHETYPES[vehicle.archetype], refused = whyNotInTrunk(item, vehicle);
+  if (refused) return { ok: false, message: `${refused}.` };
+  letGo(agent, itemId);
   item.holderId = null;
   item.inVehicleTrunkId = vehicle.id;
   vehicle.trunkOpen = true;
   vehicle.trunkSlots.push(item.id);
+  inTheOpen(vehicle, item.id);
   return { ok: true, message: `Loaded ${item.label} into ${vehicle.label} (${vehicle.trunkSlots.length}/${spec.trunkCapacity}).` };
 }
 
-/** Unload a specific item from a vehicle trunk/hold into the agent's hands (#648 two-pane transfer). */
+/** Takes a specific item out of a vehicle trunk/hold (#648), to a place on you or the first with room. */
 export function unloadItemFromVehicleTrunk(
   agent: AgentState,
   vehicle: VehicleState,
   items: ItemEntity[],
-  itemId: string
+  itemId: string,
+  to?: Destination
 ): { ok: boolean; message: string } {
   const idx = vehicle.trunkSlots.indexOf(itemId);
   const item = idx >= 0 ? items.find((i) => i.id === itemId && !i.consumed) : undefined;
   if (!item) return { ok: false, message: 'That item is no longer in the trunk.' };
   if (cargoOwner(item) && cargoOwner(item) !== agent.id) return { ok: false, message: 'Owner only.' };
-  if (!giveItemToAgent(agent, item)) return { ok: false, message: 'Hands are full (3/3).' };
+  if (!takeInto(agent, items, item, to ?? roomFor(agent, items, item))) return { ok: false, message: to ? 'It doesn’t fit there.' : 'No room for it on you.' };
   vehicle.trunkSlots.splice(idx, 1);
   return { ok: true, message: `Took ${item.label} from ${vehicle.label}.` };
 }

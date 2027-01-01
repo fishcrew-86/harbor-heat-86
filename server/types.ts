@@ -95,6 +95,8 @@ export interface ParkedWire {
   roll: number;
   color: number;
   accent: number;
+  /** Matte, metallic or pearl paint (#949) */
+  finish?: number;
   ram: boolean;
   /** Smoking: shot or rammed (#750) */
   damaged?: boolean;
@@ -120,7 +122,7 @@ export interface TowWire {
   load?: {
     id: string; owner?: string; end: 1 | -1; x: number; y: number; z: number; yaw: number; pitch: number; roll: number;
     q?: { w: number; x: number; y: number; z: number };
-    car?: { archetype: string; color: number; accent: number; ram: boolean; damaged?: boolean; health?: number; flats?: number };
+    car?: { archetype: string; color: number; accent: number; finish?: number; ram: boolean; damaged?: boolean; health?: number; flats?: number };
   };
 }
 
@@ -128,6 +130,14 @@ export interface TowWire {
 export interface TownCarWire {
   id: string;
   health: number;
+}
+
+/** The last call on the police scanner in the vehicle they drive (#954): `n` counts them, `x`, `z` is where it is about */
+export interface ScannerWire {
+  n: number;
+  call: 'patrol' | 'search' | 'seen' | 'roadblock' | 'air' | 'raid' | 'lost';
+  x: number;
+  z: number;
 }
 
 export interface PeerStateWire {
@@ -164,7 +174,7 @@ export interface PeerStateWire {
   radio?: { setting: string; sec: number };
   /** How the vehicle they drive looks */
   car?: {
-    color: number; accent: number; ram: boolean; steer: number; damaged: boolean; health?: number; flats?: number; hasCrate?: boolean;
+    color: number; accent: number; finish?: number; ram: boolean; steer: number; damaged: boolean; health?: number; flats?: number; hasCrate?: boolean; scanner?: ScannerWire;
     /** How it sounds: revs 0..1, throttle -1..1, skid and scrape 0..1, the horn held, and a count of crashes with the last one's strength */
     revs?: number; throttle?: number; skid?: number; scrape?: number; horn?: boolean; bump?: { n: number; power: number };
   };

@@ -35,12 +35,12 @@ export interface RemotePeerVisual {
   tagSpot: Vec3;
 }
 
-function makeVehicleForPeer(archetype: VehicleArchetypeId, { color, accent, ram }: Omit<PeerCar, 'steer' | 'damaged'>): VehicleRig {
-  return createVehicleRig({ archetype, color, accentColor: accent, hasRamBumper: ram });
+function makeVehicleForPeer(archetype: VehicleArchetypeId, { color, accent, finish, ram }: Omit<PeerCar, 'steer' | 'damaged'>): VehicleRig {
+  return createVehicleRig({ archetype, color, accentColor: accent, finish, hasRamBumper: ram });
 }
 
 /** On foot they keep the last vehicle, so getting back in doesn't build it again */
-const lookOf = (peer: PeerStatePacket, was = '') => (peer.inVehicle ? `${peer.archetype} ${peer.car?.color} ${peer.car?.accent}` : was);
+const lookOf = (peer: PeerStatePacket, was = '') => (peer.inVehicle ? `${peer.archetype} ${peer.car?.color} ${peer.car?.accent} ${peer.car?.finish ?? 0}` : was);
 
 /**
  * Creates a remote peer visual containing both their crew character (#341/#342)

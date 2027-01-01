@@ -28,7 +28,7 @@ export function createFarCar(root: THREE.Object3D, body: THREE.Object3D, model: 
   const collect = (o: THREE.Object3D): void => {
     if (hinges.includes(o)) return; // a craft's hinges are inside its model
     const m = o as THREE.Mesh;
-    if (m.isMesh && (m.material === skin || m.geometry.attributes.paint)) details.push(m);
+    if (m.isMesh && (m.material === skin || m.geometry.attributes.paint || (m.material as THREE.Material).userData.ownPaint)) details.push(m);
     o.children.forEach(collect);
   };
   if (model) collect(model);

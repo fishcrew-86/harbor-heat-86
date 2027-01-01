@@ -16,10 +16,14 @@ import { corkNotes } from '../sim/corkboard';
 import { paidAtHideout } from '../sim/lootAdvice';
 import { boxedRats } from '../sim/ratRanch';
 import { formatTownClock } from '../sim/simClock';
+import { HIDDEN_SPACE } from '../sim/hiddenSpace';
+import { SCANNER } from '../sim/policeScanner';
 import { RAM_BUMPER_COST, type SimSnapshot } from '../sim/simulation';
 import { parcelName, parcelStep, type ParcelAt } from '../sim/storeParcel';
 import { offers, type Offer } from '../sim/storefront';
 import { baitShopScreen } from './baitShopScreen';
+import { paintScreen } from './carPaintScreen';
+import { resprayShop } from './resprayScreen';
 import { fuseBoxScreen } from './fuseBoxScreen';
 import { BOOK_PAGES, guidebookScreen, turnLeaf } from './guidebookScreen';
 import { fitToWindow } from './fitToWindow';
@@ -64,7 +68,7 @@ const PEN_LIGHT: Record<RatPenStatus, [string, string]> = {
 const bar = (part: number, color = 'var(--accent)') => `<div class="is-bar"><i style="width:${pct(part)}%;background:${color}"></i></div>`;
 const row = (label: string, value: string) => `<div class="is-row"><span>${label}</span><b>${value}</b></div>`;
 const tag = (label: string, color: string) => `<em class="is-tag" style="--ink:${color}">${label}</em>`;
-const SPLIT_IDS = new Set(['tool_locker', 'hidden_safe', 'fence', 'trunk']);
+const SPLIT_IDS = new Set(['tool_locker', 'hidden_safe', 'fence']);
 const SELLABLE = new Set<ItemKind>(['cyber_stash', 'lab_sample']);
 const TOOL_ROLE: Record<string, string> = {
   mask: 'Hide ID · draw guns',
@@ -98,6 +102,7 @@ export class ItemScreenUI {
     root.setAttribute('role', 'dialog');
     // a redraw between press and release would swallow the click
     root.addEventListener('pointerdown', () => { this.pointerDown = true; });
+    window.addEventListener('pointercancel', () => { this.pointerDown = false; }); // a drag began: no click to lose, and no pointerup
     window.addEventListener('pointerup', () => { setTimeout(() => { this.pointerDown = false; }); });
     window.addEventListener('resize', () => { this.fit(); });
     root.onclick = (e) => {
@@ -117,6 +122,9 @@ export class ItemScreenUI {
       this.draw(true);
     };
   }
+
+  /** Draws your inventory beside an open trunk */
+  public onTrunk?: (host: HTMLElement, trunk: NonNullable<ScreenView['trunk']>) => void;
 
   public get isOpen(): boolean {
     return this.shown !== '';
@@ -171,7 +179,7 @@ export class ItemScreenUI {
   public key(code: string, repeat: boolean): boolean {
     const view = this.snap?.screen;
     if (!view) return false;
-    const buttons = Array.from(this.root.querySelectorAll<HTMLButtonElement>('button[data-action]:not(:disabled)'));
+    const buttons = Array.from(this.root.querySelectorAll<HTMLButtonElement>('button[data-action]:not(:disabled), .inv-shell button'));
     const at = buttons.findIndex((b) => b === document.activeElement);
     if (code === 'Escape' || code === 'Backspace') {
       if (repeat) return true;
@@ -225,13 +233,16 @@ export class ItemScreenUI {
     const focus = document.activeElement as HTMLElement | null;
     const [action, key] = [focus?.dataset.action, focus?.dataset.key];
     const scroll = this.root.querySelector('.is-scroll')?.scrollTop ?? 0;
-    this.root.className = `sr-modal is-screen is-${view.id}${SPLIT_IDS.has(view.id) ? ' is-split-modal' : ''}`;
+    this.root.className = `sr-modal is-screen is-${view.id}${SPLIT_IDS.has(view.id) ? ' is-split-modal' : ''}${view.front?.def.kind === 'auto_respray' ? ' is-respray' : ''}`;
     this.root.setAttribute('aria-label', view.name);
     this.root.innerHTML = html;
+    const host = this.root.querySelector<HTMLElement>('.is-trunk-host');
+    if (host) this.onTrunk?.(host, view.trunk!);
     this.fit();
     this.tickClock();
     const buttons = Array.from(this.root.querySelectorAll<HTMLButtonElement>('button[data-action]:not(:disabled)'));
-    const same = buttons.find((b) => b.dataset.action === action && b.dataset.key === key);
+    const like = buttons.filter((b) => b.dataset.action === action && b.dataset.key === key), main = focus?.classList.contains('is-main');
+    const same = like.find((b) => b.classList.contains('is-main') === main) ?? like[0];
     const activeTab = reset && action === 'tab' ? this.root.querySelector<HTMLButtonElement>('.is-tabs button.is-on') : null;
     // the thing you just sold or took is gone: the next one like it is under your thumb
     const next = same ?? (reset ? undefined : buttons.find((b) => b.dataset.action === action));
@@ -256,7 +267,8 @@ export class ItemScreenUI {
       case 'fuse_box': return fuseBoxScreen(s.career, v);
       case 'security_manual': return guidebookScreen(v, this.bookPage);
       case 'front': return this.register(s, v);
-      case 'auto_bay': return this.workOrder(s, v);
+      case 'car_paint': return paintScreen(v) + cashChips(s);
+      case 'auto_bay': return resprayShop(v, `<div class="is-pair">${mainBtn(v)}${v.main?.action === 'exit' ? '' : btn('exit', 'Get out')}</div>`) + cashChips(s);
       case 'bank': return this.teller(s, v);
       case 'fence': return this.fence(s, v);
       case 'cracker': return ''; // his reel floats in the world (crackerBoard.ts)
@@ -413,15 +425,7 @@ export class ItemScreenUI {
         }
         return `<div class="is-tr-slot is-tr-muted"><span class="is-tr-num">${idx + 1}</span>${icon(it.kind, '#8c8fa3')}<div class="is-tr-meta"><b>${esc(label)}</b><small>${paidAtHideout(it.kind) ? 'Paid at your Hideout' : "We don't buy this"}</small></div></div>`;
       }
-      // trunk
-      const t = v.trunk!;
-      const full = t.items.length >= t.capacity;
-      const blocked = full ? 'Full'
-        : it.needsTruck && t.archetype !== 'truck' ? 'Needs box truck'
-        : it.category === 'bulk' && !t.canHoldBulk ? 'Needs van/truck'
-        : '';
-      return btn('load', `<span class="is-tr-num">${idx + 1}</span>${icon(it.kind, it.category === 'bulk' ? GOLD : BLUE)}<div class="is-tr-meta"><b>${esc(label)}</b><small>${blocked || (it.category === 'bulk' ? 'Heavy Bulk' : 'Compact')}</small></div>${blocked ? '' : '<em class="is-tr-act">Load</em>'}`,
-        { key: it.id, cls: `is-tr-slot ${isAct ? 'is-tr-active' : ''}`, off: !!blocked });
+      return '';
     }).join('');
 
     let extra = '';
@@ -439,9 +443,6 @@ export class ItemScreenUI {
       extra = `<div class="is-tr-sub"><b>DIRTY CASH ON YOU</b><div class="is-tr-cash"><strong>${usd(c.dirtyCash)}</strong>${btn('hide_cash', safeCashRoom <= 0 ? 'Safe full' : 'Hide Dirty Cash', { off: !canHideCash })}</div></div>`;
     } else if (v.id === 'fence') {
       extra = `<div class="is-tr-sub"><b>DIRTY CASH</b><div class="is-tr-cash"><span>On you</span><strong class="is-dirty">${usd(c.dirtyCash)}</strong></div></div>`;
-    } else if (v.id === 'trunk') {
-      const t = v.trunk!;
-      extra = `<div class="is-tr-sub"><b>${t.isCargoHold ? 'CARGO RULES' : 'TRUNK RULES'}</b><p class="is-tr-note">${t.canHoldBulk ? 'Accepts Compact and Heavy Bulk loads.' : 'Compact items only. Heavy Bulk needs a pickup, van or truck.'}</p></div>`;
     }
 
     return `<aside class="is-inv-pane">
@@ -597,6 +598,10 @@ export class ItemScreenUI {
       : f.seized ? `police took ${usd(f.seized)}` : 'safe is empty';
     const alarm = f.raided || (!f.inSafe && f.seized);
     const regKeys = ['7', '8', '9', '4', '5', '6', '1', '2', '3', 'CLR', '0', 'TAX'].map((k) => `<i>${k}</i>`).join('');
+    if (def.kind === 'auto_respray') {
+      const facts = `${f.owned && washing ? `You get back ${usd(Math.round(washing * def.launderRate))} (${rate}%)` : `Launders at ${rate}%`} · raid risk ${pct(def.raidRiskPerDrop)}% per heat · ${f.owned ? `${usd(f.left)} room today` : `${usd(FRONT_DAILY_LAUNDER_CAP)} a day`}`;
+      return resprayShop(v, `<div class="rs-till${alarm ? ' is-alarm' : ''}"><p>${f.owned ? `YOUR FRONT SHOP · ${display}` : 'THIS SHOP IS FOR SALE'}<small>${f.owned ? `${under}<br>` : ''}${facts}</small></p>${mainBtn(v)}</div>`) + cashChips(s);
+    }
     const dirtyBuyBtn = !f.owned && f.dirtyPrice !== null && v.main?.key !== 'dirty'
       ? btn('buy', `Or buy with Dirty Cash · ${usd(f.dirtyPrice)}`, { key: 'dirty', cls: 'is-quiet is-wide is-dirty-opt', off: s.career.dirtyCash < f.dirtyPrice })
       : '';
@@ -608,23 +613,7 @@ export class ItemScreenUI {
           ${f.owned ? row('Room today', `${usd(f.left)} / ${usd(FRONT_DAILY_LAUNDER_CAP)}`) : row('Daily limit', usd(FRONT_DAILY_LAUNDER_CAP))}
           ${!f.owned && f.dirtyPrice ? row('First Front', `or ${usd(f.dirtyPrice)} dirty`) : ''}</div></div>
         <div class="is-till">${mainBtn(v)}${dirtyBuyBtn}</div></div>
-      ${def.kind === 'auto_respray' ? this.bayLines(v) : ''}${cashChips(s)}`;
-  }
-
-  /** Repairs and the ram bumper for the car you brought */
-  private bayLines(v: ScreenView): string {
-    const car = v.vehicle;
-    if (!car) return '<div class="is-bay"><p class="is-dim">Park your own car outside for repairs.</p></div>';
-    const fine = car.health >= 1 && !car.disabled && !car.flats;
-    const bumper = car.bumper === 'fits' ? btn('bumper', `Fit it<small>${usd(RAM_BUMPER_COST)} clean</small>`) : `<b>${car.bumper === 'fitted' ? 'Fitted' : 'Pickups, 4x4s, vans and trucks only'}</b>`;
-    return `<div class="is-bay"><div class="is-car">${icon(car.archetype, car.disabled ? RED : MINT)}<div><b>${esc(car.label)}</b><small>${car.disabled ? 'WRECKED' : `${pct(car.health)}% condition${car.flats ? ` · ${car.flats} flat tyre${car.flats > 1 ? 's' : ''}` : ''}`}</small>${bar(car.health, car.health > 0.5 ? MINT : RED)}</div></div>
-      <div class="is-line"><span>Repair and respray</span>${fine ? '<b>Perfect shape</b>' : v.main?.action === 'repair' ? `<b>${usd(car.cost)}</b>` : btn('repair', `Repair<small>${usd(car.cost)} clean</small>`)}</div>
-      <div class="is-line"><span>Armored ram bumper<small>Smashes one bridge roadblock</small></span>${bumper}</div></div>`;
-  }
-
-  private workOrder(s: SimSnapshot, v: ScreenView): string {
-    return `<div class="is-clip"></div><div class="is-paper"><div class="is-head">${icon('auto_respray', RED)}<b>${esc(v.name)}</b><span>WORK ORDER</span></div>
-      ${this.bayLines(v)}</div><div class="is-pair">${mainBtn(v)}${v.main?.action === 'exit' ? '' : btn('exit', 'Get out')}</div>${cashChips(s)}`;
+      ${cashChips(s)}`;
   }
 
   private teller(s: SimSnapshot, v: ScreenView): string {
@@ -653,23 +642,12 @@ export class ItemScreenUI {
     return `<div class="is-split">${left}${this.playerTray(s, v)}</div>`;
   }
 
+  /** Your inventory with the trunk in it, drawn by `onTrunk`. The note of what is where makes a change draw it again. */
   private trunk(s: SimSnapshot, v: ScreenView): string {
-    const t = v.trunk;
+    const t = v.trunk, me = s.localAgent;
     if (!t) return '';
-    const handsFull = !s.localAgent.slots.includes(null);
-    const cells = t.items.map((it) =>
-      btn('unload', `${icon(it.kind, it.bulk ? GOLD : BLUE)}<div class="is-tr-meta"><b>${esc(it.label)}</b><small>${it.bulk ? 'Heavy Bulk' : 'Compact'}${it.illicit ? ' · Illicit' : ''}</small></div><em class="is-tr-act">Take</em>`,
-        { key: it.id, cls: 'is-trunk-item', off: handsFull }));
-    while (cells.length < t.capacity) cells.push('<div class="is-trunk-item is-trunk-empty"><span>Empty slot</span></div>');
-    const left = `<div class="is-trunk-bay">
-      <div class="is-trunk-head">${icon(t.archetype, MINT)}<div><div class="is-plate">${t.isCargoHold ? 'CARGO HOLD' : 'TRUNK'} · ${esc(t.label)}</div>
-        <div class="is-trunk-meta">${t.items.length}/${t.capacity} slots · ${tag(t.canHoldBulk ? 'BULK OK' : 'COMPACT ONLY', t.canHoldBulk ? MINT : GOLD)}</div></div></div>
-      ${bar(t.items.length / Math.max(1, t.capacity), t.items.length >= t.capacity ? GOLD : MINT)}
-      <div class="is-trunk-grid${t.capacity === 3 ? ' is-cols-3' : ''} is-scroll">${cells.join('')}</div>
-      <p class="is-dim">${handsFull ? 'Hands are full (3/3) — load or drop an item first.' : 'Click a cargo item to take it, or click an item on the right to load it.'}</p>
-      ${mainBtn(v)}
-    </div>`;
-    return `<div class="is-split">${left}${this.playerTray(s, v)}</div>`;
+    const what = JSON.stringify([t.items.map((i) => [i.id, i.tucked]), t.hidden, me.slots, me.packed, me.backpack]);
+    return `<div class="is-trunk-host" data-what="${esc(what)}"></div><div class="is-trunk-key">${mainBtn(v)}</div>`;
   }
 
   private impound(s: SimSnapshot, v: ScreenView): string {

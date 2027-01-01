@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { ROAD_LAYOUT, type RoadKind } from '../data/roadLayout';
 import type { VehicleArchetypeId, VehicleState } from '../data/types';
+import { finishesOf } from '../data/carPaint';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { carPaint, stripeStandsOut } from './carPaintMaterial';
 import { glowsAtNight } from './atmosphere';
 import type { VehicleRig } from './entityMeshes';
 import { packCity } from './cityPack';
@@ -70,7 +72,7 @@ export const wheelOf = (kind: VehicleArchetypeId, wheel: THREE.Object3D) => ({ h
 export const CABIN_RANGE = 28;
 
 /** A road vehicle modelled in Blender (art/baku/cars.js): a hollow shell with a furnished cabin, turning wheels and working dials */
-export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'accentColor' | 'hasRamBumper'>): VehicleRig {
+export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'accentColor' | 'hasRamBumper' | 'finish' | 'tryOn'>): VehicleRig {
   const kind = v.archetype as RoadKind;
   const at = ROAD_LAYOUT[kind];
   const { length, width, height } = VEHICLE_ARCHETYPES[kind];
@@ -90,7 +92,9 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   }
 
   // the cruiser is black and white whatever colour it was spawned with
-  const chassisMat = flat(kind === 'police' ? 0x16181d : v.color, 0.38, 0.2);
+  const chassisMat = carPaint(kind === 'police' ? 0x16181d : v.color, finishesOf(v.finish).body);
+  const stripe = carPaint(v.accentColor, finishesOf(v.finish).stripe, [0.4, 0.2]), ownStripe = v.tryOn || stripeStandsOut(v.finish) ? [stripe] : [];
+  if (ownStripe.length) stripe.userData.ownPaint = true;
   // rust thins out into whatever colour the truck is
   const rusted = (share: number) => { const m = flat(v.color, 0.6, 0.12); m.color.lerp(new THREE.Color(0x8f5a2a), share); return m; };
   const rust = kind === 'tow_truck' ? { rustFade1: rusted(0.6), rustFade2: rusted(0.27) } : null;
@@ -137,13 +141,13 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   const beacons = kind === 'tow_truck' ? towBeacons() : undefined;
   const rig: Pick<VehicleRig, 'hatch' | 'far' | 'tyres'> = {}; // filled in once the model has loaded
   let dials: Record<'steer' | 'needle_speed' | 'needle_rpm', THREE.Object3D> | undefined;
-  mountVehicleModel(kind, root, bodyGroup, { ...roadPaint(), skin: chassisMat, accent: flat(v.accentColor, 0.4, 0.2), ...sirens, ...beacons, ...rust }, [width, height * 0.6, length], (part) => {
+  mountVehicleModel(kind, root, bodyGroup, { ...roadPaint(), skin: chassisMat, accent: stripe, ...(finishesOf(v.finish).striped && { pin: stripe }), ...sirens, ...beacons, ...rust }, [width, height * 0.6, length], (part) => {
     dials = { steer: part('steer'), needle_speed: part('needle_speed'), needle_rpm: part('needle_rpm') };
     glass = part('glass');
     const cabinPart = part('cabin');
     for (const o of [cabinPart, dials.steer]) o.traverse((m) => { if (m instanceof THREE.Mesh) m.material = cabinPaint(m.material, o !== cabinPart); });
     // each part is rigid in itself, so its own pieces can still be merged (after painting: merging bakes the colours in)
-    const own = [chassisMat, ...Object.values(beacons ?? {})];
+    const own = [chassisMat, ...ownStripe, ...Object.values(beacons ?? {})];
     const merge = (o: THREE.Object3D) => {
       batchStaticMeshes(o, own, { singleCell: true });
       packCity(o, own, { singleCell: true, tag: 'car' }); // then into one mesh, whatever the finish
@@ -183,7 +187,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       const far = rig.far, at = gear;
       rig.far = (distance, plain) => far(distance, plain && !at.busy);
     }
-  }, MOVING_PARTS);
+  }, MOVING_PARTS, { keep: ownStripe, atOnce: true });
   if (kind === 'van') bodyGroup.add(...liveryPanels(1.0, 1.56, -1.0, 2.6, 0.62, 0.028));
   if (kind === 'truck') bodyGroup.add(...liveryPanels(1.128, 2.1, -0.82, 3.4, 0.95));
 
@@ -208,7 +212,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     sprungWheels: { group: wheelGroup, pivots: [3, 2, 1, 0].map((i) => wheelPivots[i]), restY: at.wheelR },
     frontWheelPivots, wheelMeshes, smokeMesh, smoke: smoke.update, trunkPivot, rearDoors, ramBumperMesh,
     sirenBarL: sirens?.sirenL, sirenBarR: sirens?.sirenR,
-    chassisMat, cargoAnchor, cargoStyle: at.cargoStyle,
+    chassisMat, stripeMat: ownStripe[0], cargoAnchor, cargoStyle: at.cargoStyle,
     exhaustLocal: new THREE.Vector3(...at.exhaust),
     rearWheelLocal: [-1, 1].map((s) => new THREE.Vector3(s * at.track, 0.08, at.axles[0] - at.wheelR * 0.4)),
     roof: at.roof, side: at.side,

@@ -1,4 +1,5 @@
 import { isPart } from '../data/benchParts';
+import { MAX_FINISH } from '../data/carPaint';
 import { FISH } from '../data/fishConfig';
 import { FREIGHT_JOBS, WEEK_DAYS } from '../data/economyConfig';
 import { FLEET_ROUTES } from '../data/fleetConfig';
@@ -123,7 +124,8 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     launderedTodayByFront: table(amount),
     frontSafes: table(shape({ dirty: amount, loadSec: amount, paid: amount })),
     storedRoadCars: table((v, car) => owned(cargo, isKnown, `cargo:${car}`)(v, car)),
-    vehicleCondition: table(shape({ health: between(0, 1e5), hasRamBumper: flag, flats: maybe(whole(1, 15)) })),
+    vehicleCondition: table(shape({ health: between(0, 1e5), hasRamBumper: flag, flats: maybe(whole(1, 15)), scanner: maybe(flag), hiddenSpace: maybe(flag),
+      paint: maybe(shape({ color: whole(0, 0xffffff), accentColor: whole(0, 0xffffff), finish: whole(0, MAX_FINISH) })) })),
     fleetContracts: list(shape({ assignment: oneOf({ ...FLEET_ROUTES, park: 1 }), slot: (v) => (v === undefined ? null : whole(1, 5)(v, '') ?? null), deliveries: amount, earnings: amount, expenses: amount })),
     labVisit: shape({ day: amount, taken: list(text), badge: flag }),
     taxiStanding: whole(0, 5),
@@ -197,7 +199,7 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
 // a car only another version knows is no reason to throw the rest away: it stays behind, and its load lies where it stood
 const SESSION = shape({
   me: shape({ pos: vec, yaw: place, pitch: place, health: amount, slots: list(maybe(text)), backpack: maybe(flag), packed: maybe(list(shape({ id: text, space: oneOf({ pockets: 1, backpack: 1, holster: 1 }), cell: whole(0, 19), rotated: flag }))), activeSlot: whole(0, 2), vehicleId: maybe(text) }),
-  cars: list(shape({ id: text, archetype: text, label: text, trunkSlots: list(text), health: amount, pos: vec, yaw: place, lastSafePos: vec, lastSafeYaw: place })),
+  cars: list(shape({ id: text, archetype: text, label: text, trunkSlots: list(text), tucked: maybe(list(text)), health: amount, pos: vec, yaw: place, lastSafePos: vec, lastSafeYaw: place })),
   bots: list(shape({ id: text, pos: vec, yaw: place, health: amount, vehicleId: maybe(text) })),
   items: list(shape({ id: text, kind: text, category: text, label: text, value: amount, pos: vec, vel: vec, printer })),
   airDropped: list(text),

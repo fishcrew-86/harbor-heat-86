@@ -1,3 +1,4 @@
+import { tellPaint } from '../data/carPaint';
 import type { AgentState, CityConfig, Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { TowWire } from '../../../server/types';
@@ -74,7 +75,7 @@ export class FriendTows {
       const { car, end } = load, guest = this.guests.get(car.id);
       tow.load = {
         id: guest?.carId ?? car.id, ...(guest ? { owner: guest.owner } : {}), end, ...from(car.pos), yaw: round(lerpAngle(0, car.yaw - truck.yaw, 1)), pitch: round(car.pitch), roll: round(car.roll),
-        car: { archetype: car.archetype, color: car.color, accent: car.accentColor, ram: car.hasRamBumper, ...tellHealth(car), ...(car.flats ? { flats: car.flats } : {}) },
+        car: { archetype: car.archetype, ...tellPaint(car), ram: car.hasRamBumper, ...tellHealth(car), ...(car.flats ? { flats: car.flats } : {}) },
       };
     } else if (w.on?.startsWith(PROP_HOOK)) {
       const id = w.on.slice(PROP_HOOK.length), body = props.bodies.find((b) => b.id === id)?.rigid;
@@ -169,7 +170,7 @@ export class FriendTows {
 
   private drawn(peer: PeerStatePacket, look: NonNullable<Load['car']>, s: Seen): VehicleState {
     const archetype = look.archetype as VehicleArchetypeId;
-    const as = { ...peer, archetype, inVehicle: true, car: { color: look.color, accent: look.accent, ram: look.ram, steer: 0, damaged: look.damaged === true, health: look.health, flats: look.flats } };
+    const as = { ...peer, archetype, inVehicle: true, car: { color: look.color, accent: look.accent, finish: look.finish, ram: look.ram, steer: 0, damaged: look.damaged === true, health: look.health, flats: look.flats } };
     return { ...standIn(as, s.motion), id: `towed_${peer.peerId}_${archetype}_${look.color}_${look.accent}_${look.ram}`, driverId: null, locked: true, label: VEHICLE_ARCHETYPES[archetype].name };
   }
 

@@ -81,6 +81,14 @@ _Avoid_: Loot bag, evidence bag
 Police searching a player who is not wearing a **Mask**. Finding **Illicit Goods** ends in a **Bust**.
 _Avoid_: Frisk, traffic stop, search (on its own)
 
+**Hidden Space**:
+A compartment fitted in one car's trunk, holding up to two small items. A **Police Stop** can miss what is in it; an arrest never does. It adds no room to the trunk.
+_Avoid_: Secret trunk, stash box, **Hidden Storage** (that is in a hideout)
+
+**Police Scanner**:
+A radio fitted on one car's dashboard. Whoever rides in the car hears police dispatch and sees nearby patrols on the corner minimap.
+_Avoid_: Radar, tracker, police radio
+
 **Impound**:
 Where the police hold a vehicle the player was caught in, or drove while wanted and left nearby, until a fee is paid.
 

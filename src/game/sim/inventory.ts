@@ -39,25 +39,54 @@ export function fits(me: AgentState, items: readonly ItemEntity[], item: ItemEnt
 // Keep every stacked object and its mission/ownership metadata intact.
 export function moveItem(me: AgentState, items: readonly ItemEntity[], id: string, to: Destination): boolean {
   const item = items.find(i => i.id === id && !i.consumed && i.holderId === me.id);
-  const slot = me.slots.indexOf(id);
-  if (!item || (slot < 0 && !me.packed?.some(p => p.id === id)) || !fits(me, items, item, to)) return false;
-  if (slot >= 0) me.slots[slot] = null;
-  me.packed = (me.packed ?? []).filter(p => p.id !== id);
+  if (!item || !carries(me, id) || !fits(me, items, item, to)) return false;
+  letGo(me, id);
+  put(me, id, to);
+  return true;
+}
+
+export const carries = (me: AgentState, id: string): boolean => me.slots.includes(id) || Boolean(me.packed?.some(p => p.id === id));
+
+function put(me: AgentState, id: string, to: Destination): void {
   if (to.space === 'quick') {
     me.slots[to.cell] = id;
     me.activeSlot = to.cell;
-  } else me.packed.push({ ...to, id });
+  } else me.packed = [...me.packed ?? [], { ...to, id }];
+}
+
+/** Takes something off you, wherever you had it. Who holds it is for the caller to say. */
+export function letGo(me: AgentState, id: string): void {
+  me.slots = me.slots.map(s => s === id ? null : s);
+  me.packed = (me.packed ?? []).filter(p => p.id !== id);
+}
+
+/** The first place it goes: a free Quick Bar slot, then pockets and Backpack */
+export function roomFor(me: AgentState, items: readonly ItemEntity[], item: ItemEntity): Destination | null {
+  const free = me.slots.indexOf(null);
+  return free >= 0 ? { space: 'quick', cell: free } : storageFor(me, items, item);
+}
+
+function storageFor(me: AgentState, items: readonly ItemEntity[], item: ItemEntity): Destination | null {
+  for (const space of ['pockets','backpack'] as const) {
+    const [w,h] = spaces[space];
+    for (let cell = 0; cell < w*h; cell++) {
+      for (const rotated of [false,true]) if (fits(me, items, item, { space, cell, rotated })) return { space, cell, rotated };
+    }
+  }
+  return null;
+}
+
+/** Picks up something that isn't on you yet, into this place */
+export function takeInto(me: AgentState, items: readonly ItemEntity[], item: ItemEntity, to: Destination | null): boolean {
+  if (!to || !fits(me, items, item, to)) return false;
+  Object.assign(item, { holderId: me.id, inVehicleTrunkId: null, grounded: false });
+  put(me, item.id, to);
   return true;
 }
 
 export function stow(me: AgentState, items: readonly ItemEntity[], id: string): boolean {
-  for (const space of ['pockets','backpack'] as const) {
-    const [w,h] = spaces[space];
-    for (let cell = 0; cell < w*h; cell++) {
-      for (const rotated of [false,true]) if (moveItem(me, items, id, { space, cell, rotated })) return true;
-    }
-  }
-  return false;
+  const item = items.find(i => i.id === id), to = item && storageFor(me, items, item);
+  return Boolean(to && moveItem(me, items, id, to));
 }
 
 export function togglePack(me: AgentState): boolean {

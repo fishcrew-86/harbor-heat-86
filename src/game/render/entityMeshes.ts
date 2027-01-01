@@ -63,6 +63,8 @@ export interface VehicleRig {
   sirenBarL?: THREE.MeshStandardMaterial;
   sirenBarR?: THREE.MeshStandardMaterial;
   chassisMat: THREE.MeshStandardMaterial;
+  /** Only where the stripe is drawn apart from the other parts (#949) */
+  stripeMat?: THREE.MeshStandardMaterial;
   /**
    * Rear-bottom-centre of the cargo space (child of bodyGroup, +Z = forward into the hold). Trunk cargo is
    * drawn from here: in a van/truck doorway behind the barn doors, or just under a car's trunk lid.
@@ -150,7 +152,7 @@ function flatMat(color: number, roughness = 0.6, metalness = 0.2): THREE.MeshSta
  * Distinct low-poly 1980s vehicle rigs by archetype (coupe, sedan, van, truck, police)
  * with grounded tires (y = 0.00), animated hinged rear trunks, optional Armored Ram Bumper, and Police lightbars.
  */
-export function createVehicleRig(v: Pick<VehicleState, 'archetype' | 'color' | 'accentColor' | 'hasRamBumper'>): VehicleRig {
+export function createVehicleRig(v: Pick<VehicleState, 'archetype' | 'color' | 'accentColor' | 'hasRamBumper' | 'finish' | 'tryOn'>): VehicleRig {
   const spec = VEHICLE_ARCHETYPES[v.archetype];
   if (spec.water) return createBoatRig(v);
   if (spec.air) return createPlaneRig(v);

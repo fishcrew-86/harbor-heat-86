@@ -14,6 +14,8 @@ import { createTrialHud } from './render/trialHud';
 import { createCanvasHud, createCanvasPractice, createCanvasRig } from './render/canvasRig';
 import { LockPickView } from './render/lockPickView';
 import { createFishingHud, createFishingRig } from './render/fishingRig';
+import { lookOfCar } from './data/carPaint';
+import { PaintCamera } from './render/paintCamera';
 import { createRouletteRig } from './render/rouletteRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
@@ -148,6 +150,8 @@ import { ownMarkers } from './render/ownMarkers';
 import { BustHud } from './render/bustHud';
 import { QuickCabMesh } from './render/bustMeshes';
 import { GpsMinimap } from './render/gpsMinimap';
+import { ScannerHud } from './render/scannerHud';
+import { ScannerRigs } from './render/scannerRig';
 import { CashGiftPromptUI } from './render/cashGiftPrompt';
 import { createCrackerBoard } from './render/crackerBoard';
 import { shouldShowCornerMinimap } from './render/hudMinimal';
@@ -335,6 +339,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   scene.environment = environment.texture;
   const syncDeadDrop = createDeadDrop(scene, sim.city);
   const streetOrderMeshes = new StreetOrderMeshes(scene, sim.city);
+  const paintCamera = new PaintCamera(sim.city.buildings, () => sim.props.bodies);
+  const paintedCar = () => { const paint = sim.paintShop.view(); return paint && { car: sim.vehicles.find((v) => v.id === paint.carId), part: paint.part }; };
   const fishingRig = createFishingRig(scene, sim.city.waterY);
   const fishingHud = createFishingHud(container);
   const rouletteRig = createRouletteRig(scene, sim.roulette);
@@ -562,6 +568,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   });
   // Corner GPS minimap with the road route to the pinned waypoint; [M] expands it to the full city (ADR-011)
   const gps = new GpsMinimap(container, sim.city, (point) => sim.pinOnMap(point), hud.gpsCorner);
+  const scannerHud = new ScannerHud(hud.gpsCorner, gps.canvas);
+  let scannerHeard = 0;
   // Crew chat [Enter] and quick calls [Y] (#760): the box has the keyboard while it is open
   const bustHud = new BustHud(container);
   const cabMesh = new QuickCabMesh(scene);
@@ -709,6 +717,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     inventory.toggle();
     if (!menuOpen() && !gps.open) grabMouse();
   });
+  hud.screens.onTrunk = (host, trunk) => inventory.drawTrunk(host, trunk);
   const menuOpen = () => inventory.open || !started || pauseMenu.isOpen || hud.isAnyModalBlockingPointer();
   const openPauseMenu = (page?: 'controls') => {
     keys.clear();
@@ -720,6 +729,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   };
 
   const vehicleRigs = new Map<string, VehicleRig>();
+  const scannerRigs = new ScannerRigs();
   const friendItemRigs = new Map<string, { rig: ItemRig; item: Parameters<typeof createItemRig>[0] }>();
   const botBodyMeshes = new BotBodyMeshes(scene);
   const limpRigs = new LimpRigs();
@@ -850,6 +860,11 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
     if (hud.phoneOpen && hud.phone.key(code, e.repeat)) {
       e.preventDefault();
+      return;
+    }
+    if (code === 'KeyR' && inventory.inTrunkScreen) {
+      e.preventDefault();
+      if (!e.repeat) inventory.rotate();
       return;
     }
     if (hud.screens.isOpen && hud.screens.key(code, e.repeat)) {
@@ -1165,6 +1180,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         // a friend's vehicle runs its own animation too, which is also what keeps the sea out of a boat's cockpit
         moveVehicleParts(vis.vehicleRig, { ...standIn(p, vis.motion), winch: sim.friendTows.of(p.peerId, sim.props)?.winch }, sim.elapsedSec);
         vis.vehicleRig.setInside?.(cameraRig.insideVehicleId === `ride_${p.peerId}`);
+        scannerRigs.update(vis.vehicleRig, Boolean(p.car?.scanner), sim.rideAlong.ride?.driverId === p.peerId && Boolean(sim.scanner.line(sim.city)), sim.elapsedSec, cameraRig.camera.position);
         if (p.archetype === 'boat') poseAtHelm(vis.agentRig, vis.vehicleRig, who, 0);
         else if (cabinShows(vis.vehicleRig)) sitInCar(vis.agentRig, vis.vehicleRig, p.archetype, 'driver', who.masked);
       } else if (p.riding) seat(vis.agentRig, who, p.riding);
@@ -1254,17 +1270,31 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
     for (const v of drawnVehicles) {
       let rig = vehicleRigs.get(v.id);
-      if (!rig) {
-        rig = createVehicleRig(v);
+      const paint = lookOfCar(v), inBooth = sim.paintShop.view()?.carId === v.id, coat = `${paint.color} ${paint.accentColor} ${paint.finish} ${inBooth}`;
+      if (!rig || rig.root.userData.coat !== coat) { // new here, or resprayed (#949)
+        if (rig) {
+          easeObjectFade(rig.root, 1, 1); // solid again first: the next one shares its tyres and chrome
+          removeRig(rig.root);
+        }
+        rig = createVehicleRig({ ...v, ...paint });
+        rig.root.userData.coat = coat;
         scene.add(rig.root);
         vehicleRigs.set(v.id, rig);
       }
       const pose = poses.vehicle(v);
       syncVehicleRig(rig, pose, sim.elapsedSec);
+      if (inBooth) { // light enough to choose by after dark
+        const glow = 0.17 * sampleHarborLighting(townHours(sim.townClock)).night;
+        for (const m of [rig.chassisMat, rig.stripeMat]) {
+          m?.emissive.copy(m.color);
+          if (m) m.emissiveIntensity = glow;
+        }
+      }
       if (sim.towing.role(v, snap.vehicles) === 'lifted' || sim.friendTows.lifts(v)) rig.smokeMesh.visible = false; // its engine is off, and it would hide the road from the truck
       rig.setInside?.(v.id === cameraRig.insideVehicleId);
+      scannerRigs.update(rig, Boolean(v.scanner), v === sim.getLocalVehicle() && Boolean(snap.scannerLine), sim.elapsedSec, cameraRig.camera.position);
       rig.far?.(rig.root.position.distanceTo(cameraRig.camera.position) * Math.min(1, cameraRig.camera.fov / 60), !v.trunkOpen && Math.abs(rig.trunkPivot.rotation.x) < 0.02 && rig.rearDoors.every((d) => Math.abs(d.rotation.y) < 0.02) && v.impactFlash <= 0.1);
-      const ghost = cameraRig.occludingVehicleIds.has(v.id) && v.id !== cameraRig.trunkShotVehicleId;
+      const ghost = !inBooth && cameraRig.occludingVehicleIds.has(v.id) && v.id !== cameraRig.trunkShotVehicleId;
       easeObjectFade(rig.root, ghost ? OCCLUDER_ALPHA : 1);
     }
 
@@ -1570,9 +1600,14 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       fullMapOpen: gps.open,
     });
     gps.canvas.hidden = !showCornerMap;
+    const call = snap.scannerLine;
+    scannerHud.update(snap.scannerOn && showCornerMap, call);
+    if (call && call.n !== scannerHeard && !held()) playGameSfx(call.urgent ? 'scanner_urgent' : 'scanner_call', 0.8);
+    scannerHeard = call?.n ?? scannerHeard;
     if (showCornerMap || gps.open) {
       gps.crewPings = sim.crewChat.pings;
       gps.jam = sim.jamZone;
+      gps.patrols = sim.scannedPatrols;
       gps.draw(snap.localVehicle?.pos ?? snap.localAgent.pos, snap.localVehicle?.yaw ?? snap.localAgent.yaw,
         snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, sim.perception.zones,
         snap.screen?.id === 'fleet_screen' ? snap.dispatch.vans : null, crewMarkers(snap.peers, snap.career.pinnedWaypoint),
@@ -1624,7 +1659,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     cameraRig.showingCatch = fishingRig.showing;
     const table = rouletteRig.sync({ career: sim.career, peers: sim.roomSync.peers, me: sim.getLocalAgent(), simSec: sim.elapsedSec, camera: cameraRig.camera, dt });
     canvasPractice?.sync(sim.getLocalAgent(), dt);
-    cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt) ?? table ?? wireRig.sync(cameraRig.camera, dt, sim.getLocalAgent().utilityBelt.cutters) ?? benchRig.sync(cameraRig.camera, dt, sim.benchNear, sim.career);
+    cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt) ?? table ?? wireRig.sync(cameraRig.camera, dt, sim.getLocalAgent().utilityBelt.cutters) ?? benchRig.sync(cameraRig.camera, dt, sim.benchNear, sim.career)
+      ?? paintCamera.sync(paintedCar(), dt);
   };
   // Cull against the final camera for this frame, including debug camera jumps.
   const updateStreetLife = () => {

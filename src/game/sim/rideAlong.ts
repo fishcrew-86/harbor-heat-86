@@ -4,7 +4,7 @@ import type { AgentState, CityConfig, ItemEntity, Vec3, VehicleState } from '../
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { toldHealth } from './carBullets';
 import { createRemotePeerMotion, PLAIN_CAR, stepRemotePeerMotion, type RemotePeerMotion } from '../net/remotePeerState';
-import type { PeerStatePacket } from '../net/roomSync';
+import type { PeerCar, PeerStatePacket } from '../net/roomSync';
 import { type Rider, liftAshore, tryToggleEnterExitVehicle } from './agentPhysics';
 import { getPassengerCapacity, getSeatSpecs } from './passengerSeats';
 import { pickSpotterPin, type SpotterPin } from './passengerSupport';
@@ -202,11 +202,11 @@ export class RideAlong {
 /** A friend's vehicle as this player's game needs it: where it is and how it moves, never simulated */
 export function standIn(driver: PeerStatePacket, motion: RemotePeerMotion, city?: CityConfig): VehicleState {
   const spec = VEHICLE_ARCHETYPES[driver.archetype];
-  const { color, accent, ram } = driver.car ?? PLAIN_CAR;
+  const { color, accent, finish, ram }: Pick<PeerCar, 'color' | 'accent' | 'finish' | 'ram'> = driver.car ?? PLAIN_CAR;
   const pos = { ...motion.pos };
   return {
     id: `ride_${driver.peerId}`, archetype: driver.archetype, label: driver.archetype, ownerId: driver.peerId, driverId: driver.peerId,
-    isPersonalOwned: false, isStolen: false, hasRamBumper: ram, flats: tyreBits(driver.car?.flats), locked: false, trunkOpen: false, trunkSlots: [], color, accentColor: accent,
+    isPersonalOwned: false, isStolen: false, hasRamBumper: ram, flats: tyreBits(driver.car?.flats), locked: false, trunkOpen: false, trunkSlots: [], color, accentColor: accent, finish,
     pos, yaw: motion.yaw, pitch: motion.pitch, roll: motion.roll, speed: driver.speed,
     vel: { x: Math.sin(motion.yaw) * driver.speed, y: 0, z: Math.cos(motion.yaw) * driver.speed },
     grounded: !spec.air || !city || pos.y - querySupportSurface(city, pos.x, pos.z, pos.y).y < 0.6,

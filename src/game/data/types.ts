@@ -583,6 +583,10 @@ export interface VehicleState {
   impounded?: boolean;
   isStolen: boolean;
   hasRamBumper: boolean;
+  /** A police scanner on the dashboard, and a hidden compartment in the trunk with the ids of what is in it (#954) */
+  scanner?: boolean;
+  hiddenSpace?: boolean;
+  tucked?: string[];
   /** Burst tyres, one bit per wheel in the order of `wheelTravel` (flatTyres.ts, #47) */
   flats?: number;
   locked: boolean;
@@ -602,6 +606,10 @@ export interface VehicleState {
   cargoMassKg?: number;
   color: number;
   accentColor: number;
+  /** Matte, metallic or pearl paint (#949, data/carPaint.ts): left out for factory gloss */
+  finish?: number;
+  /** Paint being tried on at the Auto Bay, never saved */
+  tryOn?: { color: number; accentColor: number; finish: number };
   pos: Vec3;
   vel: Vec3;
   yaw: number;
@@ -957,7 +965,9 @@ export interface CareerEconomyState {
   utilityBelt: Record<UtilityToolId, boolean>;
   storedRoadCars: Record<string, ItemEntity[]>;
   roadKey: string | null;
-  vehicleCondition: Record<string, { health: number; hasRamBumper: boolean; flats?: number }>;
+  vehicleCondition: Record<string, { health: number; hasRamBumper: boolean; flats?: number; scanner?: boolean; hiddenSpace?: boolean;
+    /** Once resprayed (#949); a factory car keeps its own colours */
+    paint?: { color: number; accentColor: number; finish: number } }>;
   /** What your own vehicles' radios are tuned to, by vehicle id (#404) */
   radioSettings?: Record<string, RadioSetting>;
   ownedFrontIds: string[];
