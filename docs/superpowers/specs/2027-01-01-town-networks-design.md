@@ -127,10 +127,16 @@ This is the Break-In prototype, on the building's real network. The chase is tes
 ### The hackers' own Big Score
 An eighth Big Score that happens on the network. Nobody can rob it on foot, because there is nothing there to carry. **(Noah)** Walking in somewhere can still give you a clue, but is never needed. Like the others it has one feeling, one main action and one way of going wrong, it works alone, and a friend gets a useful job.
 
-Three ideas, for Noah to pick from:
-- **The Wire (Claude's pick).** Harbor Credit Tower sends the day's money out over Metro Telephone every night. You slip in a transfer of your own. It needs the code word of the day, two officers' sign-offs, and an answer when the bank rings back to check. *Feeling:* nerve. *Goes wrong:* the bank follows the money from account to account and freezes what it reaches, so a slip costs part of the take.
-- **The Long Count.** You hold back the results on their way to the casino's betting desk, and bet on what you already know. *Feeling:* timing. *Goes wrong:* the longer you hold the line, the more you win and the sooner they notice. The casino has no betting desk yet.
-- **The Night Exchange.** You take over Metro Telephone itself, and the live chase runs across the whole town's map. *Feeling:* being hunted. *Goes wrong:* you lose the town one district at a time. It leans hardest on the chase, which is not proven yet.
+**The Wire (proposed).** Harbor Credit Tower sends the day's money out over Metro Telephone. You make one payment go to you instead. *Feeling:* nerve.
+1. **Choose the payment.** Each of tonight's real payments has its own size, two officers who must sign it, a usual hour, and a number the bank rings back to check. A big one may need an officer who is on a break. A small one may need somebody you blamed yesterday. This choice is what makes each run different.
+2. **Make it hold up:** the code word of the day, both sign-offs, and an answer when the bank rings. Mail, habits, lies and logs are the tools. Alone, a line tap or a waiting program is the second officer.
+3. **Run with the money.** The bank always notices in the end and follows it from account to account, where you can see it. At each stop you cash out part or move it on, which buys distance and costs a fee. Every weak lie gives the bank a head start. *Goes wrong:* it freezes what it reaches. Losing part of the take is normal.
+4. **Collect it.** What you cashed out waits as Dirty Cash at one to three places around town, for a limited time. The theft is only on the network; the cash still has to be picked up. A friend can follow another branch of the money or fetch the bags. A player alone has time for most of it.
+
+- **Pay:** about one player's share of a good Big Score, so staying home never beats robbing. It has a cooldown like the other Big Scores.
+- It is only built if the lying and the chase turn out to be fun.
+
+Two blind reviewers saw short versions of three ideas, with "none" allowed. Both ranked The Wire best, 6/10 and worth building only if changed: as written it was a checklist. The steps above are their changes and have not been reviewed again. They were 50 to 55% sure it becomes a great heist to repeat. The other two were **The Long Count** (hold back results and bet on them; too small for a Big Score, maybe a side job) and **The Night Exchange** (take over the phone company; the same chase on a bigger map, with no prize).
 
 ### The Switchboard
 An app on the laptop with a few jobs at a time. Crooked jobs pay Dirty Cash and police jobs pay Clean Cash. The culprit is always a townsperson.
@@ -203,10 +209,10 @@ Five reviews in three rounds, each by a fresh reviewer who knew nothing about us
 
 - **Better than Grey Hack in their scores:** people and deception, the physical world, co-op, ease of learning.
 - **Still behind it:** mastery over time, feeling like a hacker, tension, and variety on the 40th session. Ruling out player-written code costs the most, and programs fill only part of that hole.
-- The problems found in each round are fixed above. The fixes after round 3, the setups and the hackers' own Big Score have not been reviewed.
+- The problems found in each round are fixed above. The fixes after round 3 and the setups have not been reviewed. The hackers' own Big Score had a separate review, described in its section.
 
 ## Open question for Noah
-Which of the three ideas becomes the hackers' own Big Score?
+Is The Wire the hackers' own Big Score?
 
 ## Done when
 - Random play opens a safe or proves a culprit in under 5% of runs.
