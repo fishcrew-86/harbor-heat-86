@@ -139,10 +139,11 @@ function ledge(mat, pts, y, k0, k1, thick, skip = () => false) {
   for (let r = 0; r < 4; r++) for (let i = 0; i < n; i++) { const j = (i + 1) % n, q = (r + 1) % 4; if (skip(p[i]) || skip(p[j])) continue; f.push([r * n + i, r * n + j, q * n + j, q * n + i]); }
   return outward(raw(mat, v, f));
 }
-/** A flat sheet filling the space between an outline and a rectangle: facing up (a parapet's top) or down (a ceiling) */
-function apron(mat, pts, y, push, [x0, x1, z0, z1], up, skip = () => false, face = 0) {
+/** A sheet filling the space between an outline and a rectangle: facing up (a parapet's top) or down (a ceiling). `edge` is
+ *  its height at the rectangle, where that differs. */
+function apron(mat, pts, y, push, [x0, x1, z0, z1], up, skip = () => false, face = 0, edge) {
   const p = pts.filter((_, i) => i % 2 === 0), n = p.length, v = [], f = [], hold = (a, lo, hi) => Math.min(hi, Math.max(lo, a));
-  for (const q of p) { const k = push(q), a = [q.x + q.nx * k, q.z + q.nz * k], b = [hold(a[0], x0, x1), hold(a[1], z0, z1)]; v.push([a[0], y, a[1]], [b[0], y, b[1]], [b[0], y - face, b[1]]); }
+  for (const q of p) { const k = push(q), a = [q.x + q.nx * k, q.z + q.nz * k], b = [hold(a[0], x0, x1), hold(a[1], z0, z1)]; const h = typeof y === 'function' ? y(q) : y, e = edge ? edge(q) : h; v.push([a[0], h, a[1]], [b[0], e, b[1]], [b[0], e - face, b[1]]); }
   for (let i = 0; i < n; i++) { const j = (i + 1) % n; if (skip(p[i]) || skip(p[j])) continue; if (Math.hypot(v[i * 3][0] - v[i * 3 + 1][0], v[i * 3][2] - v[i * 3 + 1][2]) + Math.hypot(v[j * 3][0] - v[j * 3 + 1][0], v[j * 3][2] - v[j * 3 + 1][2]) > 0.02) f.push(up ? [i * 3, j * 3, j * 3 + 1, i * 3 + 1] : [i * 3, i * 3 + 1, j * 3 + 1, j * 3]); if (face) f.push([i * 3 + 1, j * 3 + 1, j * 3 + 2, i * 3 + 2]); }
   const ob = raw(mat, v, f), polys = ob.data.polygons;
   // t turns from the south through the east, so check which way the sheet came out
@@ -150,12 +151,15 @@ function apron(mat, pts, y, push, [x0, x1, z0, z1], up, skip = () => false, face
   if (flat && (flat.normal[2] > 0) !== up) ob.data.flip_normals();
   return ob;
 }
-/** A window in the gap between two bands: glass, slim bronze bars and the plain lit room behind it. No art shows from outside. */
-function glaze(pts, lo, hi, k, bars, skip = () => false) {
+/** A window in the gap between two bands: glass, slim bronze bars and the plain lit room behind it. No art shows from outside.
+ *  `low` and `high` are how far down and up the straight room's own windows reach. */
+function glaze(pts, lo, hi, k, bars, skip = () => false, [low, high] = [lo(pts[0]), hi(pts[0])]) {
   const n = pts.length, every = Math.round(bars / (pts.total / n)), out = () => k, inner = (q) => -Math.min(1 - k, Math.max(0.08 - k, q.gap - 0.05));
   band('room_', pts, (q) => lo(q) - 0.2, (q) => hi(q) + 0.2, inner, skip, 1);
   band('glass_', pts, (q) => lo(q) - 0.05, (q) => hi(q) + 0.05, out, skip, 1);
   ledge('lime', pts, (q) => lo(q) - 0.14, inner, k + 0.02, 0.1, skip); ledge('lamp_', pts, (q) => hi(q) + 0.02, inner, k + 0.02, 0.08, skip);
+  // on to the straight room's wall, or from its windows you would look down to the street and up to the sky between the two
+  apron('lime', pts, (q) => lo(q) - 0.04, inner, pts.room, true, skip, 0, (q) => Math.min(lo(q), low) - 0.05); apron('lime', pts, (q) => hi(q) + 0.02, inner, pts.room, false, skip, 0, (q) => Math.max(hi(q), high) + 0.03);
   for (let a = 0; a + every / 2 < n; a += every) { const q = pts[a]; if (skip(q) || hi(q) - lo(q) < 0.8) continue; tube('bronze', [lo(q) - 0.05, hi(q) + 0.05].map((y) => [q.x + q.nx * (k + 0.03), y, q.z + q.nz * (k + 0.03)]), 0.05, false, 4); }
 }
 /** A plain bronze door frame standing in the glass */
@@ -190,7 +194,7 @@ const mA = (q) => mix(F + 1.95 - 0.95 * mWide(q), F + 0.02, mDoor(q)), mB = (q) 
 const mTop = (q) => (inHall(q) ? S - 0.42 : S + 1.2);
 const mP = leaning(mBot, mA, 0, 0.3), mQ = leaning(mB, mTop, 0.45, 1.15);
 wall(m, mBot, mA, mP); wall(m, mB, mTop, mQ);
-glaze(m, mA, mB, -0.2, 3.2, mSkip); apron('soffit_', m, F - 0.41, () => -0.6, g.room, false);
+glaze(m, mA, mB, -0.2, 3.2, mSkip, [F + 1, F + 3.3]); apron('soffit_', m, F - 0.41, () => -0.6, g.room, false);
 apron('lime', m, S + 1.1, () => 0.8, m.room, true, inHall, 1.1);
 frame(13, 17.3, 0, 3.6, 3, 2.2, F);
 
@@ -203,7 +207,7 @@ const slim = (q) => 1 - 0.75 * smooth(-7, -14.5, q.x), landing = (q) => q.x < -1
 const inDrum = (q) => ((q.x + 16.9) / 3) ** 2 + ((q.z + 0.6) / 4.8) ** 2 < 1;
 const cP0 = leaning(cBot, cA, 0, 0.35), cQ0 = leaning(cB, cTop, 0.6, 1.9), cP = (q, y) => cP0(q, y) * slim(q), cQ = (q, y) => cQ0(q, y) * slim(q);
 wall(c, cBot, (q) => (inDrum(q) ? cBot() : cA(q)), cP); wall(c, (q) => (inDrum(q) ? cTop(q) : cB(q)), cTop, cQ);
-glaze(c, cA, cB, -0.2, 3.2, (q) => cSkip(q) || inDrum(q)); apron('soffit_', c, S - 0.41, () => -0.6, m.room, false);
+glaze(c, cA, cB, -0.2, 3.2, (q) => cSkip(q) || inDrum(q), [S + 0.8, S + 4.1]); apron('soffit_', c, S - 0.41, () => -0.6, m.room, false);
 apron('lime', c, R + 1.1, (q) => 0.9 * slim(q), c.room, true, landing, 1.1);
 frame(-16.35, 4.6, -Math.PI / 2, 2, 2.6, 2.3, S); frame(12.4, 0, Math.PI / 2, 3.6, 3, 2.3, S);
 
