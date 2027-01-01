@@ -122,7 +122,7 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
   /** Fresh stock, fresh guards, and a new place for the alarm box */
   restock(): void {
     const { state: s } = this;
-    this.state = { ...newStore(Math.floor(this.random() * 2 ** 31), s.epoch, s.visit + 1, s.box, s.rev), grants: s.grants, nextGrant: s.nextGrant, shared: s.shared };
+    this.state = { ...newStore(Math.floor(this.random() * 2 ** 31), s.epoch, s.visit + 1, s.box, s.rev), grants: s.grants, nextGrant: s.nextGrant, shared: s.shared, bags: s.bags.filter((b) => !this.holdsBag(b.pos)), nextBag: s.nextBag };
     if (this.places) this.state.crew = newCrew(this.state.seed, this.places);
     this.crew.reset();
     this.dirty = true;
@@ -186,7 +186,7 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
     return [
       ...(s.drill ? [{ key: 'drill', pos: safe, sec: GEM.pullSec }] : []),
       ...(s.safe.open && s.safe.loot ? [{ key: 'safe', pos: safe, sec: GEM.shutSec }] : []),
-      ...s.bags.map((b) => ({ key: `bag:${b.id}`, pos: b.pos, sec: GEM.seizeSec })),
+      ...s.bags.filter((b) => this.holdsBag(b.pos)).map((b) => ({ key: `bag:${b.id}`, pos: b.pos, sec: GEM.seizeSec })),
     ];
   }
 
@@ -212,12 +212,17 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
   get haul(): number {
     const { cases, safe, bags } = this.state;
     return cases.reduce((n, c) => n + (c.small ? 0 : GEM.smallPay), 0) + (GEM.trays - cases.filter((c) => c.tray).length) * GEM.trayPay
-      + (safe.loot ? 0 : GEM.safePay) - bags.reduce((n, b) => n + b.value, 0);
+      + (safe.loot ? 0 : GEM.safePay) - bags.filter((b) => this.holdsBag(b.pos)).reduce((n, b) => n + b.value, 0);
   }
 
   inside(p: Vec3): boolean {
     const b = this.places?.bounds;
     return Boolean(b && p.x > b.minX && p.x < b.maxX && p.z > b.minZ && p.z < b.maxZ && p.y > -1 && p.y < 8);
+  }
+
+  /** Out front and round about: a bag set down here is the crew's to pick up, though it has left the store (#939) */
+  sharesBag(p: Vec3): boolean {
+    return this.holdsBag(p) || (p.y < 1.5 && this.nearby(p, GEM.nearM));
   }
 
   /** Where loose bags belong to the store: inside, and in the alley behind it */
@@ -360,7 +365,8 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
     const bell = !alarmWaits(s.alarm) && stepHeistEngine(s.alarm.run, dt).openedSearchZone;
     if (bell) this.dirty = true;
     this.crew.step(dt, world);
-    s.empty = world.players.some((p) => this.inside(p.pos) || nearJammer(this, p.pos)) ? 0 : s.empty + dt;
+    // it stays open while any of the crew is still about, not just indoors (#939)
+    s.empty = world.players.some((p) => this.inside(p.pos) || this.nearby(p.pos, GEM.nearM) || nearJammer(this, p.pos)) ? 0 : s.empty + dt;
     // after a bell the police clear up first; the clock closes it if they were driven off or can't finish
     const swept = this.ringing && this.crew.cleared || s.empty >= GEM.emptySec && !this.crew.policed || s.empty >= GEM.abandonedSec;
     if (s.empty > 0 && this.robbed && swept) this.close();
@@ -373,7 +379,7 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
     const s = this.state;
     loseJammer(this);
     s.closed = GEM.reopenSec;
-    s.bags = [];
+    s.bags = s.bags.filter((b) => !this.holdsBag(b.pos)); // the ones out front are still the crew's
     s.drill = null;
     s.alarm.run.escalation = 'quiet';
     s.crew = s.crew.filter((n) => n.role === 'officer' && !n.pose);
