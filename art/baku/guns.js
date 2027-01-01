@@ -255,7 +255,7 @@ const GUNS = {
     tube('mag_big', 'steel', 0.034, [[0.62, 0.0165], [0.645, 0.0165]], 10);
     tube('mag_big', 'bright', 0.034, [[0.643, 0.0185], [0.657, 0.0185], [0.662, 0.013]], 10);
     sight(0.13, 0.092, 0.03);
-    foregrip(0.36, 0.008);
+    foregrip(0.3, 0.008);
   },
 
   // ---- Assault rifle: black furniture, carry handle, curved magazine, tall front sight
@@ -358,7 +358,7 @@ const GUNS = {
     pivots.belt = [0.033, 0.093, 0.1];
     points.muzzle = [0, y, 0.782];
     sight(0.18, 0.126, -0.03);
-    foregrip(0.34, 0.008);
+    foregrip(0.285, 0.008);
   },
 };
 GUNS[params.kind]();

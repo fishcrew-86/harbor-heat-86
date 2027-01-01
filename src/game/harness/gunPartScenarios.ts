@@ -129,7 +129,7 @@ export const gunPartScenarios: { name: string; run: () => void }[] = [
   },
   {
     name: 'gun parts (#955): friends see them on your gun, and a gun passed on keeps them',
-    run: coop('server', (room) => {
+    run: coop('server', (room, earned) => {
       const a = room.join('a'), b = room.join('b');
       room.tick(0.5);
       const me = a.sim.getLocalAgent(), car = a.sim.getLocalVehicle();
@@ -139,6 +139,7 @@ export const gunPartScenarios: { name: string; run: () => void }[] = [
       a.sim.items.push(gun);
       giveItemToAgent(me, gun);
       gun.gunParts = ['sight', 'grip'];
+      earned(a, 0, ['smg']);
       room.tick(0.5);
       const seen = () => b.sim.getSnapshot().peers[0];
       expect(seen().heldKind === 'smg' && seen().heldParts?.join() === 'sight,grip', `b sees ${JSON.stringify(seen().heldParts)}`);

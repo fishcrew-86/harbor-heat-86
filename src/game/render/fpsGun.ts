@@ -59,7 +59,7 @@ const MUZZLE_Z: Record<GunKind, number> = { pistol: 0.203, smg: 0.206, shotgun: 
 const RELOAD: NonNullable<Hold['reload']> = { lift: 0.13, roll: -0.75 };
 /** How high above the grip the eye looks through each gun's red dot, and where the hand takes its front grip (#955) */
 const DOT_Y: Partial<Record<GunKind, number>> = { pistol: 0.13 * 1.14, smg: 0.156, shotgun: 0.13, assault_rifle: 0.174, machine_gun: 0.18 };
-const FRONT_GRIP: Partial<Record<GunKind, [number, number, number]>> = { smg: [0.022, -0.035, 0.115], shotgun: [0.022, -0.05, 0.35], assault_rifle: [0.022, -0.018, 0.255], machine_gun: [0.022, -0.05, 0.33] };
+const FRONT_GRIP: Partial<Record<GunKind, [number, number, number]>> = { smg: [0.022, -0.035, 0.115], shotgun: [0.022, -0.05, 0.29], assault_rifle: [0.022, -0.018, 0.255], machine_gun: [0.022, -0.05, 0.275] };
 function holdOf(kind: GunKind, gun: ItemEntity | null): Hold {
   const hold = kind === 'pistol' ? PISTOL : LONG[kind];
   const dot = hasPart(gun, 'sight') && DOT_Y[kind], grip = hasPart(gun, 'grip') && FRONT_GRIP[kind];

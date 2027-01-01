@@ -13,7 +13,7 @@ const STOCKED: Record<LongGunKind, { butt: number; support: [number, number]; tu
   machine_gun: { butt: -0.435, support: [-0.02, 0.3], turn: -0.75 },
 };
 /** The same, round a front grip (#955) */
-const FRONT_GRIP: Partial<Record<LongGunKind, [number, number]>> = { smg: [-0.03, 0.12], shotgun: [-0.045, 0.36], assault_rifle: [-0.012, 0.262], machine_gun: [-0.045, 0.34] };
+const FRONT_GRIP: Partial<Record<LongGunKind, [number, number]>> = { smg: [-0.03, 0.12], shotgun: [-0.045, 0.3], assault_rifle: [-0.012, 0.262], machine_gun: [-0.045, 0.285] };
 /** Lowered: the gun slants down across the body, muzzle to the left */
 const LOW = { x: -0.16, y: 1.12, z: 0.27, tip: 0.5, across: 1.12, turn: -0.1 };
 

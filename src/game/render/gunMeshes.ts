@@ -50,7 +50,7 @@ function paint({ name, color }: THREE.MeshStandardMaterial): THREE.Material {
   let mat = paints.get(name);
   if (!mat) {
     if (name === 'dot') paints.set(name, (mat = new THREE.MeshBasicMaterial({ color, toneMapped: false, fog: false })));
-    if (name === 'glass') paints.set(name, (mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.07, depthWrite: false })));
+    if (name === 'glass') paints.set(name, (mat = new THREE.MeshLambertMaterial({ color, transparent: true, opacity: 0.1, depthWrite: false })));
     if (mat) return mat;
     const metal = ['steel', 'frame', 'bright', 'brass'].includes(name);
     const std = new THREE.MeshStandardMaterial({ color, emissive: color, roughness: metal ? 0.42 : 0.75, metalness: metal ? 0.45 : 0.05, flatShading: true });
