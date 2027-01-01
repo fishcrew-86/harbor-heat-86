@@ -67,6 +67,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
     const { way } = this.state.outer ?? {};
     if (this.vaultDoor && way) this.vaultDoor.open = this.wants(way); // as it was, not swinging there
     this.lastGrant = this.state.nextGrant - 1;
+    this.jammerWas = this.jammerOut; // it left your belt before the reload
     this.savedAs = this.stamp();
     this.told = this.facts();
   }

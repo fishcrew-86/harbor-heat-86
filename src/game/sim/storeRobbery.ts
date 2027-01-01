@@ -45,6 +45,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
       this.store.restock();
     }
     this.lastGrant = this.state.nextGrant - 1;
+    this.jammerWas = this.jammerOut; // it left your belt before the reload
     this.savedAs = this.stamp();
     this.told = this.facts();
   }

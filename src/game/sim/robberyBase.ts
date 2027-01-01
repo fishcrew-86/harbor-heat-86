@@ -109,7 +109,7 @@ export abstract class RobberyBase<S, A extends { do: string }, H extends HostedH
   protected partIn(tool: BenchTool): number { return partCode(this.w.career().bench?.fitted[tool]); }
 
   /** Your jammer stood here a moment ago */
-  private jammerWas = false;
+  protected jammerWas = false;
   /** Yours is standing here */
   get jammerOut(): boolean { return this.state.alarm.jam?.by === this.w.net().peerId; }
   /** The jammer standing here keeps this spot's calls from getting through */
@@ -141,11 +141,12 @@ export abstract class RobberyBase<S, A extends { do: string }, H extends HostedH
 
   useJammer(me: AgentState): void { this.ask({ do: 'jam', pos: { ...me.pos }, value: this.partIn('jammer') } as unknown as A); }
 
-  /** It leaves your belt once the host has it standing */
+  /** It leaves your belt once the host has it standing, and its part with it: the one standing there remembers that */
   protected stepJammer(me: AgentState): void {
     const out = this.jammerOut;
     if (out && !this.jammerWas && me.utilityBelt.jammer) {
       me.utilityBelt.jammer = false;
+      losePart(this.w.career(), 'jammer');
       saveCareerToStorage(this.w.career());
     }
     this.jammerWas = out;
@@ -156,14 +157,11 @@ export abstract class RobberyBase<S, A extends { do: string }, H extends HostedH
     if (g.kind !== 'jammer' && g.kind !== 'jammer_lost') return false;
     const c = this.w.career(), part = partOf(g.value, 'jammer'), b = bench(c);
     if (g.kind === 'jammer_lost') {
-      if (!me.utilityBelt.jammer) losePart(c, 'jammer');
       this.w.say(`The police found your Alarm Jammer${part ? ` and the ${PARTS[part].label} in it` : ''}.`, 'alert');
     } else {
-      // one you already carry keeps its own part, and this one's goes in the drawer
-      if (me.utilityBelt.jammer) { if (part && b.fitted.jammer !== part) b.parts.push(part); } else {
-        if (part) b.fitted.jammer = part;
-        else delete b.fitted.jammer;
-      }
+      // another one, on your belt or in the locker, keeps its own part, and this one's goes in the drawer
+      if (part && (me.utilityBelt.jammer || b.fitted.jammer)) b.parts.push(part);
+      else if (part) b.fitted.jammer = part;
       me.utilityBelt.jammer = true;
       this.w.say('You have your Alarm Jammer back.', 'success');
     }

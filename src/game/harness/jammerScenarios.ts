@@ -2,7 +2,7 @@ import { drillRates, jammerRates, JAMMER_RADIUS, PARTS, type PartId } from '../d
 import { GEM } from '../data/jewelryHeist';
 import { DRILL, VAULT, VAULT_IDS } from '../data/vaultHeist';
 import type { UtilityToolId } from '../data/types';
-import { bench, newBench } from '../modes/bench';
+import { bench, newBench, takePart } from '../modes/bench';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { CALL_GAP, holdsLeft, jamOn, setJam, stepJam, type JammedAlarm } from '../sim/jammer';
 import type { GameSimulation } from '../sim/simulation';
@@ -174,6 +174,68 @@ export const jammerScenarios: { name: string; run: (h: AgentHarness) => void }[]
       h.wait(VAULT.emptySec + 1);
       expect(g.s.closed > 0 && !g.s.alarm.jam && !g.me.utilityBelt.jammer && !g.b.fitted.jammer, `the police have it: ${JSON.stringify(g.b)}`);
       expect(g.b.parts.join() === 'jam_repeat_1' && g.heard('The police found your Alarm Jammer'), 'loose parts stay');
+    },
+  },
+  {
+    name: 'alarm jammer (#24): its part stands there with it, so a second jammer neither copies nor loses one',
+    run: (h) => {
+      const all = () => [...g.b.parts, ...(g.b.fitted.jammer ? [g.b.fitted.jammer] : [])].sort().join();
+      const g = jamming(h, 'jam_long_2');
+      g.press();
+      expect(all() === '', `it left with the jammer: ${JSON.stringify(g.b)}`);
+      // a second one on the belt, and nothing in it to take out
+      g.me.utilityBelt.jammer = true;
+      expect(!takePart(h.sim.career, 'jammer'), 'the new one is empty');
+      g.pickUp();
+      expect(all() === 'jam_long_2' && g.b.parts.length === 1, `one part, in the drawer: ${JSON.stringify(g.b)}`);
+
+      // the same part in both: they are two
+      g.night(9);
+      g.b.fitted.jammer = 'jam_long_2';
+      g.b.parts = [];
+      g.press();
+      g.me.utilityBelt.jammer = true;
+      g.b.fitted.jammer = 'jam_long_2';
+      g.pickUp();
+      expect(all() === 'jam_long_2,jam_long_2', `two parts: ${JSON.stringify(g.b)}`);
+
+      // the second one lies in the locker, with a part of its own
+      g.night(4);
+      g.b.parts = [];
+      g.press();
+      g.b.fitted.jammer = 'jam_repeat_1';
+      g.pickUp();
+      expect(g.b.fitted.jammer === 'jam_repeat_1' && g.b.parts.join() === 'jam_long_2', `both are kept: ${JSON.stringify(g.b)}`);
+
+      // and it keeps its part when the police find the one that stood there
+      g.night(6);
+      g.b.parts = [];
+      g.press();
+      g.b.fitted.jammer = 'jam_long_1';
+      g.me.pos = { ...g.places.center, z: g.places.center.z + 300 };
+      h.wait(VAULT.emptySec + 1);
+      expect(g.heard('The police found your Alarm Jammer') && g.b.fitted.jammer === 'jam_long_1', `the other one's stays: ${JSON.stringify(g.b)}`);
+    },
+  },
+  {
+    name: 'alarm jammer (#24): a reload with one standing leaves the second one on your belt alone',
+    run: (h) => {
+      for (const id of ['casino', 'gem'] as const) {
+        const g = jamming(h, 'jam_long_2'), { sim } = h, job = id === 'gem' ? sim.robbery : g.job;
+        if (id === 'gem') {
+          const { safe } = sim.robbery.store.places!;
+          g.me.pos = { x: safe.x, y: 0, z: safe.z };
+        }
+        g.press();
+        h.wait(1);
+        expect(job.jammerOut && !g.me.utilityBelt.jammer, `${id}: it stands there`);
+        g.me.utilityBelt.jammer = true;
+        g.b.fitted.jammer = 'jam_repeat_1';
+        (job as unknown as { jammerWas: boolean }).jammerWas = false; // as a fresh page has it
+        job.reset();
+        h.wait(0.5);
+        expect(job.jammerOut && g.me.utilityBelt.jammer && g.b.fitted.jammer === 'jam_repeat_1', `${id}: ${JSON.stringify(g.b)}`);
+      }
     },
   },
   {
