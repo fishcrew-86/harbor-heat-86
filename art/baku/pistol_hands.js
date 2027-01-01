@@ -14,7 +14,10 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /** A digit is its joints [x, y, z, radius], knuckle to tip, and which way its nail faces. */
 const along = (n, at) => Array.from({ length: n }, (_, i) => at(i));
+/** The wrist, straight back from the heel of a hand. The game bends it to the forearm: fpsPistolHands.ts has the same heels and ways. */
+const wristOf = (heel, way) => [[0, 0.0275], [0.045, 0.0295], [0.088, 0.037], [0.118, 0.03]].map(([d, r]) => [...heel.map((c, k) => c + unit(way)[k] * d), r]);
 const RIGHT = {
+  wrist: wristOf([-0.025, -0.101, -0.2], [0.19, -0.36, -0.91]),
   // the back of the hand: from the wrist to each knuckle down the right of the grip
   back: [
     [[-0.024, -0.092, -0.2, 0.021], [-0.044, -0.024, -0.1, 0.0142]],
@@ -37,6 +40,7 @@ const RIGHT = {
   ],
 };
 const LEFT = {
+  wrist: wristOf([0.063, -0.112, -0.184], [0.1, -0.2, -0.97]),
   // the back of the hand, from the wrist to each knuckle round the left of the grip
   back: along(4, (i) => [[0.064, -0.106 - 0.005 * i, -0.182, 0.0205], [0.053 - 0.002 * i, -0.064 - 0.021 * i, -0.05 - 0.006 * i, 0.0146]]),
   // the heel and the ball of the thumb against the grip
@@ -52,6 +56,7 @@ const LEFT = {
 /** The left hand on the magazine in a reload, with the magazine home: palm under it, fingers up its front, thumb on its left */
 const FINGERS = [0.033, 0.0105, -0.012, -0.033];
 const MAG = {
+  wrist: wristOf([0.038, -0.234, -0.212], [0.05, -0.33, -0.94]),
   back: FINGERS.map((x, i) => [[0.046 - 0.006 * i, -0.24, -0.215, 0.0205], [x, -0.201, -0.088 - 0.003 * i, 0.0146]]),
   ball: [
     [[0.047, -0.232, -0.208, 0.021], [0.045, -0.212, -0.165, 0.0205], [0.045, -0.199, -0.145, 0.0172]],
@@ -62,7 +67,7 @@ const MAG = {
     ...FINGERS.map((x, i) => ({ nail: [0, 0.15, 1], pts: [[x, -0.201, -0.088 - 0.003 * i, 0.0142 - 0.0004 * i], [x * 1.02, -0.19, -0.05 - 0.002 * i, 0.0126 - 0.0005 * i], [x * 0.98, -0.164, -0.04 - 0.002 * i, 0.0112 - 0.0005 * i], [x * 0.92, -0.141, -0.047 - 0.002 * i, 0.0096 - 0.0004 * i]] })),
   ],
 };
-const jointsOf = (h) => [...h.back.flat(), ...h.ball.flat(), ...h.digits.flatMap((d) => d.pts)];
+const jointsOf = (h) => [...h.wrist, ...h.back.flat(), ...h.ball.flat(), ...h.digits.flatMap((d) => d.pts)];
 
 /** Distance to a cone with round ends */
 function cone(p, a, b) {
@@ -82,7 +87,7 @@ function hand(h, p) {
   let back = 1, ball = 1, out = 1;
   for (const c of h.back) back = blend(back, chain(p, c, 0.014), 0.011); // the bones show between the knuckles
   for (const c of h.ball) ball = blend(ball, chain(p, c, 0.014), 0.016);
-  const palm = blend(back, ball, 0.016);
+  const palm = blend(blend(back, ball, 0.016), chain(p, h.wrist, 0.012), 0.024);
   for (const f of h.digits) {
     // knuckles stand proud of the bones between them
     let d = chain(p, f.pts, 0.004);

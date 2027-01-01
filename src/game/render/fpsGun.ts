@@ -454,7 +454,7 @@ export class FpsGun {
     const fists = this.kind === 'pistol' ? this.pistolHands : null;
     if (fists && fists.root.parent !== m.root) { m.root.add(fists.root); this.squeezeNew(); }
     for (const hand of this.openHands) hand.visible = !fists;
-    if (fists) [fists.left.visible, fists.mag.visible] = [reload === 0, reload > 0];
+    if (fists) [fists.left.group.visible, fists.mag.group.visible] = [reload === 0, reload > 0];
     const drop = fists ? WRIST_DROP + WRIST_LENGTH : HAND_DROP;
     reachWithArm(this.arms.right, toView(...(fists ? PISTOL_WRISTS.right : hold.grip ?? GRIP), this.tmp), RIGHT_POLE.clone().lerp(ADS_POLE.right, out), drop);
     const support = toView(...(fists ? PISTOL_WRISTS.left : hold.support), new THREE.Vector3());
@@ -464,14 +464,11 @@ export class FpsGun {
     if (this.kind === 'shotgun') support.z += action * 0.06;
     reachWithArm(this.arms.left, support, LEFT_POLE.clone().lerp(ADS_POLE.left, out), drop);
     if (!fists) return;
-    const heels = { right: new THREE.Vector3(...PISTOL_WRISTS.right), left: m.root.worldToLocal(this.view.localToWorld(support)) };
-    fists.mag.position.copy(heels.left).sub(this.tmp.set(...MAG_WRIST));
-    const gunTurn = m.root.getWorldQuaternion(new THREE.Quaternion()).invert(), turn = new THREE.Quaternion();
-    for (const side of ['right', 'left'] as const) {
-      const wrist = this.arms[side].userData.wrist as THREE.Group;
-      wrist.updateWorldMatrix(true, false);
-      wrist.getWorldQuaternion(turn).premultiply(gunTurn);
-      fists.join(side, m.root.worldToLocal(wrist.getWorldPosition(this.tmp)), turn, heels[side]);
+    fists.mag.group.position.copy(m.root.worldToLocal(this.view.localToWorld(support))).sub(this.tmp.set(...MAG_WRIST));
+    for (const [arm, hand] of [['right', fists.right], ['left', reload > 0 ? fists.mag : fists.left]] as const) {
+      const end = this.arms[arm].userData.wrist as THREE.Group;
+      end.updateWorldMatrix(true, false);
+      hand.reach(m.root.worldToLocal(end.getWorldPosition(this.tmp)));
     }
   }
 
