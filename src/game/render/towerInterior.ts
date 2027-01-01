@@ -3,7 +3,7 @@ import { CAB_D, CROWN_H, LOBBY_H, TERRACE, TOP_H, towerFrame, towerPieces, type 
 import type { BuildingDef } from '../data/types';
 import type { Piece } from '../data/furniture';
 import { dataFace, drawPieces, makePalette, type Palette } from './furnitureMeshes';
-import { createNeonSign } from './atmosphere';
+import { towerName } from './buildingSigns';
 import { createInteriorKit, type Draw, mergeStatic } from './interiorKit';
 import type { FloorPattern, Shade } from './roomPatterns';
 import type { PrintName } from './roomPrints';
@@ -133,15 +133,9 @@ export function dressTower(outer: THREE.Group, b: BuildingDef, spec: TowerSpec):
   towerBody(kit, group, m, W, D, spec.topY, b.color, accent);
   towerFront(kit, m, m.dark, W, D, spec.theme === 'exchange' ? 1.2 : 2.6, b.color, t.trim);
   sign(spec.sign, '', 11, 1.3, 0, 6.1, -D / 2 - 0.12, N, t.sign, m.trim);
-  // the city's big neon name signs, on the east wall and, where the doors and the billboard leave it free, the south
-  const named = (width: number, x: number, z: number, yaw: number) => {
-    const neon = createNeonSign(b.name, accent, Math.min(width - 2, 14));
-    neon.position.set(x, 10.5, z);
-    neon.rotation.y = yaw;
-    outer.add(neon);
-  };
-  named(b.depth, b.width / 2 + 0.15, 0, N / 2);
-  if (spec.theme === 'exchange') named(b.width, 0, b.depth / 2 + 0.15, 0);
+  // the tower's name in big letters on the east wall and, where the doors and the billboard leave it free, the south
+  towerName(outer, b, 'east');
+  if (spec.theme === 'exchange') towerName(outer, b, 'south');
 
   towerTiles(group, FINISH[spec.theme].floor, t.floor, W - 0.8, D - 0.8, LOBBY_FLOOR);
   const aisle = cabZ - 1.4 + D / 2;

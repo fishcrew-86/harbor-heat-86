@@ -53,7 +53,7 @@ import { addConstructionSiteArt, drawsWorks } from './constructionSiteArt';
 import { addWreckerYardArt, drawsWreckerYard } from './wreckerYardArt';
 import { buildGarbageBinGroups } from './garbageBins';
 import { buildAsciiBillboards } from './asciiBillboard';
-import { clearOfNeighbours } from './facadeSigns';
+import { hangSign } from './buildingSigns';
 import { extractInteriorDetails, inHiddenInterior, shadedIndoors, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
 import { STAIR_RAIL_HEIGHT, STAIR_RAIL_INSET } from '../sim/rampSides';
 import { applyWorldTopUVs, getAsphaltMaps, getPavingMap, getSoilMap, getWaterMaps, GROUND_UV } from './surfaceTextures';
@@ -643,7 +643,7 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
 const BEACON_FROM = 15;
 const BEACON_MAST = 3.2;
 
-/** Corner neon tubes, a facade sign and rooftop beacon: gives every tower its own neon identity. */
+/** Corner neon tubes, the building's own sign and rooftop beacon: gives every tower its own neon identity. */
 function addNeonDressing(group: THREE.Group, b: BuildingDef, city: CityConfig): void {
   const seed = Math.abs(Math.floor(b.x * 7 + b.z * 13));
   const col = b.accentColor ?? PALETTE.neon[seed % PALETTE.neon.length];
@@ -656,36 +656,7 @@ function addNeonDressing(group: THREE.Group, b: BuildingDef, city: CityConfig): 
       group.add(tube);
     }
   }
-  // Facade sign on the south (+z) face and, for wide towers, the east face.
-  // Over the doors of a walk-in building it fits between the entrance canopy and the roof band.
-  const over = (side: DoorSide, w: number, y: number): [w: number, y: number] => {
-    const foot = b.height - (b.roofDriveable ? 0.75 : 1.3);
-    if (b.interior?.dressing !== 'walk_in' || ![b.interior.doorSide, b.interior.dockSide].includes(side)) return [w, y];
-    const clear = Math.max(3.4, (b.interior.doorSizes?.[side]?.height ?? 0) + 0.4);
-    if (y - w / 8 > clear) return [w, y];
-    const h = Math.min(w / 4, foot - clear);
-    return [h * 4, Math.max(clear + h / 2, Math.min(y, foot - h / 2))];
-  };
-  const signW = Math.min(b.width - 2, 14);
-  if (signW >= 5 && b.height >= 6 && !b.noNeonSign) {
-    const [w, y] = over('south', signW, Math.min(b.height - 2.5, 5.2 + (seed % 3) * 2.4));
-    const signY = clearOfNeighbours(b, city.buildings, 'south', w, y);
-    if (signY !== null) {
-      const sign = createNeonSign(b.name, col, w);
-      sign.position.set(0, signY, b.depth / 2 + 0.15);
-      group.add(sign);
-    }
-    if (b.depth - 2 >= 5) {
-      const [sideW, sideY] = over('east', Math.min(b.depth - 2, 14), Math.min(b.height - 2.5, 4.6 + (seed % 4) * 2));
-      const clearY = clearOfNeighbours(b, city.buildings, 'east', sideW, sideY);
-      if (clearY !== null) {
-        const side = createNeonSign(b.name, col2, sideW);
-        side.position.set(b.width / 2 + 0.15, clearY, 0);
-        side.rotation.y = Math.PI / 2;
-        group.add(side);
-      }
-    }
-  }
+  if (!b.noNeonSign) hangSign(group, b);
   if (b.noRoofBeacon || b.roofDriveable || b.height < BEACON_FROM) return;
   // a red aviation lamp on a mast, on roofs tall enough to need one
   const [x, z, roof] = [b.width * 0.3, b.depth * 0.3, b.height + (b.crownHeight ?? 0)];
@@ -852,10 +823,8 @@ function createBuildingMesh(b: BuildingDef, city: CityConfig, interiorVolumes: I
     const shade = new THREE.Mesh(new THREE.BoxGeometry(b.width - 0.8, 0.17, 1.05), flatMat(awning, 0.85));
     shade.position.set(0, walkIn ? 3.1 : 2.75, front + 0.57);
     shade.castShadow = true;
-    const signWidth = Math.min(9.2, b.width - 1.1);
-    const sign = createNeonSign(b.name, b.accentColor ?? trim, signWidth);
-    sign.position.set(0, shade.position.y + 0.26 + signWidth / 8, front + 0.16);
-    group.add(...(walkIn ? [] : [door, doorGlass]), shade, sign);
+    hangSign(group, b);
+    group.add(...(walkIn ? [] : [door, doorGlass]), shade);
   } else {
     addNeonDressing(group, b, city);
   }
