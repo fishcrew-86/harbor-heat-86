@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { makePistolHands, PISTOL_WRISTS } from './fpsPistolHands';
 import { GUNS } from '../data/gunConfig';
 import type { AgentState, GunItemKind, ItemEntity, ShotEvent } from '../data/types';
 import { copyNightGlow } from './atmosphere';
@@ -170,6 +171,9 @@ export class FpsGun {
   private kind: GunKind | null = null;
   private gunId: string | null = null;
   private armsBay = -1;
+  /** The closed hands on a pistol (#938), and the crew's own open hands they stand in for */
+  private pistolHands: ReturnType<typeof makePistolHands> | null = null;
+  private openHands: THREE.Object3D[] = [];
 
   private raise = 0;
   private ads = 0;
@@ -437,13 +441,24 @@ export class FpsGun {
     if (hold.adsShoulders) for (const side of ['right', 'left'] as const) this.arms[side].position.lerp(this.tmp.set(...hold.adsShoulders[side]), a);
     const out = hold.adsShoulders?.elbowsOut ? a : 0;
     const toView = (x: number, y: number, z: number, out: THREE.Vector3) => this.view.worldToLocal(m.root.localToWorld(out.set(x, y, z)));
-    reachWithArm(this.arms.right, toView(...(hold.grip ?? GRIP), this.tmp), RIGHT_POLE.clone().lerp(ADS_POLE.right, out));
-    const support = toView(...hold.support, new THREE.Vector3());
+    const fists = this.kind === 'pistol' ? this.pistolHands : null;
+    if (fists && fists.root.parent !== m.root) { m.root.add(fists.root); this.squeezeNew(); }
+    if (this.openHands.length) { this.openHands[0].visible = !fists; this.openHands[1].visible = !fists || reload > 0; }
+    if (fists) fists.left.visible = reload === 0;
+    reachWithArm(this.arms.right, toView(...(fists ? PISTOL_WRISTS.right : hold.grip ?? GRIP), this.tmp), RIGHT_POLE.clone().lerp(ADS_POLE.right, out));
+    const support = toView(...(fists ? PISTOL_WRISTS.left : hold.support), new THREE.Vector3());
     if (hold.adsSupport) support.lerp(toView(...hold.adsSupport, this.tmp), a);
     if (reload > 0) support.copy(this.reloadHand(hold, reload, support, toView));
     // a pump stroke carries the fore-end hand with it
     if (this.kind === 'shotgun') support.z += action * 0.06;
     reachWithArm(this.arms.left, support, LEFT_POLE.clone().lerp(ADS_POLE.left, out));
+    if (!fists) return;
+    fists.leftWrist.visible = fists.left.visible;
+    for (const side of ['right', 'left'] as const) {
+      const wrist = this.arms[side].userData.wrist as THREE.Group;
+      wrist.updateWorldMatrix(true, false);
+      fists.join(side, m.root.worldToLocal(wrist.getWorldPosition(this.tmp)));
+    }
   }
 
   /**
@@ -488,6 +503,10 @@ export class FpsGun {
         };
         fill(this.arms.right, parts.upper_arm_r, parts.forearm_r, parts.hand_r);
         fill(this.arms.left, parts.upper_arm_l, parts.forearm_l, parts.hand_l);
+        const c = parts.hand_r.getAttribute('color');
+        this.pistolHands?.root.removeFromParent();
+        this.pistolHands = makePistolHands(new THREE.Color().fromBufferAttribute(c as THREE.BufferAttribute, Math.floor(c.count / 2)), crewClothMaterial());
+        this.openHands = [this.arms.right, this.arms.left].map((arm) => (arm.userData.wrist as THREE.Group).children[0]);
       },
       () => {}, // the stand-in arms stay
     );
