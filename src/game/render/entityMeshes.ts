@@ -173,7 +173,7 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
 }
 
 /** What the town's lights give a road car's paint after dark, so its colour still reads in the street (#942) */
-const paintGlow = glowsAtNight({ emissiveIntensity: 0 }, 'emissiveIntensity', 0, 0.09);
+const paintGlow = glowsAtNight({ emissiveIntensity: 0 }, 'emissiveIntensity', 0, 0.06);
 
 /** Everything about a vehicle that moves or changes on it, wherever it stands */
 export function moveVehicleParts(rig: VehicleRig, v: VehicleState, elapsed: number): void {
