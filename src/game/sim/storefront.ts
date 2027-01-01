@@ -7,6 +7,7 @@ import type { CareerEconomyState, ItemEntity, ItemKind, PrinterKind, StoreOrder,
 import { stockLeft } from '../modes/bench';
 import { BELT_SLOTS, equippedTools, payClean } from '../modes/economy';
 import { DEAD_DROPS } from '../data/placements';
+import { KIT, VESTS, type KitKind, type VestKind } from './escapeKit';
 
 // Only list Essentials registered by the active item catalog (#308, #309).
 const homeProducts = new Set<string>(['fleet_screen', 'power_cooler', 'battery_bank', 'vent_filter', 'cyber_bench', 'rat_pen', 'tool_locker', 'corkboard', 'bed_mid', 'bed_top', 'shoebox', 'lockbox', 'strongbox']);
@@ -43,6 +44,18 @@ export function offers(c: CareerEconomyState, held: ItemEntity[], locker: boolea
     rows.push({ tab: 'Tools', product, label: tool.label, dirty: false, price: tool.costClean,
       illicit: !['rod', 'mask', 'lockpick', 'cutters', 'crowbar'].includes(product), bulky: false, refill: false,
       blocked: owned ? 'Already owned' : product !== 'mask' && !locker && equippedTools(c.utilityBelt).length >= BELT_SLOTS ? 'Place a Tool Locker first' : undefined });
+  }
+  // the escape kit is always on sale and never locked (#952)
+  const kit = c.escapeKit ?? {};
+  for (const product of Object.keys(VESTS) as VestKind[]) {
+    const { label, cost, about, holds } = VESTS[product];
+    rows.push({ tab: 'Tools', product, label, dirty: false, price: cost, illicit: false, bulky: false, refill: false, about,
+      blocked: kit.vest?.kind === product && kit.vest.left >= holds ? 'Already on you' : undefined });
+  }
+  for (const product of Object.keys(KIT) as KitKind[]) {
+    const { label, cost, about, max } = KIT[product];
+    rows.push({ tab: 'Tools', product, label, dirty: false, price: cost, illicit: product === 'smoke' || product === 'flash', bulky: false, refill: false, about,
+      blocked: (kit[product] ?? 0) >= max ? `You can carry ${max}` : undefined });
   }
   const book = ITEM_TEMPLATES.security_manual;
   rows.push({ tab: 'Tools', product: 'security_manual', label: book.label, dirty: false, price: book.value,

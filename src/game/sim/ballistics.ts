@@ -45,6 +45,8 @@ export interface RayWorld {
   civilians?: readonly Pedestrian[];
   /** Never hit this agent (the shooter) */
   ignoreAgentId: string | null;
+  /** Smoke nobody sees through; shots do go through it (#952) */
+  smoke?: readonly { pos: Vec3; r: number }[];
   /** Friends on foot, where you see them (#720) */
   friends?: readonly { id: string; pos: Vec3 }[];
   /** Civilian traffic (#750) */

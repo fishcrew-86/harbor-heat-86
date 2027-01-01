@@ -67,9 +67,10 @@ function billowMap(): THREE.DataTexture {
 
 /**
  * Turns a lit material into smoke. An instance's matrix holds a puff, not a transform: width, turn, age and dice in the
- * first column, solidity in the second, and its place in the last.
+ * first column, solidity in the second, and its place in the last. `lies`: it lies on the ground, and thins out over this
+ * height (m), so that the ground cuts no line through it.
  */
-function smokes(material: THREE.MeshLambertMaterial): THREE.MeshLambertMaterial {
+function smokes(material: THREE.MeshLambertMaterial, lies = 0): THREE.MeshLambertMaterial {
   // Mixed in as any see-through thing is, but the picture's alpha keeps how much of what stands behind still shows: the
   // haze over town goes by how far off that is, and must not be laid over the smoke in front of it (atmosphere.ts).
   Object.assign(material, {
@@ -77,9 +78,9 @@ function smokes(material: THREE.MeshLambertMaterial): THREE.MeshLambertMaterial 
     blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
   });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, LAMP_UNIFORMS, { billows: { value: billowMap() } });
+    Object.assign(shader.uniforms, LAMP_UNIFORMS, { billows: { value: billowMap() }, lies: { value: lies } });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vSheet;\nvarying vec4 vPuff;\nvarying vec3 vLampAt;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vSheet;\nvarying vec4 vPuff;\nvarying vec3 vLampAt;\nvarying float vHigh;')
       .replace('#include <defaultnormal_vertex>', 'vec3 transformedNormal = vec3(0.0, 0.0, 1.0);')
       .replace('#include <project_vertex>', /* glsl */ `
 	float width = instanceMatrix[0].x;
@@ -90,12 +91,13 @@ function smokes(material: THREE.MeshLambertMaterial): THREE.MeshLambertMaterial 
 	// thin where the camera is in it
 	vPuff.w *= smoothstep(0.3, 1.6, -mvPosition.z);
 	mvPosition.xy += position.xy * width;
+	vHigh = instanceMatrix[3].y + position.y * width * viewMatrix[1].y;
 	gl_Position = projectionMatrix * mvPosition;
 	// a puff has depth: it is hidden by what stands in front of its near side, so the bodywork cuts no line across it
 	vec4 front = projectionMatrix * vec4(mvPosition.xy, min(mvPosition.z + width * 0.3, -0.2), 1.0);
 	gl_Position.z = front.z / front.w * gl_Position.w;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vSheet;\nvarying vec4 vPuff;\nvarying vec3 vLampAt;\nuniform sampler2D billows, lampMap;\nuniform vec4 lampFrame;\nuniform float lampGlow;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vSheet;\nvarying vec4 vPuff;\nvarying vec3 vLampAt;\nvarying float vHigh;\nuniform float lies;\nuniform sampler2D billows, lampMap;\nuniform vec4 lampFrame;\nuniform float lampGlow;')
       .replace('#include <map_fragment>', /* glsl */ `
 	float rim = length(vSheet), age = vPuff.y;
 	mat2 turned = mat2(cos(vPuff.x), sin(vPuff.x), -sin(vPuff.x), cos(vPuff.x));
@@ -106,7 +108,7 @@ function smokes(material: THREE.MeshLambertMaterial): THREE.MeshLambertMaterial 
 	float lump = big.r * 0.62 + fine.r * 0.38;
 	// solid in the middle, and eaten away from the rim in as it gets old
 	float cloud = smoothstep(0.0, 0.42, 0.85 - rim + (lump - 0.5) * 1.5 - age * 0.12) * smoothstep(1.0, 0.8, rim);
-	diffuseColor.a *= cloud * vPuff.w;
+	diffuseColor.a *= cloud * vPuff.w * (lies > 0.0 ? smoothstep(0.0, lies, vHigh) : 1.0);
 	if (diffuseColor.a < 0.004) discard;
 	diffuseColor.rgb *= 0.05 + 1.9 * lump * lump * 1.6;`)
       .replace('#include <normal_fragment_begin>', /* glsl */ `
@@ -193,6 +195,36 @@ export function createDamageSmoke(engine: [number, number], roof: number): Damag
         cells.set([p.alpha > 0 ? p.size * SHEET : 0, i * 2.4 + phase * (i % 2 ? 0.9 : -0.9), phase, 0, i * 0.37 + seed, p.alpha, 0, 0, 0, 0, 0, 0, p.at.x, p.at.y, p.at.z, 1], i * 16);
       }
       cloud.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
+
+const CLOUD_PUFFS = 64;
+/** A smoke canister's cloud (#952), from the same puffs: a dome that grows to `radius`, churns and thins out. `show` is 0 to 1. */
+export function createSmokeCloud(): { mesh: THREE.InstancedMesh; update: (radius: number, show: number, elapsed: number) => void } {
+  const own = smokes(paint(0).clone(), 1.3);
+  own.customProgramCacheKey = () => 'smoke-cloud';
+  own.color.setHex(0xe4e6e8);
+  const mesh = new THREE.InstancedMesh(shape, own, CLOUD_PUFFS);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.renderOrder = 3.5; // after the street lamps' beams, or those behind it would shine through
+  mesh.raycast = () => {};
+  mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 2, 0), 12);
+  const cells = mesh.instanceMatrix.array;
+  return {
+    mesh,
+    update(radius, show, elapsed) {
+      own.emissiveIntensity = paint(0).emissiveIntensity * 1.9; // paler than burning oil, right down to its shaded side
+      for (let i = 0; i < CLOUD_PUFFS; i++) {
+        // spread evenly over the ground, higher towards the middle
+        const out = Math.sqrt((i + 0.5) / CLOUD_PUFFS), turn = i * 2.39996 + elapsed * (i % 2 ? 0.05 : -0.04);
+        const r = out * radius * 0.8, high = ((i * 0.618) % 1) ** 1.4 * Math.sqrt(1 - out * out * 0.8) * radius * 0.5;
+        const size = radius * (0.5 + ((i * 0.381) % 1) * 0.2);
+        const churn = Math.sin(elapsed * 0.22 + i * 1.9) * 0.9; // rolls back and forth: an old puff would be eaten away
+        cells.set([size * SHEET, i * 2.4 + Math.sin(elapsed * 0.2 + i) * 0.5, churn, 0, i * 0.37, 0.95 * show, 0, 0, 0, 0, 0, 0,
+          Math.cos(turn) * r, radius * 0.1 + high + Math.sin(elapsed * 0.5 + i * 1.3) * 0.15, Math.sin(turn) * r, 1], i * 16);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
     },
   };
 }

@@ -28,6 +28,7 @@ import { dropOverSide, floatingInReach } from './afloat';
 import { CanvasCutting } from './canvasCut';
 import { DumpsterSearch } from './dumpsters';
 import { jamOn, JammerHand } from './jammer';
+import { blindedBy, HEAL, healWith, isKit, isVest, KIT, paceIn, Patching, seizeKit, smokeBetween, THROW, Throws, throughVest, VESTS, type EscapeKit, type ThrowKind } from './escapeKit';
 import { BenchHands } from './cyberBench';
 import { WirePanel } from './wirePanel';
 import { Fishing } from './fishing';
@@ -511,6 +512,9 @@ export class GameSimulation {
   public readonly wires = new WirePanel();
   public readonly benchHands = new BenchHands();
   private dumpsters!: DumpsterSearch;
+  /** Smoke and flashes about town, and you patching yourself up (#952) */
+  public readonly throws = new Throws();
+  public readonly patching = new Patching();
   private readonly jammerHand = new JammerHand((text) => this.sandbox.pushEvent(text, 'info'));
   public readonly city: CityConfig;
   public elevators: Elevators;
@@ -966,7 +970,7 @@ export class GameSimulation {
     const dice = createSimRng(seed); // its own, so a robbery never changes what the rest of the town rolls
     const world: RobberyWorld = {
       city: this.city, net: () => this.roomSync, agents: () => this.agents, items: () => this.items, career: () => this.career,
-      doors: this.doors, shotBoxes: this.shotColliders, walls: this.staticColliders, doorBoxes: () => this.doorColliders,
+      doors: this.doors, shotBoxes: this.shotColliders, walls: this.staticColliders, doorBoxes: () => this.doorColliders, smoke: () => this.throws.smoke,
       random: () => dice.next(), say: (text, tone) => this.sandbox.pushEvent(text, tone), armed: (a) => this.armedOnFoot(a),
       bell: (at) => this.perception.alarm(at), seen: () => this.addHeat(1, 'You were seen robbing the store'),
       shotDown: (a, from) => this.injure(a, 'police', { from }), arrested: (a) => this.triggerBusted(a), shot: (e) => this.storeCrewShot(e), drillInUse: () => this.robbery.drillOut || this.vaults.drillOut, panel: this.wires,
@@ -1412,6 +1416,51 @@ export class GameSimulation {
   }
 
   /** Why a parcel can't be unpacked at home yet, or null when it can */
+  /** What you have on you to get away with (#952) */
+  public get kit(): EscapeKit {
+    return (this.career.escapeKit ??= {});
+  }
+
+  /** A bullet on its way into you: what your vest lets through */
+  private vestTakes(damage: number): number {
+    const vest = this.kit.vest?.kind, through = throughVest(this.kit, damage);
+    if (vest && !this.kit.vest) this.sandbox.pushEvent(`Your ${VESTS[vest].label} gave out.`, 'alert');
+    return through;
+  }
+
+  /** [4] patches you up, [5] throws smoke and [6] a flash; then everything thrown flies, lands and goes off */
+  private stepEscapeKit(local: AgentState, input: PlayerInput, busy: boolean, dt: number): void {
+    const hands = !busy && local.alive && !local.vehicleId && !this.rideAlong.ride && !this.career.critical && !this.knockdown.down && !this.custody.locked;
+    const kind: ThrowKind | null = input.throwKit ?? null;
+    if (kind && hands) {
+      if (!this.kit[kind]) this.sandbox.pushEvent(`No ${KIT[kind].label} on you. Order one on your laptop.`, 'info');
+      else {
+        this.kit[kind]! -= 1;
+        this.throws.throw(kind, local, 'me');
+        saveCareerToStorage(this.career);
+      }
+    }
+    if (input.heal && hands && !this.patching.now && !healWith(this.kit, local.health) && !this.healTold) {
+      this.sandbox.pushEvent(this.kit.bandage || this.kit.medkit ? 'You don’t need patching up.' : 'No bandage or medkit on you. Order one on your laptop.', 'info');
+    }
+    this.healTold = Boolean(input.heal);
+    const used = this.patching.step(this.kit, local, Boolean(input.heal), hands, dt);
+    if (used) {
+      this.healTold = true;
+      this.sandbox.pushEvent(`${KIT[used].label} used. (${Math.round(local.health)} HP)`, 'success');
+      saveCareerToStorage(this.career);
+    }
+    local.vest = this.kit.vest?.kind;
+    local.patching = this.patching.now !== null || undefined;
+    for (const p of this.roomSync.peers.values()) this.throws.hear(p.peerId, p.thrown);
+    const world = this.throws.list.length ? this.sightWorld() : null;
+    for (const t of world ? this.throws.step(world, (x, z, y) => querySupportSurface(this.city, x, z, y + 0.5).y, dt) : []) {
+      if (t.kind === 'flash') for (const a of blindedBy(t.pos, this.agents.filter((a) => !a.isLocal), world!)) a.blindSec = THROW.blindSec;
+    }
+    for (const a of this.agents) if (a.blindSec) a.blindSec = Math.max(0, a.blindSec - dt);
+  }
+  private healTold = false;
+
   private unpackBlocked(o: StoreOrder, me: AgentState): string | null {
     if (Object.hasOwn(UTILITY_TOOL_SHOP, o.product)) {
       return o.product !== 'mask' && equippedTools(me.utilityBelt).length >= BELT_SLOTS && !this.lockerStatus().placed ? 'Place your Tool Locker to unpack this tool.' : null;
@@ -1438,6 +1487,12 @@ export class GameSimulation {
       if (full) c.storedGear.push({ tool });
       else me.utilityBelt[tool] = true;
       where = full ? ' · belt full, it went in your Tool Locker' : '';
+    } else if (isVest(product)) {
+      this.kit.vest = { kind: product, left: VESTS[product].holds };
+      where = ' · you put it on';
+    } else if (isKit(product)) {
+      this.kit[product] = Math.min(KIT[product].max, (this.kit[product] ?? 0) + 1);
+      where = ` · ${KIT[product].about.slice(0, 3)} to use it`;
     } else if (isPart(product)) {
       bench(c).parts.push(product);
       where = c.placedHideoutItems.some((p) => p.kind === 'cyber_bench') ? ' · it is in the tray of your Workbench' : ' · you need a Workbench to fit it';
@@ -1745,6 +1800,8 @@ export class GameSimulation {
   public holdView(): { part: number; left: number; label: string } | null {
     const rob = this.robHold && { sec: this.robHold.sec, need: HOLD_UP.takeSec, label: 'Taking the wallet' };
     const hold = rob || this.benchHands.holding || this.jammerHand.holding || this.dumpsters.holding || this.robbery.holding || this.vaults.holding || this.cameras.holding || this.stickUps.holding;
+    const patch = this.patching.now;
+    if (patch) return { part: this.patching.part, left: HEAL[patch.kind].sec - patch.sec, label: `USING ${KIT[patch.kind].label.toUpperCase()}` };
     return hold ? { part: Math.min(1, hold.sec / hold.need), left: hold.need - hold.sec, label: hold.label.toUpperCase() } : this.helpUp.view() ?? this.custody.holdView();
   }
 
@@ -3962,6 +4019,7 @@ export class GameSimulation {
       }
       this.dumpsters.step(local, input.interactHeld && !onScreen, dt);
       this.jammerHand.step(local, Boolean(input.jam) && !onScreen, dt, [this.robbery, ...this.vaults.all]);
+      this.stepEscapeKit(local, input, onScreen, dt);
       this.stepHoldUp(local, input.interactHeld, dt);
       const helped = this.helpUp.step(this.downedFriend(local), input.interactHeld, dt);
       if (helped) {
@@ -4247,7 +4305,7 @@ export class GameSimulation {
         if (this.knockdown.step(a, this.ragdollWorld(footColliders), dt)) this.sandbox.pushEvent(`Back on your feet. (${Math.round(a.health)} HP)`, 'info');
       } else if (a.isLocal) {
         const before = { ...a.pos };
-        stepAgentOnFoot(a, input, this.city, footColliders, dt, holdingBulk ? this.vaults.pace(a) ?? 0.78 : 1.0);
+        stepAgentOnFoot(a, input, this.city, footColliders, dt, (holdingBulk ? this.vaults.pace(a) ?? 0.78 : 1.0) * paceIn(this.kit));
         a.insideBuildingId ??= this.elevators.cabOf(a)?.e.def.buildingId ?? null; // a rooftop cab stands outside its building
         this.tower.step(a, input);
         if (a.insideBuildingId) blockPrinters(a, [...this.career.placedHideoutItems, ...this.sharedPlaced.placed()]);
@@ -4401,7 +4459,7 @@ export class GameSimulation {
       };
       // Movement updates indoor cover this frame. Read it before the helicopter can aim through a roof.
       const covered = !!local.insideBuildingId || !!this.elevators.cabOf(local) || (this.career.heat >= HEAT.helicopter && underCover(this.city, local.pos, this.shotColliders));
-      this.helicopter.step(this.career.heat, { pos: local.pos, covered }, resolveCityPlacementVec3(this.city, 'police_helipad'), streetStops(this.city), {
+      this.helicopter.step(this.career.heat, { pos: local.pos, covered: covered || smokeBetween(this.throws.smoke, this.helicopter.pos, { ...local.pos, y: local.pos.y + 1.2 }) }, resolveCityPlacementVec3(this.city, 'police_helipad'), streetStops(this.city), {
         zone: this.perception.tracked,
         block: (from, to) => {
           const d = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) || 1;
@@ -4558,6 +4616,9 @@ export class GameSimulation {
         town: this.townTime.news(this.townClock),
         fallen: this.knockdown.state && !this.knockdown.state.rise ? fallenPose(this.knockdown.state.ragdoll, local.pos) : undefined,
         ...this.bleedOut.news(this.career.critical),
+        ...this.throws.news,
+        vest: this.kit.vest?.kind,
+        patching: this.patching.now ? true : undefined,
       },
       this.career.blockedBridgeIds,
       dt
@@ -4793,7 +4854,7 @@ export class GameSimulation {
   private stepCrewOnFoot(bot: AgentState, local: AgentState, colliders: SolidBox[], dt: number): void {
     const sight: RayWorld = {
       colliders: [...this.shotColliders, ...this.doorColliders],
-      ramps: this.city.ramps, vehicles: this.vehicles, agents: [], ignoreAgentId: null,
+      ramps: this.city.ramps, vehicles: this.vehicles, agents: [], ignoreAgentId: null, smoke: this.throws.smoke,
     };
     const { input, decision } = this.crewOnFoot.step(bot, this.vehicles, this.crewContext(local), townHours(this.townClock), this.perception.zones, sight, dt);
     stepAgentOnFoot(bot, input, this.city, colliders, dt);
@@ -4875,7 +4936,7 @@ export class GameSimulation {
   /** You were shot by a police or gang member (#461, #47) */
   private hurtLocal(local: AgentState, damage: number, shooter: AgentState): void {
     if (this.career.critical || !local.alive) return;
-    local.health = Math.max(0, local.health - damage);
+    local.health = Math.max(0, local.health - this.vestTakes(damage));
     if (local.health > 0) {
       this.sandbox.pushEvent(`HIT by ${shooter.name}! (${Math.round(local.health)} HP)`, 'alert');
       return;
@@ -4962,6 +5023,7 @@ export class GameSimulation {
    */
   public wakeAtHospital(local: AgentState, gang: string | null, free = false): void {
     const tools = free ? [] : this.illegalTools(local);
+    if (!free) seizeKit(this.kit);
     const carried = [...local.slots, ...(local.packed ?? []).map(p => p.id)];
     const bill = free ? null : takeHospitalLosses(this.career, carried, this.items, gang);
     local.slots = carried.slice(0, local.slots.length);
@@ -5002,7 +5064,7 @@ export class GameSimulation {
     for (const run of this.fleetRuns) newTyres(run.van); // your AI vans carry spares
     if (this.career.heat < HEAT.citywide || this.career.critical || isInOutskirts(this.city, local.pos.z)) return;
     const hour = townHours(this.townClock);
-    const sight: RayWorld = { colliders: [...this.shotColliders, ...this.doorColliders], ramps: this.city.ramps, vehicles: [], agents: [], ignoreAgentId: null };
+    const sight: RayWorld = { colliders: [...this.shotColliders, ...this.doorColliders], ramps: this.city.ramps, vehicles: [], agents: [], ignoreAgentId: null, smoke: this.throws.smoke };
     const target = { ...local.pos, y: local.pos.y + 1.2 };
     for (const cop of this.policeResponse.cruiserShooters(this.vehicles, this.agents, local, this.career.heat, this.elapsedSec, (c) => canSee(c, target, hour, sight))) {
       this.crewShot(cop, local, POLICE_TACTICS.cruiserShotDamage);
@@ -5320,7 +5382,7 @@ export class GameSimulation {
     const struck = shot.hits.slice(0, spec.pellets).filter((h) =>
       h.peer === this.roomSync.peerId && !h.car && distXZ(h.to, me.pos) < FRIEND_FIRE.hitSlack && h.to.y > me.pos.y - 0.5 && h.to.y < me.pos.y + 2.5);
     if (!struck.length) return;
-    me.health = Math.max(0, me.health - struck.length * spec.damage * (shot.suppressed ? SUPPRESSED_DAMAGE : 1));
+    me.health = Math.max(0, me.health - this.vestTakes(struck.length * spec.damage * (shot.suppressed ? SUPPRESSED_DAMAGE : 1)));
     me.hurts = (me.hurts ?? 0) + 1;
     me.hurtFrom = { ...shot.from };
     if (me.health > 0) {
@@ -6178,7 +6240,7 @@ export class GameSimulation {
 
   /** What blocks a look across town: buildings, ramps, floors and shut doors */
   public sightWorld(): RayWorld {
-    return { colliders: [...this.shotColliders, ...this.doorColliders], ramps: this.city.ramps, tunnels: this.city.tunnels, vehicles: [], agents: [], ignoreAgentId: null };
+    return { colliders: [...this.shotColliders, ...this.doorColliders], ramps: this.city.ramps, tunnels: this.city.tunnels, vehicles: [], agents: [], ignoreAgentId: null, smoke: this.throws.smoke };
   }
 
   /** No wall, floor or closed door between an officer and you, so an arrest can't happen through one (#485) */
@@ -6353,6 +6415,7 @@ export class GameSimulation {
     const dirtyTaken = this.career.dirtyCash + seizedBundles; // all of it, bundles too
     this.career.dirtyCash = 0;
     const tool = toolToSeize(this.illegalTools(local));
+    const gear = seizeKit(this.kit);
     if (tool) {
       local.utilityBelt[tool] = false;
       this.loseFitted(tool);
@@ -6386,7 +6449,7 @@ export class GameSimulation {
 
     this.bust = {
       seq: (this.bust?.seq ?? 0) + 1, atSec: this.elapsedSec, dirtyTaken, bond,
-      lost: [...(tool ? [UTILITY_TOOL_SHOP[tool].label] : []), ...(parcel ? [parcel] : []), ...(jobCargo.length ? [goodsText(jobCargo)] : [])],
+      lost: [...(tool ? [UTILITY_TOOL_SHOP[tool].label] : []), ...gear, ...(parcel ? [parcel] : []), ...(jobCargo.length ? [goodsText(jobCargo)] : [])],
       recoverable: goodsText(salvage.map((i) => i.kind)), kept: goodsText(kept), car: car.join(' ') || null,
     };
     this.sandbox.pushEvent(bustLine(this.bust), 'alert');

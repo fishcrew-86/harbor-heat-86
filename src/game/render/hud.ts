@@ -1,3 +1,4 @@
+import { VESTS } from '../sim/escapeKit';
 import './gpsMinimap.css';
 import { getawayCard } from './getawayCard';
 import type { GetawayAction } from '../sim/getaway';
@@ -824,11 +825,20 @@ export class GameHUD {
       .filter((k) => k !== 'mask' && snap.localAgent.utilityBelt[k] && BELT_ICONS[k] && !(k === 'drill' && snap.drillOut)) // it's on the safe (#558)
       .map((k) => `<span class="sr-belt-chip" title="${BELT_ICONS[k].name}">${beltSvg(k)}${BELT_ICONS[k].name}</span>`)
       .join('');
+    const kit = snap.career.escapeKit ?? {};
+    const kitChip = (name: string, key: string, count: number | string) => `<span class="sr-belt-chip sr-kit-chip">${key ? `<kbd>${key}</kbd>` : ''}${name} ${count}</span>`;
+    const kitBadges = [
+      kit.vest ? kitChip(kit.vest.kind === 'heavy_vest' ? 'HEAVY VEST' : 'VEST', '', `${Math.ceil((kit.vest.left / VESTS[kit.vest.kind].holds) * 100)}%`) : '',
+      kit.bandage || kit.medkit ? kitChip(kit.bandage ? 'BANDAGE' : 'MEDKIT', '4', kit.bandage ? `${kit.bandage}${kit.medkit ? ' · MEDKIT' : ''}` : '') : '',
+      kit.smoke ? kitChip('SMOKE', '5', kit.smoke) : '',
+      kit.flash ? kitChip('FLASH', '6', kit.flash) : '',
+    ].join('');
     const maskChip = `<span class="sr-mask-chip ${snap.localAgent.masked ? 'sr-mask-on' : ''}" title="Hold [X] to ${snap.localAgent.masked ? 'remove mask inside hideout' : 'mask up'}">${beltSvg('mask')}HOLD <kbd>X</kbd> MASK</span>`;
 
     // Hands can't be used in a car or while placing hideout items
     this.bottomLeft.classList.toggle('sr-drive-hide', Boolean(snap.localVehicle) || isPlacement);
     setHtml(this.bottomLeft, `
+      ${kitBadges ? `<div class="sr-kit-row">${kitBadges}</div>` : ''}
       <div class="sr-hands-meta">${maskChip}${beltBadges ? `<span class="sr-belt">${beltBadges}</span>` : ''}${catches.length ? `<span class="sr-catch">Catch ${catches.length} fish · $${saleValue(snap.career).toLocaleString()}</span>` : ''}</div>
       <div class="sr-slots">${slotHtml}</div>
     `);
@@ -1147,6 +1157,8 @@ export class GameHUD {
       .sr-mask-chip kbd { min-width: 13px; padding: 0 3px; font-size: 10px; margin: 0; }
       .sr-mask-on { background: rgba(255, 90, 110, 0.28); border-color: rgba(255, 90, 110, 0.65); color: #fff; }
       .sr-belt { display: flex; gap: 3px; overflow: hidden; }
+      .sr-kit-row { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; white-space: nowrap; }
+      .sr-kit-chip kbd { margin-right: 1px; }
       .sr-belt-chip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 4px; border-radius: 2px; background: rgba(255,255,255,0.08); color: var(--hh-dim); font: 700 10px/1.2 var(--hh-ui); letter-spacing: 0.05em; }
       .sr-belt-ico { width: 10px; height: 10px; flex: 0 0 10px; opacity: 0.85; }
       .sr-catch { margin-left: auto; font: 600 10px/1.2 var(--hh-ui); color: var(--hh-mint); }

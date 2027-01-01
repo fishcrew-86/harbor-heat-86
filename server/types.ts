@@ -202,6 +202,10 @@ export interface PeerStateWire {
   heli?: HelicopterWire;
   /** Lying limp: each joint from `pos`, in cm */
   fallen?: number[];
+  /** The smoke or flash thrown last, the vest worn, and patching up (src/game/sim/escapeKit.ts) */
+  thrown?: { n: number; kind: 'smoke' | 'flash'; from: Vec3Wire; vel: Vec3Wire };
+  vest?: 'light_vest' | 'heavy_vest';
+  patching?: boolean;
   /** Critically injured: whole seconds left to help them up, and 0..1 while an officer cuffs them */
   critical?: { left: number; cuffs?: number };
   /** Their clock when they sent it (ms), and for each friend the last such clock heard and how long ago (ms) */
