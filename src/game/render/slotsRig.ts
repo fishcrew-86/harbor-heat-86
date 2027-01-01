@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { AgentState } from '../data/types';
 import { CASINO_BETS } from '../modes/casinoGamble';
 import { playGameSfx } from '../audio/sfxPlayer';
-import { CHERRY_PAYS, endSec, LINE_PAYS, paySec, reelAt, REELS, slotPays, SPIN_SEC, STOPS, stopSec, SYMBOLS, teases, winsOn, type SlotMachine, type Slots, type SlotsFriend, type SlotSymbol } from '../sim/slots';
+import { CHERRY_PAYS, endSec, LINE_PAYS, paySec, reelAt, REELS, slotPays, SPIN_SEC, STOPS, stopSec, SYMBOLS, teases, winsOn, type SlotMachine, type Slots, type SlotsFriend, type SlotSpin, type SlotSymbol } from '../sim/slots';
 import { artParts, hasArt } from './artModels';
 
 /**
@@ -42,6 +42,12 @@ export function leverAt(sec: number): number {
   if (sec < SPIN_SEC) return ease(sec / SPIN_SEC);
   const t = sec - SPIN_SEC - 0.08;
   return t < 0 ? 1 : Math.exp(-t * 7) * Math.cos(t * 13);
+}
+/** A player's hand: how far it has pulled the arm down, and how far it has come to rest. It lets go at the bottom and is back in time for the next pull. */
+export function handAt(spin: Pick<SlotSpin, 'stops' | 'sec'> | null | undefined): [pull: number, rest: number] {
+  if (!spin) return [0, 0];
+  const { sec } = spin, back = endSec(spin.stops) - sec;
+  return back < 0.4 ? [0, ease(back / 0.4)] : [ease(sec / SPIN_SEC), ease((sec - SPIN_SEC - 0.08) / 0.4)];
 }
 
 function drawSymbol(g: CanvasRenderingContext2D, symbol: SlotSymbol, x: number, y: number, s: number): void {

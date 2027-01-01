@@ -14,7 +14,7 @@ import { createCanvasHud, createCanvasPractice, createCanvasRig } from './render
 import { LockPickView } from './render/lockPickView';
 import { createFishingHud, createFishingRig } from './render/fishingRig';
 import { createRouletteRig } from './render/rouletteRig';
-import { createSlotsRig, leverAt } from './render/slotsRig';
+import { createSlotsRig, handAt } from './render/slotsRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
 import { WitnessMarkers } from './render/witnessMarkers';
@@ -1166,7 +1166,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       else {
         lightForCabin(vis.agentRig, false);
         if (p.roulette?.rail) poseOnStool(vis.agentRig, p.pos.y + 0.06);
-        else if (p.slots?.here) poseAtSlots(vis.agentRig, leverAt(sim.slots.machines[p.slots.machine]?.spin?.sec ?? 0), !p.slots.spin);
+        else if (p.slots?.here) poseAtSlots(vis.agentRig, ...handAt(sim.slots.machines[p.slots.machine]?.spin));
       }
     }
     if (sim.rideAlong.ride && !cameraRig.hidesLocalBody) seat(agentRigs.get(snap.localAgent.id), snap.localAgent, sim.rideAlong.ride);
