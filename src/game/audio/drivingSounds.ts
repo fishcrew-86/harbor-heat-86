@@ -27,7 +27,7 @@ function scrapeLoop(): Float32Array<ArrayBuffer> {
         r.y1 = y;
         ring += y;
       }
-      const sound = Math.tanh(ring * 0.95 + (w - low) * bite * bite * 0.5 + low * bite * 0.16) * 0.75;
+      const sound = Math.tanh(ring * 0.55 + (w - low) * bite * bite * 0.95 + low * bite * 0.16) * 0.75;
       rumble += (sound - rumble) * 0.06;
       out[i] = sound - rumble; // the engine has the low notes
     }
