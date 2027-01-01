@@ -570,7 +570,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   // Under a heavy load the walk turns into a side-to-side waddle, so the weight reads at a glance.
   rig.body.rotation.z = bulkCarry ? Math.sin(phase) * 0.07 * moving : pose.sway;
   poseTorso(rig.torso, pose);
-  rig.hips.rotation.y = pose.hipsYaw + way.turn * moving * 0.3;
+  rig.hips.rotation.y = pose.hipsYaw;
   syncStrap(rig, holding && bulkCarry && bulkCarry !== true ? bulkCarry : null, walkBob(phase) * moving);
   bendElbow(rig.leftArm, pose.elbowL);
   bendElbow(rig.rightArm, pose.elbowR);
