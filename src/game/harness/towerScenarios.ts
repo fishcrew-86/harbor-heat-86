@@ -116,6 +116,10 @@ export const towerScenarios: { name: string; run: (h: AgentHarness) => void }[] 
           h.press('interact');
           if (s.kind === 'sit' || s.kind === 'scope') {
             expect(h.sim.tower.pose?.id === s.id, `${s.id}: should be in use`);
+            if (s.kind === 'sit') {
+              const at = h.sim.tower.seated(t.me).pos;
+              expect(Math.hypot(at.x - s.pos.x, at.z - s.pos.z) < 0.01, `${s.id}: you should see the room from the seat, not from where you stood`);
+            }
             h.press('interact');
           } else if (s.text) expect(h.sim.sandbox.eventLog.some((e) => e.text.includes(s.text!)), `${s.id}: should say its text`);
         }

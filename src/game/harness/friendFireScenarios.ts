@@ -115,7 +115,7 @@ export const friendFireScenarios: { name: string; run: (h: AgentHarness) => void
       car.pos = { ...you.pos, x: you.pos.x + 3 };
       car.locked = true;
       b.sim.locks.start(car.id, 'car', car.label, carLock(car.archetype), you.pos, car.pos, carLockSpot(you.pos, car, 1.8, { y: 0.5, z: 0 })); // synthetic fixture
-      b.sim.tower.pose = { kind: 'sit', id: 'chair' }; // synthetic fixture
+      b.sim.tower.pose = { kind: 'sit', id: 'chair', seat: { x: 0, y: 0, z: 0 } }; // synthetic fixture
       room.tick(0.1);
       expect(b.sim.locks.active, 'b is still at the lock');
       you.health = 10;
