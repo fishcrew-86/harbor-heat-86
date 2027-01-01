@@ -10,7 +10,9 @@ Computers in town are props today. Noah wants every one of them on a real networ
 **Who it is for:** a player who only wants to hack, a player preparing a heist, and a friend helping a crew live.
 
 ## Goals
-- Every computer belongs to its building's network, and anything can be reached from home if you are good enough. Going there gives clues and shortcuts that skip steps. **(Noah)**
+- Every computer belongs to its building's network, and anything can be reached from home if you are good enough. Going there gives clues and shortcuts that skip steps. Each Big Score keeps one thing that only somebody inside can get. **(Noah)**
+- **Hacking never takes the loot.** Vaults are emptied and paintings are cut out in person. From a computer you can only make a Big Score easier to rob, for 30 minutes. **(Noah)**
+- Hackers get a Big Score of their own, which can't be done on foot. **(Noah)**
 - Two ways to play on one network: quiet snooping at any time, and live support during a heist. **(Noah)**
 - A job board on the laptop, with jobs from the police too. **(Noah)**
 - If you are traced, the police come to where you dialed from. **(Noah)**
@@ -26,7 +28,7 @@ Players click through mail without thinking, every building feels the same by th
 1. At the laptop you `dial gem`. The showroom computer answers, and its notice board says the appraiser "takes the first letters off a coffee mug".
 2. Which mug? One email on the showroom computer would tell you, but you need the clerk's password to read it. Or you walk in during opening hours and look at the appraiser's desk.
 3. You read the mug through the office window, go to the phone booth outside, and log in as the appraiser.
-4. The manager's email holds half the safe code. The other half is taped inside the desk drawer, or in an email on the security computer, two machines further in.
+4. The manager's email holds half the safe code. The other half is taped inside the desk drawer, and nowhere else. That is the Gem Exchange's one thing you have to go in for.
 5. Your log-on is in the log, at an hour when the appraiser had gone home. The manager was in that evening, but their own computer shows them at work on it, so blaming them would not hold. The security man was in, is allowed on that machine, and takes his break alone. You put his name on it.
 6. That night your friend opens the safe without a sound, while you hold the cameras from the booth. Nobody knows until the manager next opens it, a good ten minutes later.
 
@@ -53,7 +55,7 @@ Tab finishes a word, the up arrow repeats, and every word on screen can be click
 - Each building has 2 to 8 computers, joined in a shape that differs by building. Each computer has an owner.
 - The outermost one answers the phone. Deeper ones are reached through the ones before them. Cameras, alarm and safe records are deepest.
 - Every password comes from facts about its owner: usually a rule ("boat, then slip number") and a fact that may be out of date ("moved to slip 46").
-- Every password and code has at least two routes: one that never leaves the phone, and a shorter one in the room.
+- Every password and code has at least two routes: one that never leaves the phone, and a shorter one in the room. The one exception is each Big Score's inside-only thing.
 - **The puzzles move on.** Each owner keeps their habit, such as the boat and slip number, so knowing people is what you get better at. The fact behind it changes: one owner per building about every 30 real minutes, and everyone's after a robbery there. Facts used by a job you have taken stay put for 30 minutes, unless the building is robbed. The mail and the desk change with it, and old pages stay true only for old passwords.
 
 ### In the building
@@ -93,6 +95,22 @@ Rooms follow the existing zones (ADR-027). Staff walk unmasked visitors out of p
 5. **Ending a trail:** a believable line at a stop ends it there, but each stop can do that only once until it stops being wary. Erasing a line only buys one shift, because the gap shows and they start to ask around.
 6. **If they reach the end,** police drive to where you dialed from. At the hideout this becomes a raid with the usual tip-off, so there is time to hide things. At a phone booth it opens a Search Zone. If you have left, anyone who saw you there describes you, and the booths in that district are watched for 20 minutes. The first time, a contact phones to warn you and explains the log.
 
+### Setting up a Big Score
+Before a robbery, a hacker can change things on the building's network. Each change lasts **30 minutes of play in town** and then the building puts it right. **(Noah)**
+
+| Change | What the crew notices |
+|---|---|
+| Loop one camera | It sees nothing until the time is up |
+| Rewrite the guard rota | One guard's round is shorter, or the guard with the bar door's key is on duty |
+| Put a name on the visitor list | Staff don't walk that player out of the private rooms |
+| Send the alarm call the long way round | Police hear about it later |
+| Report a shutter as broken | It stays up when the alarm rings |
+| Find the safe code | The safe opens without the drill. The code is changed after 30 minutes too |
+
+- **None of them opens a vault or moves any loot.** The doors and the alarm still work as in ADR-037.
+- Each change starts a trace like any other, so a crew rarely gets all of them. They can't be topped up: once one wears off, it has to be done again.
+- The whole crew sees what is set up and how long is left. A player alone can do the setup first and then the robbery.
+
 ### Live support
 During a heist the network is played live, as a chase across the building's own map of machines. The operator replaces the live trace while it lasts.
 
@@ -102,9 +120,17 @@ During a heist the network is played live, as a chase across the building's own 
 - **You push back** with what you prepared: a password lets you lock one door behind you, a line tap gives you a second place to come in, and a false line sends the operator the wrong way. Each is used up.
 - **The choice:** the crew needs the camera and the shutter, they are three machines apart, and the operator is between them.
 - **When it goes badly** the crew loses your help for a while. It never raises the alarm by itself.
-- **Solo players get it too.** Some Switchboard jobs are live: visit three machines in the right order and stay long enough at each to move money or wipe a tape. On a heist alone, you can set one thing beforehand from a computer inside, such as one camera loop on a timer.
+- **Solo players get it too.** Some Switchboard jobs are live: visit three machines in the right order and stay long enough at each to move money or wipe a tape. On a heist alone, you use what you set up beforehand.
 
 This is the Break-In prototype, on the building's real network. The chase is tested in that prototype before step 1, on a ring of machines and on a straight line. On a ring you may dodge forever, and on a line you may be trapped. If so, the operator will lock one connection at a time, where you can see it.
+
+### The hackers' own Big Score
+An eighth Big Score that happens on the network. Nobody can rob it on foot, because there is nothing there to carry. **(Noah)** Walking in somewhere can still give you a clue, but is never needed. Like the others it has one feeling, one main action and one way of going wrong, it works alone, and a friend gets a useful job.
+
+Three ideas, for Noah to pick from:
+- **The Wire (Claude's pick).** Harbor Credit Tower sends the day's money out over Metro Telephone every night. You slip in a transfer of your own. It needs the code word of the day, two officers' sign-offs, and an answer when the bank rings back to check. *Feeling:* nerve. *Goes wrong:* the bank follows the money from account to account and freezes what it reaches, so a slip costs part of the take.
+- **The Long Count.** You hold back the results on their way to the casino's betting desk, and bet on what you already know. *Feeling:* timing. *Goes wrong:* the longer you hold the line, the more you win and the sooner they notice. The casino has no betting desk yet.
+- **The Night Exchange.** You take over Metro Telephone itself, and the live chase runs across the whole town's map. *Feeling:* being hunted. *Goes wrong:* you lose the town one district at a time. It leans hardest on the chase, which is not proven yet.
 
 ### The Switchboard
 An app on the laptop with a few jobs at a time. Crooked jobs pay Dirty Cash and police jobs pay Clean Cash. The culprit is always a townsperson.
@@ -146,17 +172,18 @@ Changes agreed after studying an existing game in this genre: build the town fro
 - **The crew server stores only the changes:** new passwords, staff changes, log lines, line taps, how far a trace got and how wary a building is. In the prototype that is about 2 KB, next to a 43 KB town. An older server must not break the game: changes then last for the session.
 - **Each player's game owns** its call and notebook, and runs its own trace. The host's game runs staff, as it does now.
 - Computers, desks and notes are placed by Site ID. Names and roles come from one list that the world and the network both use.
-- A checker in `test:scenarios` proves for many seeds that every password, code and job can be solved by phone alone, and on foot alone.
+- A checker in `test:scenarios` proves for many seeds that every password, code and job can be solved by phone alone, and on foot alone, apart from each Big Score's inside-only thing and the hackers' own Big Score.
 
 ## Order of work, one PR each
 1. **The network and its checker.** No screen yet.
 2. **The Gem Exchange on foot:** terminal, desks, notebook, logs, and a dial on the safe (drilling, 60 s, stays).
 3. **The phone:** laptop and booths, routes, both dangers, police, and lying by mail.
 4. **The Switchboard** with the three mysteries, and proof.
-5. **Live support** at the Gem Exchange.
-6. **The rest of town,** then the other Big Scores. Harbor Credit waits for #594.
+5. **Setting up and live support** at the Gem Exchange.
+6. **The hackers' own Big Score.**
+7. **The rest of town,** then the other Big Scores. Harbor Credit waits for #594.
 
-Before step 1: an ADR for the above, changes to ADR-026 (two more laptop apps) and ADR-037 (codes as another way through), and glossary terms.
+Before step 1: an ADR for the above, changes to ADR-026 (two more laptop apps) and ADR-037 (codes, setups and an eighth Big Score), and glossary terms.
 
 ## What the prototypes showed
 - Random play wiped the target record on 63% of nights in the first version and 0% once passwords had to be worked out. In the town prototype it never opened the safe.
@@ -176,10 +203,10 @@ Five reviews in three rounds, each by a fresh reviewer who knew nothing about us
 
 - **Better than Grey Hack in their scores:** people and deception, the physical world, co-op, ease of learning.
 - **Still behind it:** mastery over time, feeling like a hacker, tension, and variety on the 40th session. Ruling out player-written code costs the most, and programs fill only part of that hole.
-- The problems found in each round are fixed above. The fixes after round 3 have not been reviewed again.
+- The problems found in each round are fixed above. The fixes after round 3, the setups and the hackers' own Big Score have not been reviewed.
 
 ## Open question for Noah
-Anything can be reached from home, as decided. Every round named that as the reason going there is helpful and not essential. Keep it everywhere, or let each Big Score have one thing only somebody inside can get?
+Which of the three ideas becomes the hackers' own Big Score?
 
 ## Done when
 - Random play opens a safe or proves a culprit in under 5% of runs.
@@ -187,6 +214,7 @@ Anything can be reached from home, as decided. Every round named that as the rea
 - At Big Scores the best plan the bots find uses both the phone and the room.
 - On foot is quicker than by phone for most targets, travel included, and neither is under half or over twice the other.
 - The checker finds no unsolvable town in 500 seeds, including after facts have changed, and the same seed gives two players the same town.
+- A setup wears off after 30 minutes for everyone, and no hack ever hands over Big Score loot.
 - Noah and a friend have each played a phone run, a walk-in and a live heist, and want to play again.
 - Each visible step passes its own blind review.
 
