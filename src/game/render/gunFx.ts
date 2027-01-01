@@ -69,7 +69,7 @@ export class GunFx {
   constructor(
     private readonly scene: THREE.Scene,
     overlayRoot: HTMLElement,
-    private readonly onRecoil: (radians: number) => void, private readonly through: (pos: { x: number; y: number; z: number }) => number = () => 1
+    private readonly onRecoil: (radians: number, shot: ShotEvent) => void, private readonly through: (pos: { x: number; y: number; z: number }) => number = () => 1
   ) {
     this.crosshair = document.createElement('div');
     this.crosshair.className = 'hh-crosshair';
@@ -254,7 +254,7 @@ export class GunFx {
     }
     if (local) {
       this.lastLocalShotSec = simSec;
-      this.onRecoil(GUNS[ev.gun].kick);
+      this.onRecoil(GUNS[ev.gun].kick, ev);
     }
     const loud = this.through(ev.from), shot = shotSfx(ev.gun, ev.suppressed);
     playGameSfx(shot, loud);
