@@ -193,6 +193,9 @@ import { canSee, Perception } from './perception';
 import { TamperWatch, type Picking } from './tamperWatch';
 import { TunnelHunt } from './tunnelHunt';
 import { CarRadio, type RadioNow } from './carRadio';
+import { HIDDEN_SPACE, toggleTuck, tuckedIn } from './hiddenSpace';
+import type { Destination } from './inventory';
+import { PoliceScanner, SCANNER, patrolsNear, type Patrol, type ScannerLine } from './policeScanner';
 import { coopDeliverySplit, nearbyFishingBuddies, passengersAboard } from './coopLoops';
 import { recordCleanTake, recordHeatEscape, recordReturnLoad, recordScoreMemory, recordStuntMemory } from './worldMemory';
 import { isPart, JAMMER_RADIUS, PARTS } from '../data/benchParts';
@@ -343,6 +346,9 @@ export interface SimSnapshot {
   radio: RadioNow | null;
   /** Reactive scanner/DJ sting on the car radio (#735) */
   radioSting: string | null;
+  /** The police scanner you can hear, and the call on it (#954) */
+  scannerOn: boolean;
+  scannerLine: ScannerLine | null;
   hud: SandboxHUDState;
   career: CareerEconomyState;
   townClock: TownClock;
@@ -549,6 +555,7 @@ export class GameSimulation {
   /** Crew chat and quick calls (#760) */
   public readonly crewChat: CrewChat;
   public readonly carRadio = new CarRadio(this);
+  public readonly scanner = new PoliceScanner();
   private readonly bridgeLockdown = new BridgeLockdown();
   public readonly localPlayerId = 'local';
   public readonly players = new Map<string, PlayerSession>();
@@ -656,16 +663,19 @@ export class GameSimulation {
       car.disabled = car.health === 0;
     }
     car.hasRamBumper = saved?.hasRamBumper === true;
+    car.scanner = saved?.scanner === true;
+    car.hiddenSpace = saved?.hiddenSpace === true;
     car.flats = saved?.flats ?? 0;
     this.savedFleet.set(key, car);
   }
 
   private syncVehicleCondition(): boolean {
     let changed = false;
-    for (const [id, { health, hasRamBumper, flats = 0 }] of this.savedFleet) {
+    for (const [id, { health, hasRamBumper, flats = 0, scanner = false, hiddenSpace = false }] of this.savedFleet) {
       const saved = this.career.vehicleCondition[id];
-      if (saved?.health === health && saved.hasRamBumper === hasRamBumper && (saved.flats ?? 0) === flats) continue;
-      this.career.vehicleCondition[id] = { health, hasRamBumper, ...(flats && { flats }) };
+      if (saved?.health === health && saved.hasRamBumper === hasRamBumper && (saved.flats ?? 0) === flats
+        && (saved.scanner ?? false) === scanner && (saved.hiddenSpace ?? false) === hiddenSpace) continue;
+      this.career.vehicleCondition[id] = { health, hasRamBumper, ...(flats && { flats }), ...(scanner && { scanner }), ...(hiddenSpace && { hiddenSpace }) };
       changed = true;
     }
     return changed;
@@ -3230,6 +3240,54 @@ export class GameSimulation {
     this.sandbox.pushEvent(`Armored Ram Bumper installed on ${van.label}—can smash 1 Bridge Roadblock!`, 'gold');
   }
 
+  /** What is fitted here besides the bumper goes in any car or truck (#954) */
+  public takesCarKit(v: VehicleState): boolean {
+    const { air, water } = VEHICLE_ARCHETYPES[v.archetype];
+    return !air && !water;
+  }
+
+  /** Fits a police scanner or a hidden trunk compartment to the car the auto shop is showing (#954) */
+  public fitCarKit(part: 'scanner' | 'hiddenSpace'): void {
+    const car = this.shopCar(), what = part === 'scanner' ? 'Police Scanner' : 'Hidden Trunk Space';
+    const cost = part === 'scanner' ? SCANNER.cost : HIDDEN_SPACE.cost;
+    if (!car || !this.takesCarKit(car)) return this.sandbox.pushEvent('Park your own car outside first.', 'info');
+    if (car[part]) return this.sandbox.pushEvent(`${car.label} already has one.`, 'info');
+    if (!payClean(this.career, cost)) return this.sandbox.pushEvent(`Need $${cost.toLocaleString()} Clean Cash for the ${what}.`, 'info');
+    car[part] = true;
+    this.screens.workedOn(car);
+    this.syncVehicleCondition();
+    saveCareerToStorage(this.career);
+    this.sandbox.pushEvent(`${what} fitted to ${car.label}.`, 'gold');
+  }
+
+  /** Hides something in the open trunk, or takes it back out (#954) */
+  public tuckTrunkItem(vehicleId: string, itemId: string): boolean {
+    const car = this.nearTrunkVehicle(this.getLocalAgent(), vehicleId), item = this.items.find((i) => i.id === itemId && !i.consumed);
+    return Boolean(car && item && toggleTuck(car, item));
+  }
+
+  /** The scanner you can hear: of the car you drive, or the one a friend drives you in (#954) */
+  public get scannerOn(): boolean {
+    const car = this.getLocalVehicle(), ride = this.rideAlong.ride;
+    return car ? Boolean(car.scanner && !car.disabled) : Boolean(ride && this.roomSync.peers.get(ride.driverId)?.car?.scanner);
+  }
+
+  /** The police it picks up, for the corner map */
+  public get scannedPatrols(): Patrol[] {
+    return this.scannerOn ? patrolsNear((this.getLocalVehicle() ?? this.getLocalAgent()).pos, this.vehicles, this.friendCruisers.cars, this.agents) : [];
+  }
+
+  private stepScanner(dt: number): void {
+    const car = this.getLocalVehicle(), ride = this.rideAlong.ride, raid = this.career.activeRaid;
+    this.scanner.step({
+      car, heat: this.career.heat, zones: this.perception.zones, bridgesShut: this.career.blockedBridgeIds.length, helicopterUp: this.helicopter.active,
+      raidAt: raid?.active ? raid : null, me: (car ?? this.getLocalAgent()).pos, patrols: car ? this.scannedPatrols : [],
+    }, dt);
+    const theirs = !car && ride ? this.roomSync.peers.get(ride.driverId)?.car?.scanner : undefined;
+    if (theirs) this.scanner.hear(ride!.driverId, theirs);
+    else this.scanner.hush();
+  }
+
   /** Dice for Hideout Raid tip-offs (#45); scenarios swap in a fixed roll */
   public hideoutRaidRoll: () => number;
 
@@ -4499,6 +4557,7 @@ export class GameSimulation {
     this.lootAdvice.step(local, this.items, (text) => this.sandbox.pushEvent(text, 'info'));
 
     this.carRadio.step();
+    this.stepScanner(dt);
     // 11. Broadcast state via Host-Authority RoomSync
     if (this.population) {
       const crowd = this.sharedCrowd.step(this.population, new Set(this.roomSync.peers.keys()), this.roomSync.lootLine !== 'lost', dt);
@@ -4564,7 +4623,7 @@ export class GameSimulation {
         ...this.sharedPolice.news(local, this.agents, this.vehicles, this.elapsedSec, (id) => this.crewOnFoot.leftCar(id) || id === this.frontRaid.carId),
         ...this.sharedOfficers.news(local, this.agents, this.elapsedSec, (id) => this.crewOnFoot.isOut(id) || isRaidCrew(id)),
         ...ladderNews(this.policeResponse.roadblocks, this.helicopter),
-        car: lv ? { color: lv.color, accent: lv.accentColor, ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, damaged: false, ...tellHealth(lv), ...(lv.flats ? { flats: lv.flats } : {}), ...(hasCrate ? { hasCrate: true } : {}), ...this.carNoise.news(lv) } : undefined,
+        car: lv ? { color: lv.color, accent: lv.accentColor, ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, damaged: false, ...tellHealth(lv), ...(lv.flats ? { flats: lv.flats } : {}), ...(hasCrate ? { hasCrate: true } : {}), ...(lv.scanner && this.scanner.news ? { scanner: this.scanner.news } : {}), ...this.carNoise.news(lv) } : undefined,
         radio: lv ? this.carRadio.now() ?? undefined : undefined,
         town: this.townTime.news(this.townClock),
         fallen: this.knockdown.state && !this.knockdown.state.rise ? fallenPose(this.knockdown.state.ragdoll, local.pos) : undefined,
@@ -6275,9 +6334,14 @@ export class GameSimulation {
     this.policeStop = null;
     this.nextStopCheck = this.elapsedSec + 20;
     const ids = [...local.slots, ...(local.packed ?? []).map(p => p.id), ...(car?.trunkSlots ?? [])];
-    if (this.career.dirtyCash > 0 || this.illegalTools(local).length || this.items.some(i => ids.includes(i.id) && !i.consumed && isIllicit(i.kind))) {
-      this.triggerBusted(local);
-    } else this.sandbox.pushEvent('Search clear. Free to go.', 'success');
+    const illicit = this.items.filter(i => ids.includes(i.id) && !i.consumed && isIllicit(i.kind));
+    const tucked = car ? tuckedIn(car) : [];
+    const hidden = illicit.filter(i => tucked.includes(i.id));
+    // whatever lies in the open has them search the whole car, hidden space and all (#954)
+    if (this.career.dirtyCash > 0 || this.illegalTools(local).length || illicit.length > hidden.length) this.triggerBusted(local);
+    else if (!hidden.length) this.sandbox.pushEvent('Search clear. Free to go.', 'success');
+    else if (this.stopRoll() < HIDDEN_SPACE.found) this.triggerBusted(local);
+    else this.sandbox.pushEvent('They missed the hidden space. Free to go.', 'success');
   }
 
   private triggerBusted(local: AgentState): void {
@@ -6317,7 +6381,9 @@ export class GameSimulation {
       const it = id ? this.items.find((x) => x.id === id) : undefined;
       if (it) kept.push(it.kind);
     };
+    const car: string[] = [];
     const searchTrunk = (v: VehicleState): void => {
+      if (this.items.some((i) => tuckedIn(v).includes(i.id) && !i.consumed && isIllicit(i.kind))) car.push(`${v.label}: they found the hidden space.`);
       v.trunkSlots = v.trunkSlots.filter((tid) => !seize(tid));
       v.trunkSlots.forEach(keep);
     };
@@ -6336,7 +6402,6 @@ export class GameSimulation {
     // wanted. Any other car of yours stays where it is, and nobody looks in its trunk.
     const impounded = this.vehicles.filter((v) => own(v) && !v.impounded
       && (v === lv || (this.career.crimeCarIds?.includes(v.id) && distXZ(caughtAt, v.pos) <= SEARCH_M)));
-    const car: string[] = [];
     if (lv) {
       if (!impounded.includes(lv)) searchTrunk(lv);
       Object.assign(lv, { driverId: null, vel: { x: 0, y: 0, z: 0 }, speed: 0, trunkOpen: false });
@@ -6923,14 +6988,15 @@ export class GameSimulation {
     return true;
   }
 
-  public transferTrunkItem(vehicleId: string, dir: 'load' | 'unload', itemId: string): void {
+  public transferTrunkItem(vehicleId: string, dir: 'load' | 'unload', itemId: string, to?: Destination): boolean {
     const local = this.getLocalAgent();
     const v = this.nearTrunkVehicle(local, vehicleId);
-    if (!v) return;
+    if (!v) return false;
     const res = dir === 'load'
       ? loadItemIntoVehicleTrunk(local, v, this.items, itemId)
-      : unloadItemFromVehicleTrunk(local, v, this.items, itemId);
+      : unloadItemFromVehicleTrunk(local, v, this.items, itemId, to);
     this.sandbox.pushEvent(res.message, res.ok ? 'success' : 'info');
+    return res.ok;
   }
 
   private promptBesideOrders(local: AgentState): string | null {
@@ -7222,6 +7288,8 @@ export class GameSimulation {
       seizedGoods: this.seizedGoods(local),
       radio: this.carRadio.now(),
       radioSting: this.carRadio.activeSting(),
+      scannerLine: this.scannerOn ? this.scanner.line(this.city) : null,
+      scannerOn: this.scannerOn,
       dispatch: this.dispatchStatus(),
       laptop: this.laptopStatus(),
       fleetRuns: this.fleetRuns,

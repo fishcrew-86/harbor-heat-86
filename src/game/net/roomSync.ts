@@ -11,6 +11,7 @@ import type { StoreAct, StoreState } from '../sim/storeHeist';
 import type { VaultId } from '../data/vaultHeist';
 import type { VaultAct, VaultState } from '../sim/vaultHeist';
 import type { Tills } from '../sim/stickUp';
+import type { ScannerNews } from '../sim/policeScanner';
 import { PeerClock, type Echoes } from './peerClock';
 
 /** How long after losing the relay to try it again (ms) */
@@ -130,6 +131,8 @@ export interface PeerCar {
   health?: number;
   /** True while a plane holds at least one unconsumed smuggling crate (#733) */
   hasCrate?: boolean;
+  /** The police scanner on its dashboard and the last call on it, for who rides along (#954) */
+  scanner?: ScannerNews;
   /** How it sounds besides its speed (#782): sim/carNoise.ts. Older games leave these out. */
   revs?: number;
   throttle?: number;

@@ -1,5 +1,5 @@
-﻿.hh-inv:not([hidden]) {
-  --mint:#74f3de; --rose:#ff578b;
+﻿.hh-inv,.is-trunk-host { --mint:#74f3de; --rose:#ff578b; }
+.hh-inv:not([hidden]) {
   position:absolute; inset:0; z-index:90; display:grid; place-items:center;
   background:#100d2955; color:#fcf9ff; font:600 clamp(12px,1.15vw,18px) Arial,sans-serif;
   pointer-events:auto; user-select:none;
@@ -63,6 +63,22 @@
 .inv-grid em { top:4%; right:4%; background:var(--rose); color:#170e2a; padding:0 .3em; border-radius:4px; }
 .inv-grid small { right:5%; bottom:4%; text-shadow:0 1px 3px black; }
 .inv-grid u,.inv-spoke u { top:5%; left:6%; color:#dfdef3; }
+/* the trunk in the same panel (#954) */
+.is-trunk-host {
+  padding:2.2vh 1.8vw; border:3px solid #17161e; border-radius:14px; user-select:none;
+  background:linear-gradient(115deg,#1d1840,#130f2c 55%,#1b1634); font:600 clamp(12px,1.1vw,17px) Arial,sans-serif; color:#fcf9ff;
+}
+.is-trunk-host .inv-shell { width:auto; --unit:min(4.7vw,8.2vh); }
+.is-trunk-host .inv-shell main { grid-template-columns:28% 10% minmax(0,1fr); align-items:start; height:auto; padding:2.4vh 0; }
+.is-trunk-host .inv-shell header,.is-trunk-host .inv-shell footer { padding-block:0 1.4vh; }
+.is-trunk-host .inv-shell footer { padding-block:1.6vh 0; justify-content:center; gap:3vw; }
+.is-trunk-host .inv-shell button { box-shadow:none; }
+.is-trunk-host .inv-info button { background:#ffd164; color:#1e1a10; padding:.35em 1em; }
+.inv-trunk { padding-right:14%; }
+.inv-trunk h3:not(:first-of-type) { margin-top:calc(var(--unit)*.3); }
+.inv-car { display:block; width:100%; height:calc(var(--unit)*1.9); object-fit:contain; margin-bottom:.8vh; filter:drop-shadow(0 8px 8px #0008); }
+.inv-secret button { border:2px dashed #b59bff; background:#2a1d4ad9; }
+.is-trunk-key { width:min(420px,90%); margin:10px auto 0; }
 .inv-bag { position:relative; }
 .inv-shell .inv-pack { position:absolute; top:0; right:24%; color:var(--mint); font-size:.84em; }
 .inv-empty { height:calc(4 * var(--unit) + 3 * var(--gap)); display:grid; place-items:center; border-style:dashed; color:#bbb4d3; }
