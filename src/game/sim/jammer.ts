@@ -25,6 +25,8 @@ export interface JammedAlarm {
   jam?: JamState | null;
   /** How often one was switched on in this visit, whoever's it was */
   jams?: number;
+  /** How many of those had been used when it was picked up and recharged */
+  charged?: number;
 }
 
 export const JAM_SEC = 1;
@@ -32,7 +34,10 @@ export const jamOn = (a: JammedAlarm): boolean => Boolean(a.jam && a.jam.warm <=
 /** Switched on and not finished yet */
 export const jamBusy = (a: JammedAlarm): boolean => Boolean(a.jam && a.jam.on > 0);
 export const inJam = (jam: JamState, at: { x: number; z: number }): boolean => Math.hypot(at.x - jam.pos.x, at.z - jam.pos.z) < JAMMER_RADIUS;
-export const holdsLeft = (a: JammedAlarm, part?: PartId): number => Math.max(0, jammerRates(part).holds - (a.jams ?? 0));
+export function holdsLeft(a: JammedAlarm, part?: PartId): number {
+  const { holds, recharges } = jammerRates(part);
+  return Math.max(0, holds - (a.jams ?? 0) + (recharges ? a.charged ?? 0 : 0));
+}
 
 /** Host only: sets one down and switches it on, or switches on again the one they left standing */
 export function setJam(a: JammedAlarm, by: string, pos: Vec3, part?: PartId): boolean {
@@ -72,6 +77,7 @@ export function applyJam(place: JamHost, from: string, act: JamAct, players: rea
   if (act.i === 1) {
     if (!jam) return false;
     alarm.jam = null;
+    if (jammerRates(jam.part).recharges) alarm.charged ??= alarm.jams;
     // a friend who fetches it hands it back; with its owner gone it is the finder's
     place.grant(players.some((p) => p.id === jam.by) ? jam.by : from, { kind: 'jammer', value: partCode(jam.part) });
     return true;
@@ -90,6 +96,14 @@ export function loseJammer(place: JamHost): void {
   const { alarm } = place.state;
   if (alarm.jam) place.grant(alarm.jam.by, { kind: 'jammer_lost', value: partCode(alarm.jam.part) });
   alarm.jam = null;
+}
+
+/** Host only, on the tick a hold runs out: some parts wipe the warning that has waited for it. True when one was. */
+export function wipeWarning({ jam, run }: JammedAlarm & { run: HeistRunState }): boolean {
+  if (!jam || !jammerRates(jam.part).wipes || run.escalation !== 'alarm_delay') return false;
+  run.escalation = 'quiet';
+  run.alarmGraceSec = 0;
+  return true;
 }
 
 /** The countdown stands still */

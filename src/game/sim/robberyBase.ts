@@ -1,4 +1,4 @@
-import { JAMMER_RADIUS, partCode, partOf, PARTS, type BenchTool } from '../data/benchParts';
+import { JAMMER_RADIUS, jammerRates, partCode, partOf, PARTS, type BenchTool } from '../data/benchParts';
 import { GEM } from '../data/jewelryHeist';
 import type { AgentState, CareerEconomyState, CityConfig, ItemEntity, ShotEvent, Vec3 } from '../data/types';
 import { bench, losePart } from '../modes/bench';
@@ -163,9 +163,20 @@ export abstract class RobberyBase<S, A extends { do: string }, H extends HostedH
       if (part && (me.utilityBelt.jammer || b.fitted.jammer)) b.parts.push(part);
       else if (part) b.fitted.jammer = part;
       me.utilityBelt.jammer = true;
-      this.w.say('You have your Alarm Jammer back.', 'success');
+      const { alarm } = this.state, full = jammerRates(part).recharges && alarm.charged !== undefined && alarm.charged === alarm.jams;
+      this.w.say(`You have your Alarm Jammer back${full ? ', and it is charged up again' : ''}.`, 'success');
     }
     saveCareerToStorage(c);
+    return true;
+  }
+
+  /** The case of Precision Parts goes straight in the drawer of your bench. True if the grant was one. */
+  protected takeParts(g: { kind: string; value: number }): boolean {
+    if (g.kind !== 'parts') return false;
+    const c = this.w.career(), b = bench(c);
+    b.precision += g.value;
+    saveCareerToStorage(c);
+    this.w.say(`Precision Parts +${g.value} · you have ${b.precision}. Build a Tier 3 part at a Workbench.`, 'gold');
     return true;
   }
 

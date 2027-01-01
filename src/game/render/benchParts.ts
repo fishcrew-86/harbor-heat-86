@@ -6,7 +6,7 @@ import { jamOn } from '../sim/jammer';
 import { prop } from './heistModel';
 
 /** The jammer and the Cyber Bench's parts as you see them (#24), built by art/baku/benchParts.js */
-export type Piece = PartId | 'jammer' | 'lamp' | 'scrap';
+export type Piece = PartId | 'jammer' | 'lamp' | 'scrap' | 'precision' | 'case';
 const GHOST = new THREE.MeshBasicMaterial({ color: 0x2a2c46 });
 
 /** One piece of the model, standing at its own origin. `ghost`: only its shape, for one you don't have. */
@@ -25,6 +25,7 @@ export function piece(name: Piece, ghost = false): THREE.Group {
 export const MOUNTS: Record<PartId, readonly [number, number, number]> = {
   drill_quiet_1: [0, 0.205, -0.085], drill_quiet_2: [0, 0.18, -0.06], drill_fast_1: [0.28, 0.37, 0.01], drill_fast_2: [0, 0.22, 0.025],
   jam_long_1: [0.255, 0, 0], jam_long_2: [0.33, 0, 0], jam_repeat_1: [-0.245, 0, 0], jam_repeat_2: [-0.29, 0, 0],
+  drill_quiet_3: [0, 0.18, -0.06], drill_fast_3: [0, 0.22, 0.025], jam_long_3: [0.35, 0, 0], jam_repeat_3: [-0.31, 0, 0],
 };
 
 /** What is fitted in a tool: hang `root` on the tool */

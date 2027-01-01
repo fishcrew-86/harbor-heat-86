@@ -23,6 +23,11 @@ export const cyberBenchScenarios: { name: string; run: (h: AgentHarness) => void
       b.scrap = 4;
       expect(buildPart(c, 'drill_quiet_2') && b.scrap === 0 && b.parts.join() === 'drill_quiet_2', `4 scrap builds it: ${JSON.stringify(b)}`);
       b.scrap = 9;
+      Object.assign(b, { scrap: 6, precision: 2 });
+      expect(!buildPart(c, 'drill_quiet_3') && b.scrap === 6 && b.precision === 2, 'Tier 3 needs Precision Parts too');
+      b.precision = 3;
+      expect(buildPart(c, 'drill_quiet_3') && Number(b.scrap) === 0 && Number(b.precision) === 0 && b.parts.pop() === 'drill_quiet_3', `6 scrap and 3 of those build it: ${JSON.stringify(b)}`);
+      b.scrap = 9;
       expect(!buildPart(c, 'drill_fast_1') && b.scrap === 9, 'a Tier 1 part is bought or found, never built');
       expect(fitPart(c, 'drill_quiet_2') && b.fitted.drill === 'drill_quiet_2' && !b.parts.length, 'fitted');
       expect(!fitPart(c, 'drill_fast_1'), 'a part you do not have');
@@ -42,11 +47,13 @@ export const cyberBenchScenarios: { name: string; run: (h: AgentHarness) => void
     name: 'cyber bench (#24): a damaged or newer save keeps what it can',
     run: () => {
       const fresh = createInitialCareerState(1), mend = (b: unknown) => mendCareer({ ...structuredClone(fresh), cleanCash: 777, bench: b } as never, fresh) as unknown as typeof fresh;
-      const odd = mend({ fitted: { drill: 'jam_long_1', jammer: 'nope' }, parts: ['drill_fast_1', 'nope'], scrap: -3, stock: 4 });
+      const odd = mend({ fitted: { drill: 'jam_long_1', jammer: 'nope' }, parts: ['drill_fast_1', 'nope'], scrap: -3, precision: -2, stock: 4 });
       const b = bench(odd);
-      expect(odd.cleanCash === 777 && !b.fitted.drill && !b.fitted.jammer && b.parts.join() === 'drill_fast_1' && b.scrap === 0 && !b.stock.sold.length, `mended: ${JSON.stringify(b)}`);
-      const good = { fitted: { drill: 'drill_fast_2' }, parts: ['jam_long_1'], scrap: 6, stock: { week: 2, sold: ['jam_long_1'] }, searched: { week: 2, ids: ['a'] } };
+      expect(odd.cleanCash === 777 && !b.fitted.drill && !b.fitted.jammer && b.parts.join() === 'drill_fast_1' && b.scrap === 0 && b.precision === 0 && !b.stock.sold.length, `mended: ${JSON.stringify(b)}`);
+      const good = { fitted: { drill: 'drill_fast_2' }, parts: ['jam_long_1'], scrap: 6, precision: 2, stock: { week: 2, sold: ['jam_long_1'] }, searched: { week: 2, ids: ['a'] } };
       expect(JSON.stringify(mend(good).bench) === JSON.stringify(good), `a sound one is left alone: ${JSON.stringify(mend(good).bench)}`);
+      const { precision: _, ...older } = good;
+      expect(bench(mend(older)).precision === 0 && bench(mend(older)).scrap === 6, 'a save from before Precision Parts');
       expect(bench(mend(undefined)).scrap === 0, 'a save from before the bench');
     },
   },
@@ -167,6 +174,12 @@ export const cyberBenchScenarios: { name: string; run: (h: AgentHarness) => void
       open();
       work('jam_long_2');
       expect(bench(c).fitted.jammer === 'jam_long_2', `a jammer in the locker will do: ${now()}`);
+      work('jam_long_3');
+      expect(hands.prompt()?.includes('needs 6 Scrap and 3 Precision Parts, you have 1 and 0'), `Tier 3 says what it takes: ${hands.prompt()}`);
+      Object.assign(bench(c), { scrap: 7, precision: 4 });
+      work('jam_long_3');
+      expect(bench(c).parts.includes('jam_long_3') && bench(c).scrap === 1 && bench(c).precision === 1, `built: ${now()}`);
+      for (const spot of Object.keys(SPOTS) as BenchSpot[]) move(spot);
       const at = now();
       h.press('drop');
       expect(!hands.bench && !c.placedHideoutItems.includes(it) && !sim.items.some((i) => i.kind === 'cyber_bench') && c.placeableInventory.some((i) => i.kind === 'cyber_bench') && now() === at, 'packed up, with everything kept');

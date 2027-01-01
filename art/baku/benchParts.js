@@ -1,4 +1,4 @@
-// The alarm jammer, the eight parts built and fitted at the Cyber Bench, and the scrap they are made from (#24).
+// The alarm jammer, the twelve parts built and fitted at the Cyber Bench, and the scrap they are made from (#24).
 // Rebuild: ba --session parts script --params '{"out":"<abs path>/src/assets/models/benchParts.glb"}' art/baku/benchParts.js
 // Every piece stands on y = 0 round the origin at its fitted size. render/benchParts.ts puts them on the tools.
 import { kit } from './kit.js';
@@ -6,6 +6,7 @@ await ba.session.reset({});
 const { box, turned, rod, path, finish } = kit({
   olive: 0x5d6a3f, dark: 0x2b2f36, black: 0x17191e, steel: 0x8f989f, bright: 0xd3dade, cream: 0xe9dec0, red: 0xd23a2c, yellow: 0xf0b429,
   felt: 0x7f8a4a, strap: 0x6b3f24, copper: 0xd9793a, brass: 0xc9a55a, oil: 0x2f5d50, glass: 0xffc04a, blue: 0x2f7fd0, teal: 0x2fb5a8, board: 0x2c7a45, gold: 0xf2c24a,
+  navy: 0x3f5f78, rubber: 0x23262b, maroon: 0x7c2f36, walnut: 0x7a4b2a, foam: 0x2f3338, lens: 0x7fe3d6,
 });
 const at = (g) => ({ b: (mat, ...a) => box(g, mat, ...a), t: (mat, axis, p, prof, n = 12) => turned(g, mat, axis, p, prof, n) });
 const can = (t, mat, x, z, r, h, y = 0) => {
@@ -101,6 +102,82 @@ const coil = (g, x, y, r, l) => {
   for (const x of [-0.045, 0.045]) for (const z of [-0.086, 0, 0.086]) can(t, 'teal', x, z, 0.039, 0.2, 0.03);
   for (const x of [-0.045, 0.045]) b('copper', 0.016, 0.008, 0.2, x, 0.25, 0);
   for (const x of [-0.088, 0.088]) b('steel', 0.008, 0.05, 0.27, x, 0.13, 0);
+}
+{ // Submarine Gearbox: the motor inside a riveted pressure hull on rubber feet, with a porthole at the back
+  const { b, t } = at('drill_quiet_3');
+  t('navy', 'x', [-0.27, 0.18, 0], [[0, 0.07], [0.03, 0.15], [0.09, 0.2], [0.45, 0.2], [0.51, 0.15], [0.54, 0.07]], 18);
+  for (const x of [-0.13, 0, 0.13]) t('rubber', 'x', [x - 0.0125, 0.18, 0], [[0, 0.212], [0.025, 0.212]], 18);
+  for (const x of [-0.065, 0.065]) for (let i = 0; i < 6; i++) {
+    const a = 0.5 + i * 0.42;
+    b('bright', 0.016, 0.016, 0.016, x, 0.18 + Math.sin(a) * 0.2, -Math.cos(a) * 0.2);
+  }
+  t('brass', 'z', [0, 0.2, -0.235], [[0, 0.075], [0.035, 0.075]], 16);
+  t('lens', 'z', [0, 0.2, -0.243], [[0, 0.052], [0.012, 0.052]], 16);
+  for (const a of [0, 1, 2, 3, 4, 5]) b('bright', 0.014, 0.014, 0.014, Math.cos(a * 1.047) * 0.064, 0.2 + Math.sin(a * 1.047) * 0.064, -0.238);
+}
+{ // Air Turbine: two chrome intakes with red rims and their fans showing, on a yoke
+  const { b, t } = at('drill_fast_3');
+  for (const x of [-0.27, 0.27]) {
+    t('bright', 'z', [x, 0.15, -0.23], [[0, 0.15], [0.05, 0.135], [0.16, 0.12], [0.34, 0.095], [0.44, 0.06]], 16);
+    t('red', 'z', [x, 0.15, -0.25], [[0, 0.158], [0.035, 0.158]], 16);
+    t('black', 'z', [x, 0.15, -0.254], [[0, 0.132], [0.01, 0.132]], 16);
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4;
+      rod('drill_fast_3', 'steel', [x + Math.cos(a) * 0.03, 0.15 + Math.sin(a) * 0.03, -0.262], [x + Math.cos(a + 0.35) * 0.122, 0.15 + Math.sin(a + 0.35) * 0.122, -0.258], 0.014, 0.022);
+    }
+    t('red', 'z', [x, 0.15, -0.295], [[0, 0.008], [0.03, 0.034], [0.04, 0.034]], 10);
+    for (const z of [-0.06, 0.04]) t('copper', 'z', [x, 0.15, z], [[0, 0.126], [0.022, 0.126]], 16);
+  }
+  b('steel', 0.52, 0.035, 0.1, 0, 0.012, 0, 0.008);
+  path('drill_fast_3', 'black', [[-0.2, 0.25, 0.05], [0, 0.34, 0.1], [0.2, 0.25, 0.05]], 0.028);
+}
+{ // Switchboard Tap: a piece of a telephone exchange, rows of jacks with cords plugged across, facing front
+  const { b, t } = at('jam_long_3');
+  b('walnut', 0.3, 0.05, 0.24, 0, 0.025, 0, 0.006);
+  b('walnut', 0.3, 0.36, 0.07, 0, 0.2, -0.07, 0.006);
+  b('dark', 0.26, 0.3, 0.02, 0, 0.21, -0.03);
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 5; c++) t((r * 5 + c) % 7 === 2 ? 'glass' : 'brass', 'z', [-0.1 + c * 0.05, 0.1 + r * 0.07, -0.022], [[0, 0.014], [0.012, 0.014]], 8);
+  for (const [mat, a, z] of [['red', [0.31, -0.1], [0.1, 0]], ['yellow', [0.24, 0.05], [0.17, -0.1]], ['cream', [0.31, 0.1], [0.1, 0.1]]]) {
+    for (const [y, q] of [a, z]) t(mat, 'z', [q, y, -0.02], [[0, 0.016], [0.05, 0.012]], 8);
+    path('jam_long_3', mat, [[a[1], a[0], 0.03], [(a[1] + z[1]) / 2, (a[0] + z[0]) / 2 - 0.05, 0.09], [z[1], z[0], 0.03]], 0.013);
+  }
+  for (const x of [-0.09, -0.03, 0.03, 0.09]) b('bright', 0.014, 0.035, 0.02, x, 0.065, 0.075, 0.004);
+  path('jam_long_3', 'black', [[-0.14, 0.1, -0.05], [-0.17, 0.14, -0.03], [-0.2, 0.15, 0]], 0.02);
+}
+{ // Hand Dynamo: a maroon generator with a big crank on its side, and three capacitors on its back
+  const { b, t } = at('jam_repeat_3');
+  b('black', 0.2, 0.025, 0.28, 0, 0.0125, 0, 0.006);
+  t('maroon', 'z', [0, 0.14, -0.11], [[0, 0.09], [0.02, 0.112], [0.2, 0.112], [0.22, 0.09]], 16);
+  for (const z of [-0.07, 0.05]) t('brass', 'z', [0, 0.14, z], [[0, 0.118], [0.018, 0.118]], 16);
+  t('steel', 'z', [0, 0.14, 0.11], [[0, 0.03], [0.05, 0.03]], 10);
+  rod('jam_repeat_3', 'bright', [0, 0.14, 0.15], [-0.09, 0.27, 0.15], 0.024, 0.024);
+  t('red', 'z', [-0.09, 0.27, 0.145], [[0, 0.024], [0.1, 0.03]], 10);
+  for (const z of [-0.07, 0, 0.07]) can(t, 'yellow', 0, z, 0.03, 0.09, 0.25);
+}
+{ // Precision Parts: a ball race and a brass gear
+  const { b, t } = at('precision');
+  t('brass', 'y', [-0.02, 0.008, 0], [[0, 0.05], [0.022, 0.05]], 14);
+  for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5; b('brass', 0.018, 0.022, 0.018, -0.02 + Math.cos(a) * 0.054, 0.019, Math.sin(a) * 0.054, 0, a); }
+  t('dark', 'y', [-0.02, 0.031, 0], [[0, 0.014], [0.002, 0.014]], 8);
+  t('bright', 'y', [0.035, 0.03, 0.025], [[0, 0.04], [0.02, 0.04]], 14);
+  t('dark', 'y', [0.035, 0.051, 0.025], [[0, 0.028], [0.002, 0.028]], 14);
+  t('bright', 'y', [0.035, 0.052, 0.025], [[0, 0.016], [0.004, 0.016]], 10);
+}
+{ // The case they come in: an open steel case, its parts bedded in foam. Its back is at -z.
+  const { b, t } = at('case');
+  b('steel', 0.46, 0.1, 0.3, 0, 0.05, 0, 0.012);
+  b('foam', 0.42, 0.01, 0.26, 0, 0.1, 0);
+  b('steel', 0.46, 0.3, 0.05, 0, 0.255, -0.165, 0.012);
+  b('teal', 0.41, 0.25, 0.01, 0, 0.255, -0.137);
+  b('cream', 0.28, 0.07, 0.006, 0, 0.29, -0.13);
+  b('red', 0.22, 0.014, 0.004, 0, 0.29, -0.1265);
+  for (const x of [-0.14, 0.14]) b('brass', 0.045, 0.045, 0.012, x, 0.075, 0.153, 0.004);
+  rod('case', 'black', [-0.06, 0.06, 0.17], [0.06, 0.06, 0.17], 0.022, 0.022);
+  for (const [x, z, r, mat] of [[-0.13, 0.03, 0.062, 'brass'], [0.01, -0.05, 0.05, 'bright'], [0.02, 0.07, 0.036, 'brass'], [0.14, 0.02, 0.055, 'bright']]) {
+    t(mat, 'y', [x, 0.1, z], [[0, r], [0.028, r]], 14);
+    t('dark', 'y', [x, 0.129, z], [[0, r * 0.62], [0.002, r * 0.62]], 12);
+    t(mat, 'y', [x, 0.131, z], [[0, r * 0.34], [0.012, r * 0.34]], 10);
+  }
 }
 { // Scrap Electronics: broken boards, chips and wire
   const { b, t } = at('scrap');

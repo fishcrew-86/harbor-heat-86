@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { drillSound } from '../audio/drillSound';
 import { drillRates } from '../data/benchParts';
 import { jamOn } from '../sim/jammer';
-import { JammerRig } from './benchParts';
+import { JammerRig, piece } from './benchParts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import bagUrl from '../../assets/models/jewelryBag.glb?url';
 import safeUrl from '../../assets/models/safe.glb?url';
@@ -78,8 +78,11 @@ export class StoreHeistFx {
   private safeDoor?: THREE.Object3D;
   private readonly loot: THREE.Mesh;
   private readonly drill = new DrillRig();
+  private readonly case = piece('case');
   private readonly jammer = new JammerRig();
   private held = false;
+  /** Where it stands, or last stood */
+  private jamAt: Vec3 = { x: 0, y: 0, z: 0 };
   private calls = 0;
   private warming = false;
   private readonly alarm: AlarmRig;
@@ -102,7 +105,9 @@ export class StoreHeistFx {
     this.alarm = new AlarmRig();
     this.drill.root.position.set(0, 0.15, 0.88); // its bit against the door, its back to you
     this.drill.root.rotation.y = Math.PI;
-    this.safe.add(prop(safeUrl, (m) => { this.safeDoor = m.getObjectByName('door'); const dial = m.getObjectByName('dial'); if (dial) this.safeDoor?.attach(dial); }), this.loot, this.drill.root);
+    this.case.position.z = 0.03;
+    this.case.scale.setScalar(0.72);
+    this.safe.add(prop(safeUrl, (m) => { this.safeDoor = m.getObjectByName('door'); const dial = m.getObjectByName('dial'); if (dial) this.safeDoor?.attach(dial); }), this.loot, this.case, this.drill.root);
     this.flying.frustumCulled = false;
     this.flying.count = 0;
     this.root.add(this.safe, this.alarm.root, this.flying, this.jammer.root);
@@ -128,7 +133,7 @@ export class StoreHeistFx {
 
   private facts() {
     const s = this.store.state;
-    return { visit: s.visit, broken: s.cases.map((c) => c.broken), small: s.cases.map((c) => c.small), tray: s.cases.map((c) => c.tray), open: s.safe.open, loot: s.safe.loot,
+    return { visit: s.visit, broken: s.cases.map((c) => c.broken), small: s.cases.map((c) => c.small), tray: s.cases.map((c) => c.tray), open: s.safe.open, loot: s.safe.loot, parts: Boolean(s.partsTaken), stage: this.store.stage as string, charged: s.alarm.charged ?? 0,
       drill: Boolean(s.drill), jammed: Boolean(s.drill?.jammed), bags: s.bags.length, tied: s.crew.filter((n) => n.pose === 'tied').length };
   }
 
@@ -171,6 +176,8 @@ export class StoreHeistFx {
     const ease = 1 - Math.exp(-dt * 4);
     if (this.safeDoor) this.safeDoor.rotation.y += ((s.safe.open ? -1.9 : 0) - this.safeDoor.rotation.y) * ease;
     this.loot.visible = s.safe.loot;
+    this.case.visible = !s.partsTaken;
+    this.case.position.y = s.safe.loot ? 0.3 : 0.155; // on the gold, or on the floor without it
     this.jammer.update(time, s.alarm.jam);
     this.drill.update(time, dt, s.drill, this.store.drillLeft);
 
@@ -201,9 +208,10 @@ export class StoreHeistFx {
       if (was.small[i] && !now.small[i]) play('gem_take', places.cases[i], 14);
       if (was.tray[i] && !now.tray[i]) play('gem_bag', places.cases[i], 16);
     });
+    if (now.parts && !was.parts) play('gem_take', places.safe, 16);
     if (was.loot && !now.loot) play('gem_bag', places.safe, 16);
     if (now.drill && !was.drill) play('gem_drill_fit', places.safe, 18);
-    if (now.jammed && !was.jammed) play('gem_drill_jam', places.safe, 45);
+    if (now.jammed && !was.jammed && !drillRates(s.drill?.part).quietJam) play('gem_drill_jam', places.safe, 45);
     if (now.open !== was.open) play(now.open ? 'gem_safe_open' : 'gem_safe_shut', places.safe, 28);
     if (now.tied > was.tied) play('gem_tie', this.store.state.crew.find((n) => n.pose === 'tied')!.pos, 10);
     // the running sounds are short takes that overlap, each as loud as it is from where you stand now
@@ -218,7 +226,9 @@ export class StoreHeistFx {
     }
     const jam = this.store.state.alarm.jam, holding = jamOn(this.store.state.alarm);
     if (jam && (!this.held && holding || jam.warm > 0 && !this.warming)) play('jam_on', jam.pos, 20);
-    if (jam && this.held && !holding) play('jam_off', jam.pos, 25);
+    if (jam && this.held && !holding) play(was.stage === 'alarm_delay' && now.stage === 'quiet' ? 'jam_wipe' : 'jam_off', jam.pos, 25);
+    if (now.charged > was.charged) play('jam_charge', this.jamAt, 15);
+    if (jam) this.jamAt = jam.pos;
     this.held = holding;
     this.warming = Boolean(jam && jam.warm > 0);
     // a call it blocked is heard all over its circle

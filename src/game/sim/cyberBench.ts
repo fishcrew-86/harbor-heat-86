@@ -1,4 +1,4 @@
-import { PART_IDS, PARTS, type BenchTool, type PartId } from '../data/benchParts';
+import { PARTS, type BenchTool, type PartId } from '../data/benchParts';
 import { UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import type { AgentState, CareerEconomyState, PlayerInput, Vec3 } from '../data/types';
 import { bench, buildPart, fitPart, takePart } from '../modes/bench';
@@ -14,7 +14,11 @@ export type BenchSpot = PartId | BenchTool;
 /** Places on the worktop in the bench's own space: x to its right as you face it, z towards you */
 export const SPOTS: Record<BenchSpot, { x: number; z: number }> = {
   drill: { x: -0.37, z: -0.03 }, jammer: { x: 0.33, z: -0.03 },
-  ...Object.fromEntries(PART_IDS.map((id, i) => [id, { x: (i - 3.5) * 0.17, z: 0.285 }])),
+  // two rows: each path's Tier 3 has a double place in front of its own two
+  ...Object.fromEntries((['drill_quiet', 'drill_fast', 'jam_long', 'jam_repeat'] as const).flatMap((path, i) => {
+    const x = (i - 1.5) * 0.34;
+    return [[`${path}_1`, { x: x - 0.085, z: 0.222 }], [`${path}_2`, { x: x + 0.085, z: 0.222 }], [`${path}_3`, { x, z: 0.347 }]];
+  })),
 } as Record<BenchSpot, { x: number; z: number }>;
 const isTool = (spot: BenchSpot): spot is BenchTool => spot === 'drill' || spot === 'jammer';
 
@@ -32,7 +36,7 @@ export interface OpenBench {
 type Job = { kind: 'fit' | 'take' | 'build'; verb: string; text: string } | { kind: null; text: string };
 
 const PX_PER_M = 520;
-const EDGE = { x: 0.68, near: 0.33, far: -0.12 };
+const EDGE = { x: 0.68, near: 0.38, far: -0.12 };
 
 export class BenchHands {
   bench: OpenBench | null = null;
@@ -79,13 +83,15 @@ export class BenchHands {
       if (!has(pick)) return { kind: null, text: `No ${label} here` };
       return part ? { kind: 'take', verb: `Take out the ${PARTS[part].label}`, text: `${label} with ${PARTS[part].label}` } : { kind: null, text: `${label}: nothing fitted` };
     }
-    const { tool, label, about, scrap: needs, price } = PARTS[pick];
+    const { tool, label, about, scrap: needs, precision = 0, price } = PARTS[pick], have = bench(career).precision;
     if (parts.includes(pick)) {
       return has(tool) ? { kind: 'fit', verb: `Fit the ${label}`, text: about } : { kind: null, text: `${label}: bring your ${UTILITY_TOOL_SHOP[tool].label} to fit it` };
     }
     if (fitted[tool] === pick) return { kind: null, text: `${label} is in your ${UTILITY_TOOL_SHOP[tool].label}` };
     if (needs === undefined) return { kind: null, text: `${label} · ${about} · on the laptop for $${price}, or in a dumpster` };
-    return scrap >= needs ? { kind: 'build', verb: `Build a ${label}`, text: `${needs} of your ${scrap} Scrap · ${about.slice(about.indexOf(':') + 2)}` } : { kind: null, text: `${label} · ${about} · needs ${needs} Scrap, you have ${scrap}` };
+    const cost = `${needs} of your ${scrap} Scrap${precision ? ` and ${precision} of your ${have} Precision Parts` : ''}`;
+    if (scrap >= needs && have >= precision) return { kind: 'build', verb: `Build ${/^[AEIOU]/.test(label) ? 'an' : 'a'} ${label}`, text: `${cost} · ${about.slice(about.indexOf(':') + 2)}` };
+    return { kind: null, text: precision ? `${label} · ${about} · needs ${needs} Scrap and ${precision} Precision Parts, you have ${scrap} and ${have}` : `${label} · ${about} · needs ${needs} Scrap, you have ${scrap}` };
   }
 
   prompt(): string | null {

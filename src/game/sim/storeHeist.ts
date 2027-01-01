@@ -1,9 +1,9 @@
 import { BOX_SPOTS, CASE_SIZE, GEM, GEM_ID, gemPlaces, type GemPlaces } from '../data/jewelryHeist';
-import { drillRates, partOf, type PartId } from '../data/benchParts';
+import { CASE_PARTS, drillRates, JAM_HEARD, partOf, type PartId } from '../data/benchParts';
 import type { CityConfig, Vec3 } from '../data/types';
 import { compareStores } from '../../../server/storeRank';
 import { createBigScoreHeist, stepHeistEngine, triggerHeistDetection } from './heistEngine';
-import { alarmWaits, applyJam, JOB_RANGE, jamOn, loseJammer, nearJammer, jammerAt, stepJam, type JamAct } from './jammer';
+import { alarmWaits, applyJam, JOB_RANGE, jamOn, loseJammer, nearJammer, jammerAt, stepJam, wipeWarning, type JamAct } from './jammer';
 import type { HeistJob, HostedHeist } from './robberyBase';
 import { member, StoreCrew, type CrewMember, type CrewWorld } from './storeCrew';
 import { boxLabel, openLid, snipWire, type AlarmWires } from './wirePanel';
@@ -25,6 +25,8 @@ export interface StoreState {
   box: number;
   cases: { broken: boolean; small: boolean; tray: boolean }[];
   safe: { open: boolean; loot: boolean; /** Seconds drilled */ drilled: number; /** Where the drill still jams */ jams: number[] };
+  /** The case of Precision Parts is gone from the safe */
+  partsTaken?: boolean;
   drill: { by: string; jammed: boolean; part?: PartId } | null;
   alarm: AlarmWires & { /** Seconds the bell has rung */ rung: number };
   /** Loose loot inside or in the alley */
@@ -42,12 +44,14 @@ export interface StoreState {
 }
 
 export type StoreGrant = { seq: number; to: string; value: number } & (
-  | { kind: 'cash' } | { kind: 'bag' } | { kind: 'hit'; from: Vec3 } | { kind: 'seen' } | { kind: 'jammer' | 'jammer_lost' }
+  | { kind: 'cash' } | { kind: 'bag' } | { kind: 'hit'; from: Vec3 } | { kind: 'seen' } | { kind: 'parts' | 'jammer' | 'jammer_lost' }
 );
 
 export type StoreAct =
   | { do: 'smash' | 'small' | 'tray'; i: number }
-  | { do: 'fix' | 'safe' | 'lid' }
+  | { do: 'fix' | 'lid' }
+  /** `i: 1`: the case of Precision Parts in it */
+  | { do: 'safe'; i?: number }
   /** `value`: the part in the drill (data/benchParts.ts) */
   | { do: 'fit'; value?: number }
   | JamAct
@@ -150,6 +154,7 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
       c.tray &&= o.tray;
     });
     to.safe.loot &&= other.safe.loot;
+    if (other.partsTaken) to.partsTaken = true;
     to.nextGrant = Math.max(to.nextGrant, other.nextGrant);
     this.state = to;
     return newer;
@@ -185,7 +190,7 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
     const s = this.state, safe = this.places!.safe;
     return [
       ...(s.drill ? [{ key: 'drill', pos: safe, sec: GEM.pullSec }] : []),
-      ...(s.safe.open && s.safe.loot ? [{ key: 'safe', pos: safe, sec: GEM.shutSec }] : []),
+      ...(s.safe.open && (s.safe.loot || !s.partsTaken) ? [{ key: 'safe', pos: safe, sec: GEM.shutSec }] : []),
       ...s.bags.filter((b) => this.holdsBag(b.pos)).map((b) => ({ key: `bag:${b.id}`, pos: b.pos, sec: GEM.seizeSec })),
     ];
   }
@@ -236,7 +241,7 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
     return Boolean(b && Math.hypot(p.x - (b.minX + b.maxX) / 2, p.z - (b.minZ + b.maxZ) / 2) < range);
   }
 
-  grant(to: string, g: { kind: 'cash' | 'bag' | 'seen' | 'jammer' | 'jammer_lost'; value: number } | { kind: 'hit'; value: number; from: Vec3 }): void {
+  grant(to: string, g: { kind: 'cash' | 'bag' | 'parts' | 'seen' | 'jammer' | 'jammer_lost'; value: number } | { kind: 'hit'; value: number; from: Vec3 }): void {
     const s = this.state;
     s.grants.push({ ...g, seq: s.nextGrant++, to } as StoreGrant);
     if (s.grants.length > KEEP_GRANTS) s.grants.shift();
@@ -296,6 +301,11 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
         s.drill.jammed = false;
         return true;
       case 'safe':
+        if (act.i === 1) {
+          if (!s.safe.open || s.partsTaken) return false;
+          this.grant(from, { kind: 'parts', value: CASE_PARTS.gem });
+          return s.partsTaken = true;
+        }
         if (!s.safe.open || !s.safe.loot) return false;
         s.safe.loot = false;
         this.grant(from, { kind: 'bag', value: GEM.safePay });
@@ -344,7 +354,9 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
     if (!this.places) return false;
     const s = this.state;
     this.players = world.players;
+    const held = jamOn(s.alarm);
     this.tick(dt);
+    if (held && !jamOn(s.alarm) && wipeWarning(s.alarm)) this.dirty = true;
     if (s.closed > 0) {
       if (s.closed <= 0.01) this.restock();
       else this.crew.step(dt, world); // officers still on their way out
@@ -353,8 +365,11 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
     const { drill, safe } = s;
     if (drill && !drill.jammed) {
       if (safe.jams.length && safe.drilled >= safe.jams[0]) {
-        safe.jams.shift();
+        const { quietJam, oneJam } = drillRates(drill.part);
+        if (oneJam) safe.jams = [];
+        else safe.jams.shift();
         drill.jammed = true;
+        if (!quietJam) this.crew.hear(this.places.safe, JAM_HEARD.gem);
         this.dirty = true;
       } else if (safe.drilled >= GEM.drillSec) {
         safe.open = true;
@@ -434,6 +449,7 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
     }, { x: CASE_SIZE.width / 2, z: CASE_SIZE.depth / 2 }));
     offer(places.safe, 1.8, () => {
       if (s.safe.open) {
+        if (!s.partsTaken && (me.handsFull || !s.safe.loot)) return masked({ key: 'parts', label: 'Take the Precision Parts', sec: 0, act: { do: 'safe', i: 1 } });
         if (!s.safe.loot) return null;
         return me.handsFull ? { key: 'full', label: 'Free your hands to take the diamonds', sec: 0 } : masked({ key: 'safe', label: 'Take the bag of diamonds', sec: 0, act: { do: 'safe' } });
       }

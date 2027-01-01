@@ -3,12 +3,12 @@
  * The order of PART_IDS is what goes over the wire: only ever add at the end.
  */
 export type BenchTool = 'drill' | 'jammer';
-export const PART_IDS = ['drill_quiet_1', 'drill_quiet_2', 'drill_fast_1', 'drill_fast_2', 'jam_long_1', 'jam_long_2', 'jam_repeat_1', 'jam_repeat_2'] as const;
+export const PART_IDS = ['drill_quiet_1', 'drill_quiet_2', 'drill_fast_1', 'drill_fast_2', 'jam_long_1', 'jam_long_2', 'jam_repeat_1', 'jam_repeat_2', 'drill_quiet_3', 'drill_fast_3', 'jam_long_3', 'jam_repeat_3'] as const;
 export type PartId = (typeof PART_IDS)[number];
 
-export interface DrillRates { /** Times as long as a stock drill */ time: number; /** Times as far off as a stock drill is heard */ heard: number }
-export interface JammerRates { holdSec: number; /** Before it starts working */ warmSec: number; /** Times it can be switched on in one job */ holds: number }
-interface PartInfo { tier: 1 | 2; label: string; /** What it does, on its card */ about: string; /** Tier 1 is sold on the laptop */ price?: number; /** Scrap Electronics to build it */ scrap?: number }
+export interface DrillRates { /** Times as long as a stock drill */ time: number; /** Times as far off as a stock drill is heard */ heard: number; /** Tier 3: nobody hears it jam */ quietJam?: true; /** Tier 3: once it has jammed, it never does again on that door */ oneJam?: true }
+export interface JammerRates { holdSec: number; /** Before it starts working */ warmSec: number; /** Times it can be switched on in one job */ holds: number; /** Tier 3: a warning that waits until the hold runs out is wiped */ wipes?: true; /** Tier 3: full again when it is picked up, once a job */ recharges?: true }
+interface PartInfo { tier: 1 | 2 | 3; label: string; /** What it does, on its card */ about: string; /** Tier 1 is sold on the laptop */ price?: number; /** Scrap Electronics to build it */ scrap?: number; /** and Precision Parts, for Tier 3 */ precision?: number }
 export type PartSpec = PartInfo & ({ tool: 'drill'; rates: DrillRates } | { tool: 'jammer'; rates: JammerRates });
 
 const STOCK_DRILL: DrillRates = { time: 1, heard: 1 };
@@ -25,7 +25,16 @@ export const PARTS: Record<PartId, PartSpec> = {
   jam_long_2: { tool: 'jammer', tier: 2, label: 'Car Battery Rig', about: 'Jammer: holds 60 s, takes 3 s to start', scrap: 4, rates: { holdSec: 60, warmSec: 3, holds: 1 } },
   jam_repeat_1: { tool: 'jammer', tier: 1, label: 'Split Capacitor', about: 'Jammer: holds 18 s, twice', price: 900, rates: { holdSec: 18, warmSec: 0, holds: 2 } },
   jam_repeat_2: { tool: 'jammer', tier: 2, label: 'Capacitor Bank', about: 'Jammer: holds 25 s, twice', scrap: 4, rates: { holdSec: 25, warmSec: 0, holds: 2 } },
+  drill_quiet_3: { tool: 'drill', tier: 3, label: 'Submarine Gearbox', about: 'Drill: near silent at full speed, and a jam makes no noise', scrap: 6, precision: 3, rates: { time: 1, heard: 0.2, quietJam: true } },
+  drill_fast_3: { tool: 'drill', tier: 3, label: 'Air Turbine', about: 'Drill: twice as fast, no louder, and never jams twice', scrap: 6, precision: 3, rates: { time: 0.5, heard: 1, oneJam: true } },
+  jam_long_3: { tool: 'jammer', tier: 3, label: 'Switchboard Tap', about: 'Jammer: holds 90 s, and wipes an alarm warning that waits until it runs out', scrap: 6, precision: 3, rates: { holdSec: 90, warmSec: 0, holds: 1, wipes: true } },
+  jam_repeat_3: { tool: 'jammer', tier: 3, label: 'Hand Dynamo', about: 'Jammer: holds 25 s, three times, and picking it up recharges it once', scrap: 6, precision: 3, rates: { holdSec: 25, warmSec: 0, holds: 3, recharges: true } },
 };
+
+/** Precision Parts in the case that lies with each place's main loot */
+export const CASE_PARTS = { casino: 3, lockup: 3, gem: 2 } as const;
+/** How far off the guards hear a drill jam (m) */
+export const JAM_HEARD = { vault: 18, gem: 12 } as const;
 
 /** What the town's dumpsters hold each week: the odds of scrap and how many pieces, and of a whole Tier 1 part */
 export const FINDS = {
