@@ -15,6 +15,7 @@ import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
 import * as THREE from 'three';
 import { wearServiceVest } from './serviceVest';
+import { poseBlinded, posePatching, wearVest } from './escapeKitFx';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { batchStaticMeshes } from './staticBatcher';
 import { isGun } from '../data/gunConfig';
@@ -542,6 +543,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   rig.head.rotation.x = 0;
   setMasked(rig, a.masked);
   wearServiceVest(rig, Boolean(a.serviceVest));
+  wearVest(rig, a.serviceVest ? undefined : a.vest);
   if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = true;
   if (rig.stance) rememberArms(rig);
 
@@ -625,6 +627,8 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   if (rig.stance) standEasy(rig, rig.stance, hands, speed < 0.2 && !a.maskUp, a.yaw, time, pose.breath);
   if (a.pickingLock && !bulkCarry) poseLockPick(rig, time);
   if (a.atWires && !bulkCarry) poseAtWires(rig, time);
+  if (a.patching && !bulkCarry) posePatching(rig, time);
+  if (a.blindSec) poseBlinded(rig, time);
   if (a.maskUp && !bulkCarry) poseMaskUp(rig, a.maskUp);
   if (a.swingSec) {
     // an elbow-high blow down onto a display case (#558)

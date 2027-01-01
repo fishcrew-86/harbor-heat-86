@@ -50,6 +50,7 @@ import {
 } from './render/entityMeshes';
 import { castShadows } from './render/interiorCuller';
 import { sitInCar } from './render/carCrew';
+import { EscapeKitFx } from './render/escapeKitFx';
 import { CABIN_RANGE } from './render/roadVehicles';
 import { createRemotePeerVisual, updateRemotePeerVisual, type RemotePeerVisual } from './render/remotePeerRig';
 import { dressForRole } from './render/policeUniform';
@@ -483,6 +484,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   scene.add(labFx.root);
   const heistFx = new StoreHeistFx(sim.robbery.store, sim.doors, playGameSfx);
   scene.add(heistFx.root);
+  const escapeKitFx = new EscapeKitFx(scene, playGameSfx);
   const towCables = new TowCables(sim.towing, playGameSfx);
   scene.add(towCables.root);
   const cctvFx = new CctvFx(sim.cameras, playGameSfx);
@@ -1511,6 +1513,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       const vis = peerMeshes.get(p.peerId);
       if (vis) walkers.push(peerWalker(p, vis.motion));
     }
+    escapeKitFx.update(sim.throws.list, sim.patching.now !== null, sim.elapsedSec, cameraRig.camera.position);
     footsteps.update(walkers, cameraRig.camera.position, playGameSfx);
 
     // Sync City Exit Bridge Status Light Gantries (Green = Open, Flashing Red = Blocked!)

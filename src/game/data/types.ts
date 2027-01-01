@@ -645,6 +645,9 @@ export interface VehicleState {
 export interface AgentState {
   /** Blinded by a flash for this much longer (s, #952) */
   blindSec?: number;
+  /** The vest they wear, and whether they are patching themselves up (#952) */
+  vest?: import('../sim/escapeKit').VestKind;
+  patching?: boolean;
   id: string;
   name: string;
   isLocal: boolean;

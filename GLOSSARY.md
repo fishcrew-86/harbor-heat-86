@@ -77,6 +77,10 @@ Finding six pieces of litter in the streets, in an orange vest, and putting the 
 A bag near the spot of a **Bust** with the goods the police took. Any player can take them back before its time runs out. It never holds cash.
 _Avoid_: Loot bag, evidence bag
 
+**Escape Kit**:
+What you carry in your pockets to get away with: a light or heavy vest, bandages, a medkit, smoke canisters and flashes. None of it gets you up once you are critically injured.
+_Avoid_: Consumables, armor plates, grenades
+
 **Police Stop**:
 Police searching a player who is not wearing a **Mask**. Finding **Illicit Goods** ends in a **Bust**.
 _Avoid_: Frisk, traffic stop, search (on its own)

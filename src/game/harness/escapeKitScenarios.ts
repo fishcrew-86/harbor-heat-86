@@ -168,7 +168,7 @@ export const escapeKitScenarios: { name: string; run: () => void }[] = [
       Object.assign(cop, officer(h, 13));
       expect(sees(h, cop), 'and sees again');
       const at = { ...cop.pos, x: cop.pos.x + 4 }, open = { colliders: [], vehicles: [], agents: [], ignoreAgentId: null };
-      const wall = { minX: cop.pos.x + 1.5, maxX: cop.pos.x + 2, minZ: cop.pos.z - 5, maxZ: cop.pos.z + 5, minY: cop.pos.y, maxY: cop.pos.y + 4 };
+      const wall = { id: 'wall', minX: cop.pos.x + 1.5, maxX: cop.pos.x + 2, minZ: cop.pos.z - 5, maxZ: cop.pos.z + 5, minY: cop.pos.y, maxY: cop.pos.y + 4 };
       expect(blindedBy(at, [cop], open).length === 1 && !blindedBy(at, [cop], { ...open, colliders: [wall] }).length, 'not through a wall');
     },
   },

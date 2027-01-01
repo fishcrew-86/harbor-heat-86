@@ -6,7 +6,8 @@ import type { SfxDef } from './sfxBank';
  */
 const FILES = import.meta.glob<string>([
   '../../assets/sounds/bench/*.ogg', '../../assets/sounds/heist/{gem_drill,gem_drill_fit,gem_drill_jam,gem_safe_shut}.ogg', '../../assets/sounds/guns/gun_belt_1.ogg',
-  '../../assets/sounds/steps/land_metal_{2,3}.ogg', '../../assets/sounds/cars/car_knock.ogg',
+  '../../assets/sounds/steps/land_metal_{2,3}.ogg', '../../assets/sounds/escape/*.ogg', '../../assets/sounds/canvas/rip.ogg',
+  '../../assets/sounds/guns/{gun_bolt_open_2,quiet_sidearm_2,shot_shotgun_1,shot_bolt_rifle_2}.ogg', '../../assets/sounds/cars/car_knock.ogg',
 ], { eager: true, query: '?url', import: 'default' });
 
 /** `steady`: always at the same pitch, for takes that overlap into one long sound */

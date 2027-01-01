@@ -1450,6 +1450,8 @@ export class GameSimulation {
       this.sandbox.pushEvent(`${KIT[used].label} used. (${Math.round(local.health)} HP)`, 'success');
       saveCareerToStorage(this.career);
     }
+    local.vest = this.kit.vest?.kind;
+    local.patching = this.patching.now !== null || undefined;
     for (const p of this.roomSync.peers.values()) this.throws.hear(p.peerId, p.thrown);
     const world = this.throws.list.length ? this.sightWorld() : null;
     for (const t of world ? this.throws.step(world, (x, z, y) => querySupportSurface(this.city, x, z, y + 0.5).y, dt) : []) {
