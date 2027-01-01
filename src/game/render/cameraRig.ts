@@ -243,8 +243,12 @@ export class CameraRig {
   /** Where a fishing line meets the water, or null */
   public waterPoint: THREE.Vector3 | null = null;
   public showingCatch = false;
-  /** On foot you look through your own eyes (#938). The view from behind is for fishing, where your body holds the rod and the catch. */
+  /** On foot you look through your own eyes (#938); nothing in the game asks for the view from behind any more */
   public behindOnFoot = false;
+  /** In first person, what the eyes go to by themselves: a hooked fish, or a catch held up */
+  public gaze: THREE.Vector3 | null = null;
+  private gazeK = 0;
+  private readonly gazeAt = new THREE.Vector3();
   /** Leaning over a table (#868) or close on a canvas being cut (#859), or null */
   public closeUp: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
   private catchK = 0;
@@ -1169,6 +1173,9 @@ export class CameraRig {
       const sinP = Math.sin(localAgent.pitch);
       targetPos.set(localAgent.pos.x, eyeY, localAgent.pos.z);
       targetLook.set(localAgent.pos.x + fwdX * cosP * 10, eyeY + sinP * 10, localAgent.pos.z + fwdZ * cosP * 10);
+      if (this.gaze) this.gazeAt.lerp(this.gaze, this.gazeK > 0.02 ? 1 - Math.exp(-7 * dt) : 1);
+      this.gazeK += ((this.gaze ? 1 : 0) - this.gazeK) * (1 - Math.exp(-6 * dt));
+      if (this.gazeK > 0.001) targetLook.lerp(this.scratch.copy(this.gazeAt).sub(targetPos).setLength(10).add(targetPos), this.gazeK);
       this.currentPos.copy(targetPos);
       this.currentLook.copy(targetLook);
       this.boomFrac = 1;

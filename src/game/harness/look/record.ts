@@ -690,7 +690,7 @@ async function knockdown(d: Driver, view: 'chase' | 'side' | 'low' | 'close' | '
 }
 
 /** Fishing (#556): each fish from bite to photo, answering every move the way a careful player would. View: behind, side or low. */
-async function fishing(d: Driver, view: 'behind' | 'side' | 'low', catches: string[]): Promise<string[]> {
+async function fishing(d: Driver, view: 'eyes' | 'side' | 'low', catches: string[]): Promise<string[]> {
   const log: string[] = [];
   const obs = async () => (await d.run({ cmd: 'observe' })).obs!;
   if ((await obs()).vehicle) await d.run({ cmd: 'press', button: 'enter_exit' });
@@ -698,7 +698,7 @@ async function fishing(d: Driver, view: 'behind' | 'side' | 'low', catches: stri
   await d.run({ cmd: 'cheat', teleport: { x: spot.x, z: spot.z, y: spot.y, yaw: 0 }, giveTool: 'rod' });
   await d.run({ cmd: 'press', button: 'slot_2' });
   const y = spot.y + 1.5;
-  if (view !== 'behind') await d.freeCam(view === 'side' ? [spot.x - 7, y + 0.6, spot.z + 3, spot.x, y - 0.4, spot.z + 3] : [spot.x - 1.6, y - 1.1, spot.z - 2.6, spot.x + 0.2, y, spot.z + 3]);
+  if (view !== 'eyes') await d.freeCam(view === 'side' ? [spot.x - 7, y + 0.6, spot.z + 3, spot.x, y - 0.4, spot.z + 3] : [spot.x - 1.6, y - 1.1, spot.z - 2.6, spot.x + 0.2, y, spot.z + 3]);
   await d.wait(0.6);
   for (const fish of catches) {
     await d.caption(`Fishing: ${fish.split(':')[0]}`);
@@ -1595,7 +1595,7 @@ async function smoke(d: Driver): Promise<string[]> {
 const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { crates, critical, heat, raid, friendcops, camera, curfew, smoke, freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews, night_checkpoint: nightCheckpoint,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
   ...Object.fromEntries((['chase', 'side', 'low', 'close', 'overview'] as const).map((v) => [`knockdown-${v}`, (d: Driver) => knockdown(d, v)])),
-  fishing: (d) => fishing(d, 'behind', ['bass:20', 'catfish:24', 'butterfly:0.8']), 'fishing-side': (d) => fishing(d, 'side', ['bass:14']), 'fishing-low': (d) => fishing(d, 'low', ['catfish:16']),
+  fishing: (d) => fishing(d, 'eyes', ['bass:20', 'catfish:24', 'butterfly:0.8']), 'fishing-side': (d) => fishing(d, 'side', ['bass:14']), 'fishing-low': (d) => fishing(d, 'low', ['catfish:16']),
   maskup, fpsgun, ...Object.fromEntries(['sidearm', 'smg', 'shotgun', 'bolt_rifle', 'machine_gun', 'indoors'].map((g) => [`fpsgun-${g}`, (d: Driver) => fpsgun(d, g)])), ...Object.fromEntries(['front', 'first', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
 
 async function main(): Promise<void> {

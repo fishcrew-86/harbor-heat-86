@@ -1343,7 +1343,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         rig.rightArm.rotation.x = -0.6;
       }
       if (a.isLocal) limpRigs.after(rig, limp, a.pos, poses.alpha, dt || Math.min(0.25, Math.max(0, sim.elapsedSec - lastRenderSimSec)));
-      if (a.isLocal) fishingRig.sync(rig, sim.fishing, dt || Math.min(0.25, Math.max(0, sim.elapsedSec - lastRenderSimSec)));
+      if (a.isLocal) fishingRig.sync(rig, sim.fishing, dt || Math.min(0.25, Math.max(0, sim.elapsedSec - lastRenderSimSec)),
+        cameraRig.hidesLocalBody ? { pos: drawn.pos, yaw: drawn.yaw, bay: snap.career.bayIndex } : null);
       // In the loading shot, once the load is in, the player steps out of the picture so the hold reads clearly.
       if (a.isLocal && cameraRig.isTrunkShot && !held) rig.root.visible = false;
       // the driver shows at the wheel, or at an open boat's helm (#233)
@@ -1620,9 +1621,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const updateCameraFocus = (dt: number) => {
     const wp = sim.career.pinnedWaypoint;
     cameraRig.focusPoint = wp ? camFocus.set(wp.x, 0, wp.z) : null;
-    cameraRig.waterPoint = fishingRig.watch;
-    cameraRig.showingCatch = fishingRig.showing;
-    cameraRig.behindOnFoot = fishingRig.watch !== null || fishingRig.showing;
+    cameraRig.gaze = fishingRig.gaze;
     const table = rouletteRig.sync({ career: sim.career, peers: sim.roomSync.peers, me: sim.getLocalAgent(), simSec: sim.elapsedSec, camera: cameraRig.camera, dt });
     canvasPractice?.sync(sim.getLocalAgent(), dt);
     cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt) ?? table ?? wireRig.sync(cameraRig.camera, dt, sim.getLocalAgent().utilityBelt.cutters) ?? benchRig.sync(cameraRig.camera, dt, sim.benchNear, sim.career);

@@ -51,7 +51,7 @@ function poleMiss(lens: THREE.Vector3, body: { x: number; z: number }, pole: Thi
 
 export const cameraFramingScenarios: CameraFramingScenario[] = [
   {
-    name: 'camera (#938): on foot you look through your own eyes, in or out of doors, whatever view you drive with, and fishing is seen from behind',
+    name: 'camera (#938): on foot you look through your own eyes, in or out of doors, whatever view you drive with, and your eyes follow a hooked fish',
     run: (h) => {
       const rig = new CameraRig(16 / 9), me = walker(h, 0), base = h.sim.vehicles[0];
       rig.setCollisionWorld(openWorld());
@@ -70,10 +70,13 @@ export const cameraFramingScenarios: CameraFramingScenario[] = [
         expect(view === 'chase' ? back > 4 && !rig.hidesLocalBody : back < 2, `driving in the ${view} view, the lens is ${back.toFixed(1)} m off`);
         atEyes(`getting out of a car driven in the ${view} view`);
       }
-      rig.behindOnFoot = true;
+      const dir = new THREE.Vector3(), fish = new THREE.Vector3(me.pos.x + 6, 0, me.pos.z + 8), off = (to: THREE.Vector3) => rig.camera.getWorldDirection(dir).angleTo(to.clone().sub(rig.camera.position));
+      rig.gaze = fish;
       settle(h, rig, me);
-      expect(rig.camera.position.z < -2 && !rig.hidesLocalBody, `fishing, the lens is at z ${rig.camera.position.z.toFixed(1)}`);
-      rig.behindOnFoot = false;
+      expect(off(fish) < 0.02 && rig.hidesLocalBody, `the eyes are ${off(fish).toFixed(2)} rad off the fish`);
+      rig.gaze = null;
+      settle(h, rig, me);
+      expect(off(new THREE.Vector3(me.pos.x, rig.camera.position.y, me.pos.z + 10)) < 0.02, 'with the rod away, you look where you were looking');
       atEyes('once the rod is away');
     },
   },

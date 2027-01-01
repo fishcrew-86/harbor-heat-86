@@ -510,15 +510,8 @@ export class FpsGun {
     void crewArmParts(bay).then(
       (parts) => {
         if (this.armsBay !== bay) return;
-        const fill = (arm: THREE.Group, upper: THREE.BufferGeometry, fore: THREE.BufferGeometry, hand: THREE.BufferGeometry) => {
-          const { elbow, wrist } = arm.userData as { elbow: THREE.Group; wrist: THREE.Group };
-          for (const joint of [arm, elbow, wrist]) for (const o of joint.children.filter((c) => (c as THREE.Mesh).isMesh)) joint.remove(o);
-          arm.add(new THREE.Mesh(upper, crewClothMaterial()));
-          elbow.add(new THREE.Mesh(fore, crewClothMaterial()));
-          wrist.add(new THREE.Mesh(hand, crewClothMaterial()));
-        };
-        fill(this.arms.right, parts.upper_arm_r, parts.forearm_r, parts.hand_r);
-        fill(this.arms.left, parts.upper_arm_l, parts.forearm_l, parts.hand_l);
+        dressArm(this.arms.right, parts.upper_arm_r, parts.forearm_r, parts.hand_r);
+        dressArm(this.arms.left, parts.upper_arm_l, parts.forearm_l, parts.hand_l);
         const c = parts.hand_r.getAttribute('color');
         this.pistolHands?.root.removeFromParent();
         this.pistolHands = makePistolHands(new THREE.Color().fromBufferAttribute(c as THREE.BufferAttribute, Math.floor(c.count / 2)), crewSkinMaterial());
@@ -540,6 +533,15 @@ export class FpsGun {
       mesh.frustumCulled = false;
       mesh.renderOrder = mesh === this.flash ? 11 : 10;
     });
+  }
+}
+
+/** Swaps an arm's stand-in pieces for a crew member's own */
+export function dressArm(arm: THREE.Group, upper: THREE.BufferGeometry, fore: THREE.BufferGeometry, hand: THREE.BufferGeometry): void {
+  const { elbow, wrist } = arm.userData as { elbow: THREE.Group; wrist: THREE.Group };
+  for (const [joint, piece] of [[arm, upper], [elbow, fore], [wrist, hand]] as const) {
+    for (const o of joint.children.filter((c) => (c as THREE.Mesh).isMesh)) joint.remove(o);
+    joint.add(new THREE.Mesh(piece, crewClothMaterial()));
   }
 }
 
