@@ -9,6 +9,8 @@ export interface BenchSave {
   parts: PartId[];
   /** Scrap Electronics */
   scrap: number;
+  /** Precision Parts, from heists */
+  precision: number;
   /** Parts bought on the laptop this town week */
   stock: { week: number; sold: PartId[] };
   /** Dumpsters searched this town week */
@@ -16,7 +18,7 @@ export interface BenchSave {
 }
 type Career = Pick<CareerEconomyState, 'bench'>;
 
-export const newBench = (): BenchSave => ({ fitted: {}, parts: [], scrap: 0, stock: { week: 0, sold: [] }, searched: { week: 0, ids: [] } });
+export const newBench = (): BenchSave => ({ fitted: {}, parts: [], scrap: 0, precision: 0, stock: { week: 0, sold: [] }, searched: { week: 0, ids: [] } });
 export const bench = (c: Career): BenchSave => (c.bench ??= newBench());
 /** Counts weeks of the town's own days, which are the same for everyone */
 export const townWeek = (day: number): number => Math.floor((Math.max(1, day) - 1) / WEEK_DAYS);
@@ -45,9 +47,10 @@ export function losePart(c: Career, tool: BenchTool): PartId | null {
 }
 
 export function buildPart(c: Career, id: PartId): boolean {
-  const b = bench(c), { scrap } = PARTS[id];
-  if (scrap === undefined || b.scrap < scrap) return false;
+  const b = bench(c), { scrap, precision = 0 } = PARTS[id];
+  if (scrap === undefined || b.scrap < scrap || b.precision < precision) return false;
   b.scrap -= scrap;
+  b.precision -= precision;
   b.parts.push(id);
   return true;
 }
@@ -75,6 +78,7 @@ export function mendBench(raw: unknown): BenchSave {
   if (Array.isArray(v.parts)) out.parts = v.parts.filter(isPart);
   const whole = (n: unknown) => (Number.isInteger(n) && (n as number) > 0 ? n as number : 0);
   out.scrap = Math.min(whole(v.scrap), 1e6);
+  out.precision = Math.min(whole(v.precision), 1e6);
   const stock = (v.stock ?? {}) as { week?: unknown; sold?: unknown }, searched = (v.searched ?? {}) as { week?: unknown; ids?: unknown };
   out.stock = { week: whole(stock.week), sold: Array.isArray(stock.sold) ? stock.sold.filter(isPart) : [] };
   out.searched = { week: whole(searched.week), ids: Array.isArray(searched.ids) ? searched.ids.filter((id): id is string => typeof id === 'string') : [] };

@@ -1,4 +1,4 @@
-// The Cyber Bench (#24): a clear worktop with a mat for two tools and a tray with a place for each of eight parts.
+// The Cyber Bench (#24): a clear worktop with a mat for two tools and a tray with two rows of places, one for each part.
 // Rebuild: ba --session bench script --params '{"out":"<abs path>/src/assets/models/cyberBench.glb"}' art/baku/cyberBench.js
 // The worktop is at y = 0.905. render/cyberBenchRig.ts lays the tools and parts out on it by SPOTS in sim/cyberBench.ts.
 import { kit } from './kit.js';
@@ -53,17 +53,20 @@ for (const x of [.6,.68]) rod('frame','red',[1.28-x,1.38,-.35],[.64,1.24,-.35],.
 // Mat for the tools, and the parts tray along the front edge.
 b('screen',1.4,.012,.38,0,.911,-.035);
 b('mint',1.4,.004,.008,0,.919,.148);
-b('dark',1.4,.012,.19,0,.911,.285);
-for (const z of [.19,.38]) b('metal',1.4,.035,.012,0,.922,z);
-for (let i=0;i<9;i++) b('metal',.01,.035,.19,-.68+i*.17,.922,.285);
+b('dark',1.4,.012,.25,0,.911,.285);
+for (const z of [.16,.285,.41]) b('metal',1.4,.03,.01,0,.92,z);
+for (let i=0;i<9;i++) b('metal',.01,.03,.125,-.68+i*.17,.92,.2225);
+for (let i=0;i<5;i++) b('metal',.01,.03,.125,-.68+i*.34,.92,.3475);
 // Soldering iron in its stand.
 b('dark',.14,.05,.15,.8,.93,-.16,.011);
 rod('frame','orange',[.78,1.0,-.16],[.85,1.17,-.16],.035,.035);
 rod('frame','metal',[.78,1.0,-.16],[.74,.935,-.16],.014,.014);
-// Scrap bin, and a jar of screws at the other end.
-b('teal',.15,.012,.2,.805,.912,.27);
-for (const x of [.733,.877]) b('teal',.01,.09,.2,x,.95,.27);
-for (const z of [.175,.365]) b('teal',.15,.09,.01,.805,.95,z);
-disc('gold','y',-.8,.94,.25,.05,.07);
-disc('black','y',-.8,.985,.25,.054,.02);
+// Scrap bin on the right, one for Precision Parts on the left, and a jar of screws behind that.
+for (const [side,mat] of [[1,'teal'],[-1,'blue']]) {
+  b(mat,.15,.012,.2,side*.805,.912,.27);
+  for (const x of [.733,.877]) b(mat,.01,.09,.2,side*x,.95,.27);
+  for (const z of [.175,.365]) b(mat,.15,.09,.01,side*.805,.95,z);
+}
+disc('gold','y',-.8,.94,.05,.05,.07);
+disc('black','y',-.8,.985,.05,.054,.02);
 await ba.asset.export(await finish(params.out));

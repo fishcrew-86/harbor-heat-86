@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { drillTone, type DrillVoice } from '../audio/drillSound';
+import { drillRates } from '../data/benchParts';
 import { drillHeard } from '../sim/drillPush';
 import { jamOn } from '../sim/jammer';
-import { JammerRig } from './benchParts';
+import { JammerRig, piece } from './benchParts';
 import { GATE_X, VAULT_BARS } from '../data/casino';
 import { BLAST_DOOR, DRILL, VAULT, type DoorId } from '../data/vaultHeist';
 import type { AgentState, Vec3 } from '../data/types';
@@ -115,8 +116,11 @@ export class VaultHeistFx {
   private readonly chain = new THREE.Group();
   private readonly grille = new THREE.Group();
   private readonly drill = new DrillRig();
+  private readonly case = piece('case');
   private readonly jammer = new JammerRig();
   private held = false;
+  /** Where it stands, or last stood */
+  private jamAt: Vec3 = { x: 0, y: 0, z: 0 };
   private calls = 0;
   private warming = false;
   private readonly shelf: THREE.Group[];
@@ -138,7 +142,7 @@ export class VaultHeistFx {
     this.shelf = def.loot.map((_, i) => this.bagModel(i));
     // the wall's painted stripe stands proud of it, so the box sits on a plate of its own
     this.alarm.root.add(mesh(block(DARK, 0.42, 0.56, 0.05, 0, 0, -0.025)));
-    this.root.add(this.keys, this.alarm.root, this.breaker.root, this.chain, this.grille, this.drill.root, this.jammer.root, this.lamp, ...this.shelf);
+    this.root.add(this.keys, this.alarm.root, this.breaker.root, this.chain, this.grille, this.drill.root, this.jammer.root, this.case, this.lamp, ...this.shelf);
     if (places && gate) {
       if (vaultDoor) {
         const { x, z } = vaultDoor.def, y = vaultDoor.def.baseY;
@@ -229,7 +233,7 @@ export class VaultHeistFx {
 
   private facts() {
     const s = this.job.state;
-    return { visit: s.visit, key: s.key, chain: s.chainOff, open: s.gate.open, way: s.outer?.way, slammed: s.outer ? s.outer.slam !== null : false, pulling: s.outer ? s.outer.release !== null : false, raided: Boolean(s.outer?.raided), taken: s.taken.filter(Boolean).length, bags: s.bags.length, drill: Boolean(s.drill), jammed: Boolean(s.drill?.jammed),
+    return { visit: s.visit, key: s.key, chain: s.chainOff, open: s.gate.open, way: s.outer?.way, slammed: s.outer ? s.outer.slam !== null : false, pulling: s.outer ? s.outer.release !== null : false, raided: Boolean(s.outer?.raided), taken: s.taken.filter(Boolean).length, parts: Boolean(s.partsTaken), stage: this.job.store.stage as string, charged: s.alarm.charged ?? 0, bags: s.bags.length, drill: Boolean(s.drill), jammed: Boolean(s.drill?.jammed),
       tied: s.crew.filter((n) => n.pose === 'tied').length };
   }
 
@@ -289,6 +293,10 @@ export class VaultHeistFx {
       g.position.set(at.x, at.y, at.z);
       g.rotation.y = at.yaw;
     });
+    const { caseShelf } = store;
+    this.case.visible = !s.partsTaken && !shut;
+    this.case.position.set(caseShelf.x, caseShelf.y, caseShelf.z);
+    this.case.rotation.y = caseShelf.yaw;
     for (const [id, g] of this.loose) if (!s.bags.some((b) => b.id === id)) { this.root.remove(g); this.loose.delete(id); }
     for (const b of s.bags) {
       let g = this.loose.get(b.id);
@@ -315,9 +323,10 @@ export class VaultHeistFx {
     if (!was || was.visit !== now.visit) return; // joined or restocked: nothing just happened
     if (now.key && !was.key) play('gem_take', s.crew.find((n) => n.id === s.plan.keeper)?.pos ?? lock, 14);
     if (now.chain && !was.chain) play('gem_snip', places.chains[s.plan.chained], 18);
+    if (now.parts && !was.parts) play('gem_take', store.caseShelf, 18);
     if (now.taken > was.taken || now.bags < was.bags && now.open) play('gem_bag', lock, 22);
     if (now.drill && !was.drill) play('gem_drill_fit', drill, 18);
-    if (now.jammed && !was.jammed) play('gem_drill_jam', drill, 45);
+    if (now.jammed && !was.jammed && !drillRates(s.drill?.part).quietJam) play('gem_drill_jam', drill, 45);
     if (now.open !== was.open) play(now.open ? 'gem_safe_open' : 'gem_safe_shut', lock, 32);
     if (now.slammed && !was.slammed) { // steel on steel, through the whole building
       play('gem_safe_shut', outer, 120, 1.6);
@@ -338,7 +347,9 @@ export class VaultHeistFx {
     this.drillVoice(running && drillTone(running), running ? 0.8 * Math.max(0, 1 - far(drill) / (40 * drillHeard(running))) ** 2 : 0);
     const jam = s.alarm.jam, holding = jamOn(s.alarm);
     if (jam && (!this.held && holding || jam.warm > 0 && !this.warming)) play('jam_on', jam.pos, 20);
-    if (jam && this.held && !holding) play('jam_off', jam.pos, 25);
+    if (jam && this.held && !holding) play(was.stage === 'alarm_delay' && now.stage === 'quiet' ? 'jam_wipe' : 'jam_off', jam.pos, 25);
+    if (now.charged > was.charged) play('jam_charge', this.jamAt, 15);
+    if (jam) this.jamAt = jam.pos;
     this.held = holding;
     this.warming = Boolean(jam && jam.warm > 0);
     // a call it blocked is heard all over its circle

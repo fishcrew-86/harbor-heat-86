@@ -56,12 +56,14 @@ Stock today: outer door 50 s, heard from 14 m; bar door 75 s, heard from 9 m. It
 
 | Tier | Quiet path | Fast path |
 |---|---|---|
-| 1 | A bit quieter, noticeably slower | A bit faster, noticeably louder |
-| 2 | Much quieter, slightly slower | Much faster, slightly louder |
-| 3 | Near silent at normal speed. **A jam makes no noise** | Very fast at normal noise. **Never jams twice** |
+| 1 | A bit quieter, noticeably slower | A bit faster, noticeably louder, takes a harder push |
+| 2 | Much quieter, slightly slower | Much faster, slightly louder, takes a much harder push |
+| 3 | Near silent at normal speed. **A jam makes no noise** | Very fast at normal noise. **Keeps its pushed speed when you let go** |
 
-- **Tier 4, Remote Rig:** watch, pause and unjam the drill from your phone, so you can stop it while a guard walks past. *Catch:* it drills slower.
-- **Tier 4, Thermal Lance:** hold it and burn through yourself. No jams, little noise. *Catch:* you can't leave it, guards can see the glow, and it uses fuel. Thermite (ADR-037) stays the fast, loud, leave-it-burning way through the bar door; the lance is slower and quiet, and works on both doors.
+A jam screeches: on any other drill it brings the guards nearby to look (Noah, 2027-01-01).
+
+- **Tier 4, Remote Rig:** watch, pause, unjam and push the drill from your phone, so you can stop it while a guard walks past and run its heat gauge from anywhere in the building. *Catch:* it drills slower, and the phone fills your hands, so no gun while you use it.
+- **Tier 4, Wall Corer:** drills through a marked weak wall, so you make your own way in, past the vault's outer door. *Catch:* very loud, one wall per building, and guards can find the hole. Each building needs its wall placed. It replaces the Thermal Lance, which pushing the drill (#798) made pointless.
 
 ### Alarm jammer
 
@@ -69,10 +71,10 @@ Stock today: outer door 50 s, heard from 14 m; bar door 75 s, heard from 9 m. It
 |---|---|---|
 | 1 | Holds longer, slow to start | Two short holds |
 | 2 | Holds much longer, starts sooner | Two medium holds |
-| 3 | Longest hold, starts at once. **Guards in the building don't hear the alarm while it holds** | Three medium holds. **Recharges once if you pick it up** |
+| 3 | Longest hold, starts at once. **A warning it sits out to the end is wiped: the alarm is quiet again** | Three medium holds. **Recharges once if you pick it up** |
 
 - **Tier 4, Feedback Squeal:** set off a shriek through every guard radio in the circle. Guards hold their ears for a few seconds while you run past or tie them up. *Catch:* it's loud, they know someone is there, and that use doesn't hold the alarm or block calls.
-- **Tier 4, Dead Box:** leave it on the alarm box beforehand and the first alarm never rings. *Catch:* you have to reach the box unseen, it swallows one alarm only, and it burns out. Cutting the wires (#888) still kills the alarm for good.
+- **Tier 4, Sleeper:** leave the jammer anywhere in range and it sleeps. The first alarm or police call in its circle wakes it, and that one is wiped. *Catch:* it works once, then the part burns out, and you can't switch it on yourself. It replaces the Dead Box: whoever reaches the alarm box can cut its wires (#888), which kills the alarm for good.
 
 ## Getting parts
 
@@ -88,7 +90,7 @@ Tier 1 parts are ready-made. Tiers 2 to 4 are built at the bench from three mate
 | Material | Found | Comes back |
 |---|---|---|
 | **Scrap Electronics** | Dumpsters behind shops, likelier behind electronics shops | Once every game week (7 town days, 42 real minutes) |
-| **Precision Parts** | Inside heists | When the heist reopens, 10 real minutes today |
+| **Precision Parts** | With the main loot: a case in the casino's vault, the precinct's evidence cage and the Gem Exchange's safe | When the heist reopens, 10 real minutes today |
 | **Rare Core** | Hidden in hard-to-reach places around the map | Once every game week |
 | | The toughest heists, now and then | When the heist reopens |
 
@@ -135,3 +137,12 @@ The bench earns no money itself. That is a deliberate exception to "every hustle
 - Blind review of the bench and the modified tools, with sound previews for the quiet and loud drills.
 
 **Playtest signal:** before a second casino job, players change their setup because of what happened on the first. **What would challenge it:** everyone settles on one part and never swaps, or nobody can tell which part is fitted from the sound.
+
+## Parts and pushing the drill (#798, decided 2027-01-01)
+
+Pushing gives speed by hand, so the two drill lines split by play style:
+
+- **Fast parts are for pushing.** They keep their speeds and take more heat before it can seize them: 35% stock, 50% Hot-Wound Motor, 65% Twin-Coil Motor and Air Turbine.
+- **The Air Turbine's extra is that it keeps its heat.** Push it to a speed, let go, and it stays there. Left too hot, it seizes with nobody near it. This replaces "jams at most once", which made pushing flat out free.
+- **Quiet parts are for leaving it alone.** They stay quiet when pushed: that is the reward for building one.
+- A drill that seizes from being pushed is heard like any other jam, except in a Submarine Gearbox.

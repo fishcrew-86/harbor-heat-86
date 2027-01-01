@@ -1,5 +1,5 @@
 import { breakerLocked } from './breaker';
-import { OVERDRIVE } from './drillPush';
+import { strain } from './drillPush';
 import { GEM, GEM_ID } from '../data/jewelryHeist';
 import type { AgentState, Vec3 } from '../data/types';
 import { saveCareerToStorage } from '../modes/economy';
@@ -55,7 +55,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
   /** What a reload must not undo: loot taken, doors shut, bags about */
   private stamp(): string {
     const s = this.state;
-    return JSON.stringify([s.epoch, s.visit, s.cases, s.safe.open, s.safe.loot, s.drill && [s.drill.by, s.drill.jammed], s.breaker, s.alarm.jam?.by, s.alarm.jams, s.alarm.cut, s.alarm.lid, s.alarm.snips, s.alarm.wrong, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
+    return JSON.stringify([s.epoch, s.visit, s.cases, s.safe.open, s.safe.loot, s.partsTaken, s.drill && [s.drill.by, s.drill.jammed], s.breaker, s.alarm.jam?.by, s.alarm.jams, s.alarm.cut, s.alarm.lid, s.alarm.snips, s.alarm.wrong, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
   }
 
   /** Saves the robbery with the career on every such change, and now and then for its clocks */
@@ -172,7 +172,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
     for (const g of [...this.state.grants]) {
       if (g.seq <= this.lastGrant) continue;
       this.lastGrant = g.seq;
-      if (g.to !== id || this.takeJammer(me, g)) continue;
+      if (g.to !== id || this.takeJammer(me, g) || this.takeParts(g)) continue;
       if (g.kind === 'cash' || g.kind === 'bag') this.took = true;
       if (g.kind === 'cash') {
         c.dirtyCash += g.value;
@@ -224,10 +224,11 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
     else if (now.stage !== was.stage && now.stage === 'alarm_delay') this.w.say(`ALARM WARNING · ${Math.ceil(this.state.alarm.run.alarmGraceSec)} s until the police are called`, 'alert');
     if (now.stage !== was.stage && now.stage === 'loud') this.w.say('ALARM! The police are on their way.', 'alert');
     if (now.cut && !was.cut) this.w.say('Alarm wires cut. No call will go out.', 'success');
+    if (was.stage === 'alarm_delay' && now.stage === 'quiet' && !now.cut && !now.closed) this.w.say('The jammer wiped the warning. Nobody was called.', 'success');
     if (now.jam > was.jam) this.w.say(`Alarm Jammer: ${this.state.alarm.jam?.warm ? `starts in ${Math.ceil(this.state.alarm.jam.warm)} s, then ` : ''}no call gets out for ${Math.ceil(this.state.alarm.jam?.on ?? 0)} s`, 'gold');
     if (now.dead > was.dead) this.w.say('Somebody tried to call the police. The line was dead.', 'success');
     if (was.jamming && !now.jamming) this.w.say('The Alarm Jammer has stopped. Pick it up before you go.', 'alert');
-    if (now.drillJam && !was.drillJam) this.w.say((this.state.drill?.heat ?? 0) > OVERDRIVE.safe ? 'Pushed too hard: the drill has jammed!' : 'The drill has jammed!', 'alert');
+    if (now.drillJam && !was.drillJam) this.w.say(strain(this.state.drill?.heat ?? 0, this.state.drill?.part) > 0 ? 'Pushed too hard: the drill has jammed!' : 'The drill has jammed!', 'alert');
     if (now.breakerOff && !was.breakerOff) this.w.say(now.guards ? 'The breaker is off. The nearest guard is going to look.' : 'The breaker is off, but there is no guard left to come.', now.guards ? 'success' : 'info');
     if (was.breakerOff && !now.breakerOff) this.w.say(breakerLocked(this.state.breaker) ? 'The guard put the power back on and locked the box.' : 'The guard put the power back on.', 'info');
     if (now.safe && !was.safe) this.w.say('The safe is open.', 'success');

@@ -11,7 +11,7 @@ from scipy.signal import butter, resample_poly, sosfiltfilt
 SR = 48000
 out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), '../../src/assets/sounds/bench')
 os.makedirs(out, exist_ok=True)
-PARTS = {'hum': 'microwave/run', 'panel': 'switch/panel', 'rocker': 'toggle/rocker_on', 'small': 'switch/electronic', 'ratchet': 'ratchet/wrench', 'deny': 'buzzer/deny', 'ring': 'phone/ring'}
+PARTS = {'hum': 'microwave/run', 'panel': 'switch/panel', 'rocker': 'toggle/rocker_on', 'small': 'switch/electronic', 'ratchet': 'ratchet/wrench', 'deny': 'buzzer/deny', 'ring': 'phone/ring', 'air': 'vacuum/cleaner'}
 tmp = tempfile.mkdtemp()
 with open(os.path.join(tmp, 'spec.json'), 'w') as f:
     json.dump({'sounds': [{'name': n, 'want': s.replace('/', ' '), 'sound': s} for n, s in PARTS.items()]}, f)
@@ -69,4 +69,25 @@ ring = part('ring', 0.02, 1.15, fade=0.01)
 at = np.arange(len(ring)) / SR
 ring *= np.where(at < 0.85, 1, (at * 22 % 1) < 0.5)
 write('jam_dead', 0.6, ring, (0.9, part('deny', semis=-3, db=-9, low=2600)), (1.15, part('small', db=-4)))
+# the alarm's hum sinks and is gone, and a switch falls: nothing bright in it
+n = int(0.95 * SR)
+hum = part('hum', 1.0, 3.2, low=700)
+hum = np.interp(np.cumsum(np.interp(np.arange(n) / n, [0, 0.3, 1], [1, 0.9, 0.3])), np.arange(len(hum)), hum)
+hum *= np.interp(np.arange(n) / n, [0, 0.06, 0.45, 1], [0, 0.5, 0.45, 0])
+write('jam_wipe', 0.4, hum, (0.82, part('rocker', semis=-5, db=-3, low=2600)))
+# a hand crank: the workbench's ratchet, softer, over a low whirr that rises with it
+whirr = part('air', 0.5, 1.8, semis=-9, db=-11, low=600, fade=0.7)
+write('jam_charge', 0.42, part('ratchet', 0, 1.9, semis=1, low=2600, fade=0.25), whirr * np.interp(np.arange(len(whirr)) / len(whirr), [0, 0.5, 1], [0, 1, 0.4]))
+
+
+def running(x, sec=2.3, over=0.3):
+    """A piece of a steady sound that is played every 2 s: its ends fade so that two of them overlap evenly"""
+    x = x[:int(sec * SR)]
+    t = np.arange(len(x)) / SR
+    return x * np.sin(np.clip(np.minimum(t, sec - t) / over, 0, 1) * np.pi / 2)
+
+
+# the two best drills have a voice of their own: rushing air, and a gearbox purring in oil
+write('drill_air', 0.32, running(part('air', 0.5, 3.6, semis=-4, low=1500)), running(part('hum', 1, 4, semis=5, db=-9, low=900)))
+write('drill_purr', 0.3, running(part('hum', 1, 4, semis=3, low=750)))
 write('bench_work', 0.55, part('ratchet', 0, 1.9, semis=-3, low=3800, fade=0.1))

@@ -1,5 +1,5 @@
 import { breakerLocked } from './breaker';
-import { OVERDRIVE } from './drillPush';
+import { strain } from './drillPush';
 import { BLAST_DOOR, DRILL, VAULT, VAULT_IDS, type VaultId } from '../data/vaultHeist';
 import type { AgentState, ItemEntity, Vec3, VehicleState } from '../data/types';
 import { saveCareerToStorage } from '../modes/economy';
@@ -77,7 +77,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
   /** What a reload must not undo */
   private stamp(): string {
     const s = this.state;
-    return JSON.stringify([s.epoch, s.visit, s.key, s.chainOff, s.gate.open, s.outer && [s.outer.way, s.outer.called, s.outer.slam !== null, s.outer.release !== null], s.taken, s.drill && [s.drill.by, s.drill.jammed], s.breaker, s.alarm.jam?.by, s.alarm.jams, s.alarm.cut, s.alarm.lid, s.alarm.snips, s.alarm.wrong, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
+    return JSON.stringify([s.epoch, s.visit, s.key, s.chainOff, s.gate.open, s.outer && [s.outer.way, s.outer.called, s.outer.slam !== null, s.outer.release !== null], s.taken, s.partsTaken, s.drill && [s.drill.by, s.drill.jammed], s.breaker, s.alarm.jam?.by, s.alarm.jams, s.alarm.cut, s.alarm.lid, s.alarm.snips, s.alarm.wrong, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
   }
 
   private save(dt: number): void {
@@ -272,7 +272,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
     for (const g of [...s.grants]) {
       if (g.seq <= this.lastGrant) continue;
       this.lastGrant = g.seq;
-      if (g.to !== id || this.takeJammer(me, g)) continue;
+      if (g.to !== id || this.takeJammer(me, g) || this.takeParts(g)) continue;
       if (g.kind === 'loot') {
         const def = store.loot(g.value);
         const bag = createItem(def.heavy ? 'vault_duffel' : 'jewelry_bag', { x: me.pos.x, y: me.pos.y + 0.5, z: me.pos.z });
@@ -317,11 +317,12 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
     else if (now.stage !== was.stage && now.stage === 'alarm_delay') say(`${CLUES[this.state.alarm.why]}! ${Math.ceil(this.state.alarm.run.alarmGraceSec)} s until the police are called`, 'alert');
     if (now.stage !== was.stage && now.stage === 'loud') say(this.state.alarm.why === 'called' ? `${CLUES.called}! They are on their way. You can still finish the job.` : 'ALARM! The police are on their way. You can still finish the job.', 'alert');
     if (now.cut && !was.cut) say('Alarm wires cut. No call will go out.', 'success');
+    if (was.stage === 'alarm_delay' && now.stage === 'quiet' && !now.cut && !now.closed) say('The jammer wiped the warning. Nobody was called.', 'success');
     if (now.jam > was.jam) say(`Alarm Jammer: ${this.state.alarm.jam?.warm ? `starts in ${Math.ceil(this.state.alarm.jam.warm)} s, then ` : ''}no call gets out for ${Math.ceil(this.state.alarm.jam?.on ?? 0)} s`, 'gold');
     if (now.dead > was.dead) say('Somebody tried to call the police. The line was dead.', 'success');
     if (was.jamming && !now.jamming) say('The Alarm Jammer has stopped. Pick it up before you go.', 'alert');
     if (now.chain && !was.chain && now.stage !== 'loud') say('The chain is off.', 'success');
-    if (now.drillJam && !was.drillJam) say((this.state.drill?.heat ?? 0) > OVERDRIVE.safe ? 'Pushed too hard: the drill has jammed!' : 'The drill has jammed!', 'alert');
+    if (now.drillJam && !was.drillJam) say(strain(this.state.drill?.heat ?? 0, this.state.drill?.part) > 0 ? 'Pushed too hard: the drill has jammed!' : 'The drill has jammed!', 'alert');
     if (now.breakerOff && !was.breakerOff) say(now.guards ? 'The breaker is off. The nearest guard is going to look.' : 'The breaker is off, but there is no guard left to come.', now.guards ? 'success' : 'info');
     if (was.breakerOff && !now.breakerOff) say(breakerLocked(this.state.breaker) ? 'The guard put the power back on and locked the box.' : 'The guard put the power back on.', 'info');
     if (was.drilling && !now.drilling && !now.closed && (was.drilling === 'gate' ? !now.open : now.way === 'shut')) say('The police pulled the drill off. What it has cut stays cut.', 'alert');
@@ -354,6 +355,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
     const bags = `${store.left} ${store.left === 1 ? 'bag' : 'bags'} left`;
     const inHand = this.w.items().some((it) => this.mine(it) && me.slots.includes(it.id));
     if (inHand) return step('Carry it out to a vehicle in the yard', `Back for more, or drive off: ${bags}`);
+    if (!store.left && gate.open && !s.partsTaken) return step('Take the Precision Parts', 'For your Workbench: they need no free hand');
     if (!store.left) return step(s.bags.length ? 'Pick up the loose bags' : 'All bags are out: get to your Hideout');
     if (s.drill) return step(s.drill.jammed ? 'Restart the drill' : `Keep the drill running: ${store.drillLeft} s`, 'Guards and police will try to stop it');
     const noDrill = !me.utilityBelt.drill ? 'You have none with you. Order one on your laptop.' : this.w.drillInUse?.() ? 'Yours is still at work on another door or safe.' : '';

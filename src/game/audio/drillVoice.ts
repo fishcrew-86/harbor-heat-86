@@ -1,4 +1,4 @@
-import type { DrillTone, DrillVoice } from './drillSound';
+import type { DrillTake, DrillTone, DrillVoice } from './drillSound';
 
 /** How much of the recording is played before the next take starts under its tail */
 const TAKE = 2;
@@ -18,7 +18,7 @@ export class DrillSounds {
   private at = 0;
   private pace = 1;
 
-  constructor(private readonly ctx: BaseAudioContext, to: AudioNode, private readonly take: () => AudioBuffer | undefined) {
+  constructor(private readonly ctx: BaseAudioContext, to: AudioNode, private readonly take: (which: DrillTake) => AudioBuffer | undefined) {
     this.out = ctx.createGain();
     this.out.gain.value = 0;
     this.tone = ctx.createBiquadFilter();
@@ -51,7 +51,7 @@ export class DrillSounds {
     this.tone.frequency.setTargetAtTime(Math.min(18000, tone.low), now, 0.05);
     this.shudder.gain.setTargetAtTime(tone.strain * 0.45, now, 0.1);
     for (const src of this.live) src.playbackRate.setTargetAtTime(tone.pace, now, 0.05);
-    const buffer = this.take();
+    const buffer = this.take(tone.take);
     if (!buffer || this.played < TAKE) return;
     this.played = 0;
     const src = this.ctx.createBufferSource();

@@ -1,5 +1,5 @@
 import type { SfxDef } from './sfxBank';
-import { drillTone } from './drillSound';
+import { drillTone, type DrillTake } from './drillSound';
 import { DrillSounds } from './drillVoice';
 
 /** Gem Exchange robbery sounds (#558), made with earshot from public-domain recordings: art/sounds/heist.py builds them */
@@ -21,9 +21,10 @@ const SOUNDS: Record<string, [description: string, durationSec: number]> = {
   gem_hit: ['A bullet striking you', 0.4],
 };
 
-let drillTake: AudioBuffer | undefined;
-/** The drill's recording, once it has loaded */
-export const drillRecording = () => drillTake;
+const takes: Partial<Record<DrillTake, AudioBuffer>> = {};
+/** The drill's recording, once it has loaded: the stock one's, or a Tier 3 part's own (#24) */
+export const drillRecording = (which: DrillTake) => takes[which];
+const PART_TAKES = import.meta.glob<string>('../../assets/sounds/bench/drill_{purr,air}.ogg', { eager: true, query: '?url', import: 'default' });
 
 const EFFECTS: Record<string, SfxDef> = Object.fromEntries(Object.entries(SOUNDS).map(([id, [description, durationSec]]): [string, SfxDef] => {
   const url = FILES[`../../assets/sounds/heist/${id}.ogg`];
@@ -34,7 +35,9 @@ const EFFECTS: Record<string, SfxDef> = Object.fromEntries(Object.entries(SOUNDS
     durationSec,
     load: async (ctx) => {
       if (url) buffer = await ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
-      if (id === 'gem_drill') drillTake = buffer;
+      if (id !== 'gem_drill') return;
+      takes.stock = buffer;
+      for (const which of ['purr', 'air'] as const) takes[which] = await ctx.decodeAudioData(await (await fetch(PART_TAKES[`../../assets/sounds/bench/drill_${which}.ogg`])).arrayBuffer());
     },
     render: (ctx, out, t0) => {
       if (!buffer) return; // still loading: silent rather than late
