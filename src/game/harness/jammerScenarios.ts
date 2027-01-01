@@ -163,7 +163,7 @@ export const jammerScenarios: { name: string; run: (h: AgentHarness) => void }[]
       g.night(9);
       g.press();
       expect(!g.me.utilityBelt.jammer, 'set down again on another night');
-      g.me.pos = { x: 0, y: 0, z: 60 };
+      g.me.pos = { ...g.places.center, z: g.places.center.z + 300 };
       h.wait(VAULT.emptySec + 1);
       expect(g.s.closed > 0 && !g.s.alarm.jam && !g.me.utilityBelt.jammer && !g.b.fitted.jammer, `the police have it: ${JSON.stringify(g.b)}`);
       expect(g.b.parts.join() === 'jam_repeat_1' && g.heard('The police found your Alarm Jammer'), 'loose parts stay');

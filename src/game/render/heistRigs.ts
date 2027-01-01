@@ -1,32 +1,13 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { FittedPart } from './benchParts';
+import { prop } from './heistModel';
 import drillUrl from '../../assets/models/drill.glb?url';
+import { drillRates, type PartId } from '../data/benchParts';
 import type { DoorState } from '../sim/doors';
 
+export { prop };
 /** The pieces every heist's drawing shares (storeHeistFx.ts, vaultHeistFx.ts): models, boards, the drill, CLOSED signs */
-const models = new Map<string, Promise<THREE.Group>>();
-const load = (url: string) => {
-  const found = models.get(url);
-  if (found) return found;
-  const made = new GLTFLoader().loadAsync(url).then(({ scene }) => {
-    scene.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true; });
-    return scene;
-  });
-  models.set(url, made);
-  return made;
-};
-/** A copy of a model, there as soon as it has loaded */
-export const prop = (url: string, ready?: (model: THREE.Group) => void): THREE.Group => {
-  const holder = new THREE.Group();
-  load(url).then((scene) => {
-    const model = scene.clone();
-    holder.add(model);
-    ready?.(model);
-  }).catch((error) => console.warn('Heist model unavailable', url, error));
-  return holder;
-};
-
 export const tinted = (geo: THREE.BufferGeometry, color: number) => {
   const c = new THREE.Color(color), n = geo.attributes.position.count;
   geo.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [c.r, c.g, c.b]).flat(), 3));
@@ -77,9 +58,10 @@ export class DrillRig {
   private readonly sparks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.012, 0.012, 0.05), new THREE.MeshBasicMaterial({ color: 0xffc04a }), 28);
   private readonly smoke = Array.from({ length: 7 }, () => new THREE.Mesh(new THREE.IcosahedronGeometry(0.06, 0), new THREE.MeshBasicMaterial({ color: 0x8b8f94, transparent: true, depthWrite: false })));
   private readonly dummy = new THREE.Object3D();
+  private readonly fitted = new FittedPart();
 
   constructor() {
-    this.shake.add(prop(drillUrl, (m) => {
+    this.shake.add(this.fitted.root, prop(drillUrl, (m) => {
       for (const name of ['bit', 'chuck']) { const o = m.getObjectByName(name); if (o) this.turning.push(o); }
     }), this.readout.mesh, this.sparks, ...this.smoke);
     this.readout.mesh.position.set(0, 0.6, -0.158);
@@ -89,11 +71,12 @@ export class DrillRig {
   }
 
   /** `left`: whole seconds still to drill */
-  update(time: number, dt: number, drill: { jammed: boolean } | null, left: number): void {
+  update(time: number, dt: number, drill: { jammed: boolean; part?: PartId } | null, left: number): void {
     this.root.visible = Boolean(drill);
     if (!drill) return;
     const running = !drill.jammed;
-    if (running) for (const o of this.turning) o.rotation.z += dt * 26;
+    this.fitted.set(drill.part);
+    if (running) for (const o of this.turning) o.rotation.z += dt * 26 / drillRates(drill.part).time;
     this.shake.position.x = running ? Math.sin(time * 90) * 0.003 : 0;
     this.shake.position.y = running ? Math.sin(time * 71) * 0.003 : 0;
     const flash = !running && time % 0.8 < 0.4; // black on red, then red on black, so it always says why it stopped

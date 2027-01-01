@@ -260,6 +260,7 @@ export class ItemScreenUI {
       case 'bank': return this.teller(s, v);
       case 'fence': return this.fence(s, v);
       case 'cracker': return ''; // his reel floats in the world (crackerBoard.ts)
+      case 'cyber_bench': return ''; // worked on up close (cyberBenchRig.ts)
       case 'bait_shop': return baitShopScreen(s, v);
       case 'precinct': return this.impound(s, v);
       case 'loan_shark': return this.loanShark(s, v);

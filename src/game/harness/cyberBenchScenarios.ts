@@ -3,6 +3,7 @@ import { bench, buildPart, fitPart, losePart, newBench, stockLeft, takePart, tow
 import { createInitialCareerState } from '../modes/economy';
 import { getHideoutPlacementSlots } from '../data/hideoutCatalog';
 import { mendCareer } from '../modes/saveGuard';
+import { SPOTS, WORK_SEC, type BenchSpot } from '../sim/cyberBench';
 import { offers } from '../sim/storefront';
 import type { AgentHarness } from './agentHarness';
 import { deliverFixture } from './storeFixture';
@@ -102,6 +103,72 @@ export const cyberBenchScenarios: { name: string; run: (h: AgentHarness) => void
       });
       expect(spot && c.placedHideoutItems.some((p) => p.kind === 'cyber_bench'), 'and it fits in the first Hideout');
       expect(row('cyber_bench')!.blocked === 'Already owned', 'one is enough');
+    },
+  },
+  {
+    name: 'cyber bench (#24): parts are fitted, swapped, taken out and built by hand, and walking off or [E] loses nothing',
+    run: (h) => {
+      const { sim } = h, c = sim.career, me = sim.getLocalAgent(), hands = sim.benchHands;
+      if (me.vehicleId) h.press('enter_exit');
+      const b = sim.city.buildings.find((x) => x.id === c.activeHideoutId)!;
+      // placed for real, so the thing itself stands there too and isn't taken for loot
+      c.placeableInventory.push({ id: 'my_bench', kind: 'cyber_bench', value: 2500 });
+      const put = getHideoutPlacementSlots(b).filter((s) => s.id.startsWith('floor')).some((slot) => {
+        h.cheatTeleport(slot.x, slot.z - 2.2, b.baseY, 0);
+        if (!sim.placementPreview) sim.hideoutStartPlacementFromInventory('my_bench');
+        h.wait(0.05);
+        return sim.hideoutConfirmPlacement();
+      });
+      const it = c.placedHideoutItems.find((p) => p.kind === 'cyber_bench')!;
+      expect(put && sim.items.some((i) => i.kind === 'cyber_bench'), 'placed');
+      c.bench = { ...newBench(), parts: ['drill_quiet_1', 'drill_fast_1'], scrap: 5 };
+      Object.assign(me.utilityBelt, { drill: true, jammer: false });
+      const stand = () => { h.cheatTeleport(it.x + Math.sin(it.yaw), it.z + Math.cos(it.yaw), b.baseY, it.yaw + Math.PI); h.wait(0.2); };
+      const open = () => { stand(); h.press('interact'); expect(hands.bench, `at the bench: ${h.observe().prompt}`); h.wait(0.1); };
+      const move = (spot: BenchSpot) => {
+        for (let i = 0; i < 120 && hands.pick !== spot; i++) {
+          h.wait(1 / 60, { lookDeltaX: Math.sign(SPOTS[spot].x - hands.hand.x) * 8, lookDeltaY: Math.sign(SPOTS[spot].z - hands.hand.z) * 8 });
+        }
+        expect(hands.pick === spot, `the hand gets to ${spot}, not ${hands.pick}`);
+      };
+      const work = (spot: BenchSpot, sec = WORK_SEC + 0.1) => { move(spot); h.wait(sec, { fireHeld: true }); h.wait(0.1); };
+      const now = () => JSON.stringify(c.bench);
+      open();
+      work('drill_quiet_1', 1);
+      expect(!bench(c).fitted.drill && bench(c).parts.length === 2, 'letting go early changes nothing');
+      work('drill_quiet_1');
+      expect(bench(c).fitted.drill === 'drill_quiet_1' && bench(c).parts.join() === 'drill_fast_1', `fitted: ${now()}`);
+      work('drill_fast_1', WORK_SEC * 2 + 1);
+      expect(bench(c).fitted.drill === 'drill_fast_1' && bench(c).parts.join() === 'drill_quiet_1', `swapped once, however long it is held: ${now()}`);
+      work('drill');
+      expect(!bench(c).fitted.drill && bench(c).parts.length === 2, `taken out: ${now()}`);
+      work('jam_long_2');
+      expect(bench(c).parts.includes('jam_long_2') && bench(c).scrap === 1, `built: ${now()}`);
+      work('jam_long_2');
+      expect(!bench(c).fitted.jammer && hands.prompt()?.includes('bring your Alarm Jammer'), `no jammer, no fitting: ${hands.prompt()}`);
+      work('jam_repeat_2');
+      expect(bench(c).scrap === 1 && hands.prompt()?.includes('needs 4 Scrap, you have 1'), `not enough scrap: ${hands.prompt()}`);
+      const before = now();
+      move('drill_fast_1');
+      h.wait(1, { fireHeld: true });
+      h.press('interact');
+      expect(!hands.bench && now() === before, '[E] steps back');
+      open();
+      move('drill_fast_1');
+      h.wait(1, { fireHeld: true });
+      h.wait(0.2, { throttle: -1, fireHeld: true });
+      expect(!hands.bench && now() === before, 'so does walking off');
+      open();
+      me.hurts = (me.hurts ?? 0) + 1;
+      h.wait(0.1);
+      expect(!hands.bench, 'and being hurt');
+      c.storedGear = [{ tool: 'jammer' }];
+      open();
+      work('jam_long_2');
+      expect(bench(c).fitted.jammer === 'jam_long_2', `a jammer in the locker will do: ${now()}`);
+      const at = now();
+      h.press('drop');
+      expect(!hands.bench && !c.placedHideoutItems.includes(it) && !sim.items.some((i) => i.kind === 'cyber_bench') && c.placeableInventory.some((i) => i.kind === 'cyber_bench') && now() === at, 'packed up, with everything kept');
     },
   },
 ];

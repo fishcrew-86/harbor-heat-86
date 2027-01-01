@@ -27,7 +27,7 @@ import { repairCost, type GameSimulation, type PrinterCard } from './simulation'
  */
 export type StationId =
   | 'laptop' | 'tool_locker' | 'key_rack' | 'corkboard' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer' | 'rat_pen' | 'fuse_box' | 'security_manual'
-  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk' | 'bait_shop' | 'cracker';
+  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk' | 'bait_shop' | 'cracker' | 'cyber_bench';
 
 export interface Station {
   id: StationId;
@@ -93,7 +93,7 @@ const NAMES: Record<StationId, string> = {
   laptop: 'Laptop', tool_locker: 'Tool Locker', key_rack: 'Key Rack', corkboard: 'Corkboard', cash_stash: 'Cash Stash', hidden_safe: 'Hidden Safe', bed: 'Bed',
   fleet_screen: 'Fleet Screen', printer: 'Money Printer', rat_pen: 'Rat Pen', fuse_box: 'Fuse Box', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Harbor Credit Bank',
   fence: 'Fence', precinct: 'Impound window', keypad: 'For Sale Keypad', loan_shark: 'Loan Shark', trunk: 'Vehicle Trunk',
-  bait_shop: 'Bait Shop', cracker: 'The Cracker', security_manual: 'Security Panel Guidebook',
+  bait_shop: 'Bait Shop', cracker: 'The Cracker', cyber_bench: 'Cyber Bench', security_manual: 'Security Panel Guidebook',
 };
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
@@ -141,6 +141,8 @@ export class ItemScreens {
       if (rack && sim.rackStatus().near) add('key_rack', rack.id, rack, true);
       const cork = c.placedHideoutItems.find((p) => p.kind === 'corkboard' && p.hideoutId === building.id);
       if (cork && flat(me.pos, cork) < 2.6 && Math.abs(me.pos.y - building.baseY) < 1.5 && sim.sameRoom(me, cork)) add('corkboard', cork.id, cork, true);
+      const parts = c.placedHideoutItems.find((p) => p.kind === 'cyber_bench' && p.hideoutId === building.id);
+      if (parts && flat(me.pos, parts) < 1.9 && Math.abs(me.pos.y - parts.y) < 1.5 && sim.sameRoom(me, parts)) add('cyber_bench', parts.id, parts, true);
       const fleet = sim.dispatchStatus();
       if (fleet.near) add('fleet_screen', fleet.panel!.id, fleet.panel!, true);
       for (const bed of [true, false]) {

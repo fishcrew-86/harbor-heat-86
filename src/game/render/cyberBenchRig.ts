@@ -1,0 +1,119 @@
+import * as THREE from 'three';
+import drillUrl from '../../assets/models/drill.glb?url';
+import { PART_IDS, PARTS, type PartId } from '../data/benchParts';
+import { bench } from '../modes/bench';
+import { SPOTS, WORK_SEC, type BenchHands } from '../sim/cyberBench';
+import { FittedPart, JammerRig, MOUNTS, piece } from './benchParts';
+import { prop } from './heistRigs';
+
+/** Working at the Cyber Bench as the player sees it (#24): their own tools and parts laid out on the real bench. It only reads the hands; the rules are in sim/cyberBench.ts. */
+/** The mat's height (art/baku/cyberBench.js) */
+const TOP = 0.918;
+const LEAN_SEC = 0.4;
+/** How big each lies in its place in the tray */
+const LOOSE: Record<PartId, number> = { drill_quiet_1: 0.36, drill_quiet_2: 0.31, drill_fast_1: 0.42, drill_fast_2: 0.22, jam_long_1: 0.55, jam_long_2: 0.4, jam_repeat_1: 0.58, jam_repeat_2: 0.5 };
+const TOOLS = { drill: { scale: 0.55, yaw: Math.PI - 0.55 }, jammer: { scale: 0.68, yaw: -0.12 } } as const;
+const EYE = new THREE.Vector3(0, 1.72, 0.92), LOOK = new THREE.Vector3(0, 0.95, 0.06);
+
+export function createCyberBenchRig(scene: THREE.Scene, hands: BenchHands, play: (id: string, volume?: number) => void) {
+  const root = new THREE.Group();
+  root.visible = false;
+  scene.add(root);
+  const drill = new THREE.Group(), drillPart = new FittedPart(), jammer = new JammerRig();
+  const loose = new Map<PartId, { solid: THREE.Group; ghost: THREE.Group }>();
+  const scrap = Array.from({ length: 4 }, () => piece('scrap'));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd35a, transparent: true, opacity: 0.9, depthWrite: false }));
+  const lamp = new THREE.PointLight(0xfff0d2, 0.25, 3, 1.6);
+  lamp.position.set(0, 1.9, 0.35);
+  let built = false;
+  const build = () => {
+    built = true;
+    drill.add(prop(drillUrl), drillPart.root);
+    for (const [tool, g] of [['drill', drill], ['jammer', jammer.root]] as const) {
+      g.position.set(SPOTS[tool].x, TOP, SPOTS[tool].z);
+      g.rotation.y = TOOLS[tool].yaw;
+      g.scale.setScalar(TOOLS[tool].scale);
+    }
+    for (const id of PART_IDS) {
+      const both = { solid: piece(id), ghost: piece(id, true) };
+      loose.set(id, both);
+      both.ghost.position.set(SPOTS[id].x, TOP, SPOTS[id].z);
+      both.ghost.scale.setScalar(LOOSE[id]);
+      root.add(both.solid, both.ghost);
+    }
+    scrap.forEach((g, i) => { g.position.set(0.805 + (i % 2 ? 0.015 : -0.015), 0.92 + i * 0.022, 0.27); g.rotation.y = i * 2.1; g.scale.setScalar(0.8); });
+    root.add(drill, jammer.root, ...scrap, ring, lamp);
+  };
+
+  const view = { pos: new THREE.Vector3(), look: new THREE.Vector3() }, from = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
+  const tray = new THREE.Vector3(), seat = new THREE.Vector3();
+  let id = '', near = 0, finished = 0, nextWork = 0, time = 0;
+
+  /** A part on its way between the tray (0) and its tool (1) */
+  function carry(part: PartId, t: number): void {
+    const { tool } = PARTS[part], { scale, yaw } = TOOLS[tool], g = loose.get(part)!.solid, s = t * t * (3 - 2 * t);
+    tray.set(SPOTS[part].x, TOP, SPOTS[part].z);
+    seat.set(...MOUNTS[part]).multiplyScalar(scale).applyAxisAngle(THREE.Object3D.DEFAULT_UP, yaw).add(tool === 'drill' ? drill.position : jammer.root.position);
+    g.position.lerpVectors(tray, seat, s).y += Math.sin(Math.PI * s) * 0.16;
+    g.rotation.y = yaw * s;
+    g.scale.setScalar(LOOSE[part] + (scale - LOOSE[part]) * s);
+  }
+
+  return {
+    /** Call before the camera moves. Returns the close view, or null to leave the camera alone. */
+    sync(camera: THREE.PerspectiveCamera, dt: number): { pos: THREE.Vector3; look: THREE.Vector3 } | null {
+      const on = hands.bench;
+      time += dt;
+      root.visible = on !== null;
+      if (!on) {
+        id = '';
+        return null;
+      }
+      if (!built) build();
+      root.position.set(on.at.x, on.at.y, on.at.z);
+      root.rotation.y = on.at.yaw;
+      root.updateMatrixWorld();
+      if (id !== on.id) {
+        id = on.id;
+        near = 0;
+        finished = hands.finished;
+        from.pos.copy(camera.position);
+        from.look.set(0, 0, -1).applyQuaternion(camera.quaternion).add(camera.position);
+      }
+      if (finished !== hands.finished) {
+        finished = hands.finished;
+        play('gem_drill_fit', 0.5);
+      }
+      const { fitted, parts, scrap: pieces } = bench(on.career), { pick, work } = hands, job = hands.job(), t = work === null ? 0 : Math.min(1, work / WORK_SEC);
+      if (work === null) nextWork = 0;
+      else if (time > nextWork) {
+        nextWork = time + 2.5;
+        play('bench_work', 0.6);
+      }
+      const taking = job?.kind === 'take' && work !== null && (pick === 'drill' || pick === 'jammer') ? fitted[pick] : undefined;
+      drill.visible = on.has('drill');
+      jammer.root.visible = on.has('jammer');
+      drillPart.set(taking === fitted.drill ? undefined : fitted.drill);
+      jammer.show(time, taking === fitted.jammer ? undefined : fitted.jammer, 'off');
+      for (const part of PART_IDS) {
+        const { solid, ghost } = loose.get(part)!, here = parts.includes(part), building = pick === part && job?.kind === 'build' && work !== null;
+        solid.visible = here || building || taking === part;
+        ghost.visible = !here && !building && taking !== part;
+        carry(part, taking === part ? 1 - t : pick === part && job?.kind === 'fit' ? t : 0);
+        if (building) solid.scale.multiplyScalar(0.15 + 0.85 * t);
+      }
+      scrap.forEach((g, i) => { g.visible = pieces > i * 2; });
+      const big = pick === 'drill' || pick === 'jammer';
+      ring.position.set(SPOTS[pick].x, TOP + 0.006, SPOTS[pick].z);
+      ring.scale.set(big ? 0.4 : 0.11, 1, big ? 0.24 : 0.125);
+      (ring.material as THREE.MeshBasicMaterial).color.setHex(job?.kind ? 0xffd35a : 0x7f8a92);
+
+      near = Math.min(1, near + dt / LEAN_SEC);
+      const s = near * near * (3 - 2 * near);
+      view.pos.lerpVectors(from.pos, root.localToWorld(seat.copy(EYE)), s);
+      view.look.lerpVectors(from.look, root.localToWorld(seat.copy(LOOK)), s);
+      return view;
+    },
+    dispose(): void { scene.remove(root); },
+  };
+}
