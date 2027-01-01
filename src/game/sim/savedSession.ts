@@ -420,7 +420,7 @@ function reopenLabVault(sim: GameSimulation, session: Session, away: number): vo
 }
 
 /**
- * Decrypter Keys opened locked crates before the Cracker did (#15). The save guard set them aside as goods this version
+ * Decrypter Keys opened locked crates before Qaesar did (#15). The save guard set them aside as goods this version
  * doesn't know, wherever they were: each comes back as the $1,000 Clean one opening costs, and an order as what was paid.
  */
 function refundDecrypterKeys(sim: GameSimulation): void {

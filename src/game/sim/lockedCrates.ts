@@ -3,7 +3,7 @@ import { ITEM_TEMPLATES } from '../data/itemConfig';
 import { createSimRng } from './simClock';
 
 /**
- * Locked Smuggled Crates (#15, ADR-009 item 8): a pure, seeded roll. The sim draws one seed when the Cracker opens a crate,
+ * Locked Smuggled Crates (#15, ADR-009 item 8): a pure, seeded roll. The sim draws one seed when Qaesar opens a crate,
  * this module turns it into the rarity, the loot and the reel strip the reveal UI shows. Same seed, same result.
  * It is a gamble, not a hustle: like the casino, it loses money on average (ADR-009).
  *
@@ -29,7 +29,7 @@ export const RARITY_STYLE: Record<CrateRarity, { label: string; color: string }>
 
 /**
  * Odds of each rarity, per crate tier. Each row sums to 1 (checked in a scenario).
- * The house wins over time: on every tier the average payout is under the Cracker's fee, and most openings lose.
+ * The house wins over time: on every tier the average payout is under Qaesar's fee, and most openings lose.
  * A lucky pull still pays big (a Mythic is 1 in 2,000 Dockside, 1 in 500 Syndicate, 1 in 333 Vault), and the
  * harder-to-reach crates give back more.
  */
@@ -145,7 +145,7 @@ export function averageLootValue(rarity: CrateRarity): number {
   return pool.reduce((sum, l) => sum + l.value, 0) / pool.length;
 }
 
-/** Expected payout of one crate, before the Cracker's fee */
+/** Expected payout of one crate, before Qaesar's fee */
 export function expectedCrateValue(tier: LockedCrateKind): number {
   return RARITIES.reduce((sum, r) => sum + CRATE_ODDS[tier][r] * averageLootValue(r), 0);
 }

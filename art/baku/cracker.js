@@ -1,4 +1,4 @@
-// The Cracker, his den and the locked crates (#15). From the repo root:
+// Qaesar, his den and the locked crates (#15). From the repo root:
 //   ba --session cracker script --params '{"out":"<abs path>/src/assets/models/art/cracker.glb"}' art/baku/cracker.js
 // Game coordinates: x to the left of whoever faces +z, y up, z forwards, in metres. `ck_him_*` are parts of one man, each on
 // its own joint (HIM in crackerDen.ts holds the same joints), so he can breathe, look up and work. `ck_den_*`, the things in his den, are

@@ -488,7 +488,7 @@ export class AgentHarness {
 
     if (city.placements.loan_shark) pois.push({ id: 'loan_shark', name: 'Loan Shark', kind: 'loan_shark', ...resolveCityPlacementVec3(city, 'loan_shark') });
 
-    if (city.placements.cracker_counter) pois.push({ id: 'cracker', name: 'The Cracker', kind: 'cracker', ...resolveCityPlacementVec3(city, 'cracker_counter') });
+    if (city.placements.cracker_counter) pois.push({ id: 'cracker', name: 'Qaesar', kind: 'cracker', ...resolveCityPlacementVec3(city, 'cracker_counter') });
 
     // Spots that sit inside a walk-in interior (e.g. bank vault / lab heists) inherit its doorway
     const interiors = pois.filter((p) => p.kind.startsWith('interior:'));

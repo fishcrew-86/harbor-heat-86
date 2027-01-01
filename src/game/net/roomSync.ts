@@ -75,7 +75,7 @@ export interface PeerStatePacket extends HeistNews {
   parked?: ParkedCar;
   /** What their tow truck's winch is doing (sim/friendTows.ts) */
   tow?: TowWire;
-  /** The crate the Cracker is opening for them, so the reel over his bench plays for everyone (#15) */
+  /** The crate Qaesar is opening for them, so the reel over his bench plays for everyone (#15) */
   crack?: CrackNews;
   /** The cars parked around town that are hurt in their game (sim/townCars.ts) */
   townCars?: TownCarWire[];

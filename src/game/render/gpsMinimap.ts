@@ -120,7 +120,7 @@ export function gpsPlaces(city: CityConfig, found?: ReadonlySet<string>): GpsPla
     places.push({ kind: 'hideout', label: 'Your Hideout', x: hideout.x, z: hideout.z });
   }
   const cracker = crackerSpot(city);
-  if (cracker && isKnown({ id: CRACKER_ID })) places.push({ kind: 'cracker', label: 'The Cracker', x: cracker.x, z: cracker.z });
+  if (cracker && isKnown({ id: CRACKER_ID })) places.push({ kind: 'cracker', label: 'Qaesar', x: cracker.x, z: cracker.z });
   if (city.placements.loan_shark) {
     const shark = resolveCityPlacementVec3(city, 'loan_shark');
     places.push({ kind: 'loan_shark', label: 'Loan Shark', x: shark.x, z: shark.z });

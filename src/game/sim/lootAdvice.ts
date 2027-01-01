@@ -8,7 +8,7 @@ import { OPENING_LABEL } from './lockedCratesModule';
 type Buyer = 'fence' | 'hideout';
 /** What they pay in: heist loot brought home is Dirty Cash, goods sold to the Fence are Clean (#729) */
 const PAYS: Record<Buyer, string> = { fence: 'Clean', hideout: 'Dirty' };
-/** A crate's prize is no business of these until the Cracker's reel has shown it (#15) */
+/** A crate's prize is no business of these until Qaesar's reel has shown it (#15) */
 const secret = (i: ItemEntity): boolean => i.label === OPENING_LABEL;
 const BUYER: Partial<Record<ItemKind, Buyer>> = { cyber_stash: 'fence', lab_sample: 'fence', vault_duffel: 'hideout', jewelry_bag: 'hideout' };
 

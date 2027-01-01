@@ -9,7 +9,7 @@ import type { CrewDestination } from './crewMarkers';
 // Color, directory title and line art in a 16-unit square. The icon survives even at corner-map size.
 export const GPS_KEYS = {
   tunnel: [TUNNEL_COLOR, 'Tunnel entrances', 'M-6 5V0A6 6 0 0 1 6 0V5ZM-3 5V0A3 3 0 0 1 3 0V5'],
-  cracker: ['#f4efe2', 'The Cracker', 'M-5 0H5V7H-5ZM-3 0V-3A3 3 0 0 1 3 -3V0M0 3V5'],
+  cracker: ['#f4efe2', 'Qaesar', 'M-5 0H5V7H-5ZM-3 0V-3A3 3 0 0 1 3 -3V0M0 3V5'],
   heist: ['#ff759f', 'Big scores', 'M-7 -2L-4 -6H4L7 -2L0 6Z M-7 -2H7 M-3 -2L0 6L3 -2'],
   front: ['#61f6fb', 'Front businesses', 'M-5 0V6H5V0M-7 0H7L5 -5H-5ZM-1 6V2H2V6'],
   freight: ['#ffcb5c', 'Freight & work', 'M-7 -4H1V3H-7ZM1 -2H5L7 1V3H1M-5 5H-3M4 5H5'],

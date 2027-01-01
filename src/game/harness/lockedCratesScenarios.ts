@@ -36,7 +36,7 @@ function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new AssertionFailed(msg);
 }
 
-/** Per tier: expected value as a multiple of the Cracker's fee. Under 1 (the house wins over time), and better the further out the crate is. */
+/** Per tier: expected value as a multiple of Qaesar's fee. Under 1 (the house wins over time), and better the further out the crate is. */
 const EV_BANDS: Record<LockedCrateKind, [number, number]> = {
   crate_dockside: [0.7, 0.8],
   crate_syndicate: [0.8, 0.9],
@@ -118,7 +118,7 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
     },
   },
   {
-    name: 'locked crates (#15): crates wait at their placements, only the Cracker opens one, for his fee, and the prize is a real item that sells',
+    name: 'locked crates (#15): crates wait at their placements, only Qaesar opens one, for his fee, and the prize is a real item that sells',
     run: (h) => {
       const { sim } = h;
       const me = sim.getLocalAgent();
@@ -142,7 +142,7 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
       // out here nobody opens it, and the prompt sends you after the mark without saying where he is
       expect(h.observe().prompt?.includes('Find the same mark'), `holding a crate should point at its mark: ${h.observe().prompt}`);
       h.press('interact');
-      expect(!crate.consumed && !revealNow() && !sim.lockedCrates.open(), 'it stays locked away from the Cracker');
+      expect(!crate.consumed && !revealNow() && !sim.lockedCrates.open(), 'it stays locked away from Qaesar');
       expect(!offers(sim.career, [], true).some((o) => /decrypt/i.test(o.label + o.product)), 'the laptop sells no key');
 
       // the street over his head is not his bench
@@ -244,7 +244,7 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
     },
   },
   {
-    name: 'locked crates (#15): the Cracker is on nobody\'s map until they meet him, then for good, and the GPS goes down to him',
+    name: 'locked crates (#15): Qaesar is on nobody\'s map until they meet him, then for good, and the GPS goes down to him',
     run: () => withSavedCareer(() => {
       let h = new AgentHarness({ seed: 5 });
       const known = (g: AgentHarness) => gpsPlaces(g.sim.city, new Set(g.sim.career.foundShortcutIds ?? [])).find((p) => p.kind === 'cracker');
@@ -257,7 +257,7 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
       expect(!h.sim.screens.open && known(h), 'meeting him, crate or no crate, puts him on the map');
       h.wait(0.5);
       h.press('interact');
-      expect(h.sim.sandbox.eventLog.filter((e) => e.text.includes('You met the Cracker')).length === 1, 'you meet him once');
+      expect(h.sim.sandbox.eventLog.filter((e) => e.text.includes('You met Qaesar')).length === 1, 'you meet him once');
       h.dispose();
       h = new AgentHarness({ seed: 5 });
       expect(h.sim.career.foundShortcutIds?.includes(CRACKER_ID) && known(h), 'and it is saved');

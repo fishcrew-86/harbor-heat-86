@@ -17,7 +17,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       expect(all.length === 6 && ids(h).length === 0, `five ways into the tunnels and the canal jump, none known: ${ids(h)}`);
       const hidden = gpsPlaces(city, new Set());
       expect(!hidden.some((p) => all.some((s) => s.name === p.label)), 'the map gives a shortcut away');
-      expect(gpsPlaces(city).length - hidden.length === all.length + 1, 'the map hides something that is no secret'); // and the Cracker (#15)
+      expect(gpsPlaces(city).length - hidden.length === all.length + 1, 'the map hides something that is no secret'); // and Qaesar (#15)
 
       for (const s of all) {
         h.cheatTeleport(s.x + FOUND_WITHIN_M + 6, s.z, 0);

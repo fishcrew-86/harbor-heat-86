@@ -956,7 +956,7 @@ async function nightCheckpoint(d: Driver): Promise<string[]> {
   return log;
 }
 
-/** Locked Smuggled Crates (#15): the Cracker opens a Dockside Crate, then a Vault Crate (staged rolls), in the tunnels */
+/** Locked Smuggled Crates (#15): Qaesar opens a Dockside Crate, then a Vault Crate (staged rolls), in the tunnels */
 async function crates(d: Driver): Promise<string[]> {
   if ((await d.run({ cmd: 'observe' })).obs!.vehicle) await d.run({ cmd: 'press', button: 'enter_exit' });
   const log: string[] = [];
@@ -964,7 +964,7 @@ async function crates(d: Driver): Promise<string[]> {
     d.rec(false);
     await d.run({ cmd: 'cheat', station: 'cracker', crateSeed: seed, clean: 5000 });
     await d.run({ cmd: 'cheat', giveItem: crate });
-    await d.caption(`The Cracker opens a ${label} for $1,000`);
+    await d.caption(`Qaesar opens a ${label} for $1,000`);
     await d.wait(0.5);
     d.rec(true);
     await d.wait(1);

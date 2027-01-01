@@ -18,7 +18,7 @@ import type { CityConfig, DeckSlabDef, PropDef, RoadGraphNode } from './types';
  *   |
  *   canal drain (west, then south)
  *
- * The Cracker (#15) works in a hole off the north line, between J1 and J2.
+ * Qaesar (#15) works in a hole off the north line, between J1 and J2.
  *
  * This is the plan in world metres; `tunnelDig.ts` works out the walls and ceilings, `render/tunnelMeshes.ts` and
  * `render/tunnelArt.ts` draw it.
@@ -55,7 +55,7 @@ const PASSAGE = { z0: WAY_IN - 23.2, z1: WAY_IN - 19.6 };
 const STAIR = { x: -70, w: 2.6, foot: -24, run: 12 };
 /** The bay lies along the north side of the way in from the portal */
 export const BAY = { x0: -168, x1: -145, z0: WAY_IN - 29, z1: WAY_IN - WIDE / 2 };
-/** The Cracker's den (#15): a hole in the south wall of the north line, under Credit Row and a long way from any way in */
+/** Qaesar's den (#15): a hole in the south wall of the north line, under Credit Row and a long way from any way in */
 export const DEN = { x0: -71, x1: -65, z0: NORTH + WIDE / 2, z1: NORTH + WIDE / 2 + 5 };
 const DEN_X = (DEN.x0 + DEN.x1) / 2, DEN_BENCH = DEN.z1 - 2.2;
 
@@ -197,7 +197,7 @@ amber(DRAIN_FOOT + 14, DRAIN_Z - h + 0.1, 0, 1, -0.9);
 for (const [x, z] of [[PORTAL_FOOT + 2.5, WAY_IN], [WEST, EXCHANGE_FOOT + 2.5], [PORT_X, PORT_FOOT - 2.5], [DRAIN_FOOT - 2.5, DRAIN_Z]]) amber(x, z);
 // the bay: one on the north wall, one by the pipes, and the white light over the tables
 amber(-155.4, BAY.z0 + 0.1, 0, 1); amber(BAY.x1 - 0.1, WAY_IN - 12, -1, 0); amber(BAY.x0 - 10.9, (PASSAGE.z0 + PASSAGE.z1) / 2, 1, 0);
-// the Cracker works by two: over the customer's side of his bench, and on the wall beside it
+// Qaesar works by two: over the customer's side of his bench, and on the wall beside it
 amber(DEN_X, DEN_BENCH - 0.9); amber(DEN.x0 + 0.1, DEN.z0 + 1.3, 1, 0);
 export const TRUCK = { x: -161.4, z: WAY_IN - 26.4, length: 7.4, width: 2.7, height: 3.1 };
 export const WORK_LIGHT = { x: -163.4, z: WAY_IN - 21.2 };
@@ -267,7 +267,7 @@ export const HARBOR_TUNNELS = digTunnel({ id: ID, name: TUNNELS_NAME, rooms, ram
 const yaw = { north: Math.PI, south: 0, east: Math.PI / 2, west: -Math.PI / 2 };
 const at = (x: number, z: number, facing: number, baseY = 0) => ({ x, z, baseY, yaw: facing });
 /**
- * The Cracker's mark (#15), sprayed on the walls that lead to him: the spot on the wall, the way it faces and the floor
+ * Qaesar's mark (#15), sprayed on the walls that lead to him: the spot on the wall, the way it faces and the floor
  * under it. Which way its arrow goes is worked out from the tunnels' roads (data/cracker.ts).
  */
 const onRamp = (foot: number, up: number, length = RAMP, top = 0) => FLOOR + ((top - FLOOR) * Math.abs(up - foot)) / length;
@@ -295,7 +295,7 @@ const site: Site = {
     /** Where a buyer stands at the armoured truck's side hatch (#397) */
     truck_counter: at(-162.2, WAY_IN - 22.6, yaw.north, FLOOR),
     truck_keeper: at(-162.2, WAY_IN - 24.6, yaw.south, FLOOR),
-    /** The Cracker behind his bench, and where a customer stands */
+    /** Qaesar behind his bench, and where a customer stands */
     cracker: at(DEN_X, DEN_BENCH + 1, yaw.north, FLOOR),
     cracker_counter: at(DEN_X, DEN_BENCH - 1.05, yaw.south, FLOOR),
     ...Object.fromEntries(Object.entries(CRACKER_MARKS).map(([key, spot]) => [`cracker_mark_${key}`, spot])),

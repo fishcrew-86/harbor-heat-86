@@ -109,7 +109,7 @@ export const TUNNEL_UNIFORMS = {
   /** The work light and the last muzzle flash */
   tunnelWork: { value: new THREE.Vector4() },
   tunnelFlash: { value: new THREE.Vector4() },
-  /** What a crate on the Cracker's bench gives off (crateBurst.ts) */
+  /** What a crate on Qaesar's bench gives off (crateBurst.ts) */
   tunnelGlow: { value: new THREE.Vector4() },
   tunnelGlowColor: { value: new THREE.Color() },
   /** How far the lamps round it sink meanwhile, 0 to 1 */

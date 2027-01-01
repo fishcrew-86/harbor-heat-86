@@ -2,7 +2,7 @@ import { findPlacement, resolveCityPlacementVec3 } from './sites';
 import type { CityConfig, Vec3 } from './types';
 
 /**
- * The Cracker (#15, ADR-009 item 8): the hidden man in the tunnels who opens locked crates for a fee. His mark is chalked
+ * Qaesar (#15, ADR-009 item 8): the hidden man in the tunnels who opens locked crates for a fee. His mark is chalked
  * on every crate and sprayed on the walls that lead to him, and he is on your map once you have met him.
  */
 export const CRACKER_FEE = 1000;
