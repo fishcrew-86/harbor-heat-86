@@ -318,7 +318,8 @@ const SWING_REACH = 3;
 /** Steps every door; true when any that can block something moved, so the caller knows to rebuild the colliders. */
 export function stepDoors(doors: readonly DoorState[], users: readonly DoorUser[], bodies: readonly DoorBody[], dt: number): boolean {
   let moved = false;
-  const xs = Float64Array.from(bodies, (b) => b.pos.x), zs = Float64Array.from(bodies, (b) => b.pos.z), sizes = Float64Array.from(bodies, (b) => b.radius);
+  const n = bodies.length, xs = new Float64Array(n), zs = new Float64Array(n), sizes = new Float64Array(n);
+  for (let i = 0; i < n; i++) [xs[i], zs[i], sizes[i]] = [bodies[i].pos.x, bodies[i].pos.z, bodies[i].radius];
   for (const door of doors) {
     const { def } = door;
     if (def.kind === 'swing') {

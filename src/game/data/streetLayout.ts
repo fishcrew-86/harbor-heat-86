@@ -226,6 +226,10 @@ export function streetLayout(city: CityConfig): StreetLayout {
   return layout;
 }
 
+/** Most are far away, which the sides alone tell */
+const inCircle = ({ x: cx, z: cz, r }: { x: number; z: number; r: number }, x: number, z: number) =>
+  Math.abs(x - cx) < r && Math.abs(z - cz) < r && Math.hypot(x - cx, z - cz) < r;
+
 function buildLayout(city: CityConfig): StreetLayout {
   const rand = rng(0x86_0086);
   const props: PropInstance[] = [];
@@ -277,7 +281,7 @@ function buildLayout(city: CityConfig): StreetLayout {
     if (!inWorld(x, z) || inCanal(z, 3) || inRoad(x, z, 0.3)) return false;
     if (buildingRects.some((r) => inRect({ x0: r.x0 - (opts.building ?? 0.4), x1: r.x1 + (opts.building ?? 0.4), z0: r.z0 - (opts.building ?? 0.4), z1: r.z1 + (opts.building ?? 0.4) }, x, z))) return false;
     if (blockers.some((r) => inRect(r, x, z))) return false;
-    if (circles.some((c) => Math.hypot(x - c.x, z - c.z) < c.r)) return false;
+    if (circles.some((c) => inCircle(c, x, z))) return false;
     const sp = opts.spacing ?? 3;
     return !placed.some((p) => Math.hypot(x - p.x, z - p.z) < sp);
   };
@@ -436,7 +440,7 @@ function buildLayout(city: CityConfig): StreetLayout {
     const alongX = Math.abs(r.dirX) > Math.abs(r.dirZ);
     return rectOf(r.x, r.z, alongX ? r.length : r.width, alongX ? r.width : r.length, 1);
   });
-  const inHardKeepOut = (x: number, z: number) => keepOut.some((c) => Math.hypot(x - c.x, z - c.z) < c.r) || slopes.some((r) => inRect(r, x, z));
+  const inHardKeepOut = (x: number, z: number) => keepOut.some((c) => inCircle(c, x, z)) || slopes.some((r) => inRect(r, x, z));
   const inKeepOut = (x: number, z: number) => inHardKeepOut(x, z) || shopFronts.some((r) => inRect(r, x, z));
   for (let i = props.length - 1; i >= 0; i--) {
     const lamp = props[i];

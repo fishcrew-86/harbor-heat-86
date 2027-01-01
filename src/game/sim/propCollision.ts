@@ -199,11 +199,21 @@ export class PropField {
    */
   knockByVehicles(vehicles: readonly CarBody[], now: number, dt: number): string[] {
     const knocked: string[] = [];
+    let index: BoxIndex | null = null, loose: number[] | null = null;
     for (const v of vehicles) {
       const speed = Math.hypot(v.vel.x, v.vel.z);
       if (speed < KNOCK_SPEED || v.unshared) continue;
       const ahead = { ...v, pos: { x: v.pos.x + v.vel.x * dt, y: v.pos.y, z: v.pos.z + v.vel.z * dt } };
-      for (const b of this.bodies) {
+      index ??= this.boxIndex();
+      if (!loose) {
+        loose = [];
+        for (let i = 0; i < this.bodies.length; i++) if (this.bodies[i].rigid) loose.push(i);
+      }
+      const near = index.near(ahead.pos.x, ahead.pos.z, (v.width + v.length) / 2 + 0.2);
+      // whatever stands nearby, and everything knocked loose wherever it lies now, in the usual order
+      const at = near && (loose.length ? [...new Set([...near, ...loose])].sort((a, b) => a - b) : near);
+      for (let n = 0; n < (at ?? this.bodies).length; n++) {
+        const b = this.bodies[at ? at[n] : n];
         if (!b.knockable || b.hooked) continue;
         let hitPoint: { x: number; y: number; z: number };
         if (b.rigid) {
@@ -336,18 +346,24 @@ export class PropField {
     return this.bodies.reduce((n, b) => n + (b.rigid && !b.rigid.asleep ? 1 : 0), 0);
   }
 
+  /** Where every prop stands when it is up */
+  private boxIndex(): BoxIndex {
+    if (!this.index || this.indexed.length !== this.bodies.length || this.bodies.some((b, i) => b !== this.indexed[i])) {
+      this.indexed = [...this.bodies];
+      this.index = new BoxIndex(this.bodies.map((b) => b.box));
+    }
+    return this.index;
+  }
+
   /**
    * After vehicle physics: push each vehicle out of the standing props it overlaps (rigid props, and a light
    * prop a parked car rolled into) and take away its speed into them.
    */
   blockVehicles(vehicles: readonly CarBody[]): void {
-    if (!this.index || this.indexed.length !== this.bodies.length || this.bodies.some((b, i) => b !== this.indexed[i])) {
-      this.indexed = [...this.bodies];
-      this.index = new BoxIndex(this.bodies.map((b) => b.box));
-    }
+    const index = this.boxIndex();
     for (const v of vehicles) {
       const { x, z } = v.pos, reach = (v.width + v.length) / 2;
-      let near = this.index.near(x, z, reach);
+      let near = index.near(x, z, reach);
       for (let n = 0; n < (near ?? this.bodies).length; n++) {
         const at = near ? near[n] : n, b = this.bodies[at];
         if (b.knockedUntil > 0 || (v.unshared && b.knockable)) continue;
