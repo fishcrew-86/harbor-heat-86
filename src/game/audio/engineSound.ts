@@ -1,5 +1,6 @@
 import type { Vec3, VehicleArchetypeId } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { gearAt, revsIn } from '../sim/gearbox';
 
 /** What each engine is, and how its sound is computed: every firing is a pressure pulse through a ringing exhaust. */
 export interface EngineSpec {
@@ -106,8 +107,6 @@ export function engineLoop(spec: EngineSpec, rpm: number, sampleRate: number): F
   return out;
 }
 
-/** Top of each gear as a share of top speed (vehiclePhysics.ts) */
-const GEARS = [0.3, 0.5, 0.72, 0.9, 1];
 /**
  * Revs from speed alone, as a gearbox would give them, for games that don't send their revs (#782). 0.15 is idle.
  * Planes and boats have no gears, so theirs rise and fall in one go.
@@ -116,10 +115,7 @@ export function revsAtSpeed(kind: VehicleArchetypeId, speed: number): number {
   const { maxSpeed, air, water } = VEHICLE_ARCHETYPES[kind];
   const v = Math.abs(speed) / maxSpeed;
   if (air || water) return Math.min(1, 0.2 + 0.8 * v);
-  const g = GEARS.findIndex((top) => v < top - 0.06);
-  const gear = g < 0 ? GEARS.length - 1 : g;
-  const from = gear ? GEARS[gear - 1] * 0.6 : 0;
-  return Math.max(0.15, Math.min(1, (v - from) / (GEARS[gear] - from)));
+  return revsIn(gearAt(v), v);
 }
 
 export interface RunningEngine {
