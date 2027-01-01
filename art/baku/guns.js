@@ -126,7 +126,7 @@ const GUNS = {
     trigger(-0.002, 0.008);
     points.muzzle = [0, y, 0.178];
     suppressor(y, 0.17, 0.335, 0.0205);
-    pivots.mag_big = pivots.mag;
+    pivots.mag_big = [pivots.mag[0], pivots.mag[1] - 0.066, pivots.mag[2] - 0.016]; // lower: the hand takes it by the foot
     prism('mag_big', 'steel', [[-0.044, -0.04], [-0.092, -0.04], [-0.136, -0.2], [-0.084, -0.2]], -0.012, 0.012);
     prism('mag_big', 'black', [[-0.08, -0.198], [-0.14, -0.198], [-0.144, -0.212], [-0.076, -0.212]], -0.016, 0.016, 0.003);
     for (const i of range(3)) both((s) => box('mag_big', 'black', -0.118 - i * 0.004, -0.084 - i * 0.004, -0.158 - i * 0.014, -0.154 - i * 0.014, 0.002, 0, s * 0.0123));
