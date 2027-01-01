@@ -19,6 +19,7 @@ Computers in town are props today. Noah wants every one of them on a real networ
 - A job board on the laptop, with jobs from the police too. **(Noah)**
 - If you are traced, the police come to where you connected from. **(Noah)**
 - Every hacking feature of Grey Hack has a version here, unless it is ruled out below. **(Noah)**
+- **A skilled hacker has several ways to make real money, each fun, different and satisfying in its own way. (Noah)**
 - Progress comes from working things out. Clicking or typing at random gets nowhere.
 
 ## Not in this
@@ -178,7 +179,7 @@ An eighth Big Score that happens on the network. Nobody can rob it on foot, beca
 3. **Run with the money.** The bank always notices in the end and follows it from account to account, where you can see it. At each stop you cash out part or move it on, which buys distance and costs a fee. Every weak lie gives the bank a head start. *Goes wrong:* it freezes what it reaches. Losing part of the take is normal.
 4. **Collect it.** What you cashed out waits as Dirty Cash at one to three places around town, for a limited time. The theft is only on the network; the cash still has to be picked up. A friend can follow another branch of the money or fetch the bags. A player alone has time for most of it.
 
-- **Pay:** about one player's share of a good Big Score, so staying home never beats robbing. It has a cooldown like the other Big Scores.
+- **Pay:** about one player's share of a good Big Score, so it stands next to the other Big Scores and doesn't beat them. It has a cooldown like the other Big Scores.
 - It is only built if the lying and the chase turn out to be fun.
 
 Two blind reviewers saw short versions of three ideas, with "none" allowed. Both ranked The Wire best, 6/10 and worth building only if changed: as written it was a checklist. The steps above are their changes and have not been reviewed again. They were 50 to 55% sure it becomes a great heist to repeat. The other two were **The Long Count** (hold back results and bet on them; too small for a Big Score, maybe a side job) and **The Night Exchange** (take over the phone company; the same chase on a bigger map, with no prize).
@@ -270,16 +271,16 @@ Hardware has to be carried out, and the machine it came from stops working, so s
 
 **Empty somebody's bank account. (Noah)** Break into one citizen's account, move the money, and clean up behind you.
 1. **Find the log-on.** The bank's website asks for a password and a security question. The answers are in that person's life: saved log-ons on their computer, their mail, their phone, photos at home.
-2. **Move the money** to a throwaway account, bought on the darkweb or opened in a name you found. You choose how much. They notice a small amount when they next read their statement, and an empty account the next time they pay for something.
+2. **Move the money** to a throwaway account, bought on the darkweb or opened in a name you found. You choose how much, but the cover story has to be big enough for it: nobody believes a 5,000 dollar water bill.
 3. **Clean up three tracks** before the bank checks its books, at the end of the next block:
    - your log-on in the bank's log,
    - the transfer record, which has to point at something believable, like a bill they really pay,
    - the notice in their mailbox.
-4. **Cash it out** at a cash machine as Dirty Cash. Until you do, the bank can still freeze it. The machine has a camera.
+4. **Cash it out** at a cash machine as Dirty Cash. The money can't be withdrawn until the bank has checked its books, so skipping the clean-up means losing it. The machine has a camera.
 
 - **Miss a track and it leads somewhere:** the log to where you connected from, the transfer to the throwaway account, which is **frozen** with everything in it, and the notice to a victim who calls the police. If they reach you, your own account is frozen for a while too.
 - **Who you pick matters.** Most people have little. The rich ones have a second code sent to their phone, or somebody who watches their money. Mail and houses tell you who is who.
-- **It isn't a wage.** Each person can be robbed once, and then changes their habits for good. Their balance fills up again only slowly, and after two victims in an hour the bank checks its books twice as often.
+- **New people keep coming.** Each person can be robbed once and then gets careful for good, but staff leave, strangers move in, and now and then somebody comes into money. The game always keeps a few good marks in town, with at least one rich one. After two victims in an hour the bank looks harder at every transfer.
 - People remember. A victim's mail shows what it did to them, and a few come to the Switchboard to hire somebody to find the thief.
 
 ### Mischief
@@ -290,8 +291,33 @@ Bigger tricks, added once the core is fun. None works as a remote robbery of a B
 - **Phones.** A staff member's phone is on the Wi-Fi only while they are in the building. It holds their messages and where they will be next.
 - **The town's own computers:** look up a number plate to find its owner and where the car was last seen, change a police record for a job, or put your own words on a billboard.
 
+### Four ways to earn a living
+Each one tests a different skill and ends in a moment worth telling a friend about. A player can live off any one of them.
+
+| Way | The fun | How skill earns more | The payoff you see |
+|---|---|---|---|
+| **The ghost:** citizens' accounts | Getting away with it | A stronger cover story carries a bigger transfer | Notes pouring out of the cash machine while the victim's phone stays silent |
+| **The finder:** new faults | Working out what nobody knows | The price rises with every test you didn't need | Your name on the bulletin, or the whole town open to you alone |
+| **The overwatch:** running a hired crew | Keeping calm with everything moving | Every room the crew clears unseen adds to the haul, and you take a share | Their van pulls up and they hand you your cut in a bag |
+| **The investigator:** mysteries | It all suddenly fits | Cases with fewer clues pay more, and so does being right the first time | The arrest, or the envelope that stops it |
+
+**The ghost** is described under citizens' accounts above.
+
+**The finder.** Every program has one fault nobody has found. Buy or steal a copy and experiment on your own test computer at the hideout. Each test changes one thing, such as who is logged on, what is running or what you send it, and the program answers a little differently. **A copy allows only eight tests,** so good questions matter and trying everything fails. Then choose once: sell it to the maker for Clean Cash and see it fixed, sell it on the darkweb for more and watch the rival use it, or keep it. A fault can be sold once in the whole town, and the rival is looking too.
+
+**The overwatch.** A crew of computer-controlled robbers hires you to be their eyes. You get them through a real building in town with live support: loop this camera, hold that door, warn them about a guard, tell them when to run. You see them only through the cameras. Push them for one more room and you may lose somebody. You are paid only if they get away, and a building that was hit is off the list for an hour. Friends can take the crew's place for the same job.
+
+**The investigator.** The same kind of case with the same twist doesn't come back until the others have been used. Experienced investigators get cases that mix two kinds.
+
+**Whatever you learn can be sold, used or given away.** A guard rota, a door code or somebody's secret has a few buyers who each say what they need. The price depends on how well it fits and how fresh it is. The crew can sell each thing once, and later you see the buyer use it in town. This is an extra ending for everything above, not a living of its own.
+
+**The Wire** is the top of all this. It uses the ghost's cover story, the overwatch's nerve and the investigator's eye.
+
 ### What it pays
-- **Pay follows risk.** Working online, a hacker earns a little less per real minute than a Quick Stop robber. Going in, or taking a job across more buildings, pays more. Exact numbers come with the balance pass.
+- **Skill pays.** A beginner earns a little less per real minute than somebody robbing Quick Stops. A skilled hacker earns as much as a skilled robber, and about three times what a beginner does.
+- **You raise the stakes yourself.** There is no hacking level. You take a richer mark, a harder building, a share instead of a fee. Better clients come from work done cleanly.
+- **Clean work pays extra:** nothing traced, nobody wrongly blamed, no alarm.
+- **Nothing pays while you wait.** All of it comes from playing. Exact numbers come with the balance pass.
 - **Time targets:** 3 to 5 real minutes for a code or a simple job, 8 to 12 for a mystery across two buildings.
 - **A code beats the drill by being quiet, not quick.** It pays 20% extra on top of any bonus for a clean job. Nobody hears it, and the safe is closed again behind you, so the store stays open and no alarm or Heat follows until somebody looks inside, 10 to 15 real minutes later. Some safes also hold papers or film that the drill burns.
 
@@ -355,8 +381,8 @@ Changes agreed after studying an existing game in this genre: build the town fro
 2. **The Gem Exchange on foot:** terminal, desks, notebook, logs, the three levels, and a dial on the safe (drilling, 60 s, stays).
 3. **Online:** the laptop, websites, Wi-Fi, scanning and faults, routes, both dangers, police, and lying by mail. Shell sticks. Two small ordinary buildings join in, with one simple job: fetch a file.
 4. **The Switchboard** with the three mysteries, proof, the first three jobs, and the rival's traces in the logs. Dirty cop needs the precinct's records computers, so those join here.
-5. **Setting up and live support** at the Gem Exchange, with cameras you can watch and one insider to blackmail.
-6. **Tools:** routines, password lists, listening in, back doors, accounts, bulletins, hardware, loot, changed prices and citizens' accounts. The bank's website and its records computer join here; the tower itself still waits for #594. Also the leak and the swap, and the rest of the rival: framing, the hunt and the home.
+5. **Setting up and live support** at the Gem Exchange, with cameras you can watch, one insider to blackmail, and the overwatch.
+6. **Tools:** routines, password lists, listening in, back doors, accounts, bulletins, hardware, loot, changed prices, citizens' accounts, the finder and selling what you learn. The bank's website and its records computer join here; the tower itself still waits for #594. Also the leak and the swap, and the rest of the rival: framing, the hunt and the home.
 7. **The hackers' own Big Score.**
 8. **The rest of town,** staff phones, the other mysteries and jobs, then the other Big Scores. Harbor Credit waits for #594.
 9. **Mischief,** one trick at a time, each kept only if it is fun.
@@ -387,7 +413,8 @@ Seven reviews in the first four rounds, each by a fresh reviewer who knew nothin
 - **Better than Grey Hack in their scores:** people and deception, the physical world, co-op, ease of learning.
 - **Still behind it:** mastery over time, feeling like a hacker, tension, and variety on the 40th session. Faults raised "feeling like a hacker" to 7 against 9. Routines replace the speed of player-written code, not the inventing.
 - **Round 4 found the plan too big.** Both would cut locked files, cordless phones (now gone), billboards, made-up accounts and the last three mysteries. They stay because Noah asked for every feature, but all except accounts and mysteries are in the last step and nothing else depends on them.
-- The problems found in each round are fixed above. An eighth reviewer then checked ten fixes from round 4: six fixed, four partly. The four have since been changed as that reviewer asked, and not checked again. That was the fifth and last round. Afterwards the 1986 phone system was replaced by the internet, and Wi-Fi took the place of phone booths, and blackmail, changed prices, skimming tips, shell sticks, the job list and the rival were added. A ninth reviewer scored only those parts: blackmail and build an alibi 9 out of 10; Wi-Fi, shell sticks, the rival and the break-in test 8; dirty cop 7; changed prices and the rest of the jobs 5; skimming 4. The seven loopholes and the wrong build order they found are fixed above and not checked again. Skimming has since been replaced by breaking into citizens' accounts, which has not been reviewed. The hackers' own Big Score had a separate review, described in its section.
+- The problems found in each round are fixed above. An eighth reviewer then checked ten fixes from round 4: six fixed, four partly. The four have since been changed as that reviewer asked, and not checked again. That was the fifth and last round. Afterwards the 1986 phone system was replaced by the internet, and Wi-Fi took the place of phone booths, and blackmail, changed prices, skimming tips, shell sticks, the job list and the rival were added. A ninth reviewer scored only those parts: blackmail and build an alibi 9 out of 10; Wi-Fi, shell sticks, the rival and the break-in test 8; dirty cop 7; changed prices and the rest of the jobs 5; skimming 4. The seven loopholes and the wrong build order they found are fixed above and not checked again. Skimming has since been replaced by breaking into citizens' accounts, which has not been reviewed.
+- **Ways to earn** had a tenth reviewer: The Wire 9 out of 10 for fun, the ghost, overwatch and investigator 8, the finder 6, and a fifth way, selling secrets, 4. They were 78% sure the goal was only partly met, because the rules did not yet make skill pay. Selling secrets is now an ending instead of a living, and each way has a rule that pays for skill. Those changes have not been checked again. The hackers' own Big Score had a separate review, described in its section.
 
 ## Open question for Noah
 Is The Wire the hackers' own Big Score?
@@ -400,6 +427,7 @@ Is The Wire the hackers' own Big Score?
 - The checker finds no unsolvable town in 500 seeds, including after facts have changed, and the same seed gives two players the same town.
 - A setup wears off after 30 minutes for everyone, and no hack ever hands over Big Score loot.
 - Noah and a friend have each played an online run, a walk-in and a live heist, and want to play again.
+- A skilled player earns about three times what a beginner does, and none of the four ways earns more than a third above the others.
 - Each visible step passes its own blind review.
 
 ## Left to the builder
