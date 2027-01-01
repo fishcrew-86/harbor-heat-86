@@ -108,7 +108,8 @@ Once the MVP Exit Gate is locked, expand each system in this order:
    - [ ] **Water Purity / Hydro-Farming (`#11`):** Filter & purify water for direct sale or optional farm boosts.
    - [ ] **Aquaculture / Fish Farming (`#12`):** Raise exotic fish species in hideout tanks.
    - [ ] **Playable Shady Storefront & Appraisal (`#13`):** Walkable counter for stolen goods, haggling & surprise inspections.
-   - [ ] **Security Keycard Cloning (`#14`, `#24`):** Cyber Bench cloning for vault shortcuts, locked crates & black-market sale.
+   - [ ] **Security Keycard Cloning (`#14`):** cloning for vault shortcuts, locked crates & black-market sale.
+   - [ ] **Cyber Bench (`#24`):** fit parts into the vault drill and alarm jammer, in four tiers.
    - [ ] **CSGO-Style Locked Crates (`#15`):** Animated reel/reveal for rare loot, parts, cards, or scrap.
    - [ ] **Shady Trading Card Shop (`#16`):** Genuine vs. counterfeit/weighted packs, precision scale & UV check, bluffing.
    - [x] **Rat Ranching (`#395`):** Breed rats in a Rat Pen, box them up and sell them on the laptop.

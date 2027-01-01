@@ -62,7 +62,7 @@ export const UTILITY_TOOL_SHOP: Record<
     label: 'Alarm Jammer',
     costDirty: 3800,
     costClean: 4500,
-    description: 'Holds back police alarms at the bank, the lab, the casino and the precinct.',
+    description: 'Hold [J] to set it down. For 30 s no call to the police gets out within 60 m, and a tripped alarm waits. Pick it up before you leave.',
   },
   drill: {
     label: 'Thermal Vault Drill',
@@ -316,6 +316,10 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   vent_filter: {
     kind: 'vent_filter', category: 'bulk', label: 'Vent Filter', shortLabel: 'Vent Filter',
     value: 1800, colorHex: 0x8d979c, weightKg: 40,
+  },
+  cyber_bench: {
+    kind: 'cyber_bench', category: 'bulk', label: 'Workbench', shortLabel: 'Workbench',
+    value: 2500, colorHex: 0x2a8a84, illicit: false, weightKg: 85,
   },
   rat_pen: {
     kind: 'rat_pen', category: 'bulk', label: 'Rat Pen', shortLabel: 'Rat Pen',

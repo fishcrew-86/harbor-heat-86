@@ -1,3 +1,5 @@
+import { lanesRound } from '../sim/policeResponse';
+import { sampleHeightfield } from '../data/terrain';
 import { ALL_FLAT, newTyres } from '../sim/flatTyres';
 import { HEAT, POLICE_TACTICS } from '../data/heatRules';
 import { resolveCityPlacementVec3 } from '../data/sites';
@@ -158,6 +160,37 @@ export const heatLadderScenarios: { name: string; run: (h: AgentHarness) => void
       });
       expect(t < 15, `both should be past it within 15 s (${t} s; ${[a, b].map((v) => (v.pos.z - line).toFixed(0))} m past)`);
       expect(hardest < 1, `they should not drive into the barrier (${hardest.toFixed(1)} m/s against it)`);
+    },
+  },
+  {
+    name: 'heat ladder (#940): no way round is counted over a drop beside the road',
+    run: (h) => {
+      // the coast road by the marina: the ground falls away just past its south kerb
+      const terrain = h.sim.city.terrain!, road = h.sim.city.roads.find((q) => q.id === 'exchange_coast_road')!;
+      const block = { x: road.x + 174, z: road.z, axis: 'z' as const, half: road.depth / 2 - 0.4 };
+      expect(sampleHeightfield(terrain, block.x, block.z - 12)!.y < -3, 'the test needs the drop to be there');
+      const lanes = lanesRound(block, (h.sim as any).besideRoad(), terrain);
+      expect(lanes.every((d) => d > -9), `no lane over the drop: ${lanes.map((d) => d.toFixed(1)).join()}`);
+    },
+  },
+  {
+    name: 'heat ladder (#940): a searching cruiser goes round its own blockade instead of waiting at it',
+    run: (h) => {
+      const car = onBoulevard(h), r = boulevard(h);
+      const [a] = policeCars(h);
+      onlyCrew(h, [officer(h, a)]);
+      const line = r.z + 10;
+      const block = { id: 'blockade_test', kind: 'blockade' as const, x: r.x, z: line, axis: 'x' as const, half: r.width / 2 - 0.4, untilSec: Infinity };
+      Object.assign(a, { pos: { x: r.x + 4, y: 0, z: line - 30 }, yaw: 0, vel: { x: 0, y: 0, z: 0 }, speed: 0 });
+      // you are home in the outskirts, so nobody chases: they search where you were last seen, past the barrier
+      const you = { x: r.x, y: car.pos.y, z: h.sim.city.canalMinZ + 60 };
+      const t = until(h, 30, () => a.pos.z > line + 4, { handbrake: true }, () => {
+        h.sim.career.heat = HEAT.spikes;
+        h.sim.policeResponse.roadblocks = [block];
+        h.sim.perception.zones.splice(0, Infinity, { pos: { x: r.x, y: 0, z: line + 40 }, level: HEAT.spikes, radius: 30, quiet: 0 });
+        Object.assign(car, { pos: { ...you }, yaw: 0, vel: { x: 0, y: 0, z: 0 }, speed: 0 });
+      });
+      expect(t < 30, `the searching cruiser should get past (${(a.pos.z - line).toFixed(0)} m from the barrier)`);
     },
   },
   {

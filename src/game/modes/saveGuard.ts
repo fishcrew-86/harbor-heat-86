@@ -1,3 +1,4 @@
+import { isPart } from '../data/benchParts';
 import { FISH } from '../data/fishConfig';
 import { FREIGHT_JOBS, WEEK_DAYS } from '../data/economyConfig';
 import { FLEET_ROUTES } from '../data/fleetConfig';
@@ -6,6 +7,7 @@ import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { MAX_CASH_GIFT } from '../../../server/types';
 import { DEAD_DROP_NAMES, DEAD_DROPS } from '../data/placements';
 import type { CareerEconomyState, ItemEntity } from '../data/types';
+import { mendBench } from './bench';
 import { readStreetOrderInbox } from '../sim/streetOrders';
 
 /**
@@ -84,7 +86,7 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
   const isKnown = (x: Plain) => typeof x.kind !== 'string' || has(ITEM_TEMPLATES, x.kind);
   const isKnownGear = (x: Plain) => (isPlain(x.gun) ? typeof x.gun.kind !== 'string' || has(GUNS, x.gun.kind) : typeof x.tool !== 'string' || has(UTILITY_TOOL_SHOP, x.tool));
   const gear = owned((v, key) => (isPlain(v) && v.gun !== undefined ? shape({ gun }) : shape({ tool: oneOf(UTILITY_TOOL_SHOP) }))(v, key), isKnownGear, 'storedGear');
-  const orderKnown = (o: Plain) => typeof o.product !== 'string' || has(UTILITY_TOOL_SHOP, o.product) || has(ITEM_TEMPLATES, o.product.replace(/^suppressor:/, ''));
+  const orderKnown = (o: Plain) => typeof o.product !== 'string' || has(UTILITY_TOOL_SHOP, o.product) || isPart(o.product) || has(ITEM_TEMPLATES, o.product.replace(/^suppressor:/, ''));
   const orders = owned(shape({ product: text, label: text, price: maybe(amount), remaining: amount, carrier: maybe(text), drop: (v) => (DEAD_DROPS.includes(v as never) ? v : DEAD_DROPS[0]) }), orderKnown);
 
   const fields: Record<string, Check> = {
@@ -108,6 +110,7 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     hiddenItems: owned(shape(thing), isKnown),
     loosePrinters: owned(shape(thing), isKnown),
     storedGear: gear,
+    bench: (v) => (v === undefined ? undefined : mendBench(v)),
     guns: (v, key) => {
       const guns = owned(gun, (x) => typeof x.kind !== 'string' || has(GUNS, x.kind))(v, key) as unknown[];
       return v === null && !guns.length ? null : guns; // null: a new career, which still gets its 9mm

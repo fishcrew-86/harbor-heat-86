@@ -48,6 +48,8 @@ export interface StickUpHooks {
   share(tills: Tills): void;
   pay(cash: number): void;
   heat(amount: number, reason: string): void;
+  /** A jammer covers this spot: no button or phone works there */
+  jammed?(at: Vec3): boolean;
   say(text: string, tone: 'info' | 'gold' | 'alert'): void;
 }
 
@@ -382,7 +384,8 @@ export class StickUps {
       if (p.left === p.alarmSec && here.some((g) => g.isLocal)) {
         this.hooks.say(p.isClerk ? 'The clerk is going for the alarm! Aim at them to stop it.' : 'A customer is calling the police! Aim at them to stop it.', 'alert');
       }
-      p.left -= dt;
+      // on a dead line they get no further than reaching for it
+      p.left = this.hooks.jammed?.(body.pos) ? Math.min(p.left, p.alarmSec - dt) : p.left - dt;
       // the clerk reaches under the counter; a customer picks up the phone
       body.call = { source: { ...body.pos }, identifies: true, run: p.isClerk ? 1 : 0, remaining: Math.max(0, 10 * p.left / p.alarmSec) };
       if (p.left > 0) continue;

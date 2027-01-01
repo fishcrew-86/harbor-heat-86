@@ -4,6 +4,7 @@ import { GEM_ID } from '../data/jewelryHeist';
 import type { UtilityToolId } from '../data/types';
 import { equippedTools, migrateCareerSave } from '../modes/economy';
 import { createEmptyPlayerInput } from '../sim/botAI';
+import { createItem } from '../sim/itemSystem';
 import { GameSimulation } from '../sim/simulation';
 import { member } from '../sim/storeCrew';
 import { newStore, type StoreAct, type StoreState } from '../sim/storeHeist';
@@ -184,7 +185,7 @@ storeHeistScenarios.push(
     },
   },
   {
-    name: 'jewelry robbery (#558): the alarm warns for 12 s, a jammer adds 30 s once, then the bell opens a Search Zone',
+    name: 'jewelry robbery (#558): the alarm warns for 12 s, a jammer holds it for 30 s once, then the bell opens a Search Zone',
     run: (h: AgentHarness) => {
       const g = robber(h);
       g.atCase(0);
@@ -200,8 +201,9 @@ storeHeistScenarios.push(
       g.me.utilityBelt.jammer = true;
       g.atCase(0);
       h.press('interact');
-      h.wait(38);
-      expect(!g.store.ringing && g.s.alarm.jammed, 'the jammer buys 30 s');
+      h.wait(1.1, { jam: true });
+      h.wait(37);
+      expect(!g.store.ringing && g.s.alarm.jams === 1, 'the jammer buys 30 s');
       h.wait(5);
       expect(g.store.ringing, 'but only once');
     },
@@ -401,10 +403,16 @@ storeHeistScenarios.push(
       h.wait(70);
       expect(!g.s.closed, 'never while someone is inside');
       g.stand([-20, 0]);
+      h.wait(90);
+      expect(!g.s.closed, 'nor while the crew is still about out front (#939)');
+      const had = g.store.haul;
+      g.store.act('test', { do: 'drop', pos: g.world([-20, 0]), value: 900 });
+      expect(g.store.haul === had && g.store.jobs().length === 1, 'a bag out front counts as out of the store, and the police only go for the one inside');
+      g.stand([-60, 0]);
       h.wait(55);
       expect(!g.s.closed, 'not yet');
       h.wait(6);
-      expect(g.s.closed > 0 && !g.s.bags.length, 'closed, and the bag is gone');
+      expect(g.s.closed > 0 && g.s.bags.length === 1 && g.s.bags[0].value === 900, 'closed: the bag inside is gone and the one out front is still there');
       const walk = (from: Local, to: Local) => {
         g.stand(from, to);
         for (let i = 0; i < 180; i++) { g.face(to); h.sim.step({ ...createEmptyPlayerInput(), throttle: 1 }, 1 / 60); }
@@ -775,3 +783,22 @@ function channelRoom() {
     close: () => { for (const sim of all) sim.dispose(); globalThis.BroadcastChannel = original; },
   };
 }
+
+storeHeistScenarios.push({
+  name: 'co-op: a jewelry bag set down out front of the Gem Exchange is the friend\'s to see too (#939)',
+  run: () => {
+    const room = new CoopRoom('relay');
+    try {
+      const host = room.join('bea', { storage: new Map() }), guest = room.join('cal', { storage: new Map() });
+      room.tick(1);
+      const places = host.sim.robbery.store.places!, b = places.bounds;
+      const out = { x: (b.minX + b.maxX) / 2 + 20, y: 0.3, z: (b.minZ + b.maxZ) / 2 };
+      const bag = createItem('jewelry_bag', out);
+      Object.assign(bag, { value: 900, grounded: true });
+      guest.sim.items.push(bag);
+      room.tick(1);
+      const seen = host.sim.robbery.state.bags;
+      expect(seen.length === 1 && seen[0].value === 900, `the host should have the guest's bag: ${JSON.stringify(seen)}`);
+    } finally { room.close(); }
+  },
+});

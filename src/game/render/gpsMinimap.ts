@@ -625,6 +625,9 @@ export class GpsMinimap {
     this.panZ = center.z;
   }
 
+  /** Where a jammer is holding, and how far out it reaches */
+  jam: { x: number; z: number; radius: number } | null = null;
+
   draw(player: Vec3, yaw: number, waypoint: Waypoint | null, closedBridges: string[],
     zones: readonly import('../sim/perception').SearchZone[] = [],
     vans: readonly { slot: number; pos: Vec3 }[] | null = null,
@@ -727,6 +730,18 @@ export class GpsMinimap {
     const unexplored = drawTunnels(ctx, city, layer === 'tunnels', mapX, mapZ, scale, opacities.tunnels, this.found);
     if (!this.open) drawTunnelExits(ctx, city, mapX, mapZ, 5, this.found); // the full map marks them as places, by name
 
+    if (this.jam) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(mapX(this.jam.x), mapZ(this.jam.z), this.jam.radius * scale, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(89,255,176,0.13)';
+      ctx.fill();
+      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle = '#59ffb0';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.restore();
+    }
     for (const zone of zones) {
       const x = mapX(zone.pos.x), z = mapZ(zone.pos.z), r = zone.radius * scale;
       ctx.save();

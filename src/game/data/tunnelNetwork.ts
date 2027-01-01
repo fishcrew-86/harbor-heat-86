@@ -221,6 +221,9 @@ put('cable_drum', -146.6, WAY_IN - 7.2, [1.9, 1.9, 1.2], 1); put('cable_drum', -
 put('pipe_stack', -146.6, WAY_IN - 16.4, [6, 1.5, 2.2], 1);
 put('pipe_elbow', -151.4, WAY_IN - 22.1, [1.6, 5.4, 1.6]); put('pipe_elbow', -146, WAY_IN - 27.9, [1.6, 5.4, 1.6]);
 put('table', DEN_X, DEN_BENCH, [1.9, 0.78, 0.8]);
+// his side of the bench, wall to wall: the crates, the safe and the tool chest are his, and nobody walks through them (#948)
+put('table', DEN_X, (DEN_BENCH + 0.4 + DEN.z1) / 2, [DEN.x1 - DEN.x0, 1.8, DEN.z1 - DEN_BENCH - 0.4]);
+for (const side of [-1, 1]) put('table', DEN_X + side * 1.975, DEN_BENCH, [2.05, 1.8, 0.8]);
 for (const x of [-161, -153]) put('column', x, BAY.z1 - 0.6, [0.9, ROOF - FLOOR, 0.9]);
 
 /** A low concrete wall round each hole in the street, open where you drive in */
