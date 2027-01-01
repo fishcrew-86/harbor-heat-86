@@ -3,6 +3,7 @@
 // The stage is worked out from GitHub's own state every time, so running it twice changes nothing:
 //   issue: closed → Done · has an open PR → that PR's stage · assigned → Claimed · otherwise → Backlog
 //   PR:    merged → Done · closed unmerged → archived · draft → In Progress · ready → In Review
+// GitHub's own Status column follows the stage: Done, In Progress (also in review) or Todo.
 // Runs in .github/workflows/project-board.yml on every issue/PR event (needs the PROJECT_TOKEN secret),
 // or by hand: `node scripts/board-sync.mjs --all` re-syncs every open issue and PR.
 import { execFileSync } from 'node:child_process';
@@ -23,14 +24,17 @@ const graphql = (query, vars) => {
   return ghJson(...args).data;
 };
 const owner = graphql(
-  `query($login: String!, $number: Int!, $field: String!) { user(login: $login) { projectV2(number: $number) { id
-    field(name: $field) { ... on ProjectV2SingleSelectField { id options { id name } } } } } }`,
+  `query($login: String!, $number: Int!, $field: String!) { repositoryOwner(login: $login) { ... on ProjectV2Owner { projectV2(number: $number) { id
+    field(name: $field) { ...select } status: field(name: "Status") { ...select } } } } }
+  fragment select on ProjectV2SingleSelectField { id options { id name } }`,
   { login: project.owner, number: project.number, field: project.field }
-).user.projectV2;
+).repositoryOwner?.projectV2;
+if (!owner) throw new Error(`board-sync: can't see project ${project.number} of ${project.owner}; PROJECT_TOKEN needs access to it`);
 const projectId = owner.id;
 const field = owner.field;
 if (!field) throw new Error(`board-sync: project has no "${project.field}" field`);
-const option = (name) => field.options.find((o) => o.name === name)?.id ?? (() => { throw new Error(`no "${name}" option`); })();
+const option = (f, name) => f.options.find((o) => o.name === name)?.id ?? (() => { throw new Error(`no "${name}" option`); })();
+const statusOf = (stage) => (stage === 'Done' ? 'Done' : stage.startsWith('In ') ? 'In Progress' : 'Todo');
 
 function itemFor(contentId) {
   return graphql(`mutation($p: ID!, $c: ID!) { addProjectV2ItemById(input: { projectId: $p, contentId: $c }) { item { id } } }`, {
@@ -39,12 +43,19 @@ function itemFor(contentId) {
   }).addProjectV2ItemById.item.id;
 }
 
-function setStage(thing, stage) {
+function setField(item, f, name) {
   graphql(
     `mutation($p: ID!, $i: ID!, $f: ID!, $o: String!) { updateProjectV2ItemFieldValue(input: { projectId: $p, itemId: $i, fieldId: $f,
       value: { singleSelectOptionId: $o } }) { projectV2Item { id } } }`,
-    { p: projectId, i: itemFor(thing.id), f: field.id, o: option(stage) }
+    { p: projectId, i: item, f: f.id, o: option(f, name) }
   );
+}
+
+function setStage(thing, stage) {
+  const item = itemFor(thing.id);
+  // Status first: the board closes an issue whose card changes while its Status still says Done, so a reopened one would shut again
+  if (owner.status) setField(item, owner.status, statusOf(stage));
+  setField(item, field, stage);
   console.log(`board-sync: #${thing.number} → ${stage}`);
 }
 
