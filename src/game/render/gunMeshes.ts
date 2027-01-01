@@ -88,7 +88,7 @@ export function createGunModel(kind: GunKind, on: GunFit = {}): GunModel {
     if (piece) piece.visible = shown;
   };
   const dress = () => {
-    const has = (p: 'magazine' | 'sight' | 'grip') => Boolean(gunParts?.includes(p));
+    const has = (p: 'magazine' | 'sight' | 'grip') => Boolean(gunParts?.includes(p) && part(p === 'magazine' ? 'mag_big' : p));
     show('suppressor', suppressor === 'fitted');
     show('mag_big', has('magazine'));
     show('mag', !has('magazine'));
@@ -118,7 +118,7 @@ export function createGunModel(kind: GunKind, on: GunFit = {}): GunModel {
   return {
     root,
     // with a bigger magazine in, that is the one a reload takes out
-    part: (name) => (name === 'mag' && part('mag') && gunParts?.includes('magazine') ? part('mag_big') : part(name)),
+    part: (name) => ((name === 'mag' && part('mag') && gunParts?.includes('magazine') && part('mag_big')) || part(name)),
     muzzle: (out) => {
       const tip = part(suppressor === 'fitted' ? 'muzzle_suppressed' : 'muzzle');
       return tip ? tip.getWorldPosition(out) : root.localToWorld(out.set(0, 0.055, 0.178));
