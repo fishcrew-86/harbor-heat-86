@@ -318,7 +318,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     value: 1800, colorHex: 0x8d979c, weightKg: 40,
   },
   cyber_bench: {
-    kind: 'cyber_bench', category: 'bulk', label: 'Cyber Bench', shortLabel: 'Cyber Bench',
+    kind: 'cyber_bench', category: 'bulk', label: 'Workbench', shortLabel: 'Workbench',
     value: 2500, colorHex: 0x2a8a84, illicit: false, weightKg: 85,
   },
   rat_pen: {

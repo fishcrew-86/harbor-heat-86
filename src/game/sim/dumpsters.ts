@@ -131,7 +131,7 @@ export class DumpsterSearch {
     this.mark([d.id]);
     b.scrap += scrap;
     if (part) b.parts.push(part);
-    this.w.say(part ? `Somebody threw out a ${PARTS[part].label}! Fit it at a Cyber Bench.` : scrap ? `Scrap Electronics +${scrap} · you have ${b.scrap}` : 'Nothing but garbage.', part || scrap ? 'gold' : 'info');
+    this.w.say(part ? `Somebody threw out a ${PARTS[part].label}! Fit it at a Workbench.` : scrap ? `Scrap Electronics +${scrap} · you have ${b.scrap}` : 'Nothing but garbage.', part || scrap ? 'gold' : 'info');
     this.w.save();
   }
 }

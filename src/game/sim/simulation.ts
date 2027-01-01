@@ -1437,7 +1437,7 @@ export class GameSimulation {
       where = full ? ' · belt full, it went in your Tool Locker' : '';
     } else if (isPart(product)) {
       bench(c).parts.push(product);
-      where = c.placedHideoutItems.some((p) => p.kind === 'cyber_bench') ? ' · it is in the drawer of your Cyber Bench' : ' · you need a Cyber Bench to fit it';
+      where = c.placedHideoutItems.some((p) => p.kind === 'cyber_bench') ? ' · it is in the tray of your Workbench' : ' · you need a Workbench to fit it';
     } else if (Object.hasOwn(PRINTER_CATALOG, product)) {
       this.stowPrinter(createItem(product as PrinterKind, me.pos));
     } else if (product === 'security_manual') {
@@ -6227,7 +6227,7 @@ export class GameSimulation {
         c.placedHideoutItems = c.placedHideoutItems.filter((p) => p !== placed);
         c.placeableInventory.push({ id, kind: placed.kind, value: placed.value });
         saveCareerToStorage(c);
-        this.sandbox.pushEvent('Cyber Bench packed up. Place it again from your laptop.', 'info');
+        this.sandbox.pushEvent('Workbench packed up. Place it again from your laptop.', 'info');
       },
     }, me);
   }

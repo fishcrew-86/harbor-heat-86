@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { drillSound } from '../audio/benchSounds';
+import { drillSound } from '../audio/drillSound';
 import { drillRates } from '../data/benchParts';
 import { jamOn } from '../sim/jammer';
 import { JammerRig } from './benchParts';
