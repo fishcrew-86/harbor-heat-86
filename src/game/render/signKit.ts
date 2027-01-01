@@ -206,7 +206,7 @@ export function swanNeck(g: THREE.Object3D, x: number, y: number): void {
 /** A framed board with raised letters, lit by swan-neck lamps */
 export function lampBoard(g: THREE.Object3D, w: number, h: number, y: number, ground: number, frame: number, lines: readonly (readonly [text: string, h: number, color: number])[], { x = 0, lamps = 3 } = {}): void {
   box(g, solid(frame, 0.7), w, h, 0.14, x, y + h / 2, 0.07);
-  box(g, solid(ground, 0.75), w - 0.2, h - 0.2, 0.04, x, y + h / 2, 0.16);
+  box(g, floodlit(ground), w - 0.2, h - 0.2, 0.04, x, y + h / 2, 0.16);
   const gap = (h - 0.2 - lines.reduce((n, l) => n + l[1], 0)) / (lines.length + 1);
   let top = y + h - 0.1;
   for (const [text, tall, color] of lines) {
