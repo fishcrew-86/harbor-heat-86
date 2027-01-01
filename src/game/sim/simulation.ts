@@ -6175,7 +6175,7 @@ export class GameSimulation {
 
   /** Nothing else here wants [E] more than the trash does */
   private atDumpster(local: AgentState): boolean {
-    return !doorInReach(this.doors, this.localDoorUser(local)) && !this.nearestLoose(local) && !this.trafficToHook(local) && !this.towing.prompt(local, this.vehicles, this.handsFull(local)) && !this.usableStation(local);
+    return this.dumpsters.near(local) !== null && !this.screens.open && !this.knockdown.down && !this.custody.locked && !this.career.critical && this.promptBesideTrash(local) === null;
   }
 
   /** A jammer keeps calls from here off the air (#24) */
@@ -6848,6 +6848,10 @@ export class GameSimulation {
   }
 
   private computeContextPrompt(local: AgentState): string | null {
+    return this.promptBesideTrash(local) ?? (this.atDumpster(local) ? this.dumpsters.prompt(local) : null);
+  }
+
+  private promptBesideTrash(local: AgentState): string | null {
     if (this.career.critical) return criticalPrompt(this.career.critical, this.bleedOut.view(this.career.critical).cuffs !== null);
     if (this.screens.open || this.knockdown.down) return null;
     const cargo = getActiveItem(local, this.items);
@@ -6959,8 +6963,6 @@ export class GameSimulation {
     const winch = this.towing.prompt(local, this.vehicles, this.handsFull(local));
     if (winch && !local.vehicleId) return winch;
     if (this.atRoomPanel(local)) return '[E] Open secret panel · closes in 10s';
-    const trash = this.atDumpster(local) && this.dumpsters.prompt(local);
-    if (trash) return trash;
     const station = !local.vehicleId && this.usableStation(local);
     if (station) return this.screens.prompt(station);
 
