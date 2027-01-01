@@ -227,6 +227,11 @@ export class PoliceResponse {
     return out;
   }
 
+  /** Is this cruiser on its way round the end of a blockade? */
+  public goingRound(v: VehicleState): boolean {
+    return [...this.passing.keys()].some((key) => key.startsWith(`${v.id} `));
+  }
+
   /** A bot driver heading for a blockade brakes and stops a car's length short of it, instead of nosing into it */
   public holdShort<C extends { throttle: number; handbrake: boolean }>(v: VehicleState, cmd: C): C {
     const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
