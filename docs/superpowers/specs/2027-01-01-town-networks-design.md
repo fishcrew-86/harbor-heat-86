@@ -120,7 +120,7 @@ Rooms follow the existing zones (ADR-027). Staff walk unmasked visitors out of p
 ### People and time
 - **A town day is 6 real minutes, so it is played in six blocks of one minute:** morning, midday, afternoon, evening, late, night. In each block a person is in, on a break, or out. Logs, rosters and mail all speak in blocks, so an alibi is something you can work out on paper.
 - Breaks last one whole block and fall in the same one every day. Mail mentions them, and that helps a heist as much as a hack. Staff sit at their desk in both the world and the network, or in neither.
-- Anything meant to last is counted in real minutes of play in town, never in town days. The one exception is anything on a shop's books, such as skims and orders, which follows the town week (42 real minutes).
+- Anything meant to last is counted in real minutes of play in town, never in town days. The one exception is anything on a shop's books, such as orders, which follows the town week (42 real minutes).
 - Logging in as someone who is already at their desk gets you noticed.
 - **You can lie to them.** `write` sends one of a few requests in a colleague's name: come to another room, read me that number again, log in and check something, open this attachment, put the old version back, restart it because the site is down, let this visitor see the cameras. It works only if the sender would really ask that person for it, is in the building, and is not in the same room. Mail tells you who asks whom for what. You can write it ahead and choose the block it goes out in. The reply lands in the mailbox of the person you pretended to be and stays unread for one more block, so you have time to fetch it before they see it. Each request works once on a person until their facts change. A lie that doesn't fit makes them wary, and they mention it to the systems person.
 
@@ -268,11 +268,19 @@ Hardware has to be carried out, and the machine it came from stops working, so s
 - If they catch it before you collect, the parcel is cancelled or the police are watching the drop.
 - One changed order per shop each town week, for the whole crew.
 
-**Skim the tips.** Infect a business's till and it pays you every town week, which is 42 real minutes.
-- You set how much to take. **Every payout adds suspicion, even a small one,** and it fades only after an hour without a skim. So each business is a question of when to stop, not a wage. A good systems person gets there sooner.
-- The staff's mail is your warning: first they grumble about short tips, then they start counting.
-- If you are caught, the trail leads to your bank account and it is **frozen** for a while, skims and all. Stop in time and nobody ever knows.
-- Three businesses at most. It pays only while you play.
+**Empty somebody's bank account. (Noah)** Break into one citizen's account, move the money, and clean up behind you.
+1. **Find the log-on.** The bank's website asks for a password and a security question. The answers are in that person's life: saved log-ons on their computer, their mail, their phone, photos at home.
+2. **Move the money** to a throwaway account, bought on the darkweb or opened in a name you found. You choose how much. They notice a small amount when they next read their statement, and an empty account the next time they pay for something.
+3. **Clean up three tracks** before the bank checks its books, at the end of the next block:
+   - your log-on in the bank's log,
+   - the transfer record, which has to point at something believable, like a bill they really pay,
+   - the notice in their mailbox.
+4. **Cash it out** at a cash machine as Dirty Cash. Until you do, the bank can still freeze it. The machine has a camera.
+
+- **Miss a track and it leads somewhere:** the log to where you connected from, the transfer to the throwaway account, which is **frozen** with everything in it, and the notice to a victim who calls the police. If they reach you, your own account is frozen for a while too.
+- **Who you pick matters.** Most people have little. The rich ones have a second code sent to their phone, or somebody who watches their money. Mail and houses tell you who is who.
+- **It isn't a wage.** Each person can be robbed once, and then changes their habits for good. Their balance fills up again only slowly, and after two victims in an hour the bank checks its books twice as often.
+- People remember. A victim's mail shows what it did to them, and a few come to the Switchboard to hire somebody to find the thief.
 
 ### Mischief
 Bigger tricks, added once the core is fun. None works as a remote robbery of a Big Score building.
@@ -319,7 +327,7 @@ Checked against its [roadmap](https://steamcommunity.com/app/605230/discussions/
 | Denial of service, ransomware | Flooding, locked files | 9 |
 | Hackable fridges, printers, phones | Staff phones, other machines | 8, 9 |
 | Traffic cameras, finding a car | Number plates, holding a bridge. The town has no traffic lights, and we leave out killing staff in crashes | 5, 9 |
-| Hacked bank accounts | The Wire and money jobs only | 7 |
+| Hacked bank accounts, transfers, cleaning the bank's log | Citizens' accounts, The Wire | 6, 7 |
 | Player-made challenges | A locked computer in your hideout that friends can try for a prize you put up | 9 |
 | News about attacks | The notice board and billboards | 9 |
 
@@ -334,7 +342,7 @@ Changes agreed after studying an existing game in this genre: build the town fro
 
 ## How it is built
 - **`townNet.ts`**, a standalone module: `build(seed, changes)` returns the same networks, staff, passwords and clues in every game. Each random choice has its own label, so one change never reshuffles the rest.
-- **Hacks in the street reuse what exists:** laptop orders and their parcels, keycard doors, the town week, and the bank account freeze. A favor is one timed change to one door, item or person, stored and ended the same way as a Big Score setup.
+- **Hacks in the street reuse what exists:** laptop orders and their parcels, keycard doors, the town week, and the bank account freeze. Cash machines are only signs today and need to work. A favor is one timed change to one door, item or person, stored and ended the same way as a Big Score setup.
 - **The rival** is run by the host's game with the same commands and limits as a player. Their plan comes from the town number, so only what they did and what you proved has to be stored.
 - **The crew server stores only the changes:** new passwords, staff changes, log lines, shell sticks, how far a trace got and how wary a building is. In the prototype that is about 2 KB, next to a 43 KB town. An older server must not break the game: changes then last for the session.
 - **Each player's game owns** its connection and notebook, and runs its own trace. The host's game runs staff, as it does now.
@@ -348,14 +356,14 @@ Changes agreed after studying an existing game in this genre: build the town fro
 3. **Online:** the laptop, websites, Wi-Fi, scanning and faults, routes, both dangers, police, and lying by mail. Shell sticks. Two small ordinary buildings join in, with one simple job: fetch a file.
 4. **The Switchboard** with the three mysteries, proof, the first three jobs, and the rival's traces in the logs. Dirty cop needs the precinct's records computers, so those join here.
 5. **Setting up and live support** at the Gem Exchange, with cameras you can watch and one insider to blackmail.
-6. **Tools:** routines, password lists, listening in, back doors, accounts, bulletins, hardware, loot, changed prices and skimming. Also the leak and the swap, and the rest of the rival: framing, the hunt and the home.
+6. **Tools:** routines, password lists, listening in, back doors, accounts, bulletins, hardware, loot, changed prices and citizens' accounts. The bank's website and its records computer join here; the tower itself still waits for #594. Also the leak and the swap, and the rest of the rival: framing, the hunt and the home.
 7. **The hackers' own Big Score.**
 8. **The rest of town,** staff phones, the other mysteries and jobs, then the other Big Scores. Harbor Credit waits for #594.
 9. **Mischief,** one trick at a time, each kept only if it is fun.
 
 After step 3 we stop and play. If that isn't fun, the later steps do not rescue it.
 
-Changed prices and skimming scored lowest, so each is tried in a prototype before it is built.
+Changed prices scored lowest of what is left, so it is tried in a prototype before it is built. So are citizens' accounts, which no reviewer has seen.
 
 Before step 1: an ADR for the above, a line in ADR-012 that this world has the internet, changes to ADR-026 (two more laptop apps) and ADR-037 (codes, setups and an eighth Big Score), and glossary terms.
 
@@ -379,7 +387,7 @@ Seven reviews in the first four rounds, each by a fresh reviewer who knew nothin
 - **Better than Grey Hack in their scores:** people and deception, the physical world, co-op, ease of learning.
 - **Still behind it:** mastery over time, feeling like a hacker, tension, and variety on the 40th session. Faults raised "feeling like a hacker" to 7 against 9. Routines replace the speed of player-written code, not the inventing.
 - **Round 4 found the plan too big.** Both would cut locked files, cordless phones (now gone), billboards, made-up accounts and the last three mysteries. They stay because Noah asked for every feature, but all except accounts and mysteries are in the last step and nothing else depends on them.
-- The problems found in each round are fixed above. An eighth reviewer then checked ten fixes from round 4: six fixed, four partly. The four have since been changed as that reviewer asked, and not checked again. That was the fifth and last round. Afterwards the 1986 phone system was replaced by the internet, and Wi-Fi took the place of phone booths, and blackmail, changed prices, skimming, shell sticks, the job list and the rival were added. A ninth reviewer scored only those parts: blackmail and build an alibi 9 out of 10; Wi-Fi, shell sticks, the rival and the break-in test 8; dirty cop 7; changed prices and the rest of the jobs 5; skimming 4. The seven loopholes and the wrong build order they found are fixed above and not checked again. The hackers' own Big Score had a separate review, described in its section.
+- The problems found in each round are fixed above. An eighth reviewer then checked ten fixes from round 4: six fixed, four partly. The four have since been changed as that reviewer asked, and not checked again. That was the fifth and last round. Afterwards the 1986 phone system was replaced by the internet, and Wi-Fi took the place of phone booths, and blackmail, changed prices, skimming tips, shell sticks, the job list and the rival were added. A ninth reviewer scored only those parts: blackmail and build an alibi 9 out of 10; Wi-Fi, shell sticks, the rival and the break-in test 8; dirty cop 7; changed prices and the rest of the jobs 5; skimming 4. The seven loopholes and the wrong build order they found are fixed above and not checked again. Skimming has since been replaced by breaking into citizens' accounts, which has not been reviewed. The hackers' own Big Score had a separate review, described in its section.
 
 ## Open question for Noah
 Is The Wire the hackers' own Big Score?
