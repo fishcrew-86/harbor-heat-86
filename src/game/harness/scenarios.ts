@@ -3310,6 +3310,26 @@ const scenarios: Scenario[] = [
     run: (h) => checkFreightDelivery(h, 'truck'),
   },
   {
+    name: 'harness (#474): goto stepped in short slices drives a van out of a drive-in bay',
+    run: (h) => {
+      clearBots(h, (a) => a.isPolice); // a patrol car on the way isn't what this is about
+      h.press('enter_exit');
+      const vanId = h.cheatGiveVehicle('van');
+      arrived(h, vanId, { radius: 3 });
+      h.press('enter_exit');
+      h.menu('accept_freight');
+      // At the back of Bay 1, nose to the wall: where the freight tour's van starts
+      const bay = h.listPOIs().find((p) => p.id === 'bldg_hideout_bay1')!;
+      h.cheatTeleport(bay.x - 3, bay.z + 4, 0, 0);
+      h.wait(0.3);
+      expect(h.sim.getLocalAgent().insideBuildingId === bay.id, 'van did not start inside the bay');
+      // The recorded tours draw a frame between steps, so they call goto a few ticks at a time
+      let status: string = 'timeout';
+      for (let t = 0; t < 120 && status === 'timeout'; t += 0.15) status = h.goto('job', { fast: true, timeoutSec: 0.15 }).status;
+      expect(status === 'arrived', `sliced goto ended ${status}`);
+    },
+  },
+  {
     name: 'freight (#72): park short of the dock and walk over: hint when too far, unload when the van is in reach',
     run: (h) => {
       h.press('enter_exit');
