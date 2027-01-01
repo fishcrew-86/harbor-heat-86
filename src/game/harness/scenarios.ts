@@ -2648,9 +2648,12 @@ const scenarios: Scenario[] = [
       // the casino and the precinct last, so the other doors keep the side they have room on
       const late = (d: (typeof doors)[number]) => Number(/casino|lockup/.test(d.def.buildingId));
       const street = { ...me.pos };
-      [...doors].sort((a, b) => late(a) - late(b)).forEach((door, i) => {
+      let turn = 0;
+      [...doors].sort((a, b) => late(a) - late(b)).forEach((door) => {
         const { def } = door;
-        const from = i % 2 ? -1 : 1; // in from the street at one door, out at the next
+        const from = turn % 2 ? -1 : 1; // in from the street at one door, out at the next
+        // the gallery's west door is a keycard door now (#944): count its turn, so the doors after it keep their side
+        turn += def.id === 'bldg_art_gallery_door_south' ? 2 : 1;
         // the gallery's upper doors open onto a balcony, a roof and an office: less room than a street
         const gallery = def.buildingId.startsWith('bldg_art_gallery'), away = gallery ? 2 : 3;
         const depth = () => ((me.pos.x - def.x) * def.nx + (me.pos.z - def.z) * def.nz) * from;

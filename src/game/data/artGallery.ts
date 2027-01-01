@@ -101,6 +101,8 @@ export const GALLERY_LINTELS: Record<keyof typeof GALLERY_VOLUMES, { x: number; 
 const staffDoor = (id: string, buildingId: string, label: string, lx: number, lz: number, baseY: number, out: 1 | -1, width: number, more: Partial<SecurityDoorDef> = {}): SecurityDoorDef =>
   ({ id: `gal_door_${id}`, buildingId, label, ...at(lx, lz), baseY, nx: out, nz: 0, width, height: DOOR_H, vault: false, ...more });
 const securityDoors: SecurityDoorDef[] = [
+  // the red tower's street door leads up the service stair, so it wants the same card (#944)
+  { ...staffDoor('tower_street', GALLERY_ID, 'service stair', -20.8, 5.2, 0, 1, 3.6), nx: -1, height: 3 },
   staffDoor('tower', GALLERY_ID, 'service stair', -14.75, 5.7, 0, 1, 2.2),
   staffDoor('wing', GALLERY_ID, 'staff wing', 6, 3.2, 0, -1, 2),
   staffDoor('vault', GALLERY_ID, 'vault door', 13.15, -4, 0, 1, 2.4, { vault: true, card: true }),
@@ -132,6 +134,12 @@ const shaft = (id: string, y: number, h: number): PropDef[] => {
   ];
 };
 
+/** Crates in store under the tower stair: x, z, width, depth, height. render/galleryInterior.ts battens and stencils them. */
+export const GALLERY_UNDERSTAIR: readonly [number, number, number, number, number][] = [
+  [-15.85, -1.4, 1.6, 1.15, 1.5], [-15.85, -0.2, 1.4, 1.05, 1.05],
+  [-17.75, -1.25, 1.6, 1.4, 1.75], [-17.8, 0.3, 1.45, 1.55, 1.25], [-17.7, 2, 1.55, 1.65, 1.6],
+];
+
 const ground: PropDef[] = [
   ...shaft('g', 0, STOREY),
   // the tower's stair hall | the shop and court: a keycard door
@@ -143,6 +151,8 @@ const ground: PropDef[] = [
   ...wallZ('g_vault_e', 13.15, [[-7.64, -5.2], [-2.8, -0.65]], 0, STOREY, STEEL),
   ...wallZ('g_packing_e', 13.15, [[-0.35, 2.2], [4.6, 7.64]]),
   // the shop's desk and shelves, and sculpture on plinths in the court (cover)
+  // stores under the tower stair, so nobody walks beneath the flights (#944)
+  ...GALLERY_UNDERSTAIR.map(([x, z, w, d, h], i) => solid(`understair_${i}`, 'crate', x, z, w, d, h, 0x9a7448)),
   solid('reception', 'counter', -11, -3.6, 1.1, 3.6, 1.1, OAK),
   solid('shop_shelf_n', 'partition', -13.9, -3, 0.7, 5, 2.1, OAK),
   solid('shop_table', 'counter', -11.4, 1.6, 2.4, 1.2, 0.95, OAK),
@@ -196,7 +206,7 @@ const second: PropDef[] = [
   ...wallX('s_security_s', 5.9, [[-13.64, -9.2]], S, TOP_STOREY),
   // the director's office
   ...wallX('s_office_s', -3.1, [[-9.2, -1], [1, 2.7]], S, TOP_STOREY),
-  ...wallZ('s_office_e', 2.75, [[-8.64, -6.5]], S, TOP_STOREY),
+  ...wallZ('s_office_e', 2.75, [[-8.64, -2.95]], S, TOP_STOREY),
   // the great hall: a wide way in, and a staff passage at its west end
   ...wallX('s_hall_n', 10.6, [[-11.6, 2], [5.5, 9.64]], S, TOP_STOREY),
   // round the atrium, and round the stair's well

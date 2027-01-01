@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GALLERY_LINTELS, GALLERY_SITE, GALLERY_VOLUMES, GALLERY_WELLS, GALLERY_Y } from '../data/artGallery';
+import { GALLERY_LINTELS, GALLERY_SITE, GALLERY_UNDERSTAIR, GALLERY_VOLUMES, GALLERY_WELLS, GALLERY_Y } from '../data/artGallery';
 import { hasArt } from './artModels';
 import { eraGrade } from './atmosphere';
 import { createInteriorKit, mergeStatic, type Draw } from './interiorKit';
@@ -372,6 +372,16 @@ export function dressArtGallery(group: THREE.Group): void {
   for (let i = 0; i < 4; i++) box(i % 2 ? m.paper : m.crate, 0.07, 1.2 + (i % 2) * 0.3, 1.4, 6.33 + i * 0.13, 0.68 + (i % 2) * 0.15, 5.4 + i * 0.05).rotation.z = 0.08;
   cyl(m.paper, 0.16, 1.4, 10.6, 1.12, 6.6, 'x'); cyl(m.crate, 0.08, 0.06, 8.6, 0.99, 6.5); box(m.paper, 1.5, 0.03, 0.7, 9.8, 0.97, 0.9); box(m.black, 1.1, 0.05, 0.6, 9.8, 1.01, 0.9);
   dressVault(room, { box, cyl, light, sign, turned, ...m });
+  // the crates in store under the tower stair: battens round the top and foot, posts at the corners
+  for (const [x, z, w, d, h] of GALLERY_UNDERSTAIR) {
+    for (const y of [0.07, h - 0.05]) {
+      for (const side of [-1, 1]) {
+        box(m.oakDark, w + 0.04, 0.11, 0.05, x, y, z + side * (d / 2 + 0.005));
+        box(m.oakDark, 0.05, 0.11, d + 0.04, x + side * (w / 2 + 0.005), y, z);
+      }
+    }
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(m.oakDark, 0.09, h, 0.09, x + sx * (w / 2 - 0.02), h / 2, z + sz * (d / 2 - 0.02));
+  }
   // stencils on the shipping crates
   face((ctx, w, h) => { fill(ctx, '#9a7448', 0, 0, w, h); ctx.fillStyle = '#3a2a1a'; ctx.textAlign = 'center'; ctx.font = `bold ${h * 0.3}px Arial`; ctx.fillText('FRAGILE', w / 2, h * 0.45, w * 0.8); ctx.fillText('FINE ART', w / 2, h * 0.82, w * 0.8); }, 1.5, 0.8, 16.6, 1, 5.47, Math.PI);
   mergeStatic(room);
