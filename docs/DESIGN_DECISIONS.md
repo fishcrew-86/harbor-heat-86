@@ -563,8 +563,9 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ## ADR-039: The Connections Board (Unlocking Gear)
 - **Status:** Locked (#950)
 - **Decision:**
-  - The **Connections Board** is a corkboard placed in the **Hideout**, with photos joined by red string. Each branch is a hustle and each photo is an item or upgrade. Visiting friends can see it.
-  - **Pay to open.** One fee in **Clean Cash** unlocks the right to buy an item, at the laptop, a shop or a dealership. Each copy still has its own price. There are no tasks to complete.
+  - The **Connections Board** is one side of a bigger Corkboard in the **Hideout**; the player's records are the other side. Everyone gets the board for free. Photos are joined by red string: each branch is a hustle and each photo is an item or upgrade. Visiting friends can see it.
+  - **Photos open along the string.** When a branch is finished, its string keeps going to gear from other branches, chosen by hand with what suits that hustle first. A player can keep playing their way and still reach the rest.
+  - **Pay to open.** One fee in **Clean Cash** unlocks the right to buy an item, at the laptop, a shop or a dealership. Each copy still has its own price. There are no tasks to complete. Shops show locked items with a padlock.
   - **Nearly everything is locked.** Always on sale: one starter item per hustle, decor and furniture, ammo, healing, and property. The free Crew Sedan and box truck stay (ADR-028). Of the other vehicles, only the high-end and most useful in each class are locked.
   - **Every hustle can be started and earns money with nothing unlocked,** and no branch needs another branch (ADR-002).
   - **Unlocks are permanent and personal.** They are never raided, seized or wiped. Anything a player already owns counts as unlocked.
