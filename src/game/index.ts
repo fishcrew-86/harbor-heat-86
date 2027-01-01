@@ -6,6 +6,7 @@ import { coolerPowered, powerLimit, ventBusy } from './modes/coolerPower';
 import { createDockDressing } from './render/dockDressing';
 import { createDeadDrop } from './render/deadDrop';
 import { StreetOrderMeshes } from './render/streetOrders';
+import { createCyberBenchRig } from './render/cyberBenchRig';
 import { createWirePanelRig } from './render/wirePanelRig';
 import { createTrialGates } from './render/trialGates';
 import { skipHidden } from './render/hiddenWalk';
@@ -342,6 +343,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const canvasRig = createCanvasRig(scene, sim.canvases);
   const lockView = new LockPickView(scene, sim.locks);
   const wireRig = createWirePanelRig(scene, sim.wires);
+  const benchRig = createCyberBenchRig(scene, sim.benchHands, (id, volume) => playGameSfx(id, volume));
   const canvasHud = createCanvasHud(container, sim.canvases);
   const canvasPractice = params.has('canvas') ? createCanvasPractice(canvasRig, sim.canvases, scene) : null;
   let traffic: TrafficMeshes | undefined;
@@ -1062,6 +1064,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       inp.enterExitVehicle = false;
       inp.interact = edgePress.has('KeyE');
       inp.interactHeld = keys.has('KeyE');
+      inp.jam = !sim.getLocalAgent().vehicleId && keys.has('KeyJ');
       inp.drop = edgePress.has('KeyG');
       inp.give = !sim.getLocalAgent().vehicleId && edgePress.has('KeyF');
       inp.toggleMask = edgePress.has('KeyX');
@@ -1567,6 +1570,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     gps.canvas.hidden = !showCornerMap;
     if (showCornerMap || gps.open) {
       gps.crewPings = sim.crewChat.pings;
+      gps.jam = sim.jamZone;
       gps.draw(snap.localVehicle?.pos ?? snap.localAgent.pos, snap.localVehicle?.yaw ?? snap.localAgent.yaw,
         snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, sim.perception.zones,
         snap.screen?.id === 'fleet_screen' ? snap.dispatch.vans : null, crewMarkers(snap.peers, snap.career.pinnedWaypoint),
@@ -1618,7 +1622,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     cameraRig.showingCatch = fishingRig.showing;
     const table = rouletteRig.sync({ career: sim.career, peers: sim.roomSync.peers, me: sim.getLocalAgent(), simSec: sim.elapsedSec, camera: cameraRig.camera, dt });
     canvasPractice?.sync(sim.getLocalAgent(), dt);
-    cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt) ?? table ?? wireRig.sync(cameraRig.camera, dt, sim.getLocalAgent().utilityBelt.cutters);
+    cameraRig.closeUp = canvasRig.sync(cameraRig.camera, dt) ?? table ?? wireRig.sync(cameraRig.camera, dt, sim.getLocalAgent().utilityBelt.cutters) ?? benchRig.sync(cameraRig.camera, dt, sim.benchNear, sim.career);
   };
   // Cull against the final camera for this frame, including debug camera jumps.
   const updateStreetLife = () => {
@@ -1919,7 +1923,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const simVeh = sim.getLocalVehicle();
     const localVeh = simVeh ? poses.vehicle(simVeh) : rideView();
     const viewAgent =
-      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && !sim.roulette.seat && !sim.canvases.active && (!sim.locks.active || aimHeld) && !sim.wires.box && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
+      !localVeh && !sim.knockdown.down && sim.fishing.line?.phase !== 'fight' && !sim.roulette.seat && !sim.canvases.active && (!sim.locks.active || aimHeld) && !sim.wires.box && !sim.benchHands.bench && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
         ? { ...me, yaw: me.yaw - mouseLookX * LOOK_SENS_X, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, me.pitch - mouseLookY * LOOK_SENS_Y)) }
         : me;
     cameraRig.knockedDown = sim.knockdown.down;
@@ -2059,6 +2063,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     canvasRig.dispose();
     lockView.dispose();
     wireRig.dispose();
+    benchRig.dispose();
     canvasHud.dispose();
     taxiMeshes.dispose();
     crowd.dispose();

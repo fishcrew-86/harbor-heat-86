@@ -1,7 +1,9 @@
 import { BOX_SPOTS, CASE_SIZE, GEM, GEM_ID, gemPlaces, type GemPlaces } from '../data/jewelryHeist';
+import { drillRates, partOf, type PartId } from '../data/benchParts';
 import type { CityConfig, Vec3 } from '../data/types';
 import { compareStores } from '../../../server/storeRank';
 import { createBigScoreHeist, stepHeistEngine, triggerHeistDetection } from './heistEngine';
+import { alarmWaits, applyJam, JOB_RANGE, jamOn, loseJammer, nearJammer, jammerAt, stepJam, type JamAct } from './jammer';
 import type { HeistJob, HostedHeist } from './robberyBase';
 import { member, StoreCrew, type CrewMember, type CrewWorld } from './storeCrew';
 import { boxLabel, openLid, snipWire, type AlarmWires } from './wirePanel';
@@ -23,8 +25,8 @@ export interface StoreState {
   box: number;
   cases: { broken: boolean; small: boolean; tray: boolean }[];
   safe: { open: boolean; loot: boolean; /** Seconds drilled */ drilled: number; /** Where the drill still jams */ jams: number[] };
-  drill: { by: string; jammed: boolean } | null;
-  alarm: AlarmWires & { jammed: boolean; /** Seconds the bell has rung */ rung: number };
+  drill: { by: string; jammed: boolean; part?: PartId } | null;
+  alarm: AlarmWires & { /** Seconds the bell has rung */ rung: number };
   /** Loose loot inside or in the alley */
   bags: { id: number; value: number; pos: Vec3 }[];
   nextBag: number;
@@ -40,12 +42,15 @@ export interface StoreState {
 }
 
 export type StoreGrant = { seq: number; to: string; value: number } & (
-  | { kind: 'cash' } | { kind: 'bag' } | { kind: 'hit'; from: Vec3 } | { kind: 'seen' }
+  | { kind: 'cash' } | { kind: 'bag' } | { kind: 'hit'; from: Vec3 } | { kind: 'seen' } | { kind: 'jammer' | 'jammer_lost' }
 );
 
 export type StoreAct =
   | { do: 'smash' | 'small' | 'tray'; i: number }
-  | { do: 'fit' | 'fix' | 'safe' | 'lid' | 'jam' }
+  | { do: 'fix' | 'safe' | 'lid' }
+  /** `value`: the part in the drill (data/benchParts.ts) */
+  | { do: 'fit'; value?: number }
+  | JamAct
   | { do: 'snip'; i: number }
   | { do: 'drop'; pos: Vec3; value: number }
   | { do: 'bag'; i: number }
@@ -95,7 +100,7 @@ export function newStore(seed: number, epoch = seed, visit = 0, lastBox = -1, re
     cases: Array.from({ length: 6 }, (_, i) => ({ broken: false, small: true, tray: i === first || i === second })),
     safe: { open: false, loot: true, drilled: 0, jams },
     drill: null,
-    alarm: { run: createBigScoreHeist({ siteId: GEM_ID, seed }), cut: false, jammed: false, rung: 0 },
+    alarm: { run: createBigScoreHeist({ siteId: GEM_ID, seed }), cut: false, rung: 0 },
     bags: [], nextBag: 1, crew: [], closed: 0, empty: 0, grants: [], nextGrant: 1, shared: false,
   };
 }
@@ -151,13 +156,16 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
   }
 
   /** Picks a saved robbery up again after a reload. `mine` when the drill on the safe is the player's own. */
-  restore(saved: StoreState, me: string, mine: boolean): void {
+  restore(saved: StoreState, me: string, mine: boolean, myJammer = false): void {
     this.state = structuredClone(saved);
     this.state.grants = [];
     // saves from before `shared` all have one and the same epoch
     if (this.state.shared === undefined) this.state.epoch = newEpoch();
     this.state.shared = false;
     if (this.state.drill && mine) this.state.drill.by = me;
+    const { alarm } = this.state;
+    // a friend's jammer went home with them
+    if (alarm.jam) alarm.jam = myJammer ? { ...alarm.jam, by: me } : null;
     this.crew.reset();
   }
 
@@ -194,8 +202,11 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
   /** Anything a robber did, so the store has to close and restock */
   get robbed(): boolean {
     const s = this.state;
-    return s.cases.some((c) => c.broken) || s.drill !== null || s.safe.drilled > 0 || s.alarm.cut || this.stage !== 'quiet' || s.crew.some((n) => n.pose === 'tied' || n.pose === 'down');
+    return s.cases.some((c) => c.broken) || s.drill !== null || s.safe.drilled > 0 || s.alarm.cut || Boolean(s.alarm.jam) || this.stage !== 'quiet' || s.crew.some((n) => n.pose === 'tied' || n.pose === 'down');
   }
+
+  /** Seconds still to drill */
+  get drillLeft(): number { const { drill, safe } = this.state; return Math.max(0, Math.ceil((GEM.drillSec - safe.drilled) * drillRates(drill?.part).time)); }
 
   /** What has left the store so far, by anybody's hand: loose bags in it or its alley don't count (#793) */
   get haul(): number {
@@ -225,7 +236,7 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
     return Boolean(b && Math.hypot(p.x - (b.minX + b.maxX) / 2, p.z - (b.minZ + b.maxZ) / 2) < range);
   }
 
-  grant(to: string, g: { kind: 'cash' | 'bag' | 'seen'; value: number } | { kind: 'hit'; value: number; from: Vec3 }): void {
+  grant(to: string, g: { kind: 'cash' | 'bag' | 'seen' | 'jammer' | 'jammer_lost'; value: number } | { kind: 'hit'; value: number; from: Vec3 }): void {
     const s = this.state;
     s.grants.push({ ...g, seq: s.nextGrant++, to } as StoreGrant);
     if (s.grants.length > KEEP_GRANTS) s.grants.shift();
@@ -274,10 +285,12 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
         this.grant(from, { kind: 'bag', value: GEM.trayPay });
         return true;
       }
-      case 'fit':
+      case 'fit': {
         if (s.drill || s.safe.open) return false;
-        s.drill = { by: from, jammed: false };
+        const part = partOf(act.value, 'drill');
+        s.drill = { by: from, jammed: false, ...(part ? { part } : {}) };
         return true;
+      }
       case 'fix':
         if (!s.drill?.jammed) return false;
         s.drill.jammed = false;
@@ -289,11 +302,7 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
         return true;
       case 'lid': return openLid(s.alarm, () => this.warn());
       case 'snip': return snipWire(s.alarm, s.seed, 'gem', act.i, () => this.warn()) !== null;
-      case 'jam':
-        if (s.alarm.jammed || this.stage !== 'alarm_delay') return false;
-        s.alarm.jammed = true;
-        s.alarm.run.alarmGraceSec += GEM.jammerSec;
-        return true;
+      case 'jam': return applyJam(this, from, act, this.players);
       case 'drop':
         s.bags.push({ id: s.nextBag++, value: act.value, pos: { ...act.pos } });
         return true;
@@ -317,7 +326,8 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
   /** The clocks everyone runs, so the drill's screen and the countdown stay smooth between messages */
   private tick(dt: number): void {
     const s = this.state;
-    if (s.drill && !s.drill.jammed) s.safe.drilled = Math.min(s.safe.jams[0] ?? GEM.drillSec, s.safe.drilled + dt);
+    if (s.drill && !s.drill.jammed) s.safe.drilled = Math.min(s.safe.jams[0] ?? GEM.drillSec, s.safe.drilled + dt / drillRates(s.drill.part).time);
+    stepJam(s.alarm, dt);
     if (this.ringing) s.alarm.rung += dt;
     if (s.closed > 0) s.closed = Math.max(0.01, s.closed - dt);
   }
@@ -326,13 +336,14 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
   follow(dt: number): void {
     this.tick(dt);
     const { run } = this.state.alarm;
-    if (run.escalation === 'alarm_delay') run.alarmGraceSec = Math.max(0, run.alarmGraceSec - dt);
+    if (run.escalation === 'alarm_delay' && !jamOn(this.state.alarm)) run.alarmGraceSec = Math.max(0, run.alarmGraceSec - dt);
   }
 
   /** Host only. Returns true on the tick the bell starts. */
   step(dt: number, world: CrewWorld): boolean {
     if (!this.places) return false;
     const s = this.state;
+    this.players = world.players;
     this.tick(dt);
     if (s.closed > 0) {
       if (s.closed <= 0.01) this.restock();
@@ -351,19 +362,22 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
         this.dirty = true;
       }
     }
-    const bell = stepHeistEngine(s.alarm.run, dt).openedSearchZone;
+    const bell = !alarmWaits(s.alarm) && stepHeistEngine(s.alarm.run, dt).openedSearchZone;
     if (bell) this.dirty = true;
     this.crew.step(dt, world);
     // it stays open while any of the crew is still about, not just indoors (#939)
-    s.empty = world.players.some((p) => this.inside(p.pos) || this.nearby(p.pos, GEM.nearM)) ? 0 : s.empty + dt;
+    s.empty = world.players.some((p) => this.inside(p.pos) || this.nearby(p.pos, GEM.nearM) || nearJammer(this, p.pos)) ? 0 : s.empty + dt;
     // after a bell the police clear up first; the clock closes it if they were driven off or can't finish
     const swept = this.ringing && this.crew.cleared || s.empty >= GEM.emptySec && !this.crew.policed || s.empty >= GEM.abandonedSec;
     if (s.empty > 0 && this.robbed && swept) this.close();
     return bell;
   }
 
+  private players: readonly StorePlayer[] = [];
+
   private close(): void {
     const s = this.state;
+    loseJammer(this);
     s.closed = GEM.reopenSec;
     s.bags = s.bags.filter((b) => !this.holdsBag(b.pos)); // the ones out front are still the crew's
     s.drill = null;
@@ -386,10 +400,16 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
       && p.y > c.y + 0.55 && p.y < c.y + CASE_SIZE.height + 0.08) ?? -1;
   }
 
-  /** What [E] does for someone standing here: the nearest thing they are looking at */
-  jobAt(me: { pos: Vec3; yaw: number; masked: boolean; belt: { drill: boolean; cutters: boolean }; handsFull: boolean }): StoreJob | null {
+  /** What [E] does for someone standing here. A jammer at their feet waits until there is nothing else to do */
+  jobAt(me: Parameters<StoreHeist['jobBeside']>[0]): StoreJob | null {
+    const job = this.jobBeside(me);
+    return job?.act ? job : jammerAt(this.state.alarm, me) ?? job;
+  }
+
+  /** The nearest thing they are looking at */
+  jobBeside(me: { pos: Vec3; yaw: number; masked: boolean; belt: { drill: boolean; cutters: boolean }; handsFull: boolean }): StoreJob | null {
     const places = this.places, s = this.state;
-    if (!places || !this.nearby(me.pos, 30)) return null;
+    if (!places || !this.nearby(me.pos, JOB_RANGE)) return null;
     let best: StoreJob | null = null, bestD = Infinity;
     const offer = (at: Vec3, reach: number, job: () => StoreJob | null, half = { x: 0, z: 0 }) => {
       const dx = at.x + Math.max(-half.x, Math.min(half.x, me.pos.x - at.x)) - me.pos.x;
@@ -418,7 +438,7 @@ export class StoreHeist implements HostedHeist<StoreState, StoreAct> {
         return me.handsFull ? { key: 'full', label: 'Free your hands to take the diamonds', sec: 0 } : masked({ key: 'safe', label: 'Take the bag of diamonds', sec: 0, act: { do: 'safe' } });
       }
       if (s.drill?.jammed) return masked({ key: 'fix', label: 'Hold to restart the drill', sec: GEM.fixSec, act: { do: 'fix' } });
-      if (s.drill) return { key: 'drilling', label: `Drilling: ${Math.ceil(GEM.drillSec - s.safe.drilled)} s left`, sec: 0 };
+      if (s.drill) return { key: 'drilling', label: `Drilling: ${this.drillLeft} s left`, sec: 0 };
       if (!me.belt.drill) return { key: 'nodrill', label: 'Locked safe: bring a Thermal Vault Drill', sec: 0 };
       return masked({ key: 'fit', label: 'Hold to fix the drill to the safe', sec: GEM.fitSec, act: { do: 'fit' } });
     });

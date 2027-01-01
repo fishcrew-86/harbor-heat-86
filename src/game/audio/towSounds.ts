@@ -5,11 +5,12 @@ import type { SfxDef } from './sfxBank';
  * weight of a steel hook or a truck's winch and dulled. No synthesis.
  */
 const FILES = import.meta.glob<string>([
-  '../../assets/sounds/heist/{gem_drill,gem_drill_fit,gem_drill_jam,gem_safe_shut}.ogg', '../../assets/sounds/guns/gun_belt_1.ogg',
+  '../../assets/sounds/bench/*.ogg', '../../assets/sounds/heist/{gem_drill,gem_drill_fit,gem_drill_jam,gem_safe_shut}.ogg', '../../assets/sounds/guns/gun_belt_1.ogg',
   '../../assets/sounds/steps/land_metal_{2,3}.ogg', '../../assets/sounds/cars/car_knock.ogg',
 ], { eager: true, query: '?url', import: 'default' });
 
-interface Layer { file: string; rate: number; gain: number; low?: number; at?: number }
+/** `steady`: always at the same pitch, for takes that overlap into one long sound */
+interface Layer { file: string; rate: number; gain: number; low?: number; at?: number; steady?: boolean }
 const SOUNDS: Record<string, [description: string, durationSec: number, layers: Layer[]]> = {
   tow_take: ['The tow hook lifted off its boom', 1, [{ file: 'guns/gun_belt_1', rate: 0.62, gain: 0.8 }, { file: 'steps/land_metal_2', rate: 1.25, gain: 0.35, at: 0.04 }]],
   tow_hook: ['The hook clanking home on a tow point', 1.3, [{ file: 'heist/gem_drill_fit', rate: 0.72, gain: 0.9 }, { file: 'steps/land_metal_3', rate: 1.1, gain: 0.5, at: 0.05 }]],
@@ -28,12 +29,12 @@ const load = (file: string) => async (ctx: BaseAudioContext) => {
   await loading.get(file);
 };
 
-function lay(ctx: BaseAudioContext, out: AudioNode, t0: number, { file, rate, gain, low, at = 0 }: Layer): void {
+function lay(ctx: BaseAudioContext, out: AudioNode, t0: number, { file, rate, gain, low, at = 0, steady }: Layer): void {
   const buffer = buffers.get(file);
   if (!buffer) return; // still loading: silent rather than late
   const src = ctx.createBufferSource(), level = ctx.createGain(), tone = ctx.createBiquadFilter();
   src.buffer = buffer;
-  src.playbackRate.value = rate * (0.97 + Math.random() * 0.06);
+  src.playbackRate.value = steady ? rate : rate * (0.97 + Math.random() * 0.06);
   tone.type = 'lowpass';
   tone.frequency.value = low ?? 14000;
   level.gain.value = gain;
@@ -65,10 +66,12 @@ function motor(ctx: BaseAudioContext, out: AudioNode, t0: number, rate: number):
 }
 
 const all = (files: string[]) => async (ctx: BaseAudioContext) => { await Promise.all(files.map((f) => load(f)(ctx))); };
+/** Sounds made of recordings already in the game, each at its own speed, level and dullness */
+export const layered = (sounds: typeof SOUNDS): Record<string, SfxDef> => Object.fromEntries(Object.entries(sounds).map(([id, [description, durationSec, layers]]): [string, SfxDef] => [id, {
+  description, durationSec, load: all(layers.map((l) => l.file)), render: (ctx, out, t0) => { for (const l of layers) lay(ctx, out, t0, l); },
+}]));
 export const TOW_SFX: Record<string, SfxDef> = {
-  ...Object.fromEntries(Object.entries(SOUNDS).map(([id, [description, durationSec, layers]]): [string, SfxDef] => [id, {
-    description, durationSec, load: all(layers.map((l) => l.file)), render: (ctx, out, t0) => { for (const l of layers) lay(ctx, out, t0, l); },
-  }])),
+  ...layered(SOUNDS),
   tow_motor: { description: 'The winch motor: overlapping pieces make it continuous', durationSec: PIECE, load: all(['heist/gem_drill']), render: (ctx, out, t0) => motor(ctx, out, t0, 1) },
   tow_motor_strain: { description: 'The winch motor labouring under a heavy load', durationSec: PIECE, load: all(['heist/gem_drill']), render: (ctx, out, t0) => motor(ctx, out, t0, 0.76) },
   tow_job: {

@@ -17,7 +17,7 @@ export const VAULT = {
   lightSec: 1.5, heavySec: 3, looseSec: 0.8,
   /** How near a guard must be to see a drill, or an open bar door, for what it is */
   drillSeen: 5.5, openSeen: 4,
-  warningSec: 12, jammerSec: 30,
+  warningSec: 12,
   /** Caught inside: pulling the emergency release, and how long its motor then takes */
   pullReleaseSec: 1, releaseSec: 20,
   /** Officers at the slammed door open it themselves this long after the slam, and arrest whoever the flashbang found */

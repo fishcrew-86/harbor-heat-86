@@ -191,6 +191,8 @@ export interface PeerStateWire {
   heistHits?: Record<string, number>;
   /** Security cameras looped, broken or cut off, and until when in town seconds */
   cctv?: Record<string, number>;
+  /** Dumpsters they have been through this town week (#24) */
+  searched?: { week: number; ids: string[] };
   /** The officers on foot after them */
   officers?: OfficerWire[];
   /** The police cars after them */

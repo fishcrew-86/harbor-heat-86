@@ -1,11 +1,15 @@
+import { JAMMER_RADIUS, partCode, partOf, PARTS, type BenchTool } from '../data/benchParts';
 import { GEM } from '../data/jewelryHeist';
 import type { AgentState, CareerEconomyState, CityConfig, ItemEntity, ShotEvent, Vec3 } from '../data/types';
+import { bench, losePart } from '../modes/bench';
+import { saveCareerToStorage } from '../modes/economy';
 import type { EventTone } from '../modes/sandbox';
 import type { RoomSyncAdapter } from '../net/roomSync';
 import type { RayWorld } from './ballistics';
 import type { DoorState } from './doors';
 import type { SolidBox } from './math';
 import { friendCritical } from './critical';
+import { CALL_GAP, holdsLeft, inJam, jamBusy, jamOn, type JamSpot } from './jammer';
 import { crewBody, type CrewHome, type StoreCrew } from './storeCrew';
 import type { StoreGrant, StorePlayer } from './storeHeist';
 import type { AlarmWires, Site, WirePanel } from './wirePanel';
@@ -50,7 +54,7 @@ export type CrewAct = { do: 'snip'; i: number } | { do: 'cover' | 'tie'; npc: st
 /** A robbery the host runs: its state is plain, and sent whole */
 export interface HostedHeist<S, A> extends CrewHome {
   readonly bounds: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
-  readonly state: S & CrewHome['state'] & { epoch: number; visit: number; seed: number; alarm: AlarmWires };
+  readonly state: S & CrewHome['state'] & { epoch: number; closed: number; visit: number; seed: number; alarm: AlarmWires };
   readonly crew: StoreCrew;
   act(from: string, act: A): boolean;
   takeUpdate(crewMoving: boolean): S | null;
@@ -71,7 +75,7 @@ export interface HeistJob<A> {
  * being shot, and showing the crew as ordinary agents. The Gem Exchange (storeRobbery.ts) and the casino and the precinct
  * (vaultRobbery.ts) add what is in the building.
  */
-export abstract class RobberyBase<S, A extends { do: string }, H extends HostedHeist<S, A>> {
+export abstract class RobberyBase<S, A extends { do: string }, H extends HostedHeist<S, A>> implements JamSpot {
   protected hold: { key: string; sec: number; need: number; label: string } | null = null;
   protected sinceHurt = Infinity;
   private readonly shots = new Map<string, number>();
@@ -99,6 +103,70 @@ export abstract class RobberyBase<S, A extends { do: string }, H extends HostedH
     const net = this.w.net();
     if (net.isHost) this.store.act(net.peerId, act as A);
     else this.sendAct(act as A);
+  }
+
+  /** What is fitted in your own tool, as the host is told it */
+  protected partIn(tool: BenchTool): number { return partCode(this.w.career().bench?.fitted[tool]); }
+
+  /** Your jammer stood here a moment ago */
+  protected jammerWas = false;
+  /** Yours is standing here */
+  get jammerOut(): boolean { return this.state.alarm.jam?.by === this.w.net().peerId; }
+  /** The jammer standing here keeps this spot's calls from getting through */
+  jams(at: Vec3): boolean { const { alarm } = this.state; return jamOn(alarm) && inJam(alarm.jam!, at); }
+
+  private blockedAt = -Infinity;
+  /** Somebody here tries to call the police: whether the jammer stops it, which everyone at the robbery then hears */
+  blockCall(at: Vec3): boolean {
+    if (!this.jams(at)) return false;
+    const { jam, jams = 0 } = this.state.alarm, now = jams * 1000 - jam!.on;
+    if (now - this.blockedAt >= CALL_GAP) {
+      this.blockedAt = now;
+      this.ask({ do: 'jam', i: 2 } as unknown as A);
+    }
+    return true;
+  }
+
+  jamHere(me: AgentState): ReturnType<JamSpot['jamHere']> {
+    const b = this.store.bounds, { alarm, closed } = this.state, { jam } = alarm;
+    if (!b || !me.alive || me.vehicleId || (!me.utilityBelt.jammer && !this.jammerOut)) return null;
+    const away = Math.hypot(me.pos.x - (b.minX + b.maxX) / 2, me.pos.z - (b.minZ + b.maxZ) / 2);
+    if (this.jammerOut ? !inJam(jam!, me.pos) : !this.store.nearby(me.pos, JAMMER_RADIUS)) return null;
+    const label = this.jammerOut ? 'Switch the jammer on again' : 'Set down the Alarm Jammer';
+    const blocked = closed > 0 ? 'It is closed: there is no alarm to jam.' : this.store.ringing ? 'Too late: the alarm has gone out.'
+      : jamBusy(alarm) ? 'A jammer is already working here.' : jam && !this.jammerOut ? 'A friend has a jammer standing here.'
+        : holdsLeft(alarm, jam ? jam.part : partOf(this.partIn('jammer'), 'jammer')) ? undefined : 'They are on another frequency now: no more jamming this job.';
+    return { away, label, blocked };
+  }
+
+  useJammer(me: AgentState): void { this.ask({ do: 'jam', pos: { ...me.pos }, value: this.partIn('jammer') } as unknown as A); }
+
+  /** It leaves your belt once the host has it standing, and its part with it: the one standing there remembers that */
+  protected stepJammer(me: AgentState): void {
+    const out = this.jammerOut;
+    if (out && !this.jammerWas && me.utilityBelt.jammer) {
+      me.utilityBelt.jammer = false;
+      losePart(this.w.career(), 'jammer');
+      saveCareerToStorage(this.w.career());
+    }
+    this.jammerWas = out;
+  }
+
+  /** Picked up, or left to the police. True if the grant was one of those. */
+  protected takeJammer(me: AgentState, g: { kind: string; value: number }): boolean {
+    if (g.kind !== 'jammer' && g.kind !== 'jammer_lost') return false;
+    const c = this.w.career(), part = partOf(g.value, 'jammer'), b = bench(c);
+    if (g.kind === 'jammer_lost') {
+      this.w.say(`The police found your Alarm Jammer${part ? ` and the ${PARTS[part].label} in it` : ''}.`, 'alert');
+    } else {
+      // another one, on your belt or in the locker, keeps its own part, and this one's goes in the drawer
+      if (part && (me.utilityBelt.jammer || b.fitted.jammer)) b.parts.push(part);
+      else if (part) b.fitted.jammer = part;
+      me.utilityBelt.jammer = true;
+      this.w.say('You have your Alarm Jammer back.', 'success');
+    }
+    saveCareerToStorage(c);
+    return true;
   }
 
   protected handsFull(me: AgentState): boolean {

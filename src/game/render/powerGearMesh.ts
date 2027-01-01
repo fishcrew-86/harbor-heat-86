@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import batteryUrl from '../../assets/models/batteryBank.glb?url';
+import benchUrl from '../../assets/models/cyberBench.glb?url';
 import ventUrl from '../../assets/models/ventFilter.glb?url';
 import { placementSize } from '../data/placementSize';
 import type { ItemKind } from '../data/types';
@@ -41,6 +42,12 @@ function rig(kind: ItemKind, url: string, color: number, part: string): { root: 
     root.clear().add(model);
   }).catch((error) => console.warn(`${kind} model unavailable`, error));
   return { root, bounds, moving: () => moving };
+}
+
+/** The Cyber Bench (#24) */
+export function createCyberBench(): ItemRig {
+  const { root, bounds } = rig('cyber_bench', benchUrl, 0x2a8a84, '');
+  return { root, bounds };
 }
 
 export function createVentFilter(): ItemRig {

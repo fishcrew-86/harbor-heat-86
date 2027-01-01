@@ -704,7 +704,7 @@ function packHome(c: CareerEconomyState) {
   const origin = c.activeHideoutId;
   if (!origin) return;
   const moving = c.moving ??= [];
-  const bulky = (kind: typeof c.hiddenItems[number]['kind']) => isPrinter(kind) || isPowerGear(kind) || kind === 'tool_locker' || kind === 'rat_pen';
+  const bulky = (kind: typeof c.hiddenItems[number]['kind']) => isPrinter(kind) || isPowerGear(kind) || kind === 'tool_locker' || kind === 'rat_pen' || kind === 'cyber_bench';
   for (const kind of ['moving_box', 'moving_crate'] as const) {
     const large = kind === 'moving_crate';
     const furniture = c.placedHideoutItems.filter(i => bulky(i.kind) === large)

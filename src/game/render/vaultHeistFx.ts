@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { drillSound } from '../audio/drillSound';
+import { drillRates } from '../data/benchParts';
+import { jamOn } from '../sim/jammer';
+import { JammerRig } from './benchParts';
 import { GATE_X, VAULT_BARS } from '../data/casino';
 import { BLAST_DOOR, DRILL, VAULT, type DoorId } from '../data/vaultHeist';
 import type { AgentState, Vec3 } from '../data/types';
@@ -110,11 +114,15 @@ export class VaultHeistFx {
   private readonly chain = new THREE.Group();
   private readonly grille = new THREE.Group();
   private readonly drill = new DrillRig();
+  private readonly jammer = new JammerRig();
+  private held = false;
+  private calls = 0;
+  private warming = false;
   private readonly shelf: THREE.Group[];
   private readonly loose = new Map<number, THREE.Group>();
   private readonly signs: { door: DoorState; sign: THREE.Group }[];
   private heard?: ReturnType<VaultHeistFx['facts']>;
-  private readonly next = { drill: 0, bell: 0, beep: 0 };
+  private readonly next = { drill: 0, bell: 0, beep: 0, jam: 0 };
 
   constructor(private readonly job: VaultRobbery, doors: readonly DoorState[], private readonly playSfx: (id: string, volume?: number) => void = () => {}) {
     const { store, id, vaultDoor, gate } = job, { places, def } = store;
@@ -129,7 +137,7 @@ export class VaultHeistFx {
     this.shelf = def.loot.map((_, i) => this.bagModel(i));
     // the wall's painted stripe stands proud of it, so the box sits on a plate of its own
     this.alarm.root.add(mesh(block(DARK, 0.42, 0.56, 0.05, 0, 0, -0.025)));
-    this.root.add(this.keys, this.alarm.root, this.chain, this.grille, this.drill.root, this.lamp, ...this.shelf);
+    this.root.add(this.keys, this.alarm.root, this.chain, this.grille, this.drill.root, this.jammer.root, this.lamp, ...this.shelf);
     if (places && gate) {
       if (vaultDoor) {
         const { x, z } = vaultDoor.def, y = vaultDoor.def.baseY;
@@ -294,6 +302,7 @@ export class VaultHeistFx {
       this.drill.root.position.set(at.x, at.y, at.z);
       this.drill.root.rotation.y = at.yaw;
     }
+    this.jammer.update(time, s.alarm.jam);
     this.drill.update(time, dt, s.drill, store.drillLeft);
   }
 
@@ -318,12 +327,24 @@ export class VaultHeistFx {
       play('cargo_thud', outer, 80, 1.6);
     }
     if (now.tied > was.tied) play('gem_tie', s.crew.find((n) => n.pose === 'tied')!.pos, 10);
-    const every = (key: 'drill' | 'bell' | 'beep', sec: number, go: () => void) => {
+    const every = (key: 'drill' | 'bell' | 'beep' | 'jam', sec: number, go: () => void) => {
       if (time < this.next[key] && this.next[key] - time <= sec) return;
       this.next[key] = time + sec;
       go();
     };
-    if (now.drill && !now.jammed) every('drill', 2, () => play('gem_drill', drill, 40, 0.8));
+    if (now.drill && !now.jammed) {
+      const { id, every: sec } = drillSound(s.drill?.part);
+      every('drill', sec, () => play(id, drill, 40 * drillRates(s.drill?.part).heard, 0.8));
+    }
+    const jam = s.alarm.jam, holding = jamOn(s.alarm);
+    if (jam && (!this.held && holding || jam.warm > 0 && !this.warming)) play('jam_on', jam.pos, 20);
+    if (jam && this.held && !holding) play('jam_off', jam.pos, 25);
+    this.held = holding;
+    this.warming = Boolean(jam && jam.warm > 0);
+    // a call it blocked is heard all over its circle
+    if (jam && (jam.calls ?? 0) > this.calls) play('jam_dead', jam.pos, 130);
+    this.calls = jam?.calls ?? 0;
+    if (jam && holding) every('jam', 2, () => play(Math.floor(time / 2) % 2 ? 'jam_hum' : 'jam_hum_2', jam.pos, 14, 0.5));
     if (store.ringing) every('bell', 2, () => play('gem_bell', places.center, 110, 0.8));
     else if (store.stage === 'alarm_delay') every('beep', 1, () => play('gem_beep', places.center, 40));
     else if (now.pulling && now.way === 'shut') every('beep', 1, () => play('gem_beep', places.release ?? lock, 14));
