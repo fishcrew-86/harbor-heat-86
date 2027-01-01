@@ -19,7 +19,7 @@ export const breakerLocked = (b?: Breaker) => Boolean(b && !b.off && b.visits >=
 /** What [E] does at the box. Nothing once the alarm is out. */
 export function breakerLabel(b: Breaker | undefined): { label: string; flips: boolean } {
   if (b?.off) return { label: 'The breaker is off: a guard will come to put it back', flips: false };
-  return breakerLocked(b) ? { label: 'They have locked the breaker box', flips: false } : { label: 'Trip the breaker: the nearest guard comes to look', flips: true };
+  return breakerLocked(b) ? { label: 'The guards have locked the breaker box', flips: false } : { label: 'Trip the breaker: the nearest guard comes to look', flips: true };
 }
 
 /** Host only: who goes, and when */

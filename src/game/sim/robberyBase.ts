@@ -204,7 +204,7 @@ export abstract class RobberyBase<S, A extends { do: string }, H extends HostedH
   prompt(me: AgentState): string | null {
     const job = this.job(me);
     if (!job) return null;
-    if (job.push) return `${job.label}. ${this.pushing ? 'Let go of [E] to cool it' : 'Hold [E] to push it'}`;
+    if (job.push) return `${job.label}. ${this.pushing ? (this.state.drill?.heat ?? 0) < 0.7 ? 'Let go of [E] to cool it' : 'LET GO of [E] before it jams!' : 'Hold [E] to push it'}`;
     if (this.hold) return `${job.label.replace(/^Hold to (\w)/, (_, c: string) => c.toUpperCase())}… keep holding [E]`;
     return job.act ? `[E] ${job.label}` : job.label;
   }

@@ -86,7 +86,7 @@ export class DrillRig {
   update(time: number, dt: number, drill: RunningDrill | null, left: number): void {
     this.root.visible = Boolean(drill);
     if (!drill) return;
-    const running = !drill.jammed, heat = drill.heat ?? 0, smoking = !running || heat > 0.5;
+    const running = !drill.jammed, heat = drill.heat ?? 0, smoking = !running || heat > 0.4;
     for (const m of this.hot) m.emissiveIntensity = heat * heat * 2.4;
     this.fitted.set(drill.part);
     if (running) for (const o of this.turning) o.rotation.z += dt * 26 * drillSpeed(drill);
@@ -109,7 +109,7 @@ export class DrillRig {
       m.visible = smoking;
       m.position.set(Math.sin(i * 5 + t * 3) * 0.08, 0.5 + t * 0.9, -0.05);
       m.scale.setScalar(0.6 + t * 2.4);
-      (m.material as THREE.MeshBasicMaterial).opacity = (running ? heat - 0.5 : 0.5) * (1 - t);
+      (m.material as THREE.MeshBasicMaterial).opacity = (running ? heat - 0.4 : 0.5) * (1 - t);
     });
   }
 }
@@ -120,7 +120,7 @@ export class BreakerRig {
   private door?: THREE.Object3D;
   private lever?: THREE.Object3D;
   private lock?: THREE.Object3D;
-  private readonly lamp = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 8), new THREE.MeshBasicMaterial());
+  private readonly lamp = new THREE.Mesh(new THREE.SphereGeometry(0.019, 12, 8), new THREE.MeshBasicMaterial());
   private readonly sparks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.014, 0.014, 0.05), new THREE.MeshBasicMaterial({ color: 0xffe08a }), 18);
   private readonly dummy = new THREE.Object3D();
   private was?: boolean;
@@ -128,7 +128,7 @@ export class BreakerRig {
 
   constructor() {
     this.root = prop(breakerUrl, (m) => { [this.door, this.lever, this.lock] = ['door', 'lever', 'lock'].map((name) => m.getObjectByName(name)); });
-    this.lamp.position.set(0, 0.29, 0.09);
+    this.lamp.position.set(0, 0.268, 0.084);
     this.sparks.frustumCulled = false;
     this.root.add(this.lamp, this.sparks);
   }

@@ -35,9 +35,13 @@ export class HoldRing {
       .hh-holdring circle { fill: none; stroke: rgba(255,247,230,0.25); stroke-width: 4; }
       .hh-holdring .hh-hr-back { stroke: rgba(0,0,0,0.35); stroke-width: 7; }
       .hh-holdring .hh-hr-arc { stroke: #fff7e6; stroke-dasharray: ${RING}; }
-      .hh-holdring .hh-hr-risk { stroke: rgba(255,80,64,0.55); display: none; }
+      .hh-holdring .hh-hr-risk { stroke: rgba(255,80,64,0.3); display: none; }
       .hh-holdring b { position: relative; font-variant-numeric: tabular-nums; }
       .hh-holdring span { position: absolute; top: 80px; left: 50%; transform: translateX(-50%); font-size: 14px; line-height: 1; letter-spacing: 0.08em; white-space: nowrap; }
+      /* a gauge stays up while you work, so it keeps clear of what you are looking at */
+      .hh-holdring.hh-gauge { top: 27%; width: 104px; height: 104px; margin: -52px 0 0 -52px; font-size: 25px; line-height: 104px; background: radial-gradient(circle, rgba(10,12,18,0.82) 66%, transparent 68%); }
+      .hh-gauge circle { stroke-width: 6; }
+      .hh-gauge span { top: 110px; padding: 5px 9px; border-radius: 4px; background: rgba(10,12,18,0.82); font-size: 15px; }
     `;
     overlayRoot.append(style, this.ring);
   }
@@ -48,6 +52,7 @@ export class HoldRing {
     if (!hold) return;
     this.arc.style.strokeDashoffset = String(RING * (1 - hold.part));
     const risk = hold.risk ?? 1;
+    this.ring.classList.toggle('hh-gauge', hold.risk !== undefined);
     this.danger.style.display = hold.risk === undefined ? 'none' : 'block';
     if (hold.risk !== undefined) {
       this.danger.style.strokeDasharray = `${RING * (1 - risk)} ${RING}`;
