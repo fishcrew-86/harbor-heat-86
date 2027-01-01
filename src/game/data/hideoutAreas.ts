@@ -177,7 +177,7 @@ export const HIDEOUT_AREAS: HideoutArea[] = [
     cars: [
       { id: 'deck_sedan', archetype: 'sedan', label: 'Loft Sedan', color: 0x2f3a4a, accentColor: 0xb9b4a8, u: -17, v: 8, nose: 'units' },
       { id: 'deck_coupe', archetype: 'coupe', label: 'Loft Coupe', color: 0x8a2f2f, accentColor: 0xe8e6df, u: 14, v: 9, nose: 'along' },
-      { id: 'deck_van', archetype: 'van', label: 'Mover\'s Van', color: 0xe2ddcc, accentColor: 0x3fb0c8, u: -22.5, v: 5, nose: 'units' },
+      { id: 'deck_van', archetype: 'van', label: 'Harbor Freight Van', color: 0xe2ddcc, accentColor: 0x3fb0c8, u: -22.5, v: 5, nose: 'units' },
       // residents' cars under the podium, between its columns and clear of the ramp
       { id: 'under_sedan', archetype: 'sedan', label: 'Resident\'s Sedan', color: 0x6b2f2f, accentColor: 0xb9b4a8, u: -15.7, v: 6.5, nose: 'road', under: true },
       { id: 'under_coupe', archetype: 'coupe', label: 'Resident\'s Coupe', color: 0x2f4a6b, accentColor: 0xd8c48c, u: 7.2, v: 6.5, nose: 'road', under: true },

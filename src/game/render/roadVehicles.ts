@@ -91,6 +91,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
 
   // the cruiser is black and white whatever colour it was spawned with
   const chassisMat = flat(kind === 'police' ? 0x16181d : v.color, 0.38, 0.2);
+  chassisMat.userData.litAtNight = true;
   chassisMat.side = THREE.DoubleSide; // the shell is one skin thick, and seen from the driver's seat too
   chassisMat.shadowSide = THREE.BackSide; // or every panel would shade itself in stripes
   const siren = (color: number) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.9 });
