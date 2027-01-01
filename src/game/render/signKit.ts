@@ -66,15 +66,29 @@ export function cutOut(g: THREE.Object3D, m: THREE.Material, outline: THREE.Shap
   return add(g, new THREE.ExtrudeGeometry(outline, { depth: deep, bevelEnabled: false, curveSegments: 10 }), m, x, y, z);
 }
 
+/** Letters stand against a wall, so nobody sees their backs: about a third of their triangles */
+function withoutBacks(from: THREE.BufferGeometry): THREE.BufferGeometry {
+  const keep: number[] = [], normal = from.getAttribute('normal');
+  for (let i = 0; i < normal.count; i += 3) if (normal.getZ(i) > -0.9) keep.push(i, i + 1, i + 2);
+  const out = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'uv']) {
+    const a = from.getAttribute(name), size = a.itemSize, to = new Float32Array(keep.length * size);
+    keep.forEach((v, i) => { for (let c = 0; c < size; c++) to[i * size + c] = a.getComponent(v, c); });
+    out.setAttribute(name, new THREE.BufferAttribute(to, size));
+  }
+  from.dispose();
+  return out;
+}
+
 export interface Lettering { x?: number; z?: number; deep?: number; face?: Face; fit?: number }
 /** Solid letters standing on `y`, their backs at `z`, made smaller if the line is longer than `fit`. Returns their size */
 export function letters(g: THREE.Object3D, text: string, h: number, y: number, m: THREE.Material, { x = 0, z = 0.03, deep = 0.08, face = 'block', fit = Infinity }: Lettering = {}): { w: number; h: number } {
-  const geometry = new TextGeometry(text, { font: fontOf(face), size: h / CAP, depth: deep, curveSegments: 3, bevelEnabled: false });
+  const geometry = new TextGeometry(text, { font: fontOf(face), size: h / CAP, depth: deep, curveSegments: 2, bevelEnabled: false });
   geometry.computeBoundingBox();
   const { min, max } = geometry.boundingBox!;
   const wide = max.x - min.x, k = Math.min(1, fit / wide);
   geometry.translate(-(min.x + max.x) / 2, 0, 0).scale(k, k, 1);
-  add(g, geometry, m, x, y + (h * (1 - k)) / 2, z);
+  add(g, withoutBacks(geometry), m, x, y + (h * (1 - k)) / 2, z).castShadow = deep >= 0.1;
   return { w: wide * k, h: h * k };
 }
 
