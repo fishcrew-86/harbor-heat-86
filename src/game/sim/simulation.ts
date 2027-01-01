@@ -193,6 +193,7 @@ import { TamperWatch, type Picking } from './tamperWatch';
 import { TunnelHunt } from './tunnelHunt';
 import { CarRadio, type RadioNow } from './carRadio';
 import { HIDDEN_SPACE, toggleTuck, tuckedIn } from './hiddenSpace';
+import type { Destination } from './inventory';
 import { PoliceScanner, SCANNER, patrolsNear, type Patrol, type ScannerLine } from './policeScanner';
 import { coopDeliverySplit, nearbyFishingBuddies, passengersAboard } from './coopLoops';
 import { recordCleanTake, recordHeatEscape, recordReturnLoad, recordScoreMemory, recordStuntMemory } from './worldMemory';
@@ -6962,14 +6963,15 @@ export class GameSimulation {
     return true;
   }
 
-  public transferTrunkItem(vehicleId: string, dir: 'load' | 'unload', itemId: string): void {
+  public transferTrunkItem(vehicleId: string, dir: 'load' | 'unload', itemId: string, to?: Destination): boolean {
     const local = this.getLocalAgent();
     const v = this.nearTrunkVehicle(local, vehicleId);
-    if (!v) return;
+    if (!v) return false;
     const res = dir === 'load'
       ? loadItemIntoVehicleTrunk(local, v, this.items, itemId)
-      : unloadItemFromVehicleTrunk(local, v, this.items, itemId);
+      : unloadItemFromVehicleTrunk(local, v, this.items, itemId, to);
     this.sandbox.pushEvent(res.message, res.ok ? 'success' : 'info');
+    return res.ok;
   }
 
   private promptBesideOrders(local: AgentState): string | null {

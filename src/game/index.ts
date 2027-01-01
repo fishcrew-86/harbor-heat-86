@@ -712,6 +712,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     inventory.toggle();
     if (!menuOpen() && !gps.open) grabMouse();
   });
+  hud.screens.onTrunk = (host, trunk) => inventory.drawTrunk(host, trunk);
   const menuOpen = () => inventory.open || !started || pauseMenu.isOpen || hud.isAnyModalBlockingPointer();
   const openPauseMenu = (page?: 'controls') => {
     keys.clear();
@@ -854,6 +855,11 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
     if (hud.phoneOpen && hud.phone.key(code, e.repeat)) {
       e.preventDefault();
+      return;
+    }
+    if (code === 'KeyR' && inventory.inTrunkScreen) {
+      e.preventDefault();
+      if (!e.repeat) inventory.rotate();
       return;
     }
     if (hud.screens.isOpen && hud.screens.key(code, e.repeat)) {

@@ -18,6 +18,11 @@ type Trunk = Pick<VehicleState, 'hiddenSpace' | 'tucked' | 'trunkSlots'>;
 /** What is in there now: whatever left the trunk another way is no longer hidden either */
 export const tuckedIn = (car: Trunk): string[] => (car.hiddenSpace ? (car.tucked ?? []).filter((id) => car.trunkSlots.includes(id)) : []);
 
+/** Something put in the trunk lies in the open, even if it was hidden in there once */
+export function inTheOpen(car: Trunk, id: string): void {
+  if (car.tucked?.includes(id)) car.tucked = car.tucked.filter((t) => t !== id);
+}
+
 /** Why this can't be hidden, or null */
 export function whyNotTuck(car: Trunk, item: Pick<ItemEntity, 'id' | 'category'>): string | null {
   if (!car.hiddenSpace) return 'No hidden space in this car';

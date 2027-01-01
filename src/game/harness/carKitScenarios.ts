@@ -108,6 +108,46 @@ export const carKitScenarios: { name: string; run: () => void }[] = [
     },
   },
   {
+    name: 'car kit (#954): the trunk loads from pockets and Backpack, and gives back to the place you choose',
+    run: () => {
+      const { h, car } = atBay(), { sim } = h, me = sim.getLocalAgent();
+      h.cheatStation('trunk');
+      const trunk = sim.nearTrunkVehicle(me, car.id)!;
+      expect(trunk === car, 'standing at the trunk');
+      me.slots.fill(null);
+      me.packed = [];
+      me.backpack = true;
+      car.hiddenSpace = true;
+      const gun = createItem('sidearm', me.pos);
+      gun.holderId = me.id;
+      sim.items.push(gun);
+      me.packed.push({ id: gun.id, space: 'backpack', cell: 3, rotated: false });
+      const total = () => Number(me.slots.includes(gun.id)) + me.packed!.filter((p) => p.id === gun.id).length + car.trunkSlots.filter((id) => id === gun.id).length;
+
+      expect(sim.transferTrunkItem(car.id, 'load', gun.id) && car.trunkSlots.includes(gun.id), 'loaded straight from the Backpack');
+      expect(total() === 1 && gun.holderId === null, `in one place: ${total()}`);
+      expect(sim.tuckTrunkItem(car.id, gun.id) && tuckedIn(car).length === 1, 'hidden');
+      const crate = createItem('cyber_stash', me.pos);
+      crate.holderId = me.id;
+      sim.items.push(crate);
+      me.packed.push({ id: crate.id, space: 'pockets', cell: 0, rotated: false });
+      expect(!sim.transferTrunkItem(car.id, 'unload', gun.id, { space: 'pockets', cell: 0, rotated: false }), 'not on top of something else');
+      expect(total() === 1 && car.trunkSlots.includes(gun.id) && tuckedIn(car).length === 1, 'and it stays hidden where it was');
+      expect(sim.transferTrunkItem(car.id, 'unload', gun.id, { space: 'backpack', cell: 0, rotated: false }), 'taken out into the Backpack');
+      expect(total() === 1 && gun.holderId === me.id && me.packed.some((p) => p.id === gun.id && p.space === 'backpack' && p.cell === 0), 'at the place asked for');
+      expect(sim.transferTrunkItem(car.id, 'load', gun.id) && !tuckedIn(car).length, 'loaded again, it lies in the open');
+
+      me.slots = [1, 2, 3].map(() => {
+        const it = createItem('cyber_stash', me.pos);
+        it.holderId = me.id;
+        sim.items.push(it);
+        return it.id;
+      });
+      expect(sim.transferTrunkItem(car.id, 'unload', gun.id) && me.packed.some((p) => p.id === gun.id), 'with full hands it goes in a pocket');
+      expect(!sim.transferTrunkItem(car.id, 'load', 'nothing'), 'nothing to load');
+    },
+  },
+  {
     name: 'car kit (#954): a Police Stop can miss the hidden space, can find it, and finds it all if anything lies in the open',
     run: () => {
       for (const [name, roll, open] of [['missed', 0.9, false], ['found', 0.1, false], ['in the open', 0.9, true]] as const) {

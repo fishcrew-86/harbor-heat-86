@@ -6,7 +6,7 @@ import { inFenceBackRoom } from '../data/fenceShop';
 import { getHideoutFuseBoxWorldPos, getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos, type HideoutListing } from '../data/hideoutCatalog';
 import { ITEM_TEMPLATES } from '../data/itemConfig';
 import { resolveCityPlacementVec3 } from '../data/sites';
-import type { AgentState, FrontBusinessDef, ItemEntity, ItemKind, LockedCrateKind, PrinterKind } from '../data/types';
+import type { AgentState, FrontBusinessDef, ItemEntity, ItemKind, LockedCrateKind, PrinterKind, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import {
   BANK_WITHDRAWAL, bankFrozen, cleanFunds, FIRST_FRONT_DIRTY_MULTIPLIER, FRONT_REFUSES_AT_HEAT, IMPOUND_FEE, buyFrontBusiness, depositWallet, hiddenCashCap,
@@ -17,6 +17,7 @@ import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, launderSecLeft } from '../mod
 import { baitCounter, baitShopMain, baitShopNote, baitShopView, buyRod, sellCatch, type BaitShopView } from './baitShop';
 import { fleetDesk } from './fleetApp';
 import { HIDDEN_SPACE, tuckedIn } from './hiddenSpace';
+import { roomFor } from './inventory';
 import { emptyRaidedSafe } from '../modes/frontRaid';
 import { cashInCarriedItems } from './itemSystem';
 import { boxPen, feedPen, packPen, penById, penMain, penNote, pensInReach, penView, sellRats, type RanchResult, type RatPenView } from './ratRanch';
@@ -68,6 +69,7 @@ export interface ScreenView {
     seized?: number;
   };
   vehicle?: { label: string; archetype: string; health: number; disabled: boolean; flats: number; cost: number; bumper: 'fitted' | 'fits' | 'none'; driving: boolean;
+    look: Pick<VehicleState, 'archetype' | 'color' | 'accentColor' | 'hasRamBumper'>;
     /** The car kit (#954): null where it doesn't go */
     kit: { scanner: boolean; hiddenSpace: boolean } | null } | null;
   goods?: { label: string; value: number }[];
@@ -457,7 +459,8 @@ export class ItemScreens {
         if (canLoad) main('load', `Load ${spokenName(activeItem)}`, false, activeItem.id);
         else if (!this.put && trunkItems.length > 0) {
           const last = trunkItems.at(-1)!;
-          main('unload', `Take ${last.label}`, !me.slots.includes(null) && 'Hands are full (3/3)', last.id);
+          const item = sim.items.find((i) => i.id === last.id)!;
+          main('unload', `Take ${last.label}`, !roomFor(me, sim.items, item) && 'No room for it on you', last.id);
         } else {
           main('close', isCargoHold ? 'Close Cargo Hold' : 'Close Trunk');
         }
@@ -601,9 +604,9 @@ export class ItemScreens {
       case 'bait_shop:buy': return buyRod(sim, me);
       case 'bait_shop:sell': return sellCatch(sim, key);
 
-      case 'trunk:load': this.put = true; return sim.transferTrunkItem(open.ref, 'load', key);
+      case 'trunk:load': this.put = true; sim.transferTrunkItem(open.ref, 'load', key); return;
       case 'trunk:tuck': sim.tuckTrunkItem(open.ref, key); return;
-      case 'trunk:unload': return sim.transferTrunkItem(open.ref, 'unload', key);
+      case 'trunk:unload': sim.transferTrunkItem(open.ref, 'unload', key); return;
 
       case 'precinct:pay': {
         const car = sim.vehicles.find((v) => v.id === key && v.impounded && v.ownerId === me.id);
@@ -671,6 +674,7 @@ export class ItemScreens {
     if (!v) return null;
     return {
       label: v.label, archetype: v.archetype, health: Math.max(0, v.health / v.maxHealth), disabled: v.disabled, flats: flatCount(v), cost: repairCost(v),
+      look: { archetype: v.archetype, color: v.color, accentColor: v.accentColor, hasRamBumper: v.hasRamBumper },
       bumper: v.hasRamBumper ? 'fitted' : sim.takesBumper(v) ? 'fits' : 'none', driving: sim.getLocalVehicle() === v,
       kit: sim.takesCarKit(v) ? { scanner: Boolean(v.scanner), hiddenSpace: Boolean(v.hiddenSpace) } : null,
     };
