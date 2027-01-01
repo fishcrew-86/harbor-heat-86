@@ -21,6 +21,7 @@ import { clamp, footprintsOverlap, getContainingInteriorBuilding, querySupportSu
 import type { Perception } from './perception';
 import type { GameSimulation, PoliceStop } from './simulation';
 import type { TaxiShift } from './taxi';
+import { putDown } from './vehicleSleep';
 
 /**
  * Coming back (#565, ADR-025): reloading within two real hours puts the player back where they were, with what they
@@ -222,8 +223,8 @@ function restoreCars(sim: GameSimulation, session: Session): Map<string, Vehicle
     car.flats = num(s.flats ?? 0) & ALL_FLAT;
     const spot = parkingSpot(sim, car, s, sim.vehicles.filter((v) => v !== car && !waiting.has(v)));
     if (!spot) continue;
-    Object.assign(car, { pos: spot.pos, yaw: spot.yaw, lastSafePos: { ...spot.pos }, lastSafeYaw: spot.yaw, grounded: true,
-      vel: { x: 0, y: 0, z: 0 }, speed: 0, pitch: 0, roll: 0, steerAngle: 0, airTime: 0, airTilt: 0 });
+    Object.assign(car, { pos: spot.pos, yaw: spot.yaw, lastSafePos: { ...spot.pos }, lastSafeYaw: spot.yaw,
+      vel: { x: 0, y: 0, z: 0 }, speed: 0, steerAngle: 0, airTime: 0, airTilt: 0, ...putDown(car) });
   }
   for (const car of cars.values()) if (car.driverId === me.id) car.driverId = null;
   me.vehicleId = null;
