@@ -2,11 +2,11 @@ import { isPart } from '../data/benchParts';
 import { FISH } from '../data/fishConfig';
 import { FREIGHT_JOBS, WEEK_DAYS } from '../data/economyConfig';
 import { FLEET_ROUTES } from '../data/fleetConfig';
-import { GUNS } from '../data/gunConfig';
+import { GUNS, accessoryOf, fittingParts } from '../data/gunConfig';
 import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { MAX_CASH_GIFT } from '../../../server/types';
 import { DEAD_DROP_NAMES, DEAD_DROPS } from '../data/placements';
-import type { CareerEconomyState, ItemEntity } from '../data/types';
+import type { CareerEconomyState, GunItemKind, ItemEntity } from '../data/types';
 import { mendBench } from './bench';
 import { readStreetOrderInbox } from '../sim/streetOrders';
 
@@ -53,7 +53,12 @@ const shape = (fields: Record<string, Check>): Check => (v) => {
 
 const vec = shape({ x: place, y: place, z: place });
 const printer = maybe(shape({ stored: amount, printedToday: amount, status: text }));
-const gun = shape({ kind: oneOf(GUNS), ammo: amount, spareAmmo: amount });
+const gun: Check = (v, key) => {
+  const out = shape({ kind: oneOf(GUNS), ammo: amount, spareAmmo: amount })(v, key) as Plain | undefined;
+  // unknown parts fall off, the gun stays
+  if (out && 'gunParts' in out) out.gunParts = fittingParts(out.kind as GunItemKind, out.gunParts);
+  return out;
+};
 const thing = { kind: oneOf(ITEM_TEMPLATES), value: amount, printer };
 const cargo = shape({ ...thing, id: text, label: text, category: text, pos: vec, vel: vec, yaw: place });
 const stowed = shape({ ...thing, id: text });
@@ -86,7 +91,7 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
   const isKnown = (x: Plain) => typeof x.kind !== 'string' || has(ITEM_TEMPLATES, x.kind);
   const isKnownGear = (x: Plain) => (isPlain(x.gun) ? typeof x.gun.kind !== 'string' || has(GUNS, x.gun.kind) : typeof x.tool !== 'string' || has(UTILITY_TOOL_SHOP, x.tool));
   const gear = owned((v, key) => (isPlain(v) && v.gun !== undefined ? shape({ gun }) : shape({ tool: oneOf(UTILITY_TOOL_SHOP) }))(v, key), isKnownGear, 'storedGear');
-  const orderKnown = (o: Plain) => typeof o.product !== 'string' || has(UTILITY_TOOL_SHOP, o.product) || isPart(o.product) || has(ITEM_TEMPLATES, o.product.replace(/^suppressor:/, ''));
+  const orderKnown = (o: Plain) => typeof o.product !== 'string' || has(UTILITY_TOOL_SHOP, o.product) || isPart(o.product) || has(ITEM_TEMPLATES, accessoryOf(o.product)?.kind ?? o.product);
   const orders = owned(shape({ product: text, label: text, price: maybe(amount), remaining: amount, carrier: maybe(text), drop: (v) => (DEAD_DROPS.includes(v as never) ? v : DEAD_DROPS[0]) }), orderKnown);
 
   const fields: Record<string, Check> = {

@@ -12,6 +12,8 @@ const STOCKED: Record<LongGunKind, { butt: number; support: [number, number]; tu
   assault_rifle: { butt: -0.418, support: [0.015, 0.26], turn: -0.75 },
   machine_gun: { butt: -0.435, support: [-0.02, 0.3], turn: -0.75 },
 };
+/** The same, round a front grip (#955) */
+const FRONT_GRIP: Partial<Record<LongGunKind, [number, number]>> = { smg: [-0.03, 0.12], shotgun: [-0.045, 0.3], assault_rifle: [-0.012, 0.262], machine_gun: [-0.045, 0.285] };
 /** Lowered: the gun slants down across the body, muzzle to the left */
 const LOW = { x: -0.16, y: 1.12, z: 0.27, tip: 0.5, across: 1.12, turn: -0.1 };
 
@@ -25,8 +27,9 @@ const turnBy = new THREE.Euler(0, 0, 0, 'YXZ');
  * Puts a long gun in both hands: in the shoulder along the view pitch when aiming (side on, the face still towards
  * the target), else low across the body. Call after the rig has its walking pose; `gun` is placed in world space.
  */
-export function poseLongGun(rig: AgentRig, gun: THREE.Object3D, kind: LongGunKind, aiming: boolean, pitch: number): void {
-  const { butt, support, turn } = STOCKED[kind];
+export function poseLongGun(rig: AgentRig, gun: THREE.Object3D, kind: LongGunKind, aiming: boolean, pitch: number, frontGrip = false): void {
+  const { butt, turn } = STOCKED[kind];
+  const support = (frontGrip && FRONT_GRIP[kind]) || STOCKED[kind].support;
   const bodyTurn = aiming ? turn : LOW.turn;
   rig.body.rotation.y = bodyTurn;
   rig.maskMesh.parent!.rotation.y = -bodyTurn;

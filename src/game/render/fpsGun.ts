@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GUNS } from '../data/gunConfig';
+import { GRIP_KICK, GUNS, hasPart } from '../data/gunConfig';
 import type { AgentState, GunItemKind, ItemEntity, ShotEvent } from '../data/types';
 import { copyNightGlow } from './atmosphere';
 import { crewArmParts, crewClothMaterial } from './crewMeshes';
@@ -57,7 +57,18 @@ const LONG: Record<Exclude<GunKind, 'pistol'>, Hold> = {
 /** How far ahead of the grip each gun's muzzle (and so its front sight) is, from the models */
 const MUZZLE_Z: Record<GunKind, number> = { pistol: 0.203, smg: 0.206, shotgun: 0.666, bolt_rifle: 0.721, assault_rifle: 0.656, machine_gun: 0.782 };
 const RELOAD: NonNullable<Hold['reload']> = { lift: 0.13, roll: -0.75 };
-const holdOf = (kind: GunKind): Hold => (kind === 'pistol' ? PISTOL : LONG[kind]);
+/** How high above the grip the eye looks through each gun's red dot, and where the hand takes its front grip (#955) */
+const DOT_Y: Partial<Record<GunKind, number>> = { pistol: 0.13 * 1.14, smg: 0.156, shotgun: 0.13, assault_rifle: 0.174, machine_gun: 0.18 };
+const FRONT_GRIP: Partial<Record<GunKind, [number, number, number]>> = { smg: [0.022, -0.035, 0.115], shotgun: [0.022, -0.05, 0.29], assault_rifle: [0.022, -0.018, 0.255], machine_gun: [0.022, -0.05, 0.275] };
+function holdOf(kind: GunKind, gun: ItemEntity | null): Hold {
+  const hold = kind === 'pistol' ? PISTOL : LONG[kind];
+  const dot = hasPart(gun, 'sight') && DOT_Y[kind], grip = hasPart(gun, 'grip') && FRONT_GRIP[kind];
+  return {
+    ...hold,
+    ...(dot ? { ads: [hold.ads[0], -dot, hold.ads[2]], adsPitch: 0 } : {}),
+    ...(grip ? { support: grip, adsSupport: undefined } : {}),
+  };
+}
 
 const RIGHT_SHOULDER: [number, number, number] = [0.2, -0.38, -0.08];
 /** Elbows point out and down */
@@ -240,14 +251,14 @@ export class FpsGun {
     if (!this.model || !this.kind) return;
     this.root.visible = true;
     if (f.bay !== this.armsBay) this.dressArms(f.bay);
-    this.model.setSuppressed(f.gun?.suppressor === 'fitted');
+    this.model.fit(f.gun ?? {});
 
     // follow the lens
     f.camera.updateMatrixWorld();
     f.camera.matrixWorld.decompose(this.view.position, this.view.quaternion, this.tmp);
     this.squeezeNew();
 
-    const hold = holdOf(this.kind);
+    const hold = holdOf(this.kind, f.gun);
     const reloading = f.gun && f.agent.reload?.gunId === f.gun.id ? f.agent.reload : undefined;
     const reloadSec = f.gun ? GUNS[f.gun.kind as GunItemKind].reloadSec : 1;
     if (reloading && (!this.lastReload || reloading.sec > this.lastReload.sec)) this.reloadStartSec = f.simSec - (reloadSec - reloading.sec);
@@ -353,7 +364,8 @@ export class FpsGun {
       }
       this.firedSec = f.simSec;
       if (!ev.suppressed) this.flashSec = f.simSec;
-      const kick = 0.35 + GUNS[ev.gun].kick * 11;
+      const steady = hasPart(f.gun, 'grip') ? GRIP_KICK : 1;
+      const kick = (0.35 + GUNS[ev.gun].kick * 11) * steady;
       this.recoil = Math.min(this.recoil + kick, 1.8);
       this.recoilRoll += (ev.seq % 2 ? 1 : -1) * 0.025 * kick;
     }
@@ -363,7 +375,7 @@ export class FpsGun {
     if (this.model) this.pose.remove(this.model.root);
     let model = this.models.get(kind);
     if (!model) {
-      model = createGunModel(kind, gun.suppressor === 'fitted');
+      model = createGunModel(kind, gun);
       model.root.rotation.y = Math.PI; // its barrel points along +Z; ahead is -Z
       this.models.set(kind, model);
     }

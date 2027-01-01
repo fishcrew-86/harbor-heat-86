@@ -23,6 +23,9 @@ export const ICONS: Record<string, string> = {
   // guns
   sidearm: GUN, smg: 'M2 8h20v4h-8v8h-3v-8H8l-1 5H3l1-5H2z', shotgun: LONG_GUN, bolt_rifle: LONG_GUN + ' M8 8h5V6H8z',
   assault_rifle: LONG_GUN + ' M12 13l1 6h3l-1-6', machine_gun: LONG_GUN + ' M11 13h5v5h-5z M19 11l-2 6 M20 11l2 6',
+  magazine: 'M8 3h8l-1 8 3 9-8 2-3-10z M8 7h7 M8.500 12h7 M10 17l6-1.500',
+  sight: 'M12 9m-6 0a6 6 0 1 0 12 0a6 6 0 1 0-12 0 M12 9h.2 M9 15v3h6v-3 M5 21h14',
+  grip: 'M4 4h16v3H4z M9 7h6l-1 14H9z M9 11h5.500 M9 14h5.500 M9 17h5',
   suppressor: 'M3 9h15v6H3z M18 11h4v2h-4z M7 9v6 M11 9v6 M15 9v6',
   // home
   printer_small: PRINTER, printer_medium: PRINTER, printer_huge: PRINTER,

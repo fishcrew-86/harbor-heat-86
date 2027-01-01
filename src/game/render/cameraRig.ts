@@ -147,6 +147,8 @@ export class CameraRig {
   public debugPreset: { target: DebugTargetId; angle: DebugAngleId } | null = null;
   public isFirstPersonInterior = false;
   /** Sitting in a seat or looking through a telescope: both are first person, wherever the player is */
+  /** Aiming through a gun's red dot brings the view this much closer (degrees, #955) */
+  public sightZoom = 0;
   public viewPose: 'sit' | 'scope' | null = null;
 
   private currentPos = new THREE.Vector3(-54, 4.5, 146);
@@ -675,7 +677,7 @@ export class CameraRig {
     this.aimK = continuous ? this.aimK + ((aimWanted ? 1 : 0) - this.aimK) * ease(AIM_BLEND_RATE, true) : aimWanted ? 1 : 0;
     const aimK = this.aimK;
     const freeK = 1 - aimK; // automatic framing (car flanks, walls, objectives) fades out while aiming
-    this.fovTarget = BASE_FOV - AIM_FOV_DROP * aimK;
+    this.fovTarget = BASE_FOV - AIM_FOV_DROP * aimK - this.sightZoom;
 
     // 2. Beside a parked car: rise a little, far shoulder, swing off its flank
     const body = this.scratch.set(agent.pos.x, agent.pos.y + 1.0, agent.pos.z);
@@ -1188,7 +1190,7 @@ export class CameraRig {
       return;
     }
     // Driver and first-person views cut directly to the new pose.
-    this.fovTarget = this.viewPose === 'scope' ? SCOPE_FOV : BASE_FOV;
+    this.fovTarget = this.viewPose === 'scope' ? SCOPE_FOV : BASE_FOV - this.sightZoom;
     this.presetBlend = 0;
     this.applyPose(this.currentPos, this.currentLook, this.currentPos, dt, false);
   }

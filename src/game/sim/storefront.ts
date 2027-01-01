@@ -1,9 +1,9 @@
 import { PARTS, SHOP_PARTS } from '../data/benchParts';
 import { HIDEOUT_AREAS } from '../data/hideoutAreas';
-import { GUNS, GUN_ITEM_KINDS, spareRounds } from '../data/gunConfig';
+import { GUNS, GUN_ITEM_KINDS, spareRounds, GUN_PARTS, hasPart, magazineOf } from '../data/gunConfig';
 import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { BATTERY_POWER, VENT_RANGE } from '../data/powerGear';
-import type { CareerEconomyState, ItemEntity, ItemKind, PrinterKind, StoreOrder, StoreProduct, UtilityToolId } from '../data/types';
+import type { CareerEconomyState, GunPart, ItemEntity, ItemKind, PrinterKind, StoreOrder, StoreProduct, UtilityToolId } from '../data/types';
 import { stockLeft } from '../modes/bench';
 import { BELT_SLOTS, equippedTools, payClean } from '../modes/economy';
 import { DEAD_DROPS } from '../data/placements';
@@ -57,7 +57,7 @@ export function offers(c: CareerEconomyState, held: ItemEntity[], locker: boolea
   for (const product of GUN_ITEM_KINDS) {
     const spec = GUNS[product];
     const gun = held.find(i => i.kind === product);
-    const full = gun && (gun.ammo ?? 0) >= spec.magazine && (gun.spareAmmo ?? 0) >= spareRounds(product);
+    const full = gun && (gun.ammo ?? 0) >= magazineOf(product, gun) && (gun.spareAmmo ?? 0) >= spareRounds(product);
     rows.push({ tab: 'Weapons', product, label: gun ? `${spec.shortLabel} ammo` : spec.label,
       price: gun ? spec.ammoCost : spec.cost, dirty: false,
       illicit: true, bulky: false, refill: !!gun, blocked: full ? 'Ammo already full' : undefined });
@@ -65,6 +65,12 @@ export function offers(c: CareerEconomyState, held: ItemEntity[], locker: boolea
       rows.push({ tab: 'Weapons', product: `suppressor:${product}`, label: `${spec.shortLabel} suppressor`,
         price: spec.suppressorCost, dirty: false, illicit: true, bulky: false, refill: false,
         blocked: gun.suppressor ? 'Already fitted' : undefined });
+    }
+    if (gun) {
+      for (const [part, price] of Object.entries(spec.parts) as [GunPart, number][]) {
+        rows.push({ tab: 'Weapons', product: `${part}:${product}`, label: `${spec.shortLabel} ${GUN_PARTS[part].label}`, price, dirty: false, illicit: true, bulky: false,
+          refill: false, about: GUN_PARTS[part].about, blocked: hasPart(gun, part) ? 'Already fitted' : undefined });
+      }
     }
   }
   for (const product of Object.keys(PRINTER_CATALOG) as PrinterKind[]) {

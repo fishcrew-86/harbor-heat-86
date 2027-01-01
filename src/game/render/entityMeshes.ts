@@ -951,7 +951,7 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
   (arm.userData.elbow as THREE.Group).quaternion.setFromUnitVectors(down, fore.applyQuaternion(arm.quaternion.clone().invert()));
 }
 
-export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { label?: string; category?: ItemEntity['category']; freightCargo?: FreightCargo }): ItemRig {
+export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor' | 'gunParts'> & { label?: string; category?: ItemEntity['category']; freightCargo?: FreightCargo }): ItemRig {
   if (item.kind === 'street_package' || isParcel(item)) return createParcel(item.category === 'bulk');
   if (item.kind === 'laptop') return createLaptop();
   if (isEssential(item.kind)) return createEssential(item.kind);
@@ -1165,7 +1165,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
     tie.position.y = 0.27;
     root.add(bag, neck, tie);
   } else if (isGun(item.kind)) {
-    const gun = createGunModel(gunModelKind(item.kind), item.suppressor === 'fitted');
+    const gun = createGunModel(gunModelKind(item.kind), item);
     root.add(gun.root);
     return { root, bounds: new THREE.Box3().setFromObject(root), gun };
   }

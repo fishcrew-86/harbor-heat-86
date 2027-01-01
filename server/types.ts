@@ -150,6 +150,7 @@ export interface PeerStateWire {
   /** What they hold where others can see it */
   heldKind?: string;
   heldSuppressed?: boolean;
+  heldParts?: string[];
   keycard?: boolean;
   labBadge?: boolean;
   /** On community service, and whether their litter bag is full */
@@ -407,6 +408,7 @@ export interface LootWire {
   ammo?: number;
   spareAmmo?: number;
   suppressor?: 'fitted' | 'off';
+  gunParts?: string[];
   trashCount?: number;
   /** A duffel with what the police took off `by` (#804). It is gone when `leftSec` runs out. */
   bag?: SeizedBagWire;
@@ -419,7 +421,7 @@ export interface SeizedBagWire {
   leftSec: number;
   by: string;
   byName: string;
-  goods: { kind: string; label: string; value: number; ammo?: number; spareAmmo?: number; suppressor?: 'fitted' | 'off'; heistLoot?: HeistLootWire }[];
+  goods: { kind: string; label: string; value: number; ammo?: number; spareAmmo?: number; suppressor?: 'fitted' | 'off'; gunParts?: string[]; heistLoot?: HeistLootWire }[];
 }
 
 /** See TownLoot */
