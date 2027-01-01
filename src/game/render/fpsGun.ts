@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { makePistolHands, PISTOL_WRISTS } from './fpsPistolHands';
+import { MAG_WRIST, makePistolHands, PISTOL_WRISTS, WRIST_LENGTH } from './fpsPistolHands';
 import { GUNS } from '../data/gunConfig';
 import type { AgentState, GunItemKind, ItemEntity, ShotEvent } from '../data/types';
 import { copyNightGlow } from './atmosphere';
-import { crewArmParts, crewClothMaterial } from './crewMeshes';
+import { crewArmParts, crewClothMaterial, crewSkinMaterial } from './crewMeshes';
 import { ELBOW_DROP, HAND_DROP, reachWithArm, WRIST_DROP } from './entityMeshes';
 import { createGunModel, gunModelKind, type GunKind, type GunModel } from './gunMeshes';
 
@@ -40,12 +40,17 @@ interface Hold {
   reload?: { lift: number; roll: number; out?: number };
   /** Where the other hand holds the magazine, from the magazine's own origin, when not just under it */
   magHold?: [number, number, number];
+  /** Where the shoulders go instead of the usual, at the hip and in a reload: the forearms come up in line with the hands (#938) */
+  hipShoulders?: { right: [number, number, number]; left: [number, number, number] };
+  reloadShoulders?: { right: [number, number, number]; left: [number, number, number] };
   /** Aimed, where the shoulders go instead: wide apart, so the forearms come in from both bottom corners (#653) */
   adsShoulders?: { right: [number, number, number]; left: [number, number, number]; elbowsOut?: boolean };
 }
 // down the sights like Call of Duty: nearly head-on, close, both hands clasped high under the slide
 const PISTOL: Hold = { hip: [0.18, -0.21, -0.6], ads: [0, -0.102, -0.5], adsPitch: 0, grip: [-0.005, -0.045, -0.1], support: [0.032, -0.07, -0.08], leftShoulder: [-0.19, -0.38, -0.08],
-  adsShoulders: { right: [0.27, -0.46, -0.1], left: [-0.27, -0.46, -0.1], elbowsOut: true }, reload: { lift: 0.22, roll: -1.15 } };
+  hipShoulders: { right: [0.36, -0.72, 0.02], left: [-0.16, -0.78, -0.06] }, reloadShoulders: { right: [-0.02, -0.6, 0.08], left: [-0.33, -0.6, 0] },
+  magHold: [MAG_WRIST[0], MAG_WRIST[1] + 0.157, MAG_WRIST[2] + 0.1026], // from the magazine's origin in gun_pistol.glb
+  adsShoulders: { right: [0.29, -0.66, 0.05], left: [-0.38, -0.65, 0.02], elbowsOut: true }, reload: { lift: 0.22, roll: -1.15 } };
 const LONG: Record<Exclude<GunKind, 'pistol'>, Hold> = {
   smg: { hip: [0.12, -0.165, -0.45], ads: [0, -0.127, -0.42], adsPitch: 0, support: [0.03, -0.01, 0.16], leftShoulder: [-0.1, -0.33, -0.2], reload: { lift: 0.17, roll: -0.95 } },
   bolt_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.125, -0.33], adsPitch: 0, support: [-0.02, -0.03, 0.27], leftShoulder: [-0.1, -0.3, -0.12], reload: { lift: 0.11, roll: 0.85 } },
@@ -438,26 +443,35 @@ export class FpsGun {
     const a = smooth(this.ads);
     this.arms.right.position.set(...RIGHT_SHOULDER);
     this.arms.left.position.set(...hold.leftShoulder);
+    const up = hump(0, 0.15, 0.85, 1, reload);
+    for (const side of ['right', 'left'] as const) {
+      if (hold.hipShoulders) this.arms[side].position.set(...hold.hipShoulders[side]);
+      if (hold.reloadShoulders) this.arms[side].position.lerp(this.tmp.set(...hold.reloadShoulders[side]), up);
+    }
     if (hold.adsShoulders) for (const side of ['right', 'left'] as const) this.arms[side].position.lerp(this.tmp.set(...hold.adsShoulders[side]), a);
     const out = hold.adsShoulders?.elbowsOut ? a : 0;
     const toView = (x: number, y: number, z: number, out: THREE.Vector3) => this.view.worldToLocal(m.root.localToWorld(out.set(x, y, z)));
     const fists = this.kind === 'pistol' ? this.pistolHands : null;
     if (fists && fists.root.parent !== m.root) { m.root.add(fists.root); this.squeezeNew(); }
-    if (this.openHands.length) { this.openHands[0].visible = !fists; this.openHands[1].visible = !fists || reload > 0; }
-    if (fists) fists.left.visible = reload === 0;
-    reachWithArm(this.arms.right, toView(...(fists ? PISTOL_WRISTS.right : hold.grip ?? GRIP), this.tmp), RIGHT_POLE.clone().lerp(ADS_POLE.right, out));
+    for (const hand of this.openHands) hand.visible = !fists;
+    if (fists) [fists.left.visible, fists.mag.visible] = [reload === 0, reload > 0];
+    const drop = fists ? WRIST_DROP + WRIST_LENGTH : HAND_DROP;
+    reachWithArm(this.arms.right, toView(...(fists ? PISTOL_WRISTS.right : hold.grip ?? GRIP), this.tmp), RIGHT_POLE.clone().lerp(ADS_POLE.right, out), drop);
     const support = toView(...(fists ? PISTOL_WRISTS.left : hold.support), new THREE.Vector3());
     if (hold.adsSupport) support.lerp(toView(...hold.adsSupport, this.tmp), a);
     if (reload > 0) support.copy(this.reloadHand(hold, reload, support, toView));
     // a pump stroke carries the fore-end hand with it
     if (this.kind === 'shotgun') support.z += action * 0.06;
-    reachWithArm(this.arms.left, support, LEFT_POLE.clone().lerp(ADS_POLE.left, out));
+    reachWithArm(this.arms.left, support, LEFT_POLE.clone().lerp(ADS_POLE.left, out), drop);
     if (!fists) return;
-    fists.leftWrist.visible = fists.left.visible;
+    const heels = { right: new THREE.Vector3(...PISTOL_WRISTS.right), left: m.root.worldToLocal(this.view.localToWorld(support)) };
+    fists.mag.position.copy(heels.left).sub(this.tmp.set(...MAG_WRIST));
+    const gunTurn = m.root.getWorldQuaternion(new THREE.Quaternion()).invert(), turn = new THREE.Quaternion();
     for (const side of ['right', 'left'] as const) {
       const wrist = this.arms[side].userData.wrist as THREE.Group;
       wrist.updateWorldMatrix(true, false);
-      fists.join(side, m.root.worldToLocal(wrist.getWorldPosition(this.tmp)));
+      wrist.getWorldQuaternion(turn).premultiply(gunTurn);
+      fists.join(side, m.root.worldToLocal(wrist.getWorldPosition(this.tmp)), turn, heels[side]);
     }
   }
 
@@ -505,7 +519,7 @@ export class FpsGun {
         fill(this.arms.left, parts.upper_arm_l, parts.forearm_l, parts.hand_l);
         const c = parts.hand_r.getAttribute('color');
         this.pistolHands?.root.removeFromParent();
-        this.pistolHands = makePistolHands(new THREE.Color().fromBufferAttribute(c as THREE.BufferAttribute, Math.floor(c.count / 2)), crewClothMaterial());
+        this.pistolHands = makePistolHands(new THREE.Color().fromBufferAttribute(c as THREE.BufferAttribute, Math.floor(c.count / 2)), crewSkinMaterial());
         this.openHands = [this.arms.right, this.arms.left].map((arm) => (arm.userData.wrist as THREE.Group).children[0]);
       },
       () => {}, // the stand-in arms stay
