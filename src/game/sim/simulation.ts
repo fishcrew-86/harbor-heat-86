@@ -4611,25 +4611,12 @@ export class GameSimulation {
   /**
    * One shot of the gun in hand. The aim ray (camera through the crosshair, or the agent's own yaw/pitch for the
    * headless harness) finds the point under the crosshair; the bullet then flies from the shooter to that point, so
-   * a wall or car between the gun and the target still stops it. Clicking without a gun in hand draws one from
-   * another slot instead of firing.
+   * a wall or car between the gun and the target still stops it. A click with no gun in hand does not draw one:
+   * it does only what the held thing does (#946).
    */
   private handleFireGun(local: AgentState, aimOrigin: PlayerInput['aimOrigin'], aimDir: PlayerInput['aimDir']): void {
     const held = getActiveItem(local, this.items);
-    if (!held || !isGun(held.kind)) {
-      const inSlots = local.slots.map((id) => this.items.find((i) => id !== null && i.id === id));
-      const gunSlot = inSlots.findIndex((i) => i && isGun(i.kind));
-      if (gunSlot >= 0) {
-        if (held && held.category === 'bulk') this.setDownHeld(local, 'Set down', 1.5);
-        local.activeSlot = gunSlot;
-        local.shootCooldown = 0.25; // draw time
-        this.sandbox.pushEvent(`Drew the ${inSlots[gunSlot]!.label}.`, 'info');
-      } else {
-        local.shootCooldown = 0.6;
-        this.sandbox.pushEvent('No gun in hand. Order one on your laptop.', 'info');
-      }
-      return;
-    }
+    if (!held || !isGun(held.kind)) return;
     if (local.shootCooldown > 0 || local.reload) return;
 
     const gun = held.kind;

@@ -35,6 +35,22 @@ export const STRIDE_RATE = 0.68;
 /** The stride to draw for the game's `walkPhase` */
 export const stridePhase = (walkPhase: number): number => walkPhase * STRIDE_RATE;
 
+/** As far as the legs turn from where the chest faces (rad) */
+const MOST_SIDEWAYS = 1.15;
+
+/**
+ * Which way the legs run when you don't move the way you face (#946): `turn` is how far they turn toward it, and going
+ * backwards they face you forward and stride in reverse.
+ */
+export function legHeading(yaw: number, vx: number, vz: number): { turn: number; back: boolean } {
+  if (Math.hypot(vx, vz) < 0.2) return { turn: 0, back: false };
+  const off = Math.atan2(Math.sin(Math.atan2(vx, vz) - yaw), Math.cos(Math.atan2(vx, vz) - yaw));
+  // a touch past straight sideways still strides forward, so a strafe never flickers between the two
+  const back = Math.abs(off) > Math.PI / 2 + 0.15;
+  const turn = back ? off - Math.sign(off) * Math.PI : off;
+  return { turn: Math.max(-MOST_SIDEWAYS, Math.min(MOST_SIDEWAYS, turn)), back };
+}
+
 /** How high the body rides above its lowest point (m): up as the legs pass, down as they spread */
 export const walkBob = (phase: number): number => 0.026 * Math.cos(phase) ** 2;
 
