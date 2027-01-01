@@ -254,7 +254,7 @@ export function computeBotVehicleInput(
     if (activeRaid && activeRaid.active) {
       bot.botState = 'raid';
       vehicle.sirenActive = true;
-      return followRoadGraphToward(city, vehicle, { x: activeRaid.x, y: 0, z: activeRaid.z }, 24, true, [], traffic);
+      return followRoadGraphToward(city, vehicle, { x: activeRaid.x, y: 0, z: activeRaid.z }, 24, true, [], traffic, wayRound);
     }
     const playerInCity = !isInOutskirts(city, localAgent.pos.z);
     if (heat >= HEAT.chase && playerInCity) {
@@ -293,7 +293,7 @@ export function computeBotVehicleInput(
       // Slow down to inspect each search point instead of overshooting it at pursuit speed.
       const gap = distXZ(vehicle.pos, goal);
       if (gap < 7 || (gap < 24 && vehicle.speed > 7)) return IDLE_CMD;
-      const cmd = followRoadGraphToward(city, vehicle, goal, 14, false, blockedBridgeIds, traffic);
+      const cmd = followRoadGraphToward(city, vehicle, goal, 14, false, blockedBridgeIds, traffic, wayRound);
       return vehicle.speed > (inside ? 7 : 12) ? { ...cmd, throttle: 0 } : cmd;
     }
     bot.botState = 'patrol';
