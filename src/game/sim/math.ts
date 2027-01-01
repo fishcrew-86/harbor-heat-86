@@ -495,6 +495,15 @@ export function buildBridgeBarricadeColliders(city: CityConfig, blockedBridgeIds
   return out;
 }
 
+/** The solids whose box comes within `radius` of a spot */
+export function solidsNear(colliders: SolidBox[], x: number, z: number, radius: number): SolidBox[] {
+  const fixed = fixedNear(colliders, x, z, radius), out: SolidBox[] = [];
+  const look = (b: SolidBox) => { if (x + radius > b.minX && x - radius < b.maxX && z + radius > b.minZ && z - radius < b.maxZ) out.push(b); };
+  if (fixed?.near) for (const i of fixed.near) look(colliders[i]);
+  for (let i = fixed?.near ? fixed.count : 0; i < colliders.length; i++) look(colliders[i]);
+  return out;
+}
+
 /** As high as anybody hops over a thing (m above the ground); what is higher needs a `standY` of its own to be stood on */
 const HOP_M = 0.8;
 /** Nobody balances on a rail or a board thinner than this (m) */

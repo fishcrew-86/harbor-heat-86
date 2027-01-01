@@ -188,6 +188,7 @@ export const EVIDENCE_PLACE = (i: number) => -14.3 + i * 0.72;
 const heistNodes: Record<string, SiteNode> = {
   alarm_security: node(-14.4, -1.17, Math.PI, UPPER + 1.5),
   alarm_back: node(-2.55, -12.62, 0, 1.5),
+  breaker: node(7.6, -12.62, 0, 1.5),
   chain_side: node(-16, SIDE_DOOR_Z, -Math.PI / 2),
   chain_back: node(0, -13, Math.PI),
   chain_roof: node(-11, -7, Math.PI, H),

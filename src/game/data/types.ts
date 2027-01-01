@@ -629,6 +629,8 @@ export interface VehicleState {
   /** How far each wheel sits above (+) or hangs below its resting place in the body (m): front pair, then rear pair */
   wheelTravel: number[];
   drifting: boolean;
+  /** How fast it slid along a wall or another car in the last step (m/s, #805); 0 when it touched nothing */
+  rub?: number;
   grounded: boolean;
   health: number;
   maxHealth: number;

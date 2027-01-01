@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FittedPart } from './benchParts';
 import { prop } from './heistModel';
+import breakerUrl from '../../assets/models/breakerBox.glb?url';
 import drillUrl from '../../assets/models/drill.glb?url';
-import { drillRates, type PartId } from '../data/benchParts';
+import { breakerLocked, type Breaker } from '../sim/breaker';
 import type { DoorState } from '../sim/doors';
+import { drillSpeed, type RunningDrill } from '../sim/drillPush';
 
 export { prop };
 /** The pieces every heist's drawing shares (storeHeistFx.ts, vaultHeistFx.ts): models, boards, the drill, CLOSED signs */
@@ -59,10 +61,20 @@ export class DrillRig {
   private readonly smoke = Array.from({ length: 7 }, () => new THREE.Mesh(new THREE.IcosahedronGeometry(0.06, 0), new THREE.MeshBasicMaterial({ color: 0x8b8f94, transparent: true, depthWrite: false })));
   private readonly dummy = new THREE.Object3D();
   private readonly fitted = new FittedPart();
+  /** The bit, which glows as it heats up (#798) */
+  private readonly hot: THREE.MeshStandardMaterial[] = [];
 
   constructor() {
     this.shake.add(this.fitted.root, prop(drillUrl, (m) => {
       for (const name of ['bit', 'chuck']) { const o = m.getObjectByName(name); if (o) this.turning.push(o); }
+      m.getObjectByName('bit')?.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        const mat = (o.material as THREE.MeshStandardMaterial).clone();
+        mat.emissive = new THREE.Color(0xff3a08);
+        mat.emissiveIntensity = 0;
+        o.material = mat;
+        this.hot.push(mat);
+      });
     }), this.readout.mesh, this.sparks, ...this.smoke);
     this.readout.mesh.position.set(0, 0.6, -0.158);
     this.readout.mesh.rotation.set(0.35, Math.PI, 0, 'YXZ');
@@ -71,33 +83,82 @@ export class DrillRig {
   }
 
   /** `left`: whole seconds still to drill */
-  update(time: number, dt: number, drill: { jammed: boolean; part?: PartId } | null, left: number): void {
+  update(time: number, dt: number, drill: RunningDrill | null, left: number): void {
     this.root.visible = Boolean(drill);
     if (!drill) return;
-    const running = !drill.jammed;
+    const running = !drill.jammed, heat = drill.heat ?? 0, smoking = !running || heat > 0.4;
+    for (const m of this.hot) m.emissiveIntensity = heat * heat * 2.4;
     this.fitted.set(drill.part);
-    if (running) for (const o of this.turning) o.rotation.z += dt * 26 / drillRates(drill.part).time;
-    this.shake.position.x = running ? Math.sin(time * 90) * 0.003 : 0;
-    this.shake.position.y = running ? Math.sin(time * 71) * 0.003 : 0;
+    if (running) for (const o of this.turning) o.rotation.z += dt * 26 * drillSpeed(drill);
+    this.shake.position.x = running ? Math.sin(time * 90) * 0.003 * (1 + heat * 1.6) : 0;
+    this.shake.position.y = running ? Math.sin(time * 71) * 0.003 * (1 + heat * 1.6) : 0;
     const flash = !running && time % 0.8 < 0.4; // black on red, then red on black, so it always says why it stopped
-    this.readout.write(running ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'JAMMED', running ? '#7dff9b' : flash ? '#10181a' : '#ff5040', flash ? '#ff5040' : '#10181a');
+    this.readout.write(running ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'JAMMED', running ? heat < 0.35 ? '#7dff9b' : heat < 0.7 ? '#ffc83a' : '#ff5040' : flash ? '#10181a' : '#ff5040', flash ? '#ff5040' : '#10181a');
     this.sparks.visible = running;
     if (running) for (let i = 0; i < 28; i++) {
-      const t = (time * 2.2 + i * 0.37) % 1, a = i * 2.4 + Math.floor(time * 2.2 + i * 0.37), out = 0.35 + (i % 5) * 0.12;
+      const t = (time * 2.2 + i * 0.37) % 1, a = i * 2.4 + Math.floor(time * 2.2 + i * 0.37), out = (0.35 + (i % 5) * 0.12) * (1 + heat * 0.9);
       this.dummy.position.set(Math.cos(a) * out * t, 0.36 + Math.sin(a) * out * t * 0.7 - t * t * 0.45, 0.41 - t * 0.35);
       this.dummy.rotation.set(a, a * 2, 0);
-      this.dummy.scale.setScalar(1.4 * (1 - t));
+      this.dummy.scale.setScalar(1.4 * (1 - t) * (1 + heat * 0.8));
       this.dummy.updateMatrix();
       this.sparks.setMatrixAt(i, this.dummy.matrix);
     }
     this.sparks.instanceMatrix.needsUpdate = true;
     this.smoke.forEach((m, i) => {
       const t = (time * 0.45 + i / 7) % 1;
-      m.visible = !running;
+      m.visible = smoking;
       m.position.set(Math.sin(i * 5 + t * 3) * 0.08, 0.5 + t * 0.9, -0.05);
       m.scale.setScalar(0.6 + t * 2.4);
-      (m.material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - t);
+      (m.material as THREE.MeshBasicMaterial).opacity = (running ? heat - 0.4 : 0.5) * (1 - t);
     });
+  }
+}
+
+/** The breaker box (sim/breaker.ts): its door stands open until the guards lock it, and its lever drops when it is tripped */
+export class BreakerRig {
+  readonly root: THREE.Group;
+  private door?: THREE.Object3D;
+  private lever?: THREE.Object3D;
+  private lock?: THREE.Object3D;
+  private readonly lamp = new THREE.Mesh(new THREE.SphereGeometry(0.019, 12, 8), new THREE.MeshBasicMaterial());
+  private readonly sparks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.014, 0.014, 0.05), new THREE.MeshBasicMaterial({ color: 0xffe08a }), 18);
+  private readonly dummy = new THREE.Object3D();
+  private was?: boolean;
+  private since = Infinity;
+
+  constructor() {
+    this.root = prop(breakerUrl, (m) => { [this.door, this.lever, this.lock] = ['door', 'lever', 'lock'].map((name) => m.getObjectByName(name)); });
+    this.lamp.position.set(0, 0.268, 0.084);
+    this.sparks.frustumCulled = false;
+    this.root.add(this.lamp, this.sparks);
+  }
+
+  /** `play` is told what to sound here */
+  update(time: number, dt: number, at: { x: number; y: number; z: number; yaw: number }, breaker: Breaker | undefined, play: (id: string) => void): void {
+    this.root.position.set(at.x, at.y, at.z);
+    this.root.rotation.y = at.yaw;
+    const off = Boolean(breaker?.off), locked = breakerLocked(breaker), ease = 1 - Math.exp(-dt * 16);
+    if (this.was !== undefined && this.was !== off) {
+      play(off ? 'breaker_off' : 'breaker_on');
+      this.since = off ? 0 : Infinity;
+    }
+    this.was = off;
+    this.since += dt;
+    if (this.lever) this.lever.rotation.x += ((off ? 2.5 : 0) - this.lever.rotation.x) * ease;
+    if (this.door) this.door.rotation.y += ((locked ? 0 : -1.95) - this.door.rotation.y) * ease * 0.4;
+    if (this.lock) this.lock.visible = locked;
+    this.lamp.material.color.setHex(off ? (time % 0.6 < 0.35 ? 0xff3020 : 0x4a1410) : 0x4dff88);
+    this.sparks.visible = this.since < 0.7;
+    if (!this.sparks.visible) return;
+    for (let i = 0; i < 18; i++) {
+      const t = this.since / 0.7, a = i * 2.4, out = 0.25 + (i % 5) * 0.1;
+      this.dummy.position.set(0.2 + Math.cos(a) * out * t, 0.05 + Math.sin(a) * out * t - t * t * 0.5, 0.16 + (i % 4) * 0.1 * t);
+      this.dummy.rotation.set(a, a * 2, 0);
+      this.dummy.scale.setScalar(1.5 * (1 - t));
+      this.dummy.updateMatrix();
+      this.sparks.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.sparks.instanceMatrix.needsUpdate = true;
   }
 }
 

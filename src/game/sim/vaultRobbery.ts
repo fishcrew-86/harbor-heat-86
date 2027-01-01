@@ -1,3 +1,5 @@
+import { breakerLocked } from './breaker';
+import { OVERDRIVE } from './drillPush';
 import { BLAST_DOOR, DRILL, VAULT, VAULT_IDS, type VaultId } from '../data/vaultHeist';
 import type { AgentState, ItemEntity, Vec3, VehicleState } from '../data/types';
 import { saveCareerToStorage } from '../modes/economy';
@@ -75,7 +77,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
   /** What a reload must not undo */
   private stamp(): string {
     const s = this.state;
-    return JSON.stringify([s.epoch, s.visit, s.key, s.chainOff, s.gate.open, s.outer && [s.outer.way, s.outer.called, s.outer.slam !== null, s.outer.release !== null], s.taken, s.drill, s.alarm.jam?.by, s.alarm.jams, s.alarm.cut, s.alarm.lid, s.alarm.snips, s.alarm.wrong, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
+    return JSON.stringify([s.epoch, s.visit, s.key, s.chainOff, s.gate.open, s.outer && [s.outer.way, s.outer.called, s.outer.slam !== null, s.outer.release !== null], s.taken, s.drill && [s.drill.by, s.drill.jammed], s.breaker, s.alarm.jam?.by, s.alarm.jams, s.alarm.cut, s.alarm.lid, s.alarm.snips, s.alarm.wrong, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
   }
 
   private save(dt: number): void {
@@ -300,7 +302,7 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
   private facts() {
     const s = this.state;
     return {
-      visit: s.visit, stage: this.store.stage as string, key: s.key, cut: s.alarm.cut, wrong: wrongSnips(s.alarm), jam: s.alarm.jams ?? 0, jamming: jamOn(s.alarm), dead: s.alarm.jam?.calls ?? 0, drillJam: Boolean(s.drill?.jammed), open: s.gate.open,
+      visit: s.visit, stage: this.store.stage as string, key: s.key, cut: s.alarm.cut, wrong: wrongSnips(s.alarm), jam: s.alarm.jams ?? 0, jamming: jamOn(s.alarm), dead: s.alarm.jam?.calls ?? 0, drillJam: Boolean(s.drill?.jammed), breakerOff: Boolean(s.breaker?.off), guards: s.crew.filter((n) => n.role === 'guard' && !n.pose).length, open: s.gate.open,
       way: s.outer?.way, slammed: s.outer ? s.outer.slam !== null : false, broken: Boolean(s.outer?.broken), pulling: s.outer ? s.outer.release !== null : false, raided: Boolean(s.outer?.raided), closed: s.closed > 0, officers: s.crew.filter((n) => n.role === 'officer').map((n) => n.id).length, chain: s.chainOff, drilling: s.drill?.on,
     };
   }
@@ -319,7 +321,9 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
     if (now.dead > was.dead) say('Somebody tried to call the police. The line was dead.', 'success');
     if (was.jamming && !now.jamming) say('The Alarm Jammer has stopped. Pick it up before you go.', 'alert');
     if (now.chain && !was.chain && now.stage !== 'loud') say('The chain is off.', 'success');
-    if (now.drillJam && !was.drillJam) say('The drill has jammed!', 'alert');
+    if (now.drillJam && !was.drillJam) say((this.state.drill?.heat ?? 0) > OVERDRIVE.safe ? 'Pushed too hard: the drill has jammed!' : 'The drill has jammed!', 'alert');
+    if (now.breakerOff && !was.breakerOff) say(now.guards ? 'The breaker is off. The nearest guard is going to look.' : 'The breaker is off, but there is no guard left to come.', now.guards ? 'success' : 'info');
+    if (was.breakerOff && !now.breakerOff) say(breakerLocked(this.state.breaker) ? 'The guard put the power back on and locked the box.' : 'The guard put the power back on.', 'info');
     if (was.drilling && !now.drilling && !now.closed && (was.drilling === 'gate' ? !now.open : now.way === 'shut')) say('The police pulled the drill off. What it has cut stays cut.', 'alert');
     if (now.open && !was.open) say('The bar door is open.', 'success');
     const inVault = this.store.inVault(me.pos);
@@ -404,6 +408,8 @@ export class VaultRobberies {
   press(me: AgentState): boolean { return this.all.some((v) => v.press(me)); }
   prompt(me: AgentState): string | null { return this.first((v) => v.prompt(me)); }
   get holding() { return this.first((v) => v.holding); }
+  get pushing(): boolean { return this.all.some((v) => v.pushing); }
+  gauge(me: AgentState) { return this.first((v) => v.gauge(me)); }
   /** Whoever stands dazzled in a vault: 1 at the bang, 0 when it is over */
   get flash(): number { return this.first((v) => v.flash && v.flash.sec / VAULT.flashSec) ?? 0; }
   policeCalled(at: Vec3): void { for (const v of this.all) v.policeCalled(at); }

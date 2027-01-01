@@ -173,8 +173,8 @@ export interface PeerStateWire {
   /** How the vehicle they drive looks */
   car?: {
     color: number; accent: number; ram: boolean; steer: number; damaged: boolean; health?: number; flats?: number; hasCrate?: boolean; scanner?: ScannerWire;
-    /** How it sounds: revs 0..1, throttle -1..1, skid 0..1, the horn held, and a count of crashes with the last one's strength */
-    revs?: number; throttle?: number; skid?: number; horn?: boolean; bump?: { n: number; power: number };
+    /** How it sounds: revs 0..1, throttle -1..1, skid and scrape 0..1, the horn held, and a count of crashes with the last one's strength */
+    revs?: number; throttle?: number; skid?: number; scrape?: number; horn?: boolean; bump?: { n: number; power: number };
   };
   /** A spot they marked on the map for the crew */
   pin?: { x: number; z: number };

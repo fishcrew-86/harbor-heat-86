@@ -77,7 +77,7 @@ import { revsAtSpeed, type RunningEngine } from './audio/engineSound';
 import type { NoisyCar } from './audio/carNoiseSound';
 import { RadioDisplay } from './render/radioDisplay';
 import { ABOARD, radioFrom } from './audio/radioNearby';
-import { bindAudioUnlock, createCarNoiseAudio, createEngineAudio, createRadioPlayer, createRimAudio, createTrafficAudio, playGameSfx, setMasterVolume } from './audio/sfxPlayer';
+import { bindAudioUnlock, createCarNoiseAudio, createDrillVoice, createEngineAudio, createRadioPlayer, createRimAudio, createTrafficAudio, playGameSfx, setMasterVolume } from './audio/sfxPlayer';
 import { CivilianSounds } from './audio/civilianSounds';
 import { RimSparks } from './render/rimSparks';
 import { flatCount } from './sim/flatTyres';
@@ -483,13 +483,13 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   scene.add(tillCard.root);
   const labFx = createLabStationFx(sim.city);
   scene.add(labFx.root);
-  const heistFx = new StoreHeistFx(sim.robbery.store, sim.doors, playGameSfx);
+  const heistFx = new StoreHeistFx(sim.robbery.store, sim.doors, playGameSfx, createDrillVoice());
   scene.add(heistFx.root);
   const towCables = new TowCables(sim.towing, playGameSfx);
   scene.add(towCables.root);
   const cctvFx = new CctvFx(sim.cameras, playGameSfx);
   scene.add(cctvFx.root);
-  const vaultFx = createVaultHeistFx(sim.vaults, sim.doors, playGameSfx, container);
+  const vaultFx = createVaultHeistFx(sim.vaults, sim.doors, playGameSfx, createDrillVoice, container);
   scene.add(vaultFx.root);
   const scopeRim = document.createElement('div');
   scopeRim.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;background:radial-gradient(circle at center,transparent 0 41vmin,#050505 43vmin)';
@@ -648,13 +648,13 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const updateMaskUp = () => {
     const me = poses.agent(sim.getLocalAgent(), true);
     maskUpFx.update(me.maskUp, cameraRig.camera, cameraRig.isFirstPersonInterior && !me.vehicleId && !cameraRig.carryingBulk, sim.career.bayIndex);
-    holdRing.update(!overlaysVisible ? null : maskHoldView(me.maskUp) ?? (menuOpen() ? null : sim.holdView()));
+    holdRing.update(!overlaysVisible ? null : maskHoldView(me.maskUp) ?? (menuOpen() ? null : sim.holdView() ?? sim.drillGauge()));
   };
   const placementPreviewMesh = new PlacementPreviewRenderer(scene);
   let overlaysVisible = true;
   bindAudioUnlock();
   const updateNotice = new UpdateNotice(hud.root, () => crew?.outdated ?? false);
-  const textToast = new TextToast(hud.root, sim.city, () => playGameSfx('elevator_chime', 0.6));
+  const textToast = new TextToast(hud.root, sim.city, () => playGameSfx('elevator_chime', 0.6, 0, true)); // a callout
 
   // The Esc menu (#563). Alone in town it stops the game; with friends around the shared town keeps going.
   let started = !join;
@@ -1146,7 +1146,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const crewCarNoises = (engines: RunningEngine[]): NoisyCar[] => engines.map(({ id, kind, pos, vel, own }) => {
     const mine = sim.getLocalVehicle();
     const noise = mine?.id === id ? sim.carNoise.news(mine) : sim.roomSync.peers.get(id)?.car;
-    return { id, kind, pos, vel, own, skid: noise?.skid ?? 0, horn: noise?.horn ?? false, bump: noise?.bump };
+    return { id, kind, pos, vel, own, skid: noise?.skid ?? 0, scrape: noise?.scrape ?? 0, horn: noise?.horn ?? false, bump: noise?.bump };
   });
 
   /** Everyone aboard shows in their seat (#238): drivers at the wheel or helm, and passengers wherever they ride */
@@ -1245,6 +1245,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     docks.update(snap.vehicles);
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position, throughEarth)) playGameSfx(sound.id, sound.volume);
     for (const id of sim.drainSfx()) playGameSfx(id, 0.75);
+    for (const { power, side } of sim.nearMiss.drain()) playGameSfx('near_miss', power, side * 0.6);
     witnesses.visible = overlaysVisible;
     if (witnesses.visible) witnesses.update(sim.perception, snap.pedestrians, snap.agents, cameraRig.camera.position, sim.cameras.alerts);
     if (traffic && sim.traffic) traffic.root.visible = trafficReady;

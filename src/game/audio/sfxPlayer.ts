@@ -1,29 +1,42 @@
 import { playSfx, SFX_BANK } from './sfxBank';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import type { DrillVoice } from './drillSound';
+import { DrillSounds } from './drillVoice';
+import { drillRecording } from './heistSounds';
 import { CarNoiseAudio } from './carNoiseAudio';
 import { EngineAudio } from './engineAudio';
 import { RadioPlayer } from './radioPlayer';
 import { TrafficAudio } from './trafficAudio';
+import { isCritical, SfxBus } from './sfxBus';
 import { RimAudio } from './tyreSounds';
 
 export function createTrafficAudio() {
-  return ctx?.state === 'running' && master ? new TrafficAudio(ctx, master) : undefined;
+  return ctx?.state === 'running' && bus ? new TrafficAudio(ctx, bus.effects) : undefined;
 }
 
 export function createEngineAudio() {
-  if (ctx?.state !== 'running' || !master) return undefined;
-  const audio = new EngineAudio(ctx, master);
+  if (ctx?.state !== 'running' || !bus) return undefined;
+  const audio = new EngineAudio(ctx, bus.effects);
   audio.warm(Object.keys(VEHICLE_ARCHETYPES));
   return audio;
 }
 
 export function createRimAudio() {
-  return ctx?.state === 'running' && master ? new RimAudio(ctx, master) : undefined;
+  return ctx?.state === 'running' && bus ? new RimAudio(ctx, bus.effects) : undefined;
 }
 
 /** Horns, tyres and crashes of the players' vehicles (#782) */
 export function createCarNoiseAudio() {
-  return ctx?.state === 'running' && master ? new CarNoiseAudio(ctx, master) : undefined;
+  return ctx?.state === 'running' && bus ? new CarNoiseAudio(ctx, bus.effects) : undefined;
+}
+
+/** One drill's running sound (#798); silent until the player's first key or click */
+export function createDrillVoice(): DrillVoice {
+  let voice: DrillSounds | undefined;
+  return (tone, loud) => {
+    if (!voice && tone && ctx?.state === 'running' && master) voice = new DrillSounds(ctx, master, drillRecording);
+    voice?.set(tone, loud);
+  };
 }
 
 export function createRadioPlayer() {
@@ -37,6 +50,8 @@ export function createRadioPlayer() {
  */
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
+/** Everything but the radio goes through here (#805) */
+let bus: SfxBus | null = null;
 let unlockBound = false;
 const FULL_GAIN = 0.55;
 let volume = 1;
@@ -50,6 +65,7 @@ function ensureContext(): AudioContext | null {
     master = ctx.createGain();
     master.gain.value = FULL_GAIN * volume;
     master.connect(ctx.destination);
+    bus = new SfxBus(ctx, master);
     const loaders = Object.values(SFX_BANK)
       .map((def) => def.load)
       .filter((fn): fn is (c: BaseAudioContext) => Promise<void> => Boolean(fn));
@@ -86,17 +102,21 @@ export function bindAudioUnlock(): void {
   window.addEventListener('pointerdown', unlock, { once: true });
 }
 
-/** Play a registered sfx id now (no-op if audio is unavailable or still locked). `volume` fades distant sounds, `pan` puts them left (-1) or right (1). */
-export function playGameSfx(id: string, volume = 1, pan = 0): void {
+/**
+ * Play a registered sfx id now (no-op if audio is unavailable or still locked). `volume` fades distant sounds, `pan` puts
+ * them left (-1) or right (1). A `critical` one, such as an alarm, pushes the others down a little while it sounds.
+ */
+export function playGameSfx(id: string, volume = 1, pan = 0, critical = isCritical(id)): void {
   // The context is only created by a user gesture, so nothing nags about autoplay before the player acts.
   const c = ctx;
-  if (!c || !master || c.state !== 'running') return;
+  if (!c || !bus || c.state !== 'running') return;
   try {
-    const out = c.createGain();
+    const out = c.createGain(), into = critical ? bus.critical : bus.effects;
     out.gain.value = volume;
-    if (pan) out.connect(new StereoPannerNode(c, { pan })).connect(master);
-    else out.connect(master);
+    if (pan) out.connect(new StereoPannerNode(c, { pan })).connect(into);
+    else out.connect(into);
     playSfx(c, id, out);
+    if (critical) bus.duck(SFX_BANK[id].durationSec, volume);
   } catch {
     /* unknown id or audio failure: never break gameplay over a sound */
   }

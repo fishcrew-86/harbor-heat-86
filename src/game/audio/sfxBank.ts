@@ -14,7 +14,9 @@
  */
 
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { crash, loadCarSounds, previewFriendPass, previewOwn } from './carNoiseAudio';
+import { crash, loadCarSounds, previewFriendPass, previewOwn, previewScrape } from './carNoiseAudio';
+import { whoosh } from './drivingSounds';
+import { SfxBus } from './sfxBus';
 import { PREVIEW_SEC, previewEngine } from './engineAudio';
 import { CANVAS_SFX } from './canvasSounds';
 import { LOCK_SFX } from './lockSounds';
@@ -94,6 +96,17 @@ function tone(ctx: BaseAudioContext, out: AudioNode, type: OscillatorType, freq:
   osc.start(t0);
   osc.stop(t0 + attack + release + 0.02);
   return osc;
+}
+
+const loadChase = (ctx: BaseAudioContext) => Promise.all([loadCarSounds(ctx), SFX_BANK.gem_bell.load?.(ctx)]).then(() => undefined);
+/** What the two-way bus does (#805): the same noisy chase, with the alarm pushing it down or not */
+function alarmOverChase(ducked: boolean) {
+  return (ctx: BaseAudioContext, out: AudioNode, t0: number) => {
+    const bus = new SfxBus(ctx, out);
+    for (const [at, id] of [[0.9, 'car_scrape'], [3.3, 'car_skid'], [5.2, 'car_crash']] as const) SFX_BANK[id].render(ctx, bus.effects, t0 + at);
+    SFX_BANK.gem_bell.render(ctx, bus.critical, t0 + 2);
+    if (ducked) bus.duck(SFX_BANK.gem_bell.durationSec, 0.8, t0 + 2);
+  };
 }
 
 /** Short burst of filtered white noise (thuds, scuffs, cash-drawer rattle). */
@@ -192,6 +205,10 @@ export const SFX_BANK: Record<string, SfxDef> = {
   car_skid: { description: 'Your tyres sliding, from a hard slide dying away (#782)', durationSec: 2.0, load: loadCarSounds, render: previewOwn('skid') },
   car_crash: { description: 'A hard crash into a wall: thump, crumpling metal, bits falling (#782)', durationSec: 1.6, load: loadCarSounds, render: (ctx, out, t0) => crash(ctx, out, t0, 0.9) },
   car_crash_light: { description: 'A light knock into a wall (#782)', durationSec: 0.9, load: loadCarSounds, render: (ctx, out, t0) => crash(ctx, out, t0, 0.2) },
+  car_scrape: { description: 'Your car grinding along a wall for two seconds, after a light knock (#805)', durationSec: 2.8, load: loadCarSounds, render: previewScrape },
+  near_miss: { description: 'The rush of air as you shoot past a car without touching it (#805)', durationSec: 0.65, render: whoosh },
+  alarm_over_chase: { description: 'Preview: a scrape, a skid and a crash, with an alarm bell from 2 to 4.3 s that pushes them down 4 dB (#805)', durationSec: 6.5, load: loadChase, render: alarmOverChase(true) },
+  alarm_over_chase_flat: { description: 'Preview: the same without the push (#805)', durationSec: 6.5, load: loadChase, render: alarmOverChase(false) },
   friend_car_pass: { description: "A friend's car 6 m away: honks coming in, slides past and hits a wall 30 m off (#782)", durationSec: 7.6, load: loadCarSounds, render: previewFriendPass() },
   friend_car_pass_far: { description: 'The same friend, 40 m away (#782)', durationSec: 7.6, load: loadCarSounds, render: previewFriendPass(40) },
   ui_click: {

@@ -3,8 +3,17 @@ import type { PartId } from '../data/benchParts';
 /** How fast the drill's recording is played with each part in it. On its own, without the sound files, so drawing code can use it anywhere. */
 export const DRILL_PACE: Partial<Record<PartId, number>> = { drill_quiet_1: 0.88, drill_quiet_2: 0.8, drill_fast_1: 1.16, drill_fast_2: 1.36 };
 
-/** What a drill with this part sounds like, and how often to play it so that it runs on */
-export function drillSound(part?: PartId): { id: string; every: number } {
-  const pace = part && DRILL_PACE[part];
-  return pace ? { id: `gem_${part}`, every: 2 / pace } : { id: 'gem_drill', every: 2 };
+/** How loud and how dull each part makes it */
+export const DRILL_TONE: Partial<Record<PartId, { gain: number; low?: number }>> = {
+  drill_quiet_1: { gain: 0.7, low: 1500 }, drill_quiet_2: { gain: 0.5, low: 750 }, drill_fast_1: { gain: 1.35 }, drill_fast_2: { gain: 1.1 },
+};
+
+/** What a drill sounds like right now: its part, and how hot it is pushed (#798) */
+export interface DrillTone { pace: number; gain: number; low: number; /** 0..1: how much it strains */ strain: number }
+export function drillTone({ part, heat = 0 }: { part?: PartId; heat?: number }): DrillTone {
+  const { gain = 1, low = 14000 } = (part && DRILL_TONE[part]) ?? {};
+  return { pace: ((part && DRILL_PACE[part]) ?? 1) * (1 + 0.45 * heat), gain: gain * (1 + 0.5 * heat), low: low * (1 + heat), strain: Math.max(0, heat - 0.35) / 0.65 };
 }
+
+/** Sounds a drill for as long as it is told to; null, or too far off, and it stops */
+export type DrillVoice = (tone: DrillTone | null, loud: number) => void;
