@@ -54,6 +54,7 @@ import { addWreckerYardArt, drawsWreckerYard } from './wreckerYardArt';
 import { buildGarbageBinGroups } from './garbageBins';
 import { buildAsciiBillboards } from './asciiBillboard';
 import { clearOfNeighbours } from './facadeSigns';
+import { warmAfterDark } from './interiorKit';
 import { extractInteriorDetails, inHiddenInterior, shadedIndoors, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
 import { STAIR_RAIL_HEIGHT, STAIR_RAIL_INSET } from '../sim/rampSides';
 import { applyWorldTopUVs, getAsphaltMaps, getPavingMap, getSoilMap, getWaterMaps, GROUND_UV } from './surfaceTextures';
@@ -313,7 +314,7 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
   }
 
   // Interior floor slab flush at y = 0.03
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(b.width - t, 0.06, b.depth - t), flatMat(intr.floorColor, 0.9, 0.05));
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(b.width - t, 0.06, b.depth - t), intr.dressing === 'art_gallery' ? warmAfterDark(flatMat(intr.floorColor, 0.9, 0.05), 0.2) : flatMat(intr.floorColor, 0.9, 0.05));
   floor.position.y = 0.03;
   floor.receiveShadow = true;
   group.add(floor);
@@ -1671,7 +1672,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
         root.add(edge);
       }
     } else {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(prop.width, prop.height, prop.depth), litInGarage(prop.id, flatMat(prop.color, 0.82, 0.12)));
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(prop.width, prop.height, prop.depth), prop.kind === 'partition' && /^gal_(?!q_)/.test(prop.id) ? warmAfterDark(flatMat(prop.color, 0.82, 0.12)) : litInGarage(prop.id, flatMat(prop.color, 0.82, 0.12)));
       mesh.position.set(prop.x, prop.baseY + prop.height * 0.5, prop.z);
       mesh.rotation.y = prop.yaw;
       mesh.castShadow = true;

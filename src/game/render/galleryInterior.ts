@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GALLERY_LINTELS, GALLERY_SITE, GALLERY_UNDERSTAIR, GALLERY_VOLUMES, GALLERY_WELLS, GALLERY_Y } from '../data/artGallery';
 import { hasArt } from './artModels';
 import { eraGrade } from './atmosphere';
-import { createInteriorKit, mergeStatic, type Draw } from './interiorKit';
+import { createInteriorKit, mergeStatic, warmAfterDark, type Draw } from './interiorKit';
 import { drawFittings, placed } from './roomArt';
 
 /**
@@ -19,7 +19,7 @@ function frameOf(group: THREE.Group, key: keyof typeof GALLERY_VOLUMES): THREE.G
   const v = GALLERY_VOLUMES[key], g = GALLERY_VOLUMES.ground, room = new THREE.Group();
   room.position.set(g.x - v.x, -GALLERY_Y[key], g.z - v.z);
   for (const { x, z, w, h, d, y, color } of GALLERY_LINTELS[key]) {
-    const over = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: eraGrade(color), roughness: 0.85, flatShading: true }));
+    const over = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), warmAfterDark(new THREE.MeshStandardMaterial({ color: eraGrade(color), roughness: 0.85, flatShading: true })));
     over.position.set(x, y + h / 2, z);
     over.receiveShadow = true;
     room.add(over);
@@ -33,8 +33,8 @@ function furnish(room: THREE.Group) {
   const kit = createInteriorKit(room);
   const { std, glow, box } = kit;
   const mats = {
-    ceiling: glow(0x67625a, 0xfff0dc, 0.62, 0.68), oak: std(0xbf9d76, 0.75), oakDark: std(0x8a6a4a, 0.75), stone: std(0xcfc7b8, 0.8),
-    charcoal: std(0x35322f, 0.8), black: std(0x1d1c1b, 0.7), bronze: std(0x7a5a3c, 0.4, 0.5), plaster: std(0xf0ebe0, 0.85),
+    ceiling: glow(0x67625a, 0xfff0dc, 0.62, 0.68), oak: warmAfterDark(std(0xbf9d76, 0.75), 0.16), oakDark: std(0x8a6a4a, 0.75), stone: warmAfterDark(std(0xcfc7b8, 0.8), 0.2),
+    charcoal: std(0x35322f, 0.8), black: std(0x1d1c1b, 0.7), bronze: std(0x7a5a3c, 0.4, 0.5), plaster: warmAfterDark(std(0xf0ebe0, 0.85)),
     steel: std(0x7d8688, 0.45, 0.45), paper: std(0xf4efe2, 0.9), crate: std(0xb08a58, 0.9),
     strip: glow(0xfff4e0, 0xffecd0, 0.9, 1.3), sky: glow(0xe6f0f4, 0xf4f3e8, 0.75, 0.55),
   };
