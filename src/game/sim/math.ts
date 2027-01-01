@@ -25,6 +25,8 @@ export interface SolidBox {
   bridgeId?: string;
   /** The slab over a tunnel: it stops you from above or below, never sideways out from under it */
   ceiling?: boolean;
+  /** Where you stand on it when that is not its top, or it is too high to be hopped over (m, world): a bench's seat */
+  standY?: number;
 }
 
 export function clamp(v: number, min: number, max: number): number {
@@ -493,11 +495,32 @@ export function buildBridgeBarricadeColliders(city: CityConfig, blockedBridgeIds
   return out;
 }
 
+/** As high as anybody hops over a thing (m above the ground); what is higher needs a `standY` of its own to be stood on */
+const HOP_M = 0.8;
+/** Nobody balances on a rail or a board thinner than this (m) */
+const PERCH_M = 0.35;
+
+/** The low things right under somebody's feet that can be stood on, whose top is no higher than `feetY` */
+export function perches(colliders: SolidBox[], pos: Vec3, radius: number, feetY: number, groundY: number): SolidBox[] {
+  const fixed = fixedNear(colliders, pos.x, pos.z, radius), out: SolidBox[] = [];
+  const look = (box: SolidBox) => {
+    const top = box.standY ?? box.maxY;
+    if (pos.x + radius <= box.minX || pos.x - radius >= box.maxX || pos.z + radius <= box.minZ || pos.z - radius >= box.maxZ) return;
+    if (box.ceiling || top > feetY + 0.02 || top < groundY + 0.1 || box.minY > groundY + 0.3) return;
+    if (box.standY === undefined && top > groundY + HOP_M) return;
+    if (Math.min(box.maxX - box.minX, box.maxZ - box.minZ) >= PERCH_M) out.push(box);
+  };
+  if (fixed?.near) for (const i of fixed.near) look(colliders[i]);
+  for (let i = fixed?.near ? fixed.count : 0; i < colliders.length; i++) look(colliders[i]);
+  return out;
+}
+
 export function resolveHorizontalCollisions(
   pos: Vec3,
   radius: number,
   entityHeight: number,
-  colliders: SolidBox[]
+  colliders: SolidBox[],
+  except: readonly SolidBox[] = []
 ): { hit: boolean; normalX: number; normalZ: number; hitId: string | null; hitBarricadeBridgeId: string | null } {
   let hit = false;
   let normalX = 0;
@@ -514,6 +537,7 @@ export function resolveHorizontalCollisions(
   for (let i = near ? (near.length ? near[0] : fixed!.count) : 0; i < colliders.length; i = near ? (++n < near.length ? near[n] : Math.max(i + 1, fixed!.count)) : i + 1) {
     const box = colliders[i];
     if (pos.x + radius <= box.minX || pos.x - radius >= box.maxX || pos.z + radius <= box.minZ || pos.z - radius >= box.maxZ) continue;
+    if (except.length && except.includes(box)) continue;
     if (maxEntityY <= box.minY + 0.05 || minEntityY >= box.maxY - 0.08) {
       continue;
     }

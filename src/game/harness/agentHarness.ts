@@ -719,6 +719,7 @@ export class AgentHarness {
         } else {
           inp.throttle = 1;
           inp.sprint = Boolean(opts.fast);
+          inp.strafe = this.stepAside(me.pos, me.yaw);
         }
       }
       this.sim.step(inp, TICK_DT);
@@ -733,6 +734,21 @@ export class AgentHarness {
    * When a car body sits between an on-foot agent and its waypoint, returns the car corner to walk to first
    * (the shorter way round); otherwise the waypoint itself.
    */
+  /** Walking down the road with a car coming: which way to strafe out of its path (-1, 1), or 0 */
+  private stepAside(pos: Vec3, yaw: number): number {
+    for (const car of this.sim.vehicles) {
+      const speed = Math.hypot(car.vel.x, car.vel.z);
+      if (!car.driverId || speed < 4 || Math.abs(car.pos.y - pos.y) > 2) continue;
+      const ux = car.vel.x / speed, uz = car.vel.z / speed, dx = pos.x - car.pos.x, dz = pos.z - car.pos.z;
+      const ahead = dx * ux + dz * uz, across = dx * uz - dz * ux;
+      if (ahead < 0 || ahead > speed * 2 || Math.abs(across) > 3) continue;
+      // away from the line it drives; the walker's right is (-cos yaw, sin yaw)
+      const away = across >= 0 ? 1 : -1, right = -Math.cos(yaw) * uz - Math.sin(yaw) * ux;
+      if (Math.abs(right) > 0.3) return Math.sign(right * away);
+    }
+    return 0;
+  }
+
   /** Steer around obstacles in the way: parked cars and solid props on foot; with `pad` (driving), only rigid props, padded by it */
   private footDetour(pos: Vec3, wp: { x: number; z: number }, pad = 0): { x: number; z: number } {
     const segHits = (ax: number, az: number, bx: number, bz: number, ex: number, ez: number): boolean => {
@@ -799,12 +815,15 @@ export class AgentHarness {
       for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
         const kx = sx * cx;
         const kz = sz * cz;
-        if (Math.hypot(kx - px, kz - pz) < 0.6 || segHits(px, pz, kx, kz, ex, ez)) continue;
+        if (Math.hypot(kx - px, kz - pz) < 0.3 || segHits(px, pz, kx, kz, ex, ez)) continue;
         // never detour via a corner that is inside a wall (a car parked against a building)
         const cwx = ob.x + rx * kx + fx * kz;
         const cwz = ob.z + rz * kx + fz * kz;
         if (this.sim.staticColliders.some((w) => w.maxY - w.minY > 0.5 && w.minY < pos.y + 1.5 && w.maxY > pos.y + 0.3 && cwx > w.minX - 0.4 && cwx < w.maxX + 0.4 && cwz > w.minZ - 0.4 && cwz < w.maxZ + 0.4)) continue;
-        const len = Math.hypot(kx - px, kz - pz) + Math.hypot(wx - kx, wz - kz) + (segHits(kx, kz, wx, wz, ex, ez) ? 4 : 0);
+        // from this corner straight on, or by the next one: the real length, or it keeps turning back between two corners
+        const on = !segHits(kx, kz, wx, wz, ex, ez) ? Math.hypot(wx - kx, wz - kz)
+          : Math.min(...[[-kx, kz], [kx, -kz]].map(([jx, jz]) => Math.hypot(jx - kx, jz - kz) + Math.hypot(wx - jx, wz - jz) + (segHits(jx, jz, wx, wz, ex, ez) ? 20 : 0)));
+        const len = Math.hypot(kx - px, kz - pz) + on;
         if (len < pickLen) {
           pickLen = len;
           pick = [kx, kz];

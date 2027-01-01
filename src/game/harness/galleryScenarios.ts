@@ -10,7 +10,7 @@ import { isNavigableWater } from '../sim/boatPhysics';
 import { dressArtGallery, dressArtGalleryFirst, dressArtGallerySecond } from '../render/galleryInterior';
 import { buildGalleryShell, buildGalleryWalls, loadGalleryModel, useGalleryModel } from '../render/galleryShell';
 import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
-import { buildSolidColliders, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from '../sim/math';
+import { perches, buildSolidColliders, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from '../sim/math';
 import { resolveRampSides, resolveStairRails } from '../sim/rampSides';
 import { SavedSession } from '../sim/savedSession';
 import { stepVehiclePhysics } from '../sim/vehiclePhysics';
@@ -371,7 +371,9 @@ export const galleryScenarios: { name: string; run: (h: AgentHarness) => void | 
           const p = v.me.pos;
           const spot = `${where} (${x.toFixed(0)}, ${z.toFixed(0)}) heading ${k}: at (${p.x.toFixed(1)}, ${p.z.toFixed(1)}, y ${p.y.toFixed(2)})`;
           expect(!resolveHorizontalCollisions({ ...p }, 0.33, 1.8, v.colliders).hit, `${spot}, inside a wall`);
-          expect(Math.abs(querySupportSurface(v.city, p.x, p.z, p.y).y - p.y) < 0.1, `${spot}, not standing on anything`);
+          // on a floor, or on the furniture (#942)
+          const floor = querySupportSurface(v.city, p.x, p.z, p.y).y;
+          expect([floor, ...perches(v.colliders, p, 0.48, p.y, floor).map((b) => b.standY ?? b.maxY)].some((y) => Math.abs(y - p.y) < 0.1), `${spot}, not standing on anything`);
           // and not stuck there
           let best = 0;
           for (let t = 0; t < 8 && best < 1; t++) {
