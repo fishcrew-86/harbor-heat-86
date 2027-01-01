@@ -155,8 +155,8 @@ export function wallPaint(g: THREE.Object3D, w: number, h: number, y: number, dr
     }
     c.fillStyle = `rgba(0,0,0,${0.3 * worn})`;
     for (let v = 0.16; v < h; v += 0.16) c.fillRect(0, v, w, 0.02);
-    for (let i = 0; i < w * h * 5; i++) { // bricks that lost their paint
-      c.fillStyle = `rgba(0,0,0,${(0.15 + rnd() * 0.55) * worn})`;
+    for (let i = 0; i < w * h * 3; i++) { // bricks that lost their paint
+      c.fillStyle = `rgba(0,0,0,${(0.1 + rnd() * 0.35) * worn})`;
       c.fillRect(Math.floor(rnd() * (w / 0.34)) * 0.34, Math.floor(rnd() * (h / 0.16)) * 0.16 + 0.02, 0.32, 0.14);
     }
   });
@@ -176,11 +176,12 @@ export function wallAd(g: THREE.Object3D, w: number, h: number, y: number, groun
     c.strokeRect(0.24, 0.24, w - 0.48, h - 0.48);
     const gap = (h - 0.5 - lines.reduce((n, l) => n + l[1], 0)) / (lines.length + 1);
     let foot = 0.25;
+    const fit = w - 1.9;
     for (const [text, tall, color] of lines) {
       foot += gap + tall;
       const d = tall * 0.06;
-      write(c, text, w / 2 + d, foot + d, tall, shadow, 'block', w - 1.3);
-      write(c, text, w / 2, foot, tall, color, 'block', w - 1.3);
+      write(c, text, w / 2 + d, foot + d, tall, shadow, 'block', fit);
+      write(c, text, w / 2, foot, tall, color, 'block', fit);
     }
   }, opts);
   const lamps = Math.round(w / 5);

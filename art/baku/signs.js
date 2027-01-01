@@ -4,7 +4,7 @@
 import { kit } from './kit.js';
 await ba.session.reset({});
 const { box, loft, turned, rod, finish } = kit({
-  body: 0x6e2430, body_d: 0x45161f, cream: 0xefe2c4, soffit: 0xd9c9a4, violet: 0x3a2a5e, teal: 0x1f7a78, coral: 0xe0705a, sand: 0xf0dfba, navy: 0x22405a, metal_brass: 0xc79a4a, metal_dark: 0x3a4145, glow_bulb: 0xffdf9a, glow_green: 0x7dff9a, glow_pink: 0xff7ac0, glow_coral: 0xff8a6a,
+  body: 0x6e2430, body_d: 0x45161f, cream: 0xefe2c4, soffit: 0xd9c9a4, violet: 0x3a2a5e, teal: 0x1f7a78, coral: 0xe0705a, sand: 0xf0dfba, navy: 0x22405a, metal_brass: 0xc79a4a, metal_dark: 0x3a4145, glow_bulb: 0xffdf9a, glow_green: 0x2fae4c, glow_pink: 0xff7ac0, glow_coral: 0xff8a6a,
 });
 const bulb = (g, x, y, z, r = 0.075) => turned(g, 'glow_bulb', 'y', [x, y - r, z], [[0, r * 0.5], [r, r], [r * 2, r * 0.5]], 6);
 
@@ -46,20 +46,20 @@ slab('metal_brass', 0.34, 0.8, 1.6, H + 1.25, H + 1.36);
 for (const y of [0.9, 3.2, 5.5]) for (const x of [-0.12, 0.12]) rod(B, 'metal_dark', [x, y, 0], [x, y, 0.4], 0.09, 0.09);
 for (let y = 0.6; y < H - 0.1; y += 0.42) bulb(B, 0, y, 2.1, 0.085);
 
-/* ---- arcade: a blade with a creature off the machines on top ---- */
+/* ---- arcade: a blade with a creature off the machines on top, facing the street ---- */
 const A = 'sg_arcade';
 box(A, 'violet', 0.44, 5, 1.5, 0, 2.5, 1.1);
 for (const z of [0.3, 1.9]) box(A, 'glow_pink', 0.5, 5.1, 0.1, 0, 2.5, z);
 for (const y of [0, 5]) box(A, 'glow_pink', 0.5, 0.1, 1.7, 0, y, 1.1);
 for (const y of [0.8, 4.2]) rod(A, 'metal_dark', [0, y, 0], [0, y, 0.36], 0.14, 0.14);
+box(A, 'violet', 3, 2.3, 0.16, 0, 6.54, 1.1); // dark behind it, so that its eyes show
 ['..X.....X..', '...X...X...', '..XXXXXXX..', '.XX.XXX.XX.', 'XXXXXXXXXXX', 'X.XXXXXXX.X', 'X.X.....X.X', '...XX.XX...'].forEach((row, r) => {
   // one bar for each run of squares
-  for (const m of row.matchAll(/X+/g)) box(A, 'glow_green', 0.36, 0.2, 0.2 * m[0].length, 0, 6.85 - r * 0.2, 1.1 + (m.index + m[0].length / 2 - 5.5) * 0.2);
+  for (const m of row.matchAll(/X+/g)) for (const s of [-1, 1]) box(A, 'glow_green', 0.24 * m[0].length, 0.24, 0.05, (m.index + m[0].length / 2 - 5.5) * 0.24, 7.38 - r * 0.24, 1.1 + s * 0.105);
 });
 
 /* ---- Tideline: stacked panels on a mast, a sunburst over them ---- */
 const T = 'sg_tideline';
-for (const x of [-1.5, 1.5]) box(T, 'metal_dark', 0.16, 7.2, 0.16, x, 3.6, 0.3);
 box(T, 'teal', 6.4, 1.5, 0.34, 0, 5.3, 0.5);
 box(T, 'sand', 4.6, 0.8, 0.34, 0.5, 4.05, 0.5);
 box(T, 'navy', 2.6, 0.62, 0.34, -0.5, 3.24, 0.5);
@@ -68,7 +68,6 @@ for (let i = 0; i < 11; i++) { const a = (i / 10) * Math.PI, at = (r) => [-2.2 +
 
 /* ---- Saltway: a big bent arrow with running bulbs ---- */
 const W = 'sg_saltway';
-for (const x of [-1.9, 1.9]) box(W, 'metal_dark', 0.16, 6.2, 0.16, x, 3.1, 0.3);
 box(W, 'navy', 5.6, 2, 0.34, 0, 5, 0.5);
 box(W, 'sand', 3, 0.64, 0.34, 0, 3.5, 0.5);
 const flat = (z) => [[-3.1, 6.25], [2.8, 6.25], [2.8, 3.5], [2.2, 3.5], [3.15, 2.4], [4.1, 3.5], [3.5, 3.5], [3.5, 6.95], [-3.1, 6.95]].map(([x, y]) => [x, y, z]);

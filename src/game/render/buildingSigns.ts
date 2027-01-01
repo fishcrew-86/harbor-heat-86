@@ -79,21 +79,30 @@ const arcade: Hang = (group, b) => {
   const g = front(group, b);
   if (model(g, 'sg_arcade', 6.4, 3.7)) downBlade(g, 'ARCADE', 6.4, 6.2, 1.1, 0.22, [1.4, 4.8], '#2a1d4a', '#ffd34a');
   letters(g, 'HIGH SCORE', 1.25, 4.5, lit(0xffd34a), { x: -1.3, z: 0.1, deep: 0.16, fit: 11.5 });
-  for (const y of [4.12, 6.06]) box(g, lit(0xff5ab0), 11.5, 0.1, 0.12, -1.3, y, 0.1);
+  for (const y of [4.06, 6.2]) box(g, lit(0xff5ab0), 11.5, 0.1, 0.12, -1.3, y, 0.1);
 };
 
 /** Masts that start over the ground-floor windows and carry the sign up past the roof */
-const motel = (name: string, y: number, words: (g: THREE.Group, y: number) => void): Hang => (group, b) => {
+const motel = (name: string, y: number, [half, tall]: readonly [number, number], words: (g: THREE.Group, y: number) => void): Hang => (group, b) => {
   const g = front(group, b);
-  if (model(g, name, 0, y)) words(g, y);
+  if (!model(g, name, 0, y)) return;
+  words(g, y);
+  // each mast is its own piece, so that the ledges on the wall run on between them
+  for (const x of [-half, half]) {
+    box(g, metal(IRON), 0.16, tall, 0.16, x, y + tall / 2, 0.3);
+    for (const at of [y + 0.2, b.height - 1.6]) { // what holds it to the wall
+      box(g, metal(IRON), 0.36, 0.44, 0.06, x, at, 0.03);
+      box(g, metal(IRON), 0.12, 0.14, 0.3, x, at, 0.19);
+    }
+  }
 };
-const tidelineHotel = motel('sg_tideline', 3.3, (g, y) => {
+const tidelineHotel = motel('sg_tideline', 3.3, [1.5, 7.2], (g, y) => {
   letters(g, 'TIDELINE', 0.86, y + 4.87, lit(0xffe9b8), { z: 0.67, deep: 0.08, fit: 5.8 });
   box(g, floodlit(0xf0dfba), 4.4, 0.64, 0.03, 0.5, y + 4.05, 0.675);
   letters(g, 'MOTOR HOTEL', 0.42, y + 3.84, solid(0x22405a), { x: 0.5, z: 0.69, deep: 0.05, fit: 4.2 });
   letters(g, 'VACANCY', 0.32, y + 3.08, lit(0xff6a5a, 1.2), { x: -0.5, z: 0.67, deep: 0.05, fit: 2.2 });
 });
-const saltwayInn = motel('sg_saltway', 3.3, (g, y) => {
+const saltwayInn = motel('sg_saltway', 3.3, [1.9, 6.2], (g, y) => {
   letters(g, 'SALTWAY', 0.86, y + 4.98, lit(0xffe9b8), { x: -0.05, z: 0.67, deep: 0.08, fit: 5 });
   letters(g, 'MOTOR INN', 0.42, y + 4.28, lit(0x7fe0d4), { x: -0.05, z: 0.67, deep: 0.06, fit: 5 });
   letters(g, 'VACANCY', 0.34, y + 3.33, lit(0xe0402f, 1.1), { z: 0.67, deep: 0.05, fit: 2.7 });
@@ -242,8 +251,8 @@ const bathhouse: Hang = (group, b) => {
 /** Cut from plate and bolted to two rails, as the works would make its own */
 const ironworks: Hang = (group, b) => {
   const g = front(group, b);
-  for (const y of [4.02, 4.72]) box(g, metal(IRON), 9.4, 0.1, 0.1, 0, y, 0.1);
-  letters(g, 'IRONWORKS', 1.05, 3.85, lit(0xb0502c, 0.4, 0), { z: 0.16, deep: 0.12, fit: 9 });
+  for (const y of [4.72, 5.42]) box(g, metal(IRON), 9.4, 0.1, 0.1, 0, y, 0.1);
+  letters(g, 'IRONWORKS', 1.05, 4.55, lit(0xb0502c, 0.4, 0), { z: 0.16, deep: 0.12, fit: 9 });
 };
 
 /* ---------------- plain working signs ---------------- */
@@ -262,9 +271,11 @@ const garage: Hang = (group, b) => {
 
 /** Where the awning ends on these shops */
 const SHOP_Y = 3.36;
+/** The roof band stands 11 cm out from the wall, and these boards reach up over it */
+const shop = (group: THREE.Group, b: BuildingDef) => { const g = front(group, b); g.translateZ(0.12); return g; };
 const ellipse = (w: number, h: number) => new THREE.Shape().absellipse(0, 0, w / 2, h / 2, 0, Math.PI * 2, false, 0);
 const needle: Hang = (group, b) => {
-  const g = front(group, b), y = SHOP_Y + 1;
+  const g = shop(group, b), y = SHOP_Y + 1;
   cutOut(g, solid(0x7a3f5e), ellipse(7.6, 1.9), 0.12, 0, y, 0.02);
   cutOut(g, floodlit(0xf3e6d2), ellipse(7.2, 1.6), 0.05, 0, y, 0.14);
   letters(g, 'NEEDLE & THREAD', 0.5, y - 0.24, solid(0x7a3f5e), { face: 'flared', z: 0.19, deep: 0.04, fit: 5.9 });
@@ -281,7 +292,7 @@ const needle: Hang = (group, b) => {
 };
 /** Like the head of a front page */
 const news: Hang = (group, b) => {
-  const g = front(group, b), y = SHOP_Y, ink = solid(0x26282b);
+  const g = shop(group, b), y = SHOP_Y, ink = solid(0x26282b);
   box(g, floodlit(0xf2ead6), 7.8, 1.95, 0.12, 0, y + 0.98, 0.07);
   letters(g, 'HARBOR NEWS', 0.78, y + 0.82, ink, { face: 'flared', z: 0.13, deep: 0.05, fit: 7 });
   for (const [v, t] of [[0.68, 0.05], [0.6, 0.02], [1.8, 0.05]]) box(g, ink, 7.2, t, 0.02, 0, y + v, 0.14);
@@ -291,7 +302,7 @@ const news: Hang = (group, b) => {
 };
 /** A strip of film, a picture in each frame */
 const photo: Hang = (group, b) => {
-  const g = front(group, b), y = SHOP_Y + 0.06;
+  const g = shop(group, b), y = SHOP_Y + 0.06;
   box(g, solid(0x23262a, 0.5), 10.4, 2, 0.1, 0, y + 1, 0.06);
   const hole = lit(0xf3ead2, 0.7, 0.2);
   for (let i = 0; i < 20; i++) for (const v of [0.15, 1.85]) box(g, hole, 0.24, 0.14, 0.02, (i - 9.5) * 0.51, y + v, 0.12);
@@ -299,7 +310,7 @@ const photo: Hang = (group, b) => {
   ['ONE', 'HOUR', 'PHOTO'].forEach((word, i) => letters(g, word, 0.7, y + 0.66, lit(0xfff6de, 0.9), { x: (i - 1) * 3.38, z: 0.135, deep: 0.06, fit: 2.8 }));
 };
 const flowers: Hang = (group, b) => {
-  const g = front(group, b), y = SHOP_Y;
+  const g = shop(group, b), y = SHOP_Y;
   const arch = new THREE.Shape();
   arch.moveTo(-4.6, 0); arch.lineTo(4.6, 0); arch.lineTo(4.6, 0.75); arch.quadraticCurveTo(0, 2.35, -4.6, 0.75);
   cutOut(g, solid(0x44684a), arch, 0.14, 0, y, 0.02);
