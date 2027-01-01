@@ -151,10 +151,11 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
     this.store.restock();
   }
 
-  /** A bag set down in the store or the alley becomes everyone's */
+  /** A bag set down in the store or the alley becomes everyone's; with a friend in town, one set down out front does too */
   private shareLooseBags(): void {
     for (const it of this.w.items()) {
-      if (it.kind !== 'jewelry_bag' || it.heistLoot || it.consumed || it.holderId || it.inVehicleTrunkId || !it.grounded || !this.store.holdsBag(it.pos)) continue;
+      if (it.kind !== 'jewelry_bag' || it.heistLoot || it.consumed || it.holderId || it.inVehicleTrunkId || !it.grounded) continue;
+      if (!(this.w.net().peers.size ? this.store.sharesBag(it.pos) : this.store.holdsBag(it.pos))) continue;
       it.consumed = true;
       this.ask({ do: 'drop', pos: { ...it.pos }, value: it.value });
     }
