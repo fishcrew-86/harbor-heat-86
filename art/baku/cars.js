@@ -539,7 +539,7 @@ if (K === 'tow_truck') {
   both((s) => {
     const cab = (z, y) => onSide(s, z, y, 0.0045), arch = (dz, dy) => cab(S.ax[1] + dz, S.r + dy);
     footWear('mud', s, cab, -0.28, 1.4, S.sill + 0.005, 0.1); footWear('mud', s, cab, 2.52, 2.84, S.sill + 0.005, 0.09);
-    archRust(s, arch, R + 0.046, 2.25, 2.95, 0.11); archRust(s, arch, R + 0.046, 0.2, 0.75, 0.08);
+    archRust(s, arch, R + 0.046, 2.3, 2.95, 0.074); archRust(s, arch, R + 0.046, 0.2, 0.75, 0.062);
     const over = (z, y) => onSide(s, z, y, 0.0065); footWear('rust', s, over, 1.24, 1.42, S.sill + 0.005, 0.1); footWear('rust', s, over, -0.3, -0.1, S.sill + 0.005, 0.09);
     scrape('worn', s, cab, 0.72, 0.675, 0.46); scrape('worn', s, cab, 2.6, 1.0, 0.22, 0.014);
     const nose = (x, y) => [s * x, y, half + 0.003]; // chips below the lamps, and a rusty corner
