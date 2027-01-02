@@ -61,13 +61,19 @@ One text terminal, used on every computer, drawn on the real monitor with the ro
 Tab finishes a word, the up arrow repeats, and every word on screen can be clicked instead of typed. Passwords are always typed. The frame changes colour while you are on somebody else's machine. Anything you read is noted in your **Notebook**, which never points out what matters. A note is only your word: **proof** is a copied file, or a paper taken from a desk.
 
 ### Networks
-- Each building has 2 to 8 computers, joined in a shape that differs by building. Each computer has an owner.
-- The outermost one faces the internet. Deeper ones are reached through the ones before them. Cameras, alarm and safe records are deepest.
+Each building's network is a **recursive tree of devices and subnets**, not a flat list of computers, built from constrained weighted tables per building archetype (`precinct`, `bank`, `gem_exchange`, `hospital`, `casino`, `freight`, `shop`, `home`, `offmap_partner`) and size tier (`SMALL`, `MED`, `BIG`).
+
+- **Hierarchical subnet trees (`Device` tree):** Every building starts at an **Edge Router** (public IP, NAT port-forwarding table, optional Wi-Fi with BSSID/ESSID) leading to **1 to 3 nested subnets** separated by **Sub-Routers / Switches** and **Hardware Firewalls**:
+  - **Outer / DMZ Subnet** (`192.168.1.x`): public website host, reception/showroom PC, guest Wi-Fi, and break-room IoT (`CAMERA`, `PRINTER`, `FRIDGE`, `MICROWAVE`, plus staff `SMARTPHONE`s while on shift).
+  - **Office / Operations Subnet** (`10.0.1.x` or `172.16.1.x`): staff workstations, file/mail server, POS/records DBs (`employees.db`, `criminals.db`, `students.db`, `bank_account`).
+  - **Restricted / Security Subnet** (`10.0.99.x`, Big Scores & Precinct): cameras, alarm controller, and safe/vault records—behind an internal sub-router and hardware firewall, never directly port-forwarded to the internet.
+- **Constrained weighted generation (RDS-style tables):** Each archetype defines `always`, `unique`, `min/max`, and weighted entries for sub-routers, switches, device types, and **Public vs. Private service pools**. A Police Precinct structurally generates differently from a Bank, a Gem Exchange, or a residential Wi-Fi LAN on every seed.
+- **Harbor City Town Directory **(Noah)**:** Every real, non-player-ownable building in Harbor City has its main public IP address and domain listed in a searchable **Town Directory** (accessible from your browser/terminal). Players can look up any real building's IP to pivot from the terminal into the 3D world (walk in, scout desks, plant a shell stick, follow staff) or walk past a building in 3D and immediately look up its network from home.
+- **Lazy off-map partner networks **(Noah)**:** Beyond Harbor City's real buildings, `townNet.ts` lazily synthesizes external partner networks (suppliers, shell companies, off-site backup hosts, ISPs, out-of-town clients, darkweb relays) deterministically from `(townSeed, publicIP)` with bijective IP-to-domain naming. They have no physical building in town, store zero extra state on the crew server until modified, and act as online hops and leads that connect back into Harbor City's real buildings—keeping the 40th session fresh.
 - **Every business has a website,** open in your browser: who works there, opening hours, who runs the site. It is the free first look at a target.
 - **A neighbour's Wi-Fi is your first win.** From home you can see a few networks close by. Crack one and a trace has to get past the neighbour before it reaches you. It is one extra stop, until they change the password.
-- Every password comes from facts about its owner: usually a rule ("boat, then slip number") and a fact that may be out of date ("moved to slip 46").
-- Every password and code has at least two routes: one that can be done entirely online, and a shorter one in the room. The one exception is each Big Score's inside-only thing.
-- **The puzzles move on.** Each owner keeps their habit, such as the boat and slip number, so knowing people is what you get better at. An owner who has been caught out before has two facts that would both fit, and you have to work out which one they used. The fact behind it changes: one owner per building about every 30 real minutes, and everyone's after a robbery there. Facts used by a job you have taken stay put for 30 minutes, unless the building is robbed. The mail and the desk change with it, and old pages stay true only for old passwords.
+- **Dynamic `look` topology map:** As you `scan` and `go` across gateways, `look` reveals routers, switches, firewalls, port forwards, and connected hosts—making lateral movement and pivoting legible.
+- **Passwords & moving epochs:** Every password comes from facts about its owner (a habit plus a fact that may be out of date), with an online route and a shorter in-room route (except each Big Score's inside-only thing). Each building also runs on a keyed **epoch**: after a robbery or on a ~2 real-hour cadence, its technical layout (sub-routers, firewall rules, port forwards, library versions) rotates cleanly while its written NPCs, rooms, and story chapters remain intact. Facts used by an active job stay put for 30 minutes unless the building is robbed.
 
 ### What can be hacked
 Any building in town except the **Fronts** players can own, whether or not somebody owns them yet. **(Noah)** Today those are Apex Pawn, the laundromat and the respray shop, so none of them has a network to break into.
@@ -94,31 +100,33 @@ Grey Hack builds its mysteries from 208 clue steps of four kinds (look around, g
 - **People notice being hacked.** They change their habit, and somebody may set a trap.
 
 ### Faults: scan, find, use, climb, spread
-Passwords and lies are one way in. Faults are the other, and they are what makes you a hacker and not only an impostor.
+Passwords and lies are one way in. **Versioned library faults** are the other, and they are what make you feel like a hacker rather than only an impostor.
 
-1. **Scan.** Every service runs a program with a version, such as Coral 3.1. `scan` shows it from anywhere. In the room it is on a sticker on the computer.
-2. **Find.** Each version has one to three faults, the same on every machine in town that runs it. You learn them from a service manual on a shelf, the systems person's mail, the notice board on the Switchboard, or by testing. A test takes 10 seconds and counts as a wrong password, but rules out one thing the fault might need. The third failed test of a version within 30 minutes, anywhere in town, starts a trace, so a manual or a mail is better.
-3. **Use.** Each fault needs something to be true, and gives one thing:
+1. **Scan.** Every service (`ssh`, `ftp`, `http`, `smtp`, `cam`, `db`, `smartappliance`, `router`, etc.) runs a versioned library (such as `libhttp 3.1` or `routeros 2.4`). `scan` shows open/closed ports, port forwards, and library versions from anywhere; in the room, versions also appear on equipment stickers and service manuals.
+2. **Find.** Each library version deterministically generates **1 to 4 faults** across simulated memory zones (normal zones plus deeper hidden zones with higher-privilege outcomes), identical on every machine in town running that version. You learn them from manuals, sysadmin mail, Switchboard bulletins, zero-day rumors, or by testing (10 seconds per test; a failed test tells you *which* precondition failed, and a 3rd failed test of the same version within 30 minutes starts a trace).
+3. **Use.** Every fault is a deterministic **`(Preconditions[], Outcome, Privilege)`** tuple tied directly to network topology and machine state:
 
-| It may need | It may give |
+| Preconditions (`Required`, 0 to 3 per fault) | Outcomes (`HackResult`) |
 |---|---|
-| Somebody logged on, or nobody | A guest log-on |
-| The night backup running | One folder |
-| A connection from inside the building, or from another building it trusts | The owner's log-on, until they next sit down |
-| An older part still installed | A new password for the owner, who notices at their next shift |
-| At least so many people with accounts | The firewall, opened up |
+| `LOCAL_NETWORK` — must attack from inside the same subnet (rewards pivoting or a USB shell stick) | `SHELL` — interactive terminal access (Guest, Owner, or Keeper) |
+| `PORT_FORWARD` — at least N port forwards configured on the router | `COMPUTER` — read/write filesystem & config access without a shell |
+| `CONN_GATEWAY` — at least N devices using this router as gateway | `SINGLE_FOLDER` — read-only access to one folder |
+| `LIBRARY_DEP` — another library at version `>= X` installed on the target | `CHANGE_PASS` — force-reset a user's password (they notice next shift) |
+| `ANY_ACTIVE_USER` / `OWNER_ACTIVE` / `KEEPER_ACTIVE` / `GUEST_ACTIVE` | `FIREWALL_DISABLE` — drop the router's hardware firewall blocking an inner subnet |
+| `MIN_ACCOUNTS` — at least N registered user accounts on the machine | `OVERRIDE_SETTINGS` — alter router/service settings or port forwards |
+| `PATH_EXIST` — a specific path or backup (e.g., `/boot`, night backup) exists | `DEVICE_CONTROL` — directly loop a camera, pop a smart appliance, or trigger a non-vault control |
 
-4. **Climb.** There are three levels. A **guest** reads the notice board and shared files. The **owner** reads their own mail and files. The **keeper**, normally the systems person, erases log lines and handles accounts, versions and programs. Going up takes a second fault or a password.
-5. **Spread.** From inside you can scan machines that never face the internet.
+4. **Climb.** Three privilege levels: **Guest** (notice board, shared files, LAN scan), **Owner** (their own mail, files, saved creds), and **Keeper** (log edits/erasure, accounts, firewall rules, service versions). Partial outcomes (`SINGLE_FOLDER`, `FIREWALL_DISABLE`, `CHANGE_PASS`) turn a single break-in into a multi-step pivot chain instead of a binary pass/fail roll.
+5. **Spread.** Pivoting onto an outer PC or planting a USB shell stick unlocks `LOCAL_NETWORK` faults and lets you scan internal sub-routers, firewalls, IoT devices, and Restricted subnets that never face the internet.
 
-- **Faults are shortcuts, like going there.** Everything can still be solved without them. They never open the security or safe computers. Those take a person's password, and it is never in a password list. Becoming the keeper always needs something from that building too, such as a name, a backup drive or a lie.
-- **A fault leaves a line with no name on it.** Nobody believes that line until you put a believable name there.
-- **Knowing one fault helps in every building with that version,** so your notebook becomes worth something. Something that uses a fault is an **exploit**. You work it out, steal it or buy it. A new bulletin goes round about every 2 real hours of play: new faults appear, and careful buildings update. Careless ones stay behind for a long time. Bigger buildings have better systems people, so fewer exploits work there. **(Noah)**
-- **Getting caught burns it. (Noah)** The building that caught you patches first. Get caught with the same thing a few times and the fix spreads: big buildings quickly, careless ones much later. There is one town, so this counts for the whole crew.
-- **Nothing fails by luck.** An exploit works fully on a machine that hasn't been patched and not at all on one that has, and a scan shows which.
-- **Somebody's mail tells you which kind it is:** staff complain about a strict systems person or joke about a lazy one. A good one updates sooner, traces faster and reads the log twice.
-- **Old versions come back.** A computer that is restarted after trouble loads last night's backup drive. Swap that drive for an old one, in person, and the old fault is back.
-- **Report a fault** to its maker for Clean Cash, and it gets fixed everywhere. Or keep it.
+- **Solvability invariants (never a dead-end RNG roll):** Every edge router library version is guaranteed at least one valid entry fault (`ForceRouterVulns`), and starter/easy buildings guarantee an external port forward (`EnsureEasyNetworkHasPortForward`). Every building remains solvable via passwords/on-foot even if every fault is patched.
+- **Big Score rule stays intact:** Faults can drop firewalls, pivot into Restricted subnets, and assist setups/live support, but **hacking never takes Big Score loot**—vaults and paintings are always taken in person, and each Big Score still keeps its one inside-only physical element.
+- **A fault leaves an unnamed log line.** Nobody believes that line until you put a believable name on it.
+- **Living patch economy:** Knowing a fault helps across every building running that version. Bulletins circulate roughly every 2 real hours of play: new faults appear, careful buildings auto-patch sooner, and careless ones lag behind. Bigger buildings have sharper sysadmins who patch faster, trace faster, and check logs twice. **(Noah)**
+- **Getting caught burns it. (Noah)** The building that caught you patches first; repeated detections spread the patch town-wide for the whole crew.
+- **Nothing fails by luck.** A fault works deterministically if its preconditions hold and the library is unpatched, and explicitly states which precondition failed if not.
+- **Old versions come back.** A machine restarted after trouble loads last night's backup drive; swapping in an older backup drive in person restores older library versions and their faults.
+- **Zero-days & reporting:** Every program has an undiscovered zero-day fault. Report a fault to its maker for Clean Cash (fixing it town-wide), sell it on the darkweb (letting the rival use it), or keep it private.
 
 ### Tools you build up
 - **Routines.** Save up to eight commands you have already typed, with blanks to fill in, and run them as one. It is as quick as a fast typist, leaves the same log lines and stops at the first surprise. It takes a little memory and can be handed to a friend on a USB stick. This is our answer to writing your own programs.
@@ -156,7 +164,7 @@ Sizes are a first guess. A first tower has 4 GB, and a full one has 32.
 
 **The power is in the combinations.** Hot Mic records the manager, Mimic calls the guard away in their voice, and a Sleeper opens the shutter the moment the guard logs off.
 
-On a Big Score, programs work before the robbery, as one of the two setups, and live during it. None of them takes loot, and the security and safe computers still need a person's password.
+On a Big Score, programs work before the robbery, as one of the two setups, and live during it. None of them takes loot, reaching the Restricted subnet still requires pivoting past the internal sub-router and hardware firewall, and each Big Score's inside-only element stays physical.
 
 ### The first ten minutes
 We watched a two hour first session of Grey Hack. The player solved the fun part, matching a scan to an exploit, but never got into a single computer: an hour went on finding one basic tool, and a mistyped address gave no hint. So:
@@ -256,7 +264,13 @@ A job board website with a few jobs at a time. Crooked jobs pay Dirty Cash. Poli
 
 **Naming someone takes a name and two pieces of proof that fit together.** The client reads them. A wrong name or weak proof loses the job, and that client stops calling for an hour of play.
 
-Every job writes its own records, suspects and false leads into the network, so a building you know well still has something new in it. Harmless oddities turn up all the time, job or no job, so new does not mean important. Each mystery type has its own kind of thinking and at least two routes to the answer:
+Every job writes its own records, suspects and false leads into the network through a **Truth-First Chain Injector** (modeled on Grey Hack's `MissionGen` / `ConfigureChainMission`):
+- **Multi-hop chain generation:** A job starts from a deterministic seed (`derive(townSeed, "mission", missionId)`) and generates a truth graph across **2 to 4 networks** (real Harbor City buildings plus optional off-map partner networks), split into ordered target stages.
+- **Role & artifact injection:** The injector tags real staff slots with mission roles (`guilty`, `victim`, `blackmailed`, `forcedPass`) without erasing their written character, plants `CompanionFileSpec` evidence files (receipts, encrypted logs, memos with explicit permissions) onto target hosts, and resolves runtime tags (`localIP`, `publicIP`, `email`, `filename`) so emails and router logs across buildings agree 100%.
+- **8 Procedural Contract Archetypes:** Crooked (`SABOTAGE`, `FRAUD`, `RANSOM`, `CORPORATE_ESPIONAGE`) and Police (`EXTORTION`, `IDENTITY_THEFT`, `EVIDENCE_FABRICATION`, `ACCESS_SALES`), layered alongside the written mysteries below so the 40th session stays varied.
+- **Passive world signals (no job required):** Every building designates a `CredentialTrafficNpc` (whose periodic LAN traffic leaks creds to a keylogger/sniffer) and occasionally seeds a `ZeroDayRumor` in staff mail pointing to an unpatched library version elsewhere in town.
+
+Harmless oddities turn up all the time, job or no job, so new does not mean important. Each mystery type has its own kind of thinking and at least two routes to the answer:
 - **The till:** who was there every time?
 - **The break-in:** follow a break-in back through two buildings, one of which has a slow clock.
 - **The bill:** which supplier is really an employee?
@@ -432,15 +446,36 @@ Checked against its [roadmap](https://steamcommunity.com/app/605230/discussions/
 Changes agreed after studying an existing game in this genre: build the town from one number, trace on changes instead of time, two speeds of danger, clues split between computer and room, and mail that gives away routines.
 
 ## How it is built
-- **`townNet.ts`**, a standalone module: `build(seed, changes)` returns the same networks, staff, passwords and clues in every game. Each random choice has its own label, so one change never reshuffles the rest.
+- **`townNet.ts`**, a standalone module in `src/game/sim/townNet.ts`: `build(seed, changes)` returns the same subnet trees, routers, firewalls, staff, passwords, faults, and clues in every game.
+- **Keyed HMAC/hash sub-streams (`WorldSeed` pattern):** Every random choice derives from `derive(townSeed, siteId, epoch, label)` (plus bijective 32-bit IP-to-domain permutation for off-map partners), so changing one building or rotating one epoch never reshuffles the rest of town.
+- **Harbor City Town Directory:** Indexes every real, non-player-ownable building by `siteId` → `{ displayName, archetype, publicIp, domain, district }` so players can seamlessly jump between terminal recon and 3D world visits. Computers, desks, and notes inside buildings are placed by Site ID (Hard Rule 5). Names and roles come from one list shared by the 3D world and the network.
+- **Lazy off-map partner networks:** External suppliers, ISPs, shell companies, and backup hosts are materialized on demand from `(townSeed, publicIP)` without pre-populating memory or bloating the crew server.
+- **Core `townNet.ts` types (Step 1):**
+  - `SubnetNode` (`id`, `kind`: `router | switch | computer | server | camera | printer | appliance | phone`, `localIp`, `subnetCidr`, `parentId`, `firewallRules`, `portForwards`, `services`, `ownerNpcId`, `siteNodeRef`).
+  - `LibraryFault` (`lib`, `version`, `memZone`, `preconditions: FaultPrecondition[]`, `outcome: FaultOutcome`, `privilege`, `patchedBySites`).
+  - `MissionChain` (`missionId`, `archetype`, `stages[]`, `preGenNpcs[]`, `companionFiles[]`, `resolvedTags`).
 - **Hacks in the street reuse what exists:** laptop orders and their parcels, keycard doors, the town week, and the bank account freeze. Cash machines are only signs today and need to work. A favor is one timed change to one door, item or person, stored and ended the same way as a Big Score setup.
 - **The rival** is run by the host's game with the same commands and limits as a player. Their plan comes from the town number, so only what they did and what you proved has to be stored.
 - **The tower** holds its parts, its programs and a list of running tasks. Tasks store when they started and how much work is left, so they survive a reload and stop while you are offline.
-- **The crew server stores only the changes:** patches, new passwords, staff changes, log lines, shell sticks, how far a trace got and how wary a building is. In the prototype that is about 2 KB, next to a 43 KB town. An older server must not break the game: changes then last for the session.
+- **The crew server stores only the changes:** building epochs, patches, new passwords, staff changes, log lines, shell sticks, firewall overrides, how far a trace got and how wary a building is (~2 KB delta next to a ~43 KB town). An older server must not break the game: changes then last for the session.
 - **Each player's game owns** its connection and notebook, and runs its own trace. The host's game runs staff, as it does now.
-- **Faults** come from the same town number: makes, versions, what each fault needs and gives. A routine is a stored list of commands, run through the same checks as typing them, so it can never do more than a player can.
-- Computers, desks and notes are placed by Site ID. Names and roles come from one list that the world and the network both use.
-- A checker in `test:scenarios` proves for many seeds that every password, code and job can be solved online alone, and on foot alone, apart from each Big Score's inside-only thing and the hackers' own Big Score. It proves it with every fault already fixed, and proves that no fault reaches a security or safe computer. It also proves that every target has a way in, with a name that fits it, that opens within two real minutes, so nobody sits waiting for a break.
+- **Routines** are stored lists of commands run through the same checks as typing them, so they can never do more than a player can.
+- **Automated solvability checker in `test:scenarios` (500 seeds):**
+  1. Proves every password, code, and job can be solved online alone and on foot alone (apart from each Big Score's inside-only thing and The Wire), **both with all faults patched and with faults active**.
+  2. Proves **subnet isolation**: no security/vault/safe computer is directly port-forwarded on an edge router.
+  3. Proves **entry invariants**: every edge router library has ≥1 valid entry fault (`ForceRouterVulns`), and every starter/easy building has ≥1 external port forward (`EnsureEasyNetworkHasPortForward`).
+  4. Proves **chain integrity**: every injected Switchboard chain resolves 100% of its runtime IP/email/file tags to real nodes, and every target has a believable window opening within 2 real minutes.
+
+## Alignment with Fun Is Not a Feature
+Checked against `docs/research/fun-is-not-a-feature-game-science.md` to close the four blind-review gaps against Grey Hack (mastery over time, feeling like a hacker, tension, 40th-session variety):
+1. **Choose a feeling:** Pairs *"getting away with a lie"* with *"mapping and cracking a living system"* via real subnet/firewall topologies.
+2. **Planning vs. live control:** Planning chooses route, pivot, and walk-in vs. remote; live control gives a clear `look` subnet map and explicit fault precondition failure reasons—never opaque guessing.
+3. **Co-op in the same world:** An on-foot teammate can plant a shell stick past a `LOCAL_NETWORK` firewall or swap a backup drive to downgrade a library while the terminal hacker pivots into the inner subnet; solo players can do both in sequence.
+4. **Varied failures, fast recovery:** Non-shell outcomes (`SINGLE_FOLDER`, `FIREWALL_DISABLE`, `CHANGE_PASS`) turn partial wins into footholds instead of dead-ends.
+5. **Scale feedback to result:** Distinct terminal/map escalation for subnet discovery, firewall drop, Keeper climb, and live trace/operator chase.
+6. **Eliminate active frustration:** Enforced `ForceRouterVulns`, `EnsureEasyNetworkHasPortForward`, and 500-seed `test:scenarios` solvability checks prevent dead-end RNG.
+7. **Remember player stories:** Cross-network `Persona` links (workplace PC ↔ home Wi-Fi ↔ bank ↔ email ↔ phone) plus passive credential leaks and zero-day rumors create retellable emergent leads.
+8. **Return freely (no FOMO):** Per-building epoch rotation and lazy off-map partner networks keep the 40th session fresh with zero decay penalties or forced chores.
 
 ## Order of work, one PR each
 1. **The network and its checker.** No screen yet.
@@ -494,6 +529,8 @@ Seven reviews in the first four rounds, each by a fresh reviewer who knew nothin
 - The Wire is the hackers' own Big Score. **(Noah)**
 - Mr. Pruitt, Denise and the others keep their jobs as proposed, once Alex agrees too. **(Noah)**
 - The people are written characters, and everybody and every building is a real NPC or place in Harbor City. **(Noah)** They need a body in the town, a shift, and the same name everywhere.
+- Every real, non-player-ownable building has its main public IP searchable in the **Harbor City Town Directory**, linking terminal recon directly to the 3D world; off-map partner networks are lazily generated from `townSeed` for online depth. **(Noah)**
+- Networks use hierarchical 1–3 tier subnet trees (Edge Router → DMZ → Office → Restricted), hardware firewalls, topology-aware `Required` × `HackResult` faults, keyed epoch seeding, and truth-first chain injection. **(Noah)**
 
 ## Done when
 - Every building has a case, files, controls and a lead, checked by a test. A blind reader scores "would you open an eleventh" 7 or more.
