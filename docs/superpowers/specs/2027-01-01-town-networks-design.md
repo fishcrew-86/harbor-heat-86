@@ -69,6 +69,9 @@ Tab finishes a word, the up arrow repeats, and every word on screen can be click
 - Every password and code has at least two routes: one that can be done entirely online, and a shorter one in the room. The one exception is each Big Score's inside-only thing.
 - **The puzzles move on.** Each owner keeps their habit, such as the boat and slip number, so knowing people is what you get better at. An owner who has been caught out before has two facts that would both fit, and you have to work out which one they used. The fact behind it changes: one owner per building about every 30 real minutes, and everyone's after a robbery there. Facts used by a job you have taken stay put for 30 minutes, unless the building is robbed. The mail and the desk change with it, and old pages stay true only for old passwords.
 
+### What can be hacked
+Any building in town except the **Fronts** players can own, whether or not somebody owns them yet. **(Noah)** Today those are Apex Pawn, the laundromat and the respray shop, so none of them has a network to break into.
+
 ### What every network holds
 **(Noah)** This is the most important part: each network has something to find, uncover, steal or otherwise use.
 
@@ -465,6 +468,8 @@ Before step 1: an ADR for the above, a line in ADR-012 that this world has the i
 - **What raised the scores was writing for one building,** such as its own records, jokes and controls. What held them down was anything shared: password habits, secrets and alibis that could belong to anybody.
 - **Three buildings with written characters** (the fifth prototype): Apex Pawn, Metro Police Precinct HQ and SynChem, 18 people, three chapters each. Fifteen names were in the game already. A browser player finished all nine cases.
 - **Two blind readers gave the same scores:** written by people who know each other 8 (4 with random people), worth finding 7, buildings feel different 5, fresh on a later visit 5 (3 before chapters), mysteries 4, would open an eleventh 5 (3 with random people). Both said the writing is well ahead of the puzzles: finding the odd row in a table ignores the drama around it.
+- **Two blind players then played it,** about 45 commands each, in a text version. Fun 6 and 6. Feeling like a hacker 3 and 3, a detective 7 and 6, somebody filling in a form 6 and 7. They liked the people and the choice after a case. They disliked typing a word and a number over and over, files and controls they could not use, and never being at risk. Both asked for actions that change the town.
+- **What that means:** the prototype tested reading and passwords without the hacking. Grey Hack's challenge is a working system: what runs here, what opens it, how far that gets you, and how you leave. Passwords from notes should be one way in among several, and cases one reason to go in.
 - Not yet tried: faults, routines, time blocks, changing facts, traces that resume, proof, lying by mail, and live support on a real building's network.
 - Not yet shown: that people enjoy it. Bots cannot tell us.
 
@@ -487,6 +492,7 @@ Seven reviews in the first four rounds, each by a fresh reviewer who knew nothin
 
 ## Settled
 - The Wire is the hackers' own Big Score. **(Noah)**
+- Mr. Pruitt, Denise and the others keep their jobs as proposed, once Alex agrees too. **(Noah)**
 - The people are written characters, and everybody and every building is a real NPC or place in Harbor City. **(Noah)** They need a body in the town, a shift, and the same name everywhere.
 
 ## Done when
