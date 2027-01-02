@@ -134,7 +134,10 @@ const arches = S.ax.filter((a) => a - chord > S.back - 0.3);
     st.push([a - chord, S.sill, -1], [a + chord, S.sill, 1]);
     for (let i = 0; i <= 10; i++) { const dz = -Math.cos((i / 10) * Math.PI) * chord; st.push([a + dz, S.r + Math.sqrt(R * R - dz * dz)]); }
   }
-  for (const z of S.doors) st.push([z, S.sill]);
+  for (const z of S.doors) {
+    const y0 = arches.reduce((y, a) => (Math.abs(z - a) < chord ? Math.max(y, S.r + Math.sqrt(R * R - (z - a) ** 2)) : y), S.sill);
+    st.push([z, y0]);
+  }
   st.sort((p, q) => p[0] - q[0] || (p[2] === -1 ? -1 : q[2] === -1 ? 1 : p[2] === 1 ? 1 : q[2] === 1 ? -1 : 0));
   const rows = st.map(([z, y0]) => { const ys = sh(z)[0], c = Math.min(S.crease, ys - 0.05), y1 = Math.max(c, y0 + 0.012); return [y0, y1, Math.max(ys, y1 + 0.01)].map((y) => [sideX(z, y), y, z]); });
   both((s) => {
