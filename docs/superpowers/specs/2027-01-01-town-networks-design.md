@@ -81,6 +81,15 @@ Grey Hack builds its mysteries from 208 clue steps of four kinds (look around, g
 - **One wrong name ends the case.** They are warned, and a different case starts there later.
 - **Files are worth reading** and not only selling. Each has something in it that you can act on.
 
+### The people in them
+**(Noah)** Written characters who are real NPCs, in real buildings. Every computer stands in a room that exists. The rules under this are proposals.
+- **Use the names the game already has first:** Sal at Bayline Freight, the fleet drivers, the street buyers and the cab regulars. The person you drive home at night is the person whose mail you read.
+- **Their lives move in chapters.** What they want, what they hide and their running jokes go on between visits. Nothing is printed twice.
+- **What you do with a case comes back.** Expose somebody or keep quiet, and their papers change next time. It should reach at least two other people too.
+- **Money is the problem for two people per building at most.** The others want something else: a brother, a watch, a name on a patent.
+- **Cases are written, not filled in.** The answer should come from two personal papers that can't both be true. Tables of numbers are only support.
+- **People notice being hacked.** They change their habit, and somebody may set a trap.
+
 ### Faults: scan, find, use, climb, spread
 Passwords and lies are one way in. Faults are the other, and they are what makes you a hacker and not only an impostor.
 
@@ -454,6 +463,8 @@ Before step 1: an ADR for the above, a line in ADR-012 that this world has the i
 - **Building networks** (the fourth prototype) has all 18 buildings, 108 people and 54 cases. In 100 test towns every account could be opened and every case had exactly one answer. A browser player that used only papers it had read solved all 18.
 - **Three blind readers, one per version, were harsh.** Out of 10, first version to last: something worth finding 6, 6, 7; mysteries 3, 4, 5; written by people who know each other 3, 4, 4; buildings feel different 3, 3, 4; fresh the second time 3, 2, 3; would open an eleventh 3, 3, 3. They read a list of papers and did not play.
 - **What raised the scores was writing for one building,** such as its own records, jokes and controls. What held them down was anything shared: password habits, secrets and alibis that could belong to anybody.
+- **Three buildings with written characters** (the fifth prototype): Apex Pawn, Metro Police Precinct HQ and SynChem, 18 people, three chapters each. Fifteen names were in the game already. A browser player finished all nine cases.
+- **Two blind readers gave the same scores:** written by people who know each other 8 (4 with random people), worth finding 7, buildings feel different 5, fresh on a later visit 5 (3 before chapters), mysteries 4, would open an eleventh 5 (3 with random people). Both said the writing is well ahead of the puzzles: finding the odd row in a table ignores the drama around it.
 - Not yet tried: faults, routines, time blocks, changing facts, traces that resume, proof, lying by mail, and live support on a real building's network.
 - Not yet shown: that people enjoy it. Bots cannot tell us.
 
@@ -474,10 +485,9 @@ Seven reviews in the first four rounds, each by a fresh reviewer who knew nothin
 - **Ways to earn** had a tenth reviewer: The Wire 9 out of 10 for fun, the ghost, overwatch and investigator 8, the finder 6, and a fifth way, selling secrets, 4. They were 78% sure the goal was only partly met, because the rules did not yet make skill pay. Selling secrets is now an ending instead of a living, and each way has a rule that pays for skill. Those changes have not been checked again.
 - **Programs, memory, patches and the home tower** came after all of these reviews and have not been reviewed. Hacking from a car, which scored 8, was put off until later. The hackers' own Big Score had a separate review, described in its section.
 
-## Open question for Noah
-Should the people in each building be fixed characters that we write, or random people in every new town? We propose fixed characters. Their grudges, debts and passwords can then belong together and give a motive, and friends can talk about the same people. The game would still change which case is running, who did it, the times, the codes and the facts behind the passwords.
-
-The Wire is settled as the hackers' own Big Score. **(Noah)**
+## Settled
+- The Wire is the hackers' own Big Score. **(Noah)**
+- The people are written characters, and everybody and every building is a real NPC or place in Harbor City. **(Noah)** They need a body in the town, a shift, and the same name everywhere.
 
 ## Done when
 - Every building has a case, files, controls and a lead, checked by a test. A blind reader scores "would you open an eleventh" 7 or more.
