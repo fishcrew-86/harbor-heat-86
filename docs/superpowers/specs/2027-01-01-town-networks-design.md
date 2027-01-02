@@ -69,6 +69,18 @@ Tab finishes a word, the up arrow repeats, and every word on screen can be click
 - Every password and code has at least two routes: one that can be done entirely online, and a shorter one in the room. The one exception is each Big Score's inside-only thing.
 - **The puzzles move on.** Each owner keeps their habit, such as the boat and slip number, so knowing people is what you get better at. An owner who has been caught out before has two facts that would both fit, and you have to work out which one they used. The fact behind it changes: one owner per building about every 30 real minutes, and everyone's after a robbery there. Facts used by a job you have taken stay put for 30 minutes, unless the building is robbed. The mail and the desk change with it, and old pages stay true only for old passwords.
 
+### What every network holds
+**(Noah)** This is the most important part: each network has something to find, uncover, steal or otherwise use.
+
+Grey Hack builds its mysteries from 208 clue steps of four kinds (look around, get a log-on, work something out, recover something), two or more in a row, across up to ten networks. But more than half of its network groups have no mystery, and an ordinary computer there holds accounts, mail and a bank log-on. Ours promises more:
+- **Every building has all four:** a case to **uncover**, files to **steal**, controls to **use**, and a **lead** into another building. No computer and no account is empty.
+- **The truth comes first.** The game decides who did it, when, and where everybody was. Every log, list and mail is written from that, so they agree, and a lie can be caught.
+- **A case needs two buildings.** This building's records point at two people. The alibi or the sale is in another building's records. Neither is enough alone. The cases link all the buildings in one loop.
+- **Six kinds of reasoning:** match numbers in a log, correct a wrong clock, find the row that differs, see what was changed, follow an item from hand to hand, and recognize somebody's spelling.
+- **Innocent people lie too,** and have secrets of their own. A private note never says who is guilty.
+- **One wrong name ends the case.** They are warned, and a different case starts there later.
+- **Files are worth reading** and not only selling. Each has something in it that you can act on.
+
 ### Faults: scan, find, use, climb, spread
 Passwords and lies are one way in. Faults are the other, and they are what makes you a hacker and not only an impostor.
 
@@ -439,6 +451,9 @@ Before step 1: an ADR for the above, a line in ADR-012 that this world has the i
 - Random play wiped the target record on 63% of nights in the first version and 0% once passwords had to be worked out. In the town prototype it never opened the safe.
 - Every password, code and job in 120 test towns can be solved both ways.
 - Bots opened the safe in 2.3 minutes on foot and 3.3 remotely. Travel there took 14 seconds, so this must be measured again in the real town.
+- **Building networks** (the fourth prototype) has all 18 buildings, 108 people and 54 cases. In 100 test towns every account could be opened and every case had exactly one answer. A browser player that used only papers it had read solved all 18.
+- **Three blind readers, one per version, were harsh.** Out of 10, first version to last: something worth finding 6, 6, 7; mysteries 3, 4, 5; written by people who know each other 3, 4, 4; buildings feel different 3, 3, 4; fresh the second time 3, 2, 3; would open an eleventh 3, 3, 3. They read a list of papers and did not play.
+- **What raised the scores was writing for one building,** such as its own records, jokes and controls. What held them down was anything shared: password habits, secrets and alibis that could belong to anybody.
 - Not yet tried: faults, routines, time blocks, changing facts, traces that resume, proof, lying by mail, and live support on a real building's network.
 - Not yet shown: that people enjoy it. Bots cannot tell us.
 
@@ -460,9 +475,12 @@ Seven reviews in the first four rounds, each by a fresh reviewer who knew nothin
 - **Programs, memory, patches and the home tower** came after all of these reviews and have not been reviewed. Hacking from a car, which scored 8, was put off until later. The hackers' own Big Score had a separate review, described in its section.
 
 ## Open question for Noah
-Is The Wire the hackers' own Big Score?
+Should the people in each building be fixed characters that we write, or random people in every new town? We propose fixed characters. Their grudges, debts and passwords can then belong together and give a motive, and friends can talk about the same people. The game would still change which case is running, who did it, the times, the codes and the facts behind the passwords.
+
+The Wire is settled as the hackers' own Big Score. **(Noah)**
 
 ## Done when
+- Every building has a case, files, controls and a lead, checked by a test. A blind reader scores "would you open an eleventh" 7 or more.
 - Random play opens a safe or proves a culprit in under 5% of runs.
 - Neither erasing every line nor blaming the same person or role every time keeps a player safe on more than half of nights.
 - At Big Scores the best plan the bots find uses both the network and the room.
