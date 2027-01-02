@@ -41,6 +41,7 @@ import { AgentHarness } from './agentHarness';
 import { crewScenarios } from './crewScenarios';
 import { civilianScenarios } from './civilianScenarios';
 import { crewMapScenarios } from './crewMapScenarios';
+import { townNetScenarios } from './townNetScenarios';
 import { gunScenarios } from './gunScenarios';
 import { holdUpScenarios } from './holdUpScenarios';
 import { onFootAIScenarios } from './onFootAIScenarios';
@@ -6792,6 +6793,7 @@ const scenarios: Scenario[] = [
     },
   },
   ...crewMapScenarios,
+  ...townNetScenarios,
   ...gunScenarios,
   ...holdUpScenarios,
   ...onFootAIScenarios,
@@ -6963,6 +6965,7 @@ const STATIC_SCENARIO_FILES = new Set([
   'crewScenarios.ts',
   'civilianScenarios.ts',
   'crewMapScenarios.ts',
+  'townNetScenarios.ts',
   'gunScenarios.ts',
   'holdUpScenarios.ts',
 ]);
