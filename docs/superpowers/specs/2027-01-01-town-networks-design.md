@@ -228,7 +228,7 @@ This is the Break-In prototype, on the building's real network. The chase is tes
 ### The hackers' own Big Score
 An eighth Big Score that happens on the network. Nobody can rob it on foot, because there is nothing there to carry. **(Noah)** Walking in somewhere can still give you a clue, but is never needed. Like the others it has one feeling, one main action and one way of going wrong, it works alone, and a friend gets a useful job.
 
-**The Wire (proposed).** Harbor Credit Tower sends the day's money out over its own network. You make one payment go to you instead. *Feeling:* nerve.
+**The Wire (Noah).** Harbor Credit Tower sends the day's money out over its own network. You make one payment go to you instead. *Feeling:* nerve.
 1. **Choose the payment.** Each of tonight's real payments has its own size, two officers who must sign it, a usual hour, and a person the bank rings to check. A big one may need an officer who is on a break. A small one may need somebody you blamed yesterday. This choice is what makes each run different.
 2. **Make it hold up:** the code word of the day, both sign-offs, and an answer when the bank rings. Mail, habits, lies and logs are the tools. Alone, a shell stick or a waiting program is the second officer.
 3. **Run with the money.** The bank always notices in the end and follows it from account to account, where you can see it. At each stop you cash out part or move it on, which buys distance and costs a fee. Every weak lie gives the bank a head start. *Goes wrong:* it freezes what it reaches. Losing part of the take is normal.
