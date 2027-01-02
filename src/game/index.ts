@@ -20,6 +20,7 @@ import { PedestrianMeshes } from './render/pedestrianMeshes';
 import { WitnessMarkers } from './render/witnessMarkers';
 import { FriendTags } from './render/friendTags';
 import { CrewChatHud } from './render/crewChatHud';
+import { TerminalUI } from './render/terminalUi';
 import { createPopulation } from './sim/pedestrians';
 import { TRAFFIC_KINDS, TrafficFleet, trafficCount } from './sim/traffic';
 import { TrafficMeshes } from './render/trafficMeshes';
@@ -568,6 +569,11 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const crewHud = new CrewChatHud(container, (text) => sim.crewChat.say(text), () => {
     if (!menuOpen() && !gps.open) grabMouse();
   });
+  // HarborNet '86 CRT Terminal [T] (#991 Step 2)
+  const terminalUi = new TerminalUI(hud.root, 1986, () => {
+    if (!menuOpen() && !gps.open) grabMouse();
+  });
+  (window as unknown as { __HARBOR_NET_TERMINAL__?: TerminalUI }).__HARBOR_NET_TERMINAL__ = terminalUi;
   /** The ground where the camera looks, near enough to point at; else where the player is */
   const lookDir = new THREE.Vector3();
   const pingSpot = (): Vec3 => {
@@ -709,7 +715,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     inventory.toggle();
     if (!menuOpen() && !gps.open) grabMouse();
   });
-  const menuOpen = () => inventory.open || !started || pauseMenu.isOpen || hud.isAnyModalBlockingPointer();
+  const menuOpen = () => inventory.open || !started || pauseMenu.isOpen || terminalUi.isOpen || hud.isAnyModalBlockingPointer();
   const openPauseMenu = (page?: 'controls') => {
     keys.clear();
     edgePress.clear();
@@ -858,6 +864,20 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
     if (cashPrompt.isOpen && cashPrompt.key(code, e.repeat)) {
       e.preventDefault();
+      return;
+    }
+    if (terminalUi.isOpen) {
+      if (code === 'Escape') {
+        e.preventDefault();
+        terminalUi.close();
+      }
+      return;
+    }
+    if (code === 'KeyT' && !e.repeat && !gps.open && !hud.isAnyModalBlockingPointer()) {
+      e.preventDefault();
+      keys.clear();
+      releaseMouse();
+      terminalUi.open();
       return;
     }
     if (code === 'KeyM') {
