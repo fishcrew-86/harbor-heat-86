@@ -140,25 +140,26 @@ Passwords and lies are one way in. **Versioned library faults** are the other, a
 - **Memory (RAM) decides how much you can run at once.** Every task takes some, and bigger programs take more. If it doesn't fit, it won't start until you close something. Open windows cost nothing.
 - **The processor and GPU make tasks faster,** such as cracking passwords. They draw power from the hideout like the printers do.
 - **Long tasks keep running while you are out in town,** and your phone tells you when one is done. They pause when you log off or the power fails.
-- **Programs run on exploits.** When the one inside is patched, the program works in fewer places. Put in a fresh exploit and it is as good as new. The program itself is yours for good and a raid can't take it.
-- **Getting them:** a **Hacker** branch on the research tree (#950), with its rules: pay to open it, or find it, steal it or get a copy from a friend. Three are never sold. You steal those from hard servers or from the rival's computer.
+- **Programs run on exploits.** Payload programs hold a slotted Library Fault (e.g., `libhttp 3.1`). When the fault inside is patched at a building, the program works in fewer places until you swap in a fresh exploit—an **instant swap from your Notebook** once you know the fault (zero recompile busywork). The program itself is yours for good and a raid can't take it.
+- **Shared runtime model (`programs.ts` → `intrinsics.ts`):** Every program has a RAM cost, an execution mode (**Tower-side** running on your home rig, or **Payload-side** deployed onto a target host via its exploit slot or login), and a real process/log footprint handled centrally in `intrinsics.ts`.
+- **Getting them:** a **Hacker** branch on the research tree (#950), with its rules: pay to open it, or find it, steal it or get a copy from a friend. Three (`Mimic`, `Worm`, `Swarm`) are never sold—you steal those from hard Restricted servers or from the rival's home computer.
 
-| Program | What it lets you do | Memory | Get it | Step |
-|---|---|---|---|---|
-| **Keylogger** | Catch the next password typed on that computer | 1 GB | Buy | 3 |
-| **Mirror** | Watch somebody's screen live while they work | 2 GB | Buy | 3 |
-| **Trojan** | Hide another program in an attachment that they open themselves | 2 GB | Buy | 3 |
-| **Decoy** | Send a trace to another building you can open, or to the rival's home | 3 GB | Buy | 5 |
-| **Puppet** | Work doors, lights, lifts, sprinklers and speakers | 4 GB | Buy | 5 |
-| **Sleeper** | Set a trap: "when the manager logs on, open the shutter" | 3 GB | Buy | 5 |
-| **Hot Mic** | Hear a room through its phone or computer | 2 GB | Buy | 6 |
-| **X-Ray** | See the whole network map and not only the next machine | 3 GB | Buy | 6 |
-| **Badge Printer** | Turn a badge record into a working keycard | 2 GB | Buy | 6 |
-| **Time Slip** | Change a computer's clock, so the log shows another hour | 3 GB | Buy | 6 |
-| **Burn** | Wipe everything you touched and get out. They know somebody was there, but not who | 2 GB | Buy | 6 |
-| **Mimic** | Phone somebody in a colleague's voice, once Hot Mic has recorded it | 6 GB | Steal | 8 |
-| **Worm** | Crawls to the next machine every minute and opens it for you | 8 GB | Steal | 8 |
-| **Swarm** | Use all the machines you hold together, to flood a network or to hide behind | 8 GB | Steal | 9 |
+| Program | RAM | Mode & Exploit Slot | What it lets you do (`intrinsics.ts` + 3D World) | Get it | Step |
+|---|---|---|---|---|---|
+| **Keylogger** | 1 GB | Payload (`GUEST`+ or fault) | Quiet background process on an NPC's PC; captures plaintext creds next time their schedule puts them at the desk and pings your phone. Detectable by sharp Keepers. | Buy | 3 |
+| **Mirror** | 2 GB | Tower + Payload (`OWNER` or `COMPUTER` fault) | Streams a live low-res view of the target PC's screen while the NPC works (watch typed passwords, read mail without a read flag, see when they leave). | Buy | 3 |
+| **Trojan** | 2 GB | Payload wrapper (social engineering) | Bundles another payload (`Keylogger`, `Sleeper`, `rshell`) inside a `write` email attachment. When opened, runs with the victim's `OWNER` privilege—bypassing edge firewalls & `LOCAL_NETWORK` locks. | Buy | 3 |
+| **Decoy** | 3 GB | Tower (1+ bounce host) | Hooks your route to point an active `AdminMonitor` or `PassiveTrace` at another opened building or the rival's home IP; burns that bounce stop once investigated. | Buy | 5 |
+| **Puppet** | 4 GB | Payload (`DEVICE_CONTROL` fault or `OWNER` on ops/security subnet) | 3D-world actuator: unlock maglocks, hold shutters, kill/flash lights, trigger fire sprinklers (clearing rooms), or play PA distractions. Draws the live Operator immediately during a heist. | Buy | 5 |
+| **Sleeper** | 3 GB | Payload (`OWNER` or fault) | Conditional one-shot trigger (`IF <event> THEN <action>`) so solo players can be in two places at once (e.g., *"when guard logs off → fire Puppet on shutter"* or *"at Night → sign Wire transfer"*). | Buy | 5 |
+| **Hot Mic** | 2 GB | Tower + Payload (`GUEST`+ on office PC or staff `SMARTPHONE`) | Taps room audio/subtitles of nearby 3D NPCs and records voice samples needed for **Mimic**. | Buy | 6 |
+| **X-Ray** | 3 GB | Tower (runs over `scan`) | Deep-topology mapper revealing a building's entire 1–3 tier subnet tree—hidden sub-routers, hardware firewall rules, Restricted subnet IPs, and IoT devices—before you pivot. | Buy | 6 |
+| **Badge Printer** | 2 GB | Tower + 3D Hideout (needs copied badge record) | Writes a working physical keycard at your Hideout Bay (reusing `#14`/`#513`) so you or a friend can walk through 3D keycard doors on foot. | Buy | 6 |
+| **Time Slip** | 3 GB | Payload (`KEEPER` or `OVERRIDE_SETTINGS` fault) | Shifts a host's system clock by 1–2 town blocks so log lines stamp under a different shift (essential for impossible alibis and *Build an Alibi*). | Buy | 6 |
+| **Burn** | 2 GB | Payload (`KEEPER` or active session) | Panic button: instantly scrubs every file, process, shell stick link, and log line you touched on that host and disconnects. Building goes wary, but the trail stops dead. | Buy | 6 |
+| **Mimic** | 6 GB | Tower (needs **Hot Mic** voice sample) | Synthesizes a live phone call to any 3D NPC in a colleague's voice (calling a guard away from a vault or passing the bank's callback check during **The Wire**). | Steal | 8 |
+| **Worm** | 8 GB | Autonomous Payload (slotted `LOCAL_NETWORK` or `SHELL` fault) | Self-propagates across internal subnets every 60 s, scanning and exploiting neighbors automatically. Loud (triggers active trace fast), built for blitzing large multi-subnet targets. | Steal | 8 |
+| **Swarm** | 8 GB | Tower + Botnet (held hosts / rented servers) | Coordinates all held machines to **(a) DDoS Flood** a building off the internet for 1 block (forcing a backup-drive reboot), or **(b) Multi-Hop Veil** traces during **The Wire**. | Steal | 9 |
 
 Sizes are a first guess. A first tower has 4 GB, and a full one has 32.
 
@@ -445,26 +446,26 @@ Checked against its [roadmap](https://steamcommunity.com/app/605230/discussions/
 
 Changes agreed after studying an existing game in this genre: build the town from one number, trace on changes instead of time, two speeds of danger, clues split between computer and room, and mail that gives away routines.
 
-## How it is built
-- **`townNet.ts`**, a standalone module in `src/game/sim/townNet.ts`: `build(seed, changes)` returns the same subnet trees, routers, firewalls, staff, passwords, faults, and clues in every game.
-- **Keyed HMAC/hash sub-streams (`WorldSeed` pattern):** Every random choice derives from `derive(townSeed, siteId, epoch, label)` (plus bijective 32-bit IP-to-domain permutation for off-map partners), so changing one building or rotating one epoch never reshuffles the rest of town.
-- **Harbor City Town Directory:** Indexes every real, non-player-ownable building by `siteId` → `{ displayName, archetype, publicIp, domain, district }` so players can seamlessly jump between terminal recon and 3D world visits. Computers, desks, and notes inside buildings are placed by Site ID (Hard Rule 5). Names and roles come from one list shared by the 3D world and the network.
-- **Lazy off-map partner networks:** External suppliers, ISPs, shell companies, and backup hosts are materialized on demand from `(townSeed, publicIP)` without pre-populating memory or bloating the crew server.
-- **Core `townNet.ts` types (Step 1):**
-  - `SubnetNode` (`id`, `kind`: `router | switch | computer | server | camera | printer | appliance | phone`, `localIp`, `subnetCidr`, `parentId`, `firewallRules`, `portForwards`, `services`, `ownerNpcId`, `siteNodeRef`).
-  - `LibraryFault` (`lib`, `version`, `memZone`, `preconditions: FaultPrecondition[]`, `outcome: FaultOutcome`, `privilege`, `patchedBySites`).
-  - `MissionChain` (`missionId`, `archetype`, `stages[]`, `preGenNpcs[]`, `companionFiles[]`, `resolvedTags`).
+## How it is built (Option C — Phased Intrinsic-API Architecture)
+All core networking, OS, fault, program, trace, and chain logic lives in a standalone, headless-testable module tree under **`src/game/networld/`** so `simulation.ts` only gets thin bridge hooks (Hard Rule 6):
+
+- **`worldSeed.ts`** — Keyed HMAC/hash PRNG (`derive(townSeed, siteId, epoch, label)`) + bijective 32-bit IP↔domain permutation for lazy off-map partners, so changing one building or rotating one epoch never reshuffles the rest of town.
+- **`townNet.ts`** — Auto-discovers every real, non-player-ownable building Site ID from `HARBOR_CITY` into the searchable **Harbor City Town Directory** (`siteId → { displayName, archetype, publicIp, domain, district }`), applying hand-authored overrides for Big Scores & key buildings and excluding player Fronts. Generates recursive 1–3 tier `SubnetNode` trees (`router | switch | computer | server | camera | printer | appliance | phone`) via RDS-style archetype tables, plus lazy off-map partner networks from `(townSeed, publicIP)`.
+- **`osSim.ts`** — POSIX-lite virtual `FileSystem` (`/bin`, `/lib`, `/etc/passwd`, `/var/system.log`, `/home/<user>`, `/Public/htdocs`), users/groups/permissions (`guest | owner | keeper`), running processes, and Tower RAM/CPU/GPU budgets.
+- **`faults.ts`** — Versioned `Library` generator (`Required[] × HackResult`), `ForceRouterVulns` + `EnsureEasyNetworkHasPortForward` solvability invariants, auto-patching, and zero-day registry.
+- **`intrinsics.ts` (The Option C Seam)** — Single authoritative capability API (`scanRouter`, `netUse`, `overflow`, `connectService`, `decipher`, `readFile`, `writeFile`, `editLog`, `dropFirewall`, `plantRshell`, `sendSpoofMail`, `controlDevice`) enforcing all permissions, RAM limits, logs, and trace triggers in one place. Built-in CLI commands, clickable terminal UI, Routines, the 14 Programs, the AI Rival, *and* the optional Step 10 scripting VM all call `intrinsics.ts`.
+- **`programs.ts`**, **`traceEngine.ts`**, **`missionChains.ts`**, **`cliAndRoutines.ts`**, **`netWorldBridge.ts`** — Shared Program runtime (Exploit Slot + RAM + Trace/Log), dual-speed trace engine (`AdminMonitor` + `PassiveTrace` + live Operator), truth-first `MissionChain` injector (`PreGenNpc` + `CompanionFileSpec` + runtime tags), CLI/Routines frontend, and bidirectional 3D ↔ Net event bridge by Site ID.
+- **Co-op sync (`roomSync.ts` / crew server):** Every client builds the base world deterministically from `townSeed` (0 bytes on the wire). Only mutations (`NetWorldDelta`: building epochs, patches, passwords, log lines, shell sticks, dropped firewalls, trace state, rival actions — ~2–10 KB) sync via `{ type: 'net_act' }` / `{ type: 'net_delta' }`, matching the existing `store_act`/`store` pattern. Multiple friends can connect to the same host simultaneously (`AddConnectedPlayer`).
 - **Hacks in the street reuse what exists:** laptop orders and their parcels, keycard doors, the town week, and the bank account freeze. Cash machines are only signs today and need to work. A favor is one timed change to one door, item or person, stored and ended the same way as a Big Score setup.
-- **The rival** is run by the host's game with the same commands and limits as a player. Their plan comes from the town number, so only what they did and what you proved has to be stored.
-- **The tower** holds its parts, its programs and a list of running tasks. Tasks store when they started and how much work is left, so they survive a reload and stop while you are offline.
-- **The crew server stores only the changes:** building epochs, patches, new passwords, staff changes, log lines, shell sticks, firewall overrides, how far a trace got and how wary a building is (~2 KB delta next to a ~43 KB town). An older server must not break the game: changes then last for the session.
-- **Each player's game owns** its connection and notebook, and runs its own trace. The host's game runs staff, as it does now.
-- **Routines** are stored lists of commands run through the same checks as typing them, so they can never do more than a player can.
+- **The rival** is run by the host's game through `intrinsics.ts` with the same rules and limits as a player.
+- **The tower** holds its parts, its programs, and a list of running tasks. Tasks store when they started and how much work is left, so they survive a reload and pause while offline or without hideout power.
 - **Automated solvability checker in `test:scenarios` (500 seeds):**
-  1. Proves every password, code, and job can be solved online alone and on foot alone (apart from each Big Score's inside-only thing and The Wire), **both with all faults patched and with faults active**.
-  2. Proves **subnet isolation**: no security/vault/safe computer is directly port-forwarded on an edge router.
-  3. Proves **entry invariants**: every edge router library has ≥1 valid entry fault (`ForceRouterVulns`), and every starter/easy building has ≥1 external port forward (`EnsureEasyNetworkHasPortForward`).
-  4. Proves **chain integrity**: every injected Switchboard chain resolves 100% of its runtime IP/email/file tags to real nodes, and every target has a believable window opening within 2 real minutes.
+  1. Proves determinism and keyed epoch isolation (rotating one building's epoch never alters any other building).
+  2. Proves Town Directory completeness (every real non-Front `HARBOR_CITY` building indexed, zero player Fronts included).
+  3. Proves every password, code, and job can be solved online alone and on foot alone (apart from each Big Score's inside-only thing and The Wire), **both with all faults patched and with faults active**.
+  4. Proves **subnet isolation**: no security/vault/safe computer is directly port-forwarded on an edge router.
+  5. Proves **entry invariants**: every edge router library has ≥1 valid entry fault (`ForceRouterVulns`), and every starter/easy building has ≥1 external port forward (`EnsureEasyNetworkHasPortForward`).
+  6. Proves **chain integrity**: every injected Switchboard chain resolves 100% of its runtime IP/email/file tags to real nodes, and every target has a believable window opening within 2 real minutes.
 
 ## Alignment with Fun Is Not a Feature
 Checked against `docs/research/fun-is-not-a-feature-game-science.md` to close the four blind-review gaps against Grey Hack (mastery over time, feeling like a hacker, tension, 40th-session variety):
@@ -478,15 +479,16 @@ Checked against `docs/research/fun-is-not-a-feature-game-science.md` to close th
 8. **Return freely (no FOMO):** Per-building epoch rotation and lazy off-map partner networks keep the 40th session fresh with zero decay penalties or forced chores.
 
 ## Order of work, one PR each
-1. **The network and its checker.** No screen yet.
-2. **The Gem Exchange on foot:** terminal, desks, notebook, logs, the three levels, and a dial on the safe (drilling, 60 s, stays).
+1. **The network core and its 500-seed checker (`src/game/networld/`).** Standalone deterministic engine (`worldSeed`, `townNet`, `osSim`, `faults`, `programs`, `traceEngine`, `missionChains`, `intrinsics`, `cliAndRoutines`) + Town Directory auto-discovery from `HARBOR_CITY` + 500-seed `test:scenarios` checker. No UI yet.
+2. **The Gem Exchange on foot + Terminal UI & SFX:** ADR-026 terminal screen, Town Directory search, `look` subnet topology map, desks, notebook, logs, the three levels, terminal/hack audio feedback, and a dial on the safe (drilling, 60 s, stays).
 3. **Online:** the tower and its starter kit, websites, a neighbour's Wi-Fi, scanning, exploits and patches, routes, both dangers, police, and lying by mail. Shell sticks. Keylogger, Mirror and Trojan. Two small ordinary buildings join in, with one simple job: fetch a file.
-4. **The Switchboard** with the three mysteries, proof, the first three jobs, and the rival's traces in the logs. Dirty cop needs the precinct's records computers, so those join here.
+4. **The Switchboard** with the three mysteries, truth-first chain injector, proof, the first three jobs, and the rival's traces in the logs. Dirty cop needs the precinct's records computers, so those join here.
 5. **Setting up and live support** at the Gem Exchange, with cameras you can watch, one insider to blackmail, and the overwatch. Decoy, Puppet and Sleeper.
 6. **Tools:** the next five programs, routines, password lists, back doors, accounts, bulletins, loot, changed prices, citizens' accounts, the finder and selling what you learn. The bank's website and its records computer join here; the tower itself still waits for #594. Also the leak and the swap, and the rest of the rival: framing, the hunt and the home.
-7. **The hackers' own Big Score.**
+7. **The hackers' own Big Score (`The Wire`).**
 8. **The rest of town,** staff phones, Mimic and Worm, the other mysteries and jobs, then the other Big Scores. Harbor Credit waits for #594.
-9. **Mischief,** one trick at a time, each kept only if it is fun.
+9. **Mischief,** one trick at a time, each kept only if it is fun (`Swarm`, flooding, locked files, billboards, plates).
+10. **Optional Player Scripting VM (Option C Phase 2):** Sandboxed MiniScript/JS-subset interpreter (`scriptVm.ts`) with instruction-count quotas + CodeEditor tab binding directly to `intrinsics.ts`, letting coder players compile custom scanners/pivots onto 3D USB sticks while non-coders keep using CLI + Routines.
 
 After step 3 we stop and play. If that isn't fun, the later steps do not rescue it.
 
