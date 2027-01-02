@@ -29,6 +29,7 @@ import { HEIST_SFX } from './heistSounds';
 import { BENCH_SFX } from './benchSounds';
 import { TOW_SFX } from './towSounds';
 import { PANEL_SFX } from './panelSounds';
+import { TERMINAL_SFX } from './terminalSounds';
 import { MASK_SFX } from './maskSounds';
 import { horn, previewPass } from './trafficAudio';
 import { TYRE_SFX } from './tyreSounds';
@@ -405,6 +406,7 @@ export const SFX_BANK: Record<string, SfxDef> = {
   ...BENCH_SFX,
   ...TOW_SFX,
   ...PANEL_SFX,
+  ...TERMINAL_SFX,
   ...MASK_SFX,
   ...FOOTSTEP_SFX,
   ...FOOTSTEP_PREVIEWS,
